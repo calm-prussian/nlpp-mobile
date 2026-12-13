@@ -323,24 +323,25 @@ git checkout -- ProjectSettings/ProjectSettings.asset
 zipalign -f 4 Builds/tmp/apk-build/LovePlus.apk Builds/tmp/apk-build/LovePlus-aligned.apk
 
 # 2. 使用正式签名密钥签名并输出至 Builds/Release/
+SHORT_SHA="$(git rev-parse --short HEAD)"
 apksigner sign \
   --ks /path/outside/repo/loveplus-release.jks \
   --ks-key-alias <your-alias> \
   --ks-pass "file:/path/outside/repo/keystore-password.txt" \
   --key-pass "pass:$(tr -d '\r\n' < /path/outside/repo/keystore-password.txt)" \
-  --out Builds/Release/LovePlus-1.0.1-code101.apk \
+  --out "Builds/Release/NLPP-1.0.5-${SHORT_SHA}.apk" \
   Builds/tmp/apk-build/LovePlus-aligned.apk
 
 # 3. 核验签名证书与 APK SHA-256
-apksigner verify --print-certs Builds/Release/LovePlus-1.0.1-code101.apk
-shasum -a 256 Builds/Release/LovePlus-1.0.1-code101.apk
+apksigner verify --print-certs "Builds/Release/NLPP-1.0.5-${SHORT_SHA}.apk"
+shasum -a 256 "Builds/Release/NLPP-1.0.5-${SHORT_SHA}.apk"
 ```
 
 #### 第 3 步：安装到真机并做存档安全核对
 
 ```sh
 # 覆盖安装（保留已有资源与 LovePlusSaves 存档）
-adb install -r Builds/Release/LovePlus-1.0.1-code101.apk
+adb install -r "Builds/Release/NLPP-1.0.5-${SHORT_SHA}.apk"
 
 # 校验安装后的远端 base.apk 哈希与本地 APK 一致
 REMOTE_APK="$(adb shell pm path dev.yseternal.loveplus | head -n 1 | sed 's/^package://;s/\r$//')"
