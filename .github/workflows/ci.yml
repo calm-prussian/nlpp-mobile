@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+
+jobs:
+  compliance-and-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install numpy Pillow
+
+      - name: Check compliance guardrails (no forbidden binaries, secrets, or local paths)
+        run: |
+          python - <<'PY'
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          tracked = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
+
+          forbidden_exts = (
+              ".3ds", ".cia", ".cci", ".nds", ".rom",
+              ".keystore", ".jks", ".p12", ".pfx", ".key",
+              ".apk", ".ipa", ".lpcontent", ".lpk",
+          )
+          bad_files = [
+              p for p in tracked
+              if p.lower().endswith(forbidden_exts)
+              or Path(p).name in ("config.local.json", ".env", "ext_key.txt")
+          ]
+          if bad_files:
+              print("ERROR: Forbidden files tracked in git:", bad_files, file=sys.stderr)
+              sys.exit(1)
+
+          # Check for hardcoded workstation paths in open-source code & curated docs
+          scan_prefixes = ("Assets/", "runtime/", "tests/", "tools/resource_builder/", "docs/guide/", "docs/architecture/", "docs/reference/")
+          scan_root = {"README.md", "AGENTS.md", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "SECURITY.md", "docs/README.md"}
+          path_re = re.compile(r'(/Users/[A-Za-z0-9._-]+/|C:\\Users\\[A-Za-z0-9._-]+\\)')
+          hits = []
+          for rel in tracked:
+              if not (rel in scan_root or rel.startswith(scan_prefixes)):
+                  continue
+              p = Path(rel)
+              if not p.is_file():
+                  continue
+              try:
+                  txt = p.read_text(encoding="utf-8")
+              except UnicodeDecodeError:
+                  continue
+              if path_re.search(txt):
+                  hits.append(rel)
+          if hits:
+              print("ERROR: Hardcoded workstation paths found in:", hits, file=sys.stderr)
+              sys.exit(1)
+
+          print("Compliance guardrails passed.")
+          PY
+
+      - name: Run core repository contract tests
+        run: |
+          python -m unittest tests.test_repository_handoff tests.test_resource_builder -v

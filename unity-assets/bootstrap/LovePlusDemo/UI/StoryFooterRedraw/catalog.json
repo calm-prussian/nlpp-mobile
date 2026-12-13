@@ -1,0 +1,226 @@
+{
+  "schema": "loveplus-story-footer-redraw-v1",
+  "assets": [
+    {
+      "name": "main_left_icon_type00",
+      "resource": "LovePlusDemo/UI/StoryFooterRedraw/main_left_icon_type00",
+      "x": 59,
+      "y": 48,
+      "width": 1116,
+      "height": 1113,
+      "size": [
+        1254,
+        1254
+      ],
+      "sha256": "6828c4e9325a06e9bdaa1a8ba6de2fe274a931c4fee47acb3a9a3c663310532f"
+    },
+    {
+      "name": "main_left_icon_type01",
+      "resource": "LovePlusDemo/UI/StoryFooterRedraw/main_left_icon_type01",
+      "x": 20,
+      "y": 24,
+      "width": 1203,
+      "height": 1202,
+      "size": [
+        1254,
+        1254
+      ],
+      "sha256": "27e57d04d0d3f9343d63a222770cd12b9c18f1fb95b10f998e2b04db13c32aa2"
+    },
+    {
+      "name": "main_left_icon_type02",
+      "resource": "LovePlusDemo/UI/StoryFooterRedraw/main_left_icon_type02",
+      "x": 73,
+      "y": 74,
+      "width": 1086,
+      "height": 1075,
+      "size": [
+        1254,
+        1254
+      ],
+      "sha256": "6046b4efab8d7d6ae7d53ac150c41833fc2b002245b587f6033c80af7a0879b6"
+    },
+    {
+      "name": "main_left_icon_type03",
+      "resource": "LovePlusDemo/UI/StoryFooterRedraw/main_left_icon_type03",
+      "x": 61,
+      "y": 55,
+      "width": 1106,
+      "height": 1103,
+      "size": [
+        1254,
+        1254
+      ],
+      "sha256": "517a4130ffb898b88a8bf2478fca844171daccdca150bb603994cc4b983f16d3"
+    },
+    {
+      "name": "main_left_icon_type04",
+      "resource": "LovePlusDemo/UI/StoryFooterRedraw/main_left_icon_type04",
+      "x": 20,
+      "y": 25,
+      "width": 1203,
+      "height": 1180,
+      "size": [
+        1254,
+        1254
+      ],
+      "sha256": "b35d01d04823c6f7612f940ef8df14f3a3657f0cb6d3a1a1364aa824d73abb9f"
+    },
+    {
+      "name": "main_left_icon_spot",
+      "resource": "LovePlusDemo/UI/StoryFooterRedraw/main_left_icon_spot",
+      "x": 92,
+      "y": 24,
+      "width": 1200,
+      "height": 1054,
+      "size": [
+        1402,
+        1122
+      ],
+      "sha256": "e39d6cdf307ac64bec12ba72e153020ba79cd84a62ed5698839e0cfcf3c8c382"
+    },
+    {
+      "name": "main_left_icon_handshake",
+      "resource": "LovePlusDemo/UI/StoryFooterRedraw/main_left_icon_handshake",
+      "x": 29,
+      "y": 44,
+      "width": 1244,
+      "height": 1118,
+      "size": [
+        1302,
+        1208
+      ],
+      "sha256": "982c78c07345cdc4be9d9724aafbb026f52fba6d82caaa3530b0c36f7ebfeda6"
+    },
+    {
+      "name": "main_left_icon_skinship_00",
+      "resource": "LovePlusDemo/UI/StoryFooterRedraw/main_left_icon_skinship_00",
+      "x": 149,
+      "y": 71,
+      "width": 939,
+      "height": 1099,
+      "size": [
+        1254,
+        1254
+      ],
+      "sha256": "d67f31424e204ba503d9f6a77bb22b689d527ff872213edd09c416857822c7c4"
+    },
+    {
+      "name": "main_left_icon_manaka_feel00",
+      "resource": "LovePlusDemo/UI/StoryFooterRedraw/main_left_icon_manaka_feel00",
+      "x": 0,
+      "y": 0,
+      "width": 76,
+      "height": 81,
+      "size": [
+        76,
+        81
+      ],
+      "sha256": "f2921afedb6fd596ce4becc0d68a437efa238d55699847d24841c4c020434ff4"
+    },
+    {
+      "name": "main_left_icon_manaka_feel01",
+      "resource": "LovePlusDemo/UI/StoryFooterRedraw/main_left_icon_manaka_feel01",
+      "x": 0,
+      "y": 0,
+      "width": 76,
+      "height": 81,
+      "size": [
+        76,
+        81
+      ],
+      "sha256": "b53164fb88792e9324bd51ca3709e5f8889be2d10576e07e7a861e8db3c36243"
+    },
+    {
+      "name": "main_left_icon_manaka_feel02",
+      "resource": "LovePlusDemo/UI/StoryFooterRedraw/main_left_icon_manaka_feel02",
+      "x": 0,
+      "y": 0,
+      "width": 76,
+      "height": 81,
+      "size": [
+        76,
+        81
+      ],
+      "sha256": "628626001d28848152ecf237367683f96263f92e31687ba4b709cd09a57f2193"
+    },
+    {
+      "name": "main_left_icon_rinko_feel00",
+      "resource": "LovePlusDemo/UI/StoryFooterRedraw/main_left_icon_rinko_feel00",
+      "x": 0,
+      "y": 2,
+      "width": 82,
+      "height": 70,
+      "size": [
+        82,
+        72
+      ],
+      "sha256": "b0106a5daa17c821f2e2f69e3a85fa25d959207a27b8aa307f50978239bf07db"
+    },
+    {
+      "name": "main_left_icon_rinko_feel01",
+      "resource": "LovePlusDemo/UI/StoryFooterRedraw/main_left_icon_rinko_feel01",
+      "x": 0,
+      "y": 3,
+      "width": 85,
+      "height": 73,
+      "size": [
+        85,
+        76
+      ],
+      "sha256": "eed0b9f2cd6d5c831679d84d9f4b60397f9a84cc29b2b7932a95c2e8de5ea6d2"
+    },
+    {
+      "name": "main_left_icon_rinko_feel02",
+      "resource": "LovePlusDemo/UI/StoryFooterRedraw/main_left_icon_rinko_feel02",
+      "x": 0,
+      "y": 2,
+      "width": 82,
+      "height": 70,
+      "size": [
+        82,
+        72
+      ],
+      "sha256": "bd872f54035a9124dbf2f7a0ebeff000d2bbc80a98fe8642052703ce4560d571"
+    },
+    {
+      "name": "main_left_icon_nene_feel00",
+      "resource": "LovePlusDemo/UI/StoryFooterRedraw/main_left_icon_nene_feel00",
+      "x": 0,
+      "y": 2,
+      "width": 70,
+      "height": 72,
+      "size": [
+        70,
+        74
+      ],
+      "sha256": "78e6b99383041443270d029ebb48dc11b7ca3c3637b742a958e64efa281d19d5"
+    },
+    {
+      "name": "main_left_icon_nene_feel01",
+      "resource": "LovePlusDemo/UI/StoryFooterRedraw/main_left_icon_nene_feel01",
+      "x": 0,
+      "y": 2,
+      "width": 70,
+      "height": 72,
+      "size": [
+        70,
+        74
+      ],
+      "sha256": "a26065cbbf6963f061e54a42347ab9724571daa968e430a1f0d0b2a362bab315"
+    },
+    {
+      "name": "main_left_icon_nene_feel02",
+      "resource": "LovePlusDemo/UI/StoryFooterRedraw/main_left_icon_nene_feel02",
+      "x": 0,
+      "y": 2,
+      "width": 70,
+      "height": 72,
+      "size": [
+        70,
+        74
+      ],
+      "sha256": "094f4c0424f1c5a46ee6a14152d8104ac3963826e90c62603be2645925558f70"
+    }
+  ]
+}

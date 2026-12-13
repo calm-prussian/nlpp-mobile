@@ -1,0 +1,50 @@
+<linker>
+  <assembly fullname="Assembly-CSharp">
+    <type fullname="LovePlus.Scenario.LovePlusGuideSnapshot" preserve="all" />
+    <type fullname="LovePlus.Demo.LovePlusTutorialPopupPanel/Catalog" preserve="all" />
+    <type fullname="LovePlus.Demo.LovePlusTutorialPopupPanel/ImageEntry" preserve="all" />
+    <type fullname="LovePlus.Scenario.LovePlusRelationshipSnapshot" preserve="all" />
+    <!-- Nullable normal/Retrospect Profile+34 must preserve missing versus -1. -->
+    <type fullname="LovePlus.Scenario.LovePlusProgressionSnapshot" preserve="all" />
+    <type fullname="LovePlus.Scenario.LovePlusRetrospectOwnerSnapshot" preserve="all" />
+    <!-- Includes optional native clock and independent schedule_preview_marker. -->
+    <type fullname="LovePlus.Scenario.LovePlusEventStateSnapshot" preserve="all" />
+    <!-- Optional raw DBIN2 UTF-8 evidence is consumed through prepared SceneData JSON. -->
+    <type fullname="LovePlus.Scenario.SceneDataText" preserve="all" />
+    <type fullname="LovePlus.Scenario.SceneDataObject" preserve="all" />
+    <type fullname="LovePlus.Scenario.SceneDataValue" preserve="all" />
+    <type fullname="LovePlus.Content.LovePlusOfflineManifest" preserve="all" />
+    <type fullname="LovePlus.Content.LovePlusOfflineFile" preserve="all" />
+    <type fullname="LovePlus.Content.LovePlusUnityIndex" preserve="all" />
+    <type fullname="LovePlus.Content.LovePlusUnityBundle" preserve="all" />
+    <type fullname="LovePlus.Content.LovePlusUnityAsset" preserve="all" />
+    <type fullname="LovePlus.Demo.LovePlusContentSetup" preserve="all" />
+    <!-- JSON presence and its restore callback must survive IL2CPP stripping. -->
+    <type fullname="LovePlus.Scenario.LovePlusLoverItemInventory" preserve="all" />
+    <!-- Daily archive summaries and nullable original owner fields use JSON. -->
+    <type fullname="LovePlus.Scenario.LovePlusLoverArchiveSummaryState/Snapshot" preserve="all" />
+    <type fullname="LovePlus.Scenario.LovePlusLoverArchiveSummaryState/Entry" preserve="all" />
+    <type fullname="LovePlus.Scenario.LovePlusLoverDiaryDaySnapshot" preserve="all" />
+    <type fullname="LovePlus.Scenario.LovePlusLoverDiarySlotSnapshot" preserve="all" />
+    <type fullname="LovePlus.Scenario.LovePlusLoverDiaryContextSnapshot" preserve="all" />
+    <type fullname="LovePlus.Scenario.LovePlusLoverDateArchive/Snapshot" preserve="all" />
+    <type fullname="LovePlus.Scenario.LovePlusLoverDateArchive/Event" preserve="all" />
+    <type fullname="LovePlus.Scenario.LovePlusLoverDateArchive/Word" preserve="all" />
+    <type fullname="LovePlus.Scenario.LovePlusLoverDateArchive/Descriptor" preserve="all" />
+    <type fullname="LovePlus.Scenario.LovePlusLoverDateArchive/Cursor" preserve="all" />
+    <type fullname="LovePlus.Scenario.LovePlusPlayerCallingNameArchive" preserve="all" />
+    <type fullname="LovePlus.Scenario.LovePlusSharedBandSettingsSnapshot" preserve="all" />
+    <type fullname="LovePlus.Scenario.LovePlusCapsuleHistory/Snapshot" preserve="all" />
+    <type fullname="LovePlus.Scenario.LovePlusCapsuleHistory/Record" preserve="all" />
+    <type fullname="LovePlus.Scenario.LovePlusCapsuleGalleryCatalog/Document" preserve="all" />
+    <type fullname="LovePlus.Scenario.LovePlusCapsuleGalleryCatalog/Row" preserve="all" />
+    <type fullname="LovePlus.Scenario.LovePlusCapsuleGalleryProgress/Snapshot" preserve="all" />
+    <!-- Optional original Draft reset-date presence must survive JSON/IL2CPP. -->
+    <type fullname="LovePlus.Scenario.LovePlusLoverAppointmentRecordSnapshot" preserve="all" />
+    <type fullname="LovePlus.Scenario.LovePlusJsonSaveStore/SharedBandDocument" preserve="all" />
+    <type fullname="LovePlus.Scenario.LovePlusGeneratedMail/Data" preserve="all" />
+    <type fullname="LovePlus.Scenario.LovePlusGeneratedMail/Girl" preserve="all" />
+    <type fullname="LovePlus.Scenario.LovePlusGeneratedMail/Row" preserve="all" />
+    <type fullname="LovePlus.Scenario.LovePlusGeneratedMail/Write" preserve="all" />
+  </assembly>
+</linker>

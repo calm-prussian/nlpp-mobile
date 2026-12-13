@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LovePlus Redraw Studio — 高清重绘与审阅工作台</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <h1>LovePlus Redraw Studio</h1>
+        <span class="subtitle" id="workspace-pill">加载中…</span>
+      </div>
+      <div class="top-actions">
+        <div class="segmented" id="mode-group">
+          <button type="button" class="seg-btn active" data-mode="slider">滑动对比</button>
+          <button type="button" class="seg-btn" data-mode="side">并排查看</button>
+          <button type="button" class="seg-btn" data-mode="overlay">叠层对齐</button>
+        </div>
+        <label class="toggle-chip">
+          <input type="checkbox" id="toggle-bounds">
+          <span>显示边界参考框</span>
+        </label>
+        <button type="button" class="btn btn-secondary" id="btn-validate">规格校验</button>
+        <button type="button" class="btn btn-secondary" id="btn-prompts">分类提示词</button>
+        <button type="button" class="btn btn-primary" id="btn-open-batch">批量生成…</button>
+        <button type="button" class="btn btn-secondary" id="btn-batch-rejected">重绘已标红 (<span id="rejected-count">0</span>)</button>
+        <a class="btn btn-ghost" href="/spec/redraw-spec.csv" download="redraw-spec.csv">下载规格表 CSV</a>
+      </div>
+    </header>
+
+    <div class="batch-bar" id="batch-bar" hidden>
+      <span id="batch-bar-text">批量重绘进行中…</span>
+      <div class="batch-progress"><div class="batch-progress-fill" id="batch-progress-fill"></div></div>
+      <button type="button" class="btn btn-danger btn-sm" id="btn-batch-cancel">停止</button>
+    </div>
+
+    <div class="main-grid">
+      <!-- Left Rail: Asset List & Filters -->
+      <aside class="rail">
+        <div class="rail-filters">
+          <div class="filter-row">
+            <select id="filter-category">
+              <option value="all">全部分类</option>
+              <option value="backgrounds">场景图 (Backgrounds)</option>
+              <option value="event_sprites">事件 CG (EventSprites)</option>
+              <option value="ui">界面 UI</option>
+            </select>
+            <select id="filter-status">
+              <option value="input_only">仅看 input/ 已提取</option>
+              <option value="all">全部规格条目</option>
+              <option value="generated">已生成待审阅</option>
+              <option value="approved">已通过</option>
+              <option value="rejected">需重绘 (已标红)</option>
+              <option value="pending">尚未生成</option>
+              <option value="invalid">规格校验异常</option>
+            </select>
+          </div>
+          <div class="filter-row">
+            <select id="filter-sub">
+              <option value="all">全部子目录</option>
+            </select>
+            <input type="search" id="filter-search" placeholder="搜索文件名或路径…" autocomplete="off">
+          </div>
+          <div class="rail-stats" id="rail-stats">0 项</div>
+        </div>
+        <div class="asset-list" id="asset-list"></div>
+      </aside>
+
+      <!-- Center: Visual Comparison Stage -->
+      <section class="stage-pane">
+        <div class="stage-wrap" id="stage-wrap" data-mode="slider">
+          <div class="checkerboard-stage" id="compare-stage">
+            <div class="layer layer-orig" id="layer-orig">
+              <img id="img-orig" alt="原版 3DS 素材">
+              <div class="bounds-box bounds-source" id="bounds-source" hidden></div>
+              <span class="img-tag tag-left">原版 3DS</span>
+            </div>
+            <div class="layer layer-hd" id="layer-hd">
+              <img id="img-hd" alt="重绘高清素材">
+              <div class="bounds-box bounds-target" id="bounds-target" hidden></div>
+              <span class="img-tag tag-right">高清输出</span>
+            </div>
+            <div class="empty-msg" id="stage-empty" hidden>尚未生成该图片的高清版本</div>
+            <div class="slider-line" id="slider-line"></div>
+            <input type="range" id="slider-range" min="0" max="100" value="50" aria-label="对比滑块">
+          </div>
+        </div>
+
+        <div class="overlay-control" id="overlay-control" hidden>
+          <label>高清层透明度：<input type="range" id="overlay-opacity" min="0" max="100" value="55"> <span id="overlay-opacity-val">55%</span></label>
+        </div>
+
+        <footer class="review-bar">
+          <div class="review-buttons">
+            <button type="button" class="btn btn-ok" id="btn-approve">通过 (A)</button>
+            <button type="button" class="btn btn-danger" id="btn-reject">标记需重绘 (R)</button>
+            <button type="button" class="btn btn-secondary" id="btn-prev">↑ 上一张</button>
+            <button type="button" class="btn btn-secondary" id="btn-next">↓ 下一张</button>
+          </div>
+          <div class="key-hints">快捷键：A 通过 · R 标红重绘 · ↑/↓ 切图 · ←/→ 拖滑块</div>
+        </footer>
+      </section>
+
+      <!-- Right Inspector: Spec, Per-Asset Prompt, Single Regenerate, History -->
+      <aside class="inspector">
+        <div class="panel">
+          <h2 id="ins-title">请选择左侧素材</h2>
+          <div class="meta-grid" id="ins-meta"></div>
+          <div class="validation-box" id="ins-validation"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h3>单图提示词与即时重绘</h3>
+            <span class="badge" id="prompt-source-badge">默认分类提示词</span>
+          </div>
+          <label class="field-label">当前模型</label>
+          <div class="model-row">
+            <select id="model-select"></select>
+            <span class="env-dot" id="env-dot" title="API Key 配置状态"></span>
+          </div>
+          <label class="field-label">本图提示词（可直接修改，仅影响当前图片）</label>
+          <textarea id="item-prompt" rows="6" placeholder="输入针对当前图片的专属重绘提示词…"></textarea>
+          <label class="field-label">审阅备注（可选）</label>
+          <input type="text" id="item-note" placeholder="例如：发色偏暗、背景窗户变形…">
+          <div class="ins-actions">
+            <button type="button" class="btn btn-secondary" id="btn-save-prompt">保存提示词/备注</button>
+            <button type="button" class="btn btn-ghost" id="btn-reset-prompt">恢复默认</button>
+            <button type="button" class="btn btn-primary" id="btn-regen-one">立即重绘此图</button>
+          </div>
+          <div class="op-status" id="ins-op-status"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h3>历史版本回退</h3>
+            <span class="muted" id="history-count">0 个归档</span>
+          </div>
+          <div class="history-list" id="history-list">
+            <div class="muted">重绘覆盖时会自动归档旧版本，方便随时恢复。</div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- Modal: Spec Validation Report -->
+  <dialog id="modal-validate" class="modal">
+    <div class="modal-head">
+      <h2>输出目录规格校验报告</h2>
+      <button type="button" class="btn btn-ghost btn-sm" data-close-modal="modal-validate">关闭</button>
+    </div>
+    <div class="modal-body" id="validate-report-body">正在校验…</div>
+  </dialog>
+
+  <!-- Modal: Batch Generate -->
+  <dialog id="modal-batch" class="modal">
+    <div class="modal-head">
+      <h2>批量生成高清图片</h2>
+      <button type="button" class="btn btn-ghost btn-sm" data-close-modal="modal-batch">关闭</button>
+    </div>
+    <div class="modal-body">
+      <p class="muted">仅会处理 <code>workspace/input/</code> 中保留下来的原图；输出自动按官方规格表写入 <code>workspace/output/</code>。</p>
+      <div class="filter-row" style="margin-top:8px">
+        <div>
+          <label class="field-label">生成范围</label>
+          <select id="batch-scope">
+            <option value="pending">仅生成尚未生成的图（断点续跑）</option>
+            <option value="rejected">仅重绘已标红「需重绘」的图</option>
+            <option value="overwrite">全部覆盖重绘（旧图自动归档）</option>
+          </select>
+        </div>
+        <div>
+          <label class="field-label">使用模型</label>
+          <select id="batch-model"></select>
+        </div>
+      </div>
+      <div class="filter-row" style="margin-top:8px">
+        <div>
+          <label class="field-label">目标分类</label>
+          <select id="batch-category">
+            <option value="all">全部分类</option>
+            <option value="backgrounds">场景图 (Backgrounds)</option>
+            <option value="event_sprites">事件 CG (EventSprites)</option>
+            <option value="ui">界面 UI</option>
+          </select>
+        </div>
+        <div>
+          <label class="field-label">子目录（可选）</label>
+          <select id="batch-sub">
+            <option value="all">全部子目录</option>
+          </select>
+        </div>
+      </div>
+      <div class="filter-row" style="margin-top:8px">
+        <div>
+          <label class="field-label">本次数量上限（0 = 不限，建议先填 3~5 试跑）</label>
+          <input type="text" id="batch-limit" value="5" inputmode="numeric">
+        </div>
+        <div>
+          <label class="field-label">并发数（1 ~ 6）</label>
+          <select id="batch-concurrency">
+            <option value="1">1（最稳妥防限流）</option>
+            <option value="2" selected>2（推荐）</option>
+            <option value="3">3</option>
+            <option value="4">4</option>
+          </select>
+        </div>
+      </div>
+      <div class="validation-box val-warn" id="batch-preview-box" style="margin-top:12px">
+        点击下方「预览队列」查看本次将调用 API 的确切张数与文件列表。
+      </div>
+      <div class="modal-footer" style="gap:8px">
+        <button type="button" class="btn btn-secondary" id="btn-batch-preview">预览队列 (不花额度)</button>
+        <button type="button" class="btn btn-primary" id="btn-batch-run">开始批量生成</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Modal: Global Category Prompts & Model -->
+  <dialog id="modal-prompts" class="modal">
+    <div class="modal-head">
+      <h2>全局分类默认提示词与默认模型</h2>
+      <button type="button" class="btn btn-ghost btn-sm" data-close-modal="modal-prompts">关闭</button>
+    </div>
+    <div class="modal-body">
+      <p class="muted">修改分类模板会影响该分类下所有未设置单图专属 Prompt 的图片。</p>
+      <label class="field-label">场景图 (Backgrounds) 默认提示词</label>
+      <textarea id="cat-prompt-backgrounds" rows="3"></textarea>
+      <label class="field-label">事件 CG (EventSprites) 默认提示词</label>
+      <textarea id="cat-prompt-event_sprites" rows="3"></textarea>
+      <label class="field-label">界面 UI 默认提示词</label>
+      <textarea id="cat-prompt-ui" rows="3"></textarea>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" id="btn-save-cat-prompts">保存分类模板</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="/app.js"></script>
+</body>
+</html>

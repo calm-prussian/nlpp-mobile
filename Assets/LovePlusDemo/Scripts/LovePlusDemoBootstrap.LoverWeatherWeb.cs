@@ -1,0 +1,304 @@
+using System;
+using System.Collections;
+using System.Linq;
+using LovePlus.Scenario;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace LovePlus.Demo
+{
+    public sealed partial class LovePlusDemoBootstrap
+    {
+        private GameObject loverWeatherWebRoot;
+        private LovePlusOriginalWebUi loverOriginalWeb;
+        private RectTransform loverWebBody;
+        private const uint LoverWebGuideKey = 0x4c570110;
+        private static readonly string[] LoverWebTitles = { "约会地点", "活动新闻", "天气信息", "今天的运气" };
+        private static readonly string[] LoverWebPictures = { "Web_Top_Spot", "Web_Top_Event", "Web_Top_Weather", "Web_Top_Blood" };
+        private static readonly string[] LoverWebTabPictures = { "Web_Tab_Spot", "Web_Tab_Event", "Web_Tab_Weather", "Web_Tab_Fortune" };
+
+        private void HideLoverWeatherWeb()
+        {
+            if (loverWeatherWebRoot != null) { loverWeatherWebRoot.SetActive(false); Destroy(loverWeatherWebRoot); }
+            loverWeatherWebRoot = null; loverOriginalWeb = null; loverWebBody = null;
+        }
+        private DateTime LoverWebDate => storyModeSession.LoverCurrentDay?.Date ??
+            throw new InvalidOperationException("Local Web requires the actual current day.");
+        private LovePlusFriendMailTextCatalog WebText => LovePlusFriendMailTextCatalog.LoadFromResources();
+
+        private void CreateLoverWebPage(string title, int selected = -1, bool localSite = false)
+        {
+            HideLoverHome(); HideLoverWeatherWeb();
+            var isLocalSite = localSite || selected >= 0;
+            loverWeatherWebRoot = CreateLoverRoomPage("Lover Local Web", title,
+                isLocalSite ? canvas.transform : null);
+            loverOriginalWeb = loverWeatherWebRoot.AddComponent<LovePlusOriginalWebUi>();
+            loverWebBody = (RectTransform)loverWeatherWebRoot.transform;
+            // The service picker retains the room. Once opened, the site's skin
+            // covers the complete viewport; only its controls own the top/bottom.
+            if (!isLocalSite) return;
+            EnsureLoverRoomShell();
+            // Lyt_Bg uses a white texture with four vertex colours, followed
+            // by a constant pale-yellow footer. Preserve that on every TAB.
+            var background = loverOriginalWeb.AuthoredPicture("Web background", loverWeatherWebRoot.transform,
+                "Lyt_Bg", "Pic_Area_Col_00", Vector2.zero, Vector2.zero);
+            Stretch(background);
+            var gradient = loverOriginalWeb.AuthoredPicture("Web gradient", loverWeatherWebRoot.transform,
+                "Lyt_Bg", "Pic_Area_Col_01", Vector2.zero, Vector2.zero);
+            Stretch(gradient);
+            gradient.anchorMin = new Vector2(0, 94f / 286f);
+            loverWebBody = LovePlusOriginalWebUi.Rect("Web Body", loverWeatherWebRoot.transform,
+                Vector2.zero, new Vector2(240, 320));
+            loverOriginalWeb.AuthoredPicture("Web Earth", loverWebBody, "Lyt_Bg", "Pic_Top_Earth_00",
+                new Vector2(84, 12), new Vector2(192, 192));
+            if (selected < 0) BuildLoverLocalWebHeading();
+            else BuildLoverLocalWebTabs(selected);
+        }
+
+        private RectTransform CreateLoverWebChrome(string name, float height = 48f)
+        {
+            var chrome = LovePlusOriginalWebUi.Rect(name, loverWeatherWebRoot.transform,
+                Vector2.zero, new Vector2(240, height));
+            SetTopStretch(chrome, height);
+            chrome.gameObject.AddComponent<RectMask2D>();
+            return chrome;
+        }
+
+        private void BuildLoverLocalWebHeading()
+        {
+            var chrome = CreateLoverWebChrome("TOWANO.NET Header");
+            var header = loverOriginalWeb.Part("Pts_Top_Pnl", chrome, new Vector2(0, -96), name =>
+                name != "Null_Top_Pnl_00" && name != "Pic_Bg_Colanm00" && name != "Pic_Bg_Colanm01" &&
+                name != "Tab_Mask_00" && !name.StartsWith("Pic_Area_Col_", StringComparison.Ordinal) &&
+                name != "Pic_Top_Earth_00");
+            loverOriginalWeb.Play(header, "Pts_Top_Pnl_Tag_00");
+        }
+
+        private void BuildLoverLocalWebTabs(int selected)
+        {
+            // Pts_Tab01 colored tab panes (Pic_Col_00..03_01) span y=[78,110] above Pic_Top_Bar_01 y=[72,78],
+            // leaving 10px of white Pic_Area_Col_01 at y=[110,120]. Fit the 38px tab strip flush to the top edge.
+            const float tabChromeHeight = 38f;
+            var chrome = CreateLoverWebChrome("Local Web Tabs", tabChromeHeight);
+            var tabs = loverOriginalWeb.Part("Pts_Tab01", chrome, new Vector2(0, -91), configure: (pane, rect) =>
+            {
+                if (pane.name != "Null_Tab01") return;
+                // This original variant is owned by a rotated 3DS screen.
+                // Its children already contain the horizontal TAB coordinates.
+                rect.anchoredPosition = Vector2.zero;
+                rect.localEulerAngles = Vector3.zero;
+            });
+            loverOriginalWeb.Play(tabs, "Pts_Tab01_Tag_Act" + selected.ToString("00"));
+            // Hit areas follow the original selected-width layout and sit over
+            // animated pieces, so moving glyphs do not move a touch target.
+            var centers = new float[4];
+            var edge = -120f;
+            for (var index = 0; index < centers.Length; index++)
+            {
+                var width = index == selected ? 72f : 56f;
+                centers[index] = edge + width * .5f;
+                var target = LovePlusOriginalWebUi.Rect("Local Web Tab " + index, chrome,
+                    new Vector2(centers[index], 0), new Vector2(width, tabChromeHeight));
+                var captured = index;
+                LovePlusOriginalWebUi.Hit(target, () =>
+                {
+                    if (captured == selected) return;
+                    OpenLoverWebCategory(captured);
+                });
+                edge += width;
+            }
+        }
+        private void UpdateLoverWebRead(int? page)
+        {
+            var history = new LovePlusLocalWebReadState(persistentSession.ScenarioState);
+            history.Refresh(LoverWebDate);
+            if (page.HasValue) history.MarkRead(page.Value, LoverWebDate);
+        }
+        private void AddLoverWebReturn(string label, Action action)
+        {
+            var back = LovePlusMyroomBackButton.Create(loverWeatherWebRoot.transform, uiFont, () =>
+            {
+                if (loverWeatherWebRoot != null && LovePlusMenuSlide.IsPlaying(loverWeatherWebRoot.transform)) return;
+                PlayUiSoundEffect(0x0100031bu);
+                action();
+            }, "Local Web Return", label);
+            BindRoomSubmenuPressSound(back);
+        }
+        private void ShowLoverWeb()
+        {
+            if (persistentSession.ScenarioState.ReadNativeValue(LoverWebGuideKey) == 0)
+            {
+                CreateLoverWebPage("WEB");
+                var dialog = LovePlusInformationDialog.Create(loverWeatherWebRoot.transform, uiFont,
+                    "Web First Guide", Vector2.zero, subtitle: WebText.Resolve(0x1902, 27));
+                dialog.ConfigureSysPopupSounds(PlayUiSoundEffect);
+                dialog.ShowConfirmation(WebText.Resolve(0x1900, 98), () => ShowLoverWebGuide(0),
+                    ReturnToLoverHome, "查看说明", "返回");
+                return;
+            }
+            ShowLoverWebServices();
+        }
+        private void ShowLoverWebGuide(int page)
+        {
+            CreateLoverWebPage("WEB");
+            var dialog = LovePlusInformationDialog.Create(loverWeatherWebRoot.transform, uiFont, "Web Guide", Vector2.zero);
+            dialog.ConfigureSysPopupSounds(PlayUiSoundEffect);
+            dialog.ShowAcknowledgement(WebText.Resolve(0x1900, 99 + page), () =>
+            {
+                if (page == 0) { ShowLoverWebGuide(1); return; }
+                persistentSession.ScenarioState.WriteNativeValue(LoverWebGuideKey, 1);
+                ShowLoverWebServices();
+            }, page == 0 ? "下一页" : "知道了");
+        }
+        private void ShowLoverWebServices()
+        {
+            CreateLoverWebPage("WEB"); UpdateLoverWebRead(null);
+            var history = new LovePlusLocalWebReadState(persistentSession.ScenarioState);
+            var local = CreateLoverWebServiceButton("TOWANO.NET", "TOWANO.NET", 0, ShowLoverLocalWebTop);
+            if (Enumerable.Range(0,4).Any(page => history.IsNew(page) == true))
+                AddImage("Local Web NEW", local.transform, "LovePlusDemo/UI/Myroom/common_icon_new_RGBA4",
+                    new Vector2(-89, 17), new Vector2(32, 12)).raycastTarget = false;
+            CreateLoverWebServiceButton("Towano Watcher", "十羽野观察者", 1, null);
+            AddLoverWebReturn("返回", () =>
+                LovePlusMenuSlide.Play<LovePlusOptionMenuItem>((RectTransform)loverWeatherWebRoot.transform, ReturnToLoverHome));
+        }
+        private LovePlusOptionMenuItem CreateLoverWebServiceButton(string name, string label, int index, Action action)
+        {
+            var button = LovePlusOptionMenuItem.CreatePatterned(loverWeatherWebRoot.transform, uiFont, name, label,
+                LovePlusOptionMenuItem.PatternedRowPosition(index, 2), () =>
+                {
+                    if (loverWeatherWebRoot != null && LovePlusMenuSlide.IsPlaying(loverWeatherWebRoot.transform)) return;
+                    PlayUiSoundEffect(0x0100031au);
+                    if (action != null) LovePlusMenuSlide.Play<LovePlusOptionMenuItem>((RectTransform)loverWeatherWebRoot.transform, action);
+                });
+            BindRoomSubmenuPressSound(button);
+            return button;
+        }
+        private void ShowLoverLocalWebTop()
+        {
+            CreateLoverWebPage("TOWANO.NET", localSite: true); UpdateLoverWebRead(null);
+            var history = new LovePlusLocalWebReadState(persistentSession.ScenarioState);
+            for (var page = 0; page < 4; page++)
+            {
+                var selected = page;
+                var row = loverOriginalWeb.Picture("Local Web Category " + page, loverWebBody,
+                    LoverWebPictures[page], new Vector2(0,72 - page * 42), new Vector2(218,32));
+                LovePlusOriginalWebUi.Hit(row, () => LovePlusMenuSlide.Play<Button>(loverWebBody, () => OpenLoverWebCategory(selected)));
+                if (history.IsNew(page) == true) loverOriginalWeb.Picture("NEW", row, "common_icon_new_RGBA4", new Vector2(82,0), new Vector2(31,14));
+            }
+            AddLoverWebReturn("返回", ShowLoverWebServices);
+        }
+        private void OpenLoverWebCategory(int page)
+        {
+            PlayUiSoundEffect(0x0100031au);
+            ShowLoverWebCategory(page);
+        }
+
+        private void ShowLoverWebCategory(int page)
+        {
+            if (page == 2) ShowLoverWeatherWeb();
+            else if (page == 3) ShowLoverWebFortune();
+            else ShowLoverWebArticles(page, 0);
+        }
+        private void ShowLoverWebArticles(int category, int page)
+        {
+            CreateLoverWebPage(LoverWebTitles[category], category);
+            try
+            {
+                var rows = category == 0 ? LovePlusLocalWebPages.News(LoverWebDate) : LovePlusLocalWebPages.Programmes(LoverWebDate);
+                var available = Math.Max(160f, ((RectTransform)loverWeatherWebRoot.transform).rect.height - 80f);
+                var viewport = CreateWebScroll("Local Web Articles", new Vector2(0, -10),
+                    new Vector2(240, available), out var content);
+                var rect = viewport.viewport;
+                rect.anchorMin = Vector2.zero; rect.anchorMax = Vector2.one;
+                rect.offsetMin = new Vector2(0, 30); rect.offsetMax = new Vector2(0, -40);
+                content.sizeDelta = new Vector2(240, available);
+                var offset = 4f;
+                for (var index = 0; index < rows.Count; index++)
+                    offset += CreateLoverWebArticle(content, rows[index], index, offset);
+                content.sizeDelta = new Vector2(240, Math.Max(available, offset));
+                viewport.verticalNormalizedPosition = 1;
+                UpdateLoverWebRead(category);
+            }
+            catch (Exception error) { ShowLoverWebUnavailable(error); }
+            AddLoverWebReturn("返回", ShowLoverLocalWebTop);
+        }
+
+        private float CreateLoverWebArticle(RectTransform parent, LovePlusLocalWebPages.Article row,
+            int index, float offset)
+        {
+            // 2beeb8 consumes each raw row's kind/area/icon/HOT independently.
+            // Original acts own panel type and divider/date colors, not the tab.
+            var root = LovePlusOriginalWebUi.Rect("Local Web Article " + index, parent,
+                new Vector2(0, -offset), new Vector2(240, 0));
+            root.anchorMin = root.anchorMax = root.pivot = new Vector2(.5f, 1f);
+            var panel = loverOriginalWeb.Part("Pts_Spot_Pnl", root, new Vector2(0, -24));
+            loverOriginalWeb.Play(panel, "Pts_Spot_Pnl_Tag_" + row.Kind.ToString("00"));
+            var dateColor = loverOriginalWeb.Pane(panel, "Pic_Txt_Date").GetComponent<Image>().color;
+            var title = loverOriginalWeb.TextInPane(panel, "Txt_Spot", row.Title(WebText),
+                uiFont, 12, Color.black, TextAnchor.MiddleLeft);
+            title.fontStyle = FontStyle.Bold;
+            title.horizontalOverflow = HorizontalWrapMode.Overflow;
+            var date = loverOriginalWeb.TextInPane(panel, "Pic_Txt_Date",
+                row.Month + "月" + row.Day + "日更新", uiFont, 10, dateColor, TextAnchor.MiddleRight);
+            date.fontStyle = FontStyle.Bold;
+            var area = loverOriginalWeb.Part("Pts_Spot_Area", root, new Vector2(22, -24));
+            loverOriginalWeb.Play(area, "Pts_Spot_Area_Tag_" + row.Area.ToString("00"));
+            // Place the rule-selected icon after the panel, preserving authored coordinates.
+            loverOriginalWeb.Picture("Article Icon", root, "Web_Spot" + row.Icon.ToString("00"),
+                new Vector2(-88, -24), new Vector2(40, 40));
+            if (row.Hot)
+            {
+                var hot = loverOriginalWeb.Part("Pts_Spot_Hot", root, new Vector2(6, -36));
+                loverOriginalWeb.Play(hot, "Pts_Spot_Hot_Tag_00");
+            }
+            // Text must be above the dotted divider's transparent field.
+            title.transform.parent.SetAsLastSibling();
+            date.transform.parent.SetAsLastSibling();
+            var body = AddText("Article Body " + index, root, row.Body(WebText), 12, Color.black,
+                new Vector2(0, -54), new Vector2(168, 84), TextAnchor.UpperLeft);
+            body.rectTransform.pivot = new Vector2(.5f, 1f);
+            body.horizontalOverflow = HorizontalWrapMode.Wrap;
+            body.verticalOverflow = VerticalWrapMode.Overflow;
+            body.lineSpacing = 1.15f;
+            var bodyHeight = Math.Max(56f, body.preferredHeight);
+            body.rectTransform.sizeDelta = new Vector2(168, bodyHeight);
+            // Keep the original four-line minimum and leave space below the measured text.
+            return 54f + bodyHeight + 5f;
+        }
+        private ScrollRect CreateWebScroll(string name, Vector2 position, Vector2 size, out RectTransform content)
+        {
+            var viewport = LovePlusOriginalWebUi.Rect(name, loverWeatherWebRoot.transform, position, size);
+            var image = viewport.gameObject.AddComponent<Image>(); image.color = new Color(1,1,1,.01f);
+            viewport.gameObject.AddComponent<RectMask2D>();
+            var scroll = viewport.gameObject.AddComponent<ScrollRect>();
+            content = LovePlusOriginalWebUi.Rect("Content", viewport, Vector2.zero, size);
+            content.anchorMin = content.anchorMax = content.pivot = new Vector2(.5f,1);
+            scroll.viewport = viewport; scroll.content = content; scroll.horizontal = false;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            var bar = LovePlusOriginalWebUi.Rect("Scrollbar", loverWeatherWebRoot.transform, position + new Vector2(size.x/2-2,0), new Vector2(5,size.y));
+            var background = bar.gameObject.AddComponent<Image>(); background.color = new Color(.8f,.8f,.75f,.6f);
+            var handle = loverOriginalWeb.Picture("Handle", bar, "C_Bar02", Vector2.zero, new Vector2(5,40));
+            var scrollbar = bar.gameObject.AddComponent<Scrollbar>(); scrollbar.handleRect = handle;
+            scrollbar.targetGraphic = handle.GetComponent<Image>(); scrollbar.direction = Scrollbar.Direction.BottomToTop;
+            scroll.verticalScrollbar = scrollbar; scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
+            return scroll;
+        }
+        private void AddLoverWebScrollableText(string name, string body, Vector2 position, Vector2 size)
+        {
+            var scroll = CreateWebScroll(name + " Viewport", position, size, out var content);
+            var text = AddText(name, content, body, 13, Ink, Vector2.zero, new Vector2(size.x-12,size.y), TextAnchor.UpperLeft);
+            text.horizontalOverflow = HorizontalWrapMode.Wrap; text.verticalOverflow = VerticalWrapMode.Overflow;
+            var height = Math.Max(size.y,text.preferredHeight+10);
+            content.sizeDelta = new Vector2(size.x,height);
+            text.rectTransform.anchorMin = text.rectTransform.anchorMax = new Vector2(.5f,1);
+            text.rectTransform.pivot = new Vector2(.5f,1); text.rectTransform.sizeDelta = new Vector2(size.x-12,height);
+            scroll.verticalNormalizedPosition = 1;
+        }
+        private void ShowLoverWebUnavailable(Exception error)
+        {
+            AddText("Unavailable",loverWeatherWebRoot.transform,"暂时无法读取这项资讯。",14,Ink,new Vector2(0,25),new Vector2(240,80),TextAnchor.MiddleCenter);
+            Debug.LogWarning("Lover local Web unavailable: "+error.Message);
+        }
+    }
+}

@@ -1,0 +1,777 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using GLTFast;
+using LovePlus.Models;
+using Newtonsoft.Json;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace LovePlus.Content
+{
+    [Serializable]
+    public sealed class LovePlusRomIndex
+    {
+        public const string Schema = "loveplus-rom-index-v1";
+        public string schema;
+        public LovePlusRomPack[] packs = Array.Empty<LovePlusRomPack>();
+        public LovePlusRomEntry[] entries = Array.Empty<LovePlusRomEntry>();
+    }
+
+    [Serializable]
+    public sealed class LovePlusRomPack
+    {
+        public string path;
+        public long size;
+        public string sha256;
+    }
+
+    [Serializable]
+    public sealed class LovePlusRomEntry
+    {
+        public string resource;
+        public string path;
+        public string pack;
+        public long offset;
+        public long length;
+        public string compression;
+        public long uncompressedLength;
+        public string kind;
+        public string format;
+        public string filterMode;
+        public string wrapMode;
+        public float pixelsPerUnit;
+    }
+
+    /// <summary>Read-only runtime loader for original 3DS ROM assets stored outside Unity AssetBundles
+    /// (loose files under MountedRoot/rom/ or packed inside read-only .lpar shards).</summary>
+    public sealed class LovePlusRomDirectStore : IDisposable
+    {
+        public const string IndexRelativePath = "rom/rom-index.json";
+
+        private const int MaxTextureCacheEntries = 256;
+        private const long MaxTextureCacheBytes = 48L * 1024L * 1024L;
+        private const int MaxAudioCacheEntries = 32;
+        private const int MaxTextCacheEntries = 32;
+        private const long MaxRawBytesCacheBytes = 16L * 1024L * 1024L;
+
+        private readonly string root;
+        private readonly Dictionary<string, LovePlusRomEntry> entries;
+        private readonly Dictionary<string, string> packPaths;
+        private readonly Dictionary<string, byte[]> rawBytesCache = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        private readonly LinkedList<string> rawBytesLru = new LinkedList<string>();
+        private readonly Dictionary<string, LinkedListNode<string>> rawBytesLruNodes = new Dictionary<string, LinkedListNode<string>>(StringComparer.Ordinal);
+        private long cachedRawBytes;
+        private readonly Dictionary<string, Texture2D> textureCache = new Dictionary<string, Texture2D>(StringComparer.Ordinal);
+        private readonly LinkedList<string> textureLru = new LinkedList<string>();
+        private readonly Dictionary<string, (LinkedListNode<string> Node, long Bytes)> textureLruNodes =
+            new Dictionary<string, (LinkedListNode<string>, long)>(StringComparer.Ordinal);
+        private long cachedTextureBytes;
+        private readonly Dictionary<string, Sprite> spriteCache = new Dictionary<string, Sprite>(StringComparer.Ordinal);
+        private readonly Dictionary<string, TextAsset> textCache = new Dictionary<string, TextAsset>(StringComparer.Ordinal);
+        private readonly LinkedList<string> textLru = new LinkedList<string>();
+        private readonly Dictionary<string, LinkedListNode<string>> textLruNodes = new Dictionary<string, LinkedListNode<string>>(StringComparer.Ordinal);
+        private readonly Dictionary<string, AudioClip> audioCache = new Dictionary<string, AudioClip>(StringComparer.Ordinal);
+        private readonly LinkedList<string> audioLru = new LinkedList<string>();
+        private readonly Dictionary<string, LinkedListNode<string>> audioLruNodes = new Dictionary<string, LinkedListNode<string>>(StringComparer.Ordinal);
+        private readonly Dictionary<string, GameObject> prefabCache = new Dictionary<string, GameObject>(StringComparer.Ordinal);
+        private readonly Dictionary<string, AnimationClip[]> animationClipCache = new Dictionary<string, AnimationClip[]>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Task<Object>> inFlightPrefabs = new Dictionary<string, Task<Object>>(StringComparer.Ordinal);
+        private readonly List<GltfImport> gltfImporters = new List<GltfImport>();
+        private GameObject prefabContainer;
+        private bool disposed;
+
+        private LovePlusRomDirectStore(
+            string root,
+            Dictionary<string, LovePlusRomEntry> entries,
+            Dictionary<string, string> packPaths)
+        {
+            this.root = root;
+            this.entries = entries;
+            this.packPaths = packPaths;
+        }
+
+        public int EntryCount => entries.Count;
+
+        public IEnumerable<string> GltfResources =>
+            entries.Values.Where(e => e.kind == "gltf").Select(e => e.resource);
+
+        public bool Contains(string resource) =>
+            !string.IsNullOrEmpty(resource) && entries.ContainsKey(resource);
+
+        public static void ValidateIndexFiles(string root)
+        {
+            using var validated = TryMount(root);
+            if (validated == null)
+                throw new InvalidDataException("ROM direct resource index is missing: " + IndexRelativePath);
+        }
+
+        public static LovePlusRomDirectStore TryMount(string root)
+        {
+            var indexPath = LovePlusOfflineContent.SafeCombine(root, IndexRelativePath);
+            if (!File.Exists(indexPath)) return null;
+            var index = JsonConvert.DeserializeObject<LovePlusRomIndex>(File.ReadAllText(indexPath, Encoding.UTF8));
+            if (index == null || index.schema != LovePlusRomIndex.Schema || index.entries == null)
+                throw new InvalidDataException("ROM direct resource index is missing or incompatible.");
+            var packs = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var pack in index.packs ?? Array.Empty<LovePlusRomPack>())
+            {
+                if (pack == null || string.IsNullOrWhiteSpace(pack.path))
+                    throw new InvalidDataException("ROM index contains an empty pack path.");
+                if (packs.ContainsKey(pack.path))
+                    throw new InvalidDataException("Duplicate ROM pack: " + pack.path);
+                var full = LovePlusOfflineContent.SafeCombine(root, pack.path);
+                if (!File.Exists(full) || new FileInfo(full).Length != pack.size)
+                    throw new InvalidDataException("Missing or incomplete ROM pack: " + pack.path);
+                packs.Add(pack.path, full);
+            }
+            var lookup = new Dictionary<string, LovePlusRomEntry>(StringComparer.Ordinal);
+            foreach (var entry in index.entries)
+            {
+                if (entry == null || string.IsNullOrWhiteSpace(entry.resource))
+                    throw new InvalidDataException("ROM index contains an invalid entry.");
+                if (lookup.ContainsKey(entry.resource))
+                    throw new InvalidDataException("Duplicate ROM logical resource ID: " + entry.resource);
+                var hasLoose = !string.IsNullOrWhiteSpace(entry.path);
+                var hasPack = !string.IsNullOrWhiteSpace(entry.pack);
+                if (hasLoose == hasPack)
+                    throw new InvalidDataException("ROM entry must specify either path or pack: " + entry.resource);
+                if (hasPack)
+                {
+                    if (!packs.TryGetValue(entry.pack, out var fullPack))
+                        throw new InvalidDataException("ROM entry references unknown pack: " + entry.pack);
+                    var packLength = new FileInfo(fullPack).Length;
+                    if (entry.offset < 0 || entry.length < 0 || entry.offset > packLength || entry.length > packLength - entry.offset)
+                        throw new InvalidDataException("ROM packed entry range is invalid: " + entry.resource);
+                }
+                else
+                {
+                    var fullLoose = LovePlusOfflineContent.SafeCombine(root, entry.path);
+                    if (!File.Exists(fullLoose))
+                        throw new InvalidDataException("Missing loose ROM resource: " + entry.path);
+                }
+                if (!string.IsNullOrEmpty(entry.compression) &&
+                    entry.compression != "none" && entry.compression != "deflate" && entry.compression != "gzip")
+                    throw new InvalidDataException("Unsupported ROM entry compression: " + entry.compression);
+                lookup.Add(entry.resource, entry);
+            }
+            return new LovePlusRomDirectStore(root, lookup, packs);
+        }
+
+        public bool CanOpenReadStream(string resource)
+        {
+            if (disposed || string.IsNullOrEmpty(resource) || !entries.TryGetValue(resource, out var entry))
+                return false;
+            return string.IsNullOrEmpty(entry.compression) || entry.compression == "none";
+        }
+
+        /// <summary>
+        /// Opens a bounded seekable read-only FileStream slice directly over an uncompressed
+        /// ROM entry (loose or packed inside .lpar) without buffering multi-megabyte archives in RAM.
+        /// </summary>
+        public bool TryOpenReadStream(string resource, out Stream stream)
+        {
+            stream = null;
+            if (disposed || string.IsNullOrEmpty(resource) || !entries.TryGetValue(resource, out var entry))
+                return false;
+            if (!string.IsNullOrEmpty(entry.compression) && entry.compression != "none")
+                return false;
+            if (!string.IsNullOrEmpty(entry.pack))
+            {
+                var fullPack = packPaths[entry.pack];
+                var file = new FileStream(fullPack, FileMode.Open, FileAccess.Read, FileShare.Read);
+                stream = new BoundedReadOnlyStream(file, entry.offset, entry.length);
+                return true;
+            }
+            var fullPath = LovePlusOfflineContent.SafeCombine(root, entry.path);
+            stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            return true;
+        }
+
+        private sealed class BoundedReadOnlyStream : Stream
+        {
+            private readonly Stream inner;
+            private readonly long start;
+            private readonly long length;
+            private long position;
+
+            public BoundedReadOnlyStream(Stream inner, long start, long length)
+            {
+                this.inner = inner;
+                this.start = start;
+                this.length = length;
+                this.inner.Seek(start, SeekOrigin.Begin);
+            }
+
+            public override bool CanRead => true;
+            public override bool CanSeek => true;
+            public override bool CanWrite => false;
+            public override long Length => length;
+            public override long Position
+            {
+                get => position;
+                set => Seek(value, SeekOrigin.Begin);
+            }
+
+            public override int Read(byte[] buffer, int offset, int count)
+            {
+                var remaining = length - position;
+                if (remaining <= 0) return 0;
+                var toRead = (int)Math.Min(count, remaining);
+                var read = inner.Read(buffer, offset, toRead);
+                position += read;
+                return read;
+            }
+
+            public override long Seek(long offset, SeekOrigin origin)
+            {
+                long target;
+                switch (origin)
+                {
+                    case SeekOrigin.Begin: target = offset; break;
+                    case SeekOrigin.Current: target = position + offset; break;
+                    case SeekOrigin.End: target = length + offset; break;
+                    default: throw new ArgumentOutOfRangeException(nameof(origin));
+                }
+                if (target < 0 || target > length) throw new IOException("Seek out of bounded ROM entry range.");
+                inner.Seek(start + target, SeekOrigin.Begin);
+                position = target;
+                return position;
+            }
+
+            public override void Flush() { }
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing) inner.Dispose();
+                base.Dispose(disposing);
+            }
+        }
+
+        public bool TryReadBytes(string resource, out byte[] bytes)
+        {
+            bytes = null;
+            if (disposed || string.IsNullOrEmpty(resource) || !entries.TryGetValue(resource, out var entry))
+                return false;
+            lock (rawBytesCache)
+            {
+                if (rawBytesCache.TryGetValue(resource, out var cached))
+                {
+                    TouchLru(rawBytesLru, rawBytesLruNodes, resource);
+                    bytes = cached;
+                    return true;
+                }
+            }
+            bytes = ReadEntryBytes(entry);
+            // Cache binary tables that callers re-read frequently; skip caching huge textures/audio bytes.
+            if (entry.kind == "bytes" && bytes.Length <= 4 * 1024 * 1024)
+            {
+                lock (rawBytesCache)
+                {
+                    if (!rawBytesCache.ContainsKey(resource))
+                    {
+                        rawBytesCache[resource] = bytes;
+                        rawBytesLruNodes[resource] = rawBytesLru.AddFirst(resource);
+                        cachedRawBytes += bytes.Length;
+                        while (cachedRawBytes > MaxRawBytesCacheBytes && rawBytesLru.Last != null)
+                        {
+                            var victim = rawBytesLru.Last.Value;
+                            rawBytesLru.RemoveLast();
+                            rawBytesLruNodes.Remove(victim);
+                            if (rawBytesCache.TryGetValue(victim, out var old))
+                            {
+                                cachedRawBytes -= old.Length;
+                                rawBytesCache.Remove(victim);
+                            }
+                        }
+                    }
+                }
+            }
+            return true;
+        }
+
+        public T Load<T>(string resource) where T : Object
+        {
+            if (disposed || string.IsNullOrEmpty(resource) || !entries.TryGetValue(resource, out var entry))
+                return null;
+            return LoadEntry<T>(entry);
+        }
+
+        public T[] LoadAll<T>(string prefix) where T : Object
+        {
+            if (disposed || string.IsNullOrEmpty(prefix)) return Array.Empty<T>();
+            if (entries.TryGetValue(prefix, out var exact))
+            {
+                if (typeof(T) == typeof(AnimationClip) && exact.kind == "gltf")
+                {
+                    return animationClipCache.TryGetValue(prefix, out var clips) && clips != null
+                        ? clips.OfType<T>().ToArray()
+                        : Array.Empty<T>();
+                }
+                var value = LoadEntry<T>(exact);
+                return value != null ? new[] { value } : Array.Empty<T>();
+            }
+            var dirPrefix = prefix.TrimEnd('/') + "/";
+            var results = new List<T>();
+            foreach (var pair in entries)
+            {
+                if (!pair.Key.StartsWith(dirPrefix, StringComparison.Ordinal)) continue;
+                var value = LoadEntry<T>(pair.Value);
+                if (value != null) results.Add(value);
+            }
+            return results.ToArray();
+        }
+
+        public LovePlusResourceRequest LoadAsync<T>(string resource) where T : Object
+        {
+            if (disposed || string.IsNullOrEmpty(resource) || !entries.TryGetValue(resource, out var entry))
+                return null;
+            if (typeof(T) == typeof(GameObject) && entry.kind == "gltf")
+            {
+                if (prefabCache.TryGetValue(entry.resource, out var existing) && existing != null)
+                    return new LovePlusResourceRequest(null, () => existing);
+                if (!inFlightPrefabs.TryGetValue(entry.resource, out var task))
+                {
+                    task = LoadGameObjectAsync(entry);
+                    inFlightPrefabs[entry.resource] = task;
+                }
+                return new LovePlusResourceRequest(task);
+            }
+            // Textures, sprites, text, and audio decode quickly; preload bytes synchronously on demand.
+            var loaded = LoadEntry<T>(entry);
+            return new LovePlusResourceRequest(null, () => loaded);
+        }
+
+        private T LoadEntry<T>(LovePlusRomEntry entry) where T : Object
+        {
+            var type = typeof(T);
+            if (type == typeof(Texture2D) || type == typeof(Texture))
+                return LoadTexture2D(entry) as T;
+            if (type == typeof(Sprite))
+                return LoadSprite(entry) as T;
+            if (type == typeof(TextAsset))
+                return LoadTextAsset(entry) as T;
+            if (type == typeof(AudioClip))
+                return LoadAudioClip(entry) as T;
+            if (type == typeof(GameObject))
+                return LoadGameObjectSync(entry) as T;
+            if (type == typeof(Object))
+            {
+                switch (entry.kind)
+                {
+                    case "texture": return LoadTexture2D(entry) as T;
+                    case "audio": return LoadAudioClip(entry) as T;
+                    case "gltf": return LoadGameObjectSync(entry) as T;
+                    default: return LoadTextAsset(entry) as T;
+                }
+            }
+            return null;
+        }
+
+        private Texture2D LoadTexture2D(LovePlusRomEntry entry)
+        {
+            if (textureCache.TryGetValue(entry.resource, out var cached) && cached != null)
+            {
+                if (textureLruNodes.TryGetValue(entry.resource, out var existing))
+                {
+                    textureLru.Remove(existing.Node);
+                    textureLru.AddFirst(existing.Node);
+                }
+                return cached;
+            }
+            var bytes = ReadEntryBytes(entry);
+            var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false, false)
+            {
+                name = AssetName(entry.resource),
+                filterMode = string.Equals(entry.filterMode, "point", StringComparison.OrdinalIgnoreCase)
+                    ? FilterMode.Point : FilterMode.Bilinear,
+                wrapMode = string.Equals(entry.wrapMode, "repeat", StringComparison.OrdinalIgnoreCase)
+                    ? TextureWrapMode.Repeat : TextureWrapMode.Clamp
+            };
+            if (!texture.LoadImage(bytes, markNonReadable: false))
+            {
+                DestroyOwned(texture);
+                throw new InvalidDataException("Failed to decode ROM image: " + entry.resource);
+            }
+            CacheTexture(entry.resource, texture);
+            return texture;
+        }
+
+        private void CacheTexture(string resource, Texture2D texture)
+        {
+            var estBytes = Math.Max(4096L, 8L * texture.width * texture.height);
+            if (textureLruNodes.TryGetValue(resource, out var previous))
+            {
+                textureLru.Remove(previous.Node);
+                cachedTextureBytes -= previous.Bytes;
+            }
+            var node = textureLru.AddFirst(resource);
+            textureLruNodes[resource] = (node, estBytes);
+            textureCache[resource] = texture;
+            cachedTextureBytes += estBytes;
+            // Drop evicted references without destroying live UI textures;
+            // Unity's Resources.UnloadUnusedAssets reclaims truly unreferenced ones.
+            while ((textureCache.Count > MaxTextureCacheEntries || cachedTextureBytes > MaxTextureCacheBytes) &&
+                   textureLru.Last != null && textureLru.Count > 1)
+            {
+                var victim = textureLru.Last.Value;
+                textureLru.RemoveLast();
+                if (textureLruNodes.TryGetValue(victim, out var victimInfo))
+                {
+                    cachedTextureBytes -= victimInfo.Bytes;
+                    textureLruNodes.Remove(victim);
+                }
+                textureCache.Remove(victim);
+                spriteCache.Remove(victim);
+            }
+        }
+
+        private Sprite LoadSprite(LovePlusRomEntry entry)
+        {
+            if (spriteCache.TryGetValue(entry.resource, out var cached) && cached != null)
+            {
+                if (textureLruNodes.TryGetValue(entry.resource, out var existing))
+                {
+                    textureLru.Remove(existing.Node);
+                    textureLru.AddFirst(existing.Node);
+                }
+                return cached;
+            }
+            var texture = LoadTexture2D(entry);
+            if (texture == null) return null;
+            var ppu = entry.pixelsPerUnit > 0f ? entry.pixelsPerUnit : 100f;
+            var sprite = Sprite.Create(texture, new Rect(0f, 0f, texture.width, texture.height),
+                new Vector2(0.5f, 0.5f), ppu);
+            sprite.name = texture.name;
+            spriteCache[entry.resource] = sprite;
+            return sprite;
+        }
+
+        private TextAsset LoadTextAsset(LovePlusRomEntry entry)
+        {
+            if (textCache.TryGetValue(entry.resource, out var cached) && cached != null)
+            {
+                TouchLru(textLru, textLruNodes, entry.resource);
+                return cached;
+            }
+            var bytes = ReadEntryBytes(entry);
+            var text = entry.kind == "bytes"
+                ? string.Empty
+                : Encoding.UTF8.GetString(bytes);
+            var asset = new TextAsset(text) { name = AssetName(entry.resource) };
+            textCache[entry.resource] = asset;
+            TouchLru(textLru, textLruNodes, entry.resource);
+            while (textCache.Count > MaxTextCacheEntries && textLru.Last != null)
+            {
+                var victim = textLru.Last.Value;
+                textLru.RemoveLast();
+                textLruNodes.Remove(victim);
+                textCache.Remove(victim);
+            }
+            return asset;
+        }
+
+        private AudioClip LoadAudioClip(LovePlusRomEntry entry)
+        {
+            if (audioCache.TryGetValue(entry.resource, out var cached) && cached != null)
+            {
+                TouchLru(audioLru, audioLruNodes, entry.resource);
+                return cached;
+            }
+            var bytes = ReadEntryBytes(entry);
+            var name = AssetName(entry.resource);
+            AudioClip clip;
+            if (string.Equals(entry.format, "ogg", StringComparison.OrdinalIgnoreCase) ||
+                (bytes.Length >= 4 && bytes[0] == (byte)'O' && bytes[1] == (byte)'g' && bytes[2] == (byte)'g' && bytes[3] == (byte)'S'))
+            {
+                clip = LovePlusVorbisDecoder.Decode(bytes, name);
+            }
+            else
+            {
+                clip = DecodePcm16Wave(bytes, name);
+            }
+            audioCache[entry.resource] = clip;
+            TouchLru(audioLru, audioLruNodes, entry.resource);
+            while (audioCache.Count > MaxAudioCacheEntries && audioLru.Last != null)
+            {
+                var victim = audioLru.Last.Value;
+                audioLru.RemoveLast();
+                audioLruNodes.Remove(victim);
+                audioCache.Remove(victim);
+            }
+            return clip;
+        }
+
+        private static void TouchLru(LinkedList<string> list, Dictionary<string, LinkedListNode<string>> nodes, string key)
+        {
+            if (nodes.TryGetValue(key, out var existing))
+            {
+                list.Remove(existing);
+                list.AddFirst(existing);
+            }
+            else
+            {
+                nodes[key] = list.AddFirst(key);
+            }
+        }
+
+        /// <summary>
+        /// Releases transient cache pins so Resources.UnloadUnusedAssets can reclaim unreferenced
+        /// ROM textures, sprites, text and audio while preserving active UI objects and warmed GLBs.
+        /// </summary>
+        public void TrimCaches()
+        {
+            if (disposed) return;
+            spriteCache.Clear();
+            textureCache.Clear();
+            textureLru.Clear();
+            textureLruNodes.Clear();
+            cachedTextureBytes = 0;
+            audioCache.Clear();
+            audioLru.Clear();
+            audioLruNodes.Clear();
+            textCache.Clear();
+            textLru.Clear();
+            textLruNodes.Clear();
+            lock (rawBytesCache)
+            {
+                rawBytesCache.Clear();
+                rawBytesLru.Clear();
+                rawBytesLruNodes.Clear();
+                cachedRawBytes = 0;
+            }
+        }
+
+        private GameObject LoadGameObjectSync(LovePlusRomEntry entry)
+        {
+            if (prefabCache.TryGetValue(entry.resource, out var cached) && cached != null)
+                return cached;
+            if (inFlightPrefabs.TryGetValue(entry.resource, out var task) && task.IsCompletedSuccessfully)
+                return task.Result as GameObject;
+            // glTFast requires Unity frame continuations and cannot safely block the main thread.
+            // Callers loading ROM GLBs must warm them via LovePlusResources.LoadAsync<GameObject>.
+            throw new InvalidOperationException(
+                "ROM GLB is not yet warmed; call LovePlusResources.LoadAsync<GameObject> first: " + entry.resource);
+        }
+
+        private async Task<Object> LoadGameObjectAsync(LovePlusRomEntry entry)
+        {
+            try
+            {
+                if (prefabCache.TryGetValue(entry.resource, out var cached) && cached != null)
+                    return cached;
+                var bytes = await Task.Run(() => ReadEntryBytes(entry));
+                if (disposed) return null;
+                LovePlusModelSkinning.PrepareImport();
+                var deferAgent = Application.isPlaying ? null : new UninterruptedDeferAgent();
+                var importer = new GltfImport(
+                    deferAgent: deferAgent,
+                    materialGenerator: new LovePlusModelMaterialGenerator());
+                var settings = new ImportSettings
+                {
+                    GenerateMipMaps = false,
+                    AnisotropicFilterLevel = 1,
+                    NodeNameMethod = NameImportMethod.OriginalUnique,
+                    AnimationMethod = AnimationMethod.Legacy
+                };
+                var loaded = await importer.LoadGltfBinary(bytes, null, settings, CancellationToken.None);
+                if (!loaded || disposed)
+                {
+                    importer.Dispose();
+                    if (disposed) return null;
+                    throw new InvalidDataException("glTFast could not decode ROM model: " + entry.resource);
+                }
+                var template = CreateTemplateObject(AssetName(entry.resource));
+                var instantiated = await importer.InstantiateMainSceneAsync(template.transform);
+                if (!instantiated || disposed)
+                {
+                    DestroyOwned(template);
+                    importer.Dispose();
+                    if (disposed) return null;
+                    throw new InvalidDataException("glTFast could not instantiate ROM model: " + entry.resource);
+                }
+                // Unity Player runtime forbids AnimationClip.SetCurve on non-Legacy clips, and
+                // LovePlusCharacterPresentationController.InitializeEmbedded plays Legacy Animation
+                // on the GameObject that owns Animator. Co-locate Animator with glTFast's Animation.
+                var animHost = template.GetComponentInChildren<Animation>(true)?.gameObject ?? template;
+                if (animHost.GetComponent<Animator>() == null)
+                    animHost.AddComponent<Animator>();
+                animationClipCache[entry.resource] = importer.GetAnimationClips() ?? Array.Empty<AnimationClip>();
+                gltfImporters.Add(importer);
+                prefabCache[entry.resource] = template;
+                return template;
+            }
+            finally
+            {
+                inFlightPrefabs.Remove(entry.resource);
+            }
+        }
+
+        private GameObject CreateTemplateObject(string name)
+        {
+            if (prefabContainer == null)
+            {
+                prefabContainer = new GameObject("LovePlusRomPrefabTemplates");
+                prefabContainer.SetActive(false);
+                if (Application.isPlaying) Object.DontDestroyOnLoad(prefabContainer);
+                else prefabContainer.hideFlags = HideFlags.HideAndDontSave;
+            }
+            var template = new GameObject(name);
+            template.transform.SetParent(prefabContainer.transform, false);
+            return template;
+        }
+
+        private byte[] ReadEntryBytes(LovePlusRomEntry entry)
+        {
+            byte[] raw;
+            if (!string.IsNullOrEmpty(entry.pack))
+            {
+                var fullPack = packPaths[entry.pack];
+                raw = new byte[checked((int)entry.length)];
+                using (var stream = new FileStream(fullPack, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    stream.Seek(entry.offset, SeekOrigin.Begin);
+                    var cursor = 0;
+                    while (cursor < raw.Length)
+                    {
+                        var read = stream.Read(raw, cursor, raw.Length - cursor);
+                        if (read <= 0) throw new EndOfStreamException("ROM packed entry ended early: " + entry.resource);
+                        cursor += read;
+                    }
+                }
+            }
+            else
+            {
+                raw = File.ReadAllBytes(LovePlusOfflineContent.SafeCombine(root, entry.path));
+            }
+            if (string.IsNullOrEmpty(entry.compression) || entry.compression == "none")
+                return raw;
+            return Decompress(raw, entry.compression, entry.uncompressedLength, entry.resource);
+        }
+
+        internal static byte[] Decompress(byte[] raw, string compression, long expectedLength, string label)
+        {
+            using (var input = new MemoryStream(raw, false))
+            using (var decompressor = compression == "gzip"
+                ? (Stream)new GZipStream(input, CompressionMode.Decompress, false)
+                : new DeflateStream(input, CompressionMode.Decompress, false))
+            using (var output = expectedLength > 0 && expectedLength <= int.MaxValue
+                ? new MemoryStream(checked((int)expectedLength))
+                : new MemoryStream())
+            {
+                decompressor.CopyTo(output);
+                var result = output.ToArray();
+                if (expectedLength > 0 && result.Length != expectedLength)
+                    throw new InvalidDataException($"Decompressed length mismatch for {label}: {result.Length} != {expectedLength}");
+                return result;
+            }
+        }
+
+        private static AudioClip DecodePcm16Wave(byte[] bytes, string clipName)
+        {
+            if (bytes.Length < 44 || !HasTag(bytes, 0, "RIFF") || !HasTag(bytes, 8, "WAVE"))
+                throw new FormatException("ROM audio is not a RIFF/WAVE file: " + clipName);
+            var channels = 0;
+            var sampleRate = 0;
+            var bitsPerSample = 0;
+            var audioFormat = 0;
+            var dataOffset = -1;
+            var dataLength = 0;
+            var cursor = 12;
+            while (cursor + 8 <= bytes.Length)
+            {
+                var chunkLength = BitConverter.ToInt32(bytes, cursor + 4);
+                if (chunkLength < 0 || cursor + 8L + chunkLength > bytes.Length)
+                    throw new FormatException("WAV chunk is truncated: " + clipName);
+                if (HasTag(bytes, cursor, "fmt "))
+                {
+                    if (chunkLength < 16) throw new FormatException("WAV fmt chunk too short: " + clipName);
+                    audioFormat = BitConverter.ToUInt16(bytes, cursor + 8);
+                    channels = BitConverter.ToUInt16(bytes, cursor + 10);
+                    sampleRate = BitConverter.ToInt32(bytes, cursor + 12);
+                    bitsPerSample = BitConverter.ToUInt16(bytes, cursor + 22);
+                }
+                else if (HasTag(bytes, cursor, "data"))
+                {
+                    dataOffset = cursor + 8;
+                    dataLength = chunkLength;
+                }
+                cursor += 8 + chunkLength + (chunkLength & 1);
+            }
+            if (audioFormat != 1 || (channels != 1 && channels != 2) || sampleRate <= 0 ||
+                bitsPerSample != 16 || dataOffset < 0 || dataLength <= 0 || dataLength % (channels * 2) != 0)
+                throw new FormatException("Only mono/stereo PCM16 WAV is supported: " + clipName);
+            var samples = new float[dataLength / 2];
+            for (var i = 0; i < samples.Length; i++)
+            {
+                var offset = dataOffset + i * 2;
+                var sample = (short)(bytes[offset] | (bytes[offset + 1] << 8));
+                samples[i] = sample / 32768f;
+            }
+            var clip = AudioClip.Create(clipName, samples.Length / channels, channels, sampleRate, false);
+            if (!clip.SetData(samples, 0))
+            {
+                DestroyOwned(clip);
+                throw new InvalidOperationException("Unity rejected decoded WAV samples: " + clipName);
+            }
+            return clip;
+        }
+
+        private static bool HasTag(byte[] bytes, int offset, string tag) =>
+            offset >= 0 && offset + 4 <= bytes.Length &&
+            bytes[offset] == tag[0] && bytes[offset + 1] == tag[1] &&
+            bytes[offset + 2] == tag[2] && bytes[offset + 3] == tag[3];
+
+        private static string AssetName(string resource)
+        {
+            var slash = resource.LastIndexOf('/');
+            return slash >= 0 ? resource.Substring(slash + 1) : resource;
+        }
+
+        private static void DestroyOwned(Object value)
+        {
+            if (value == null) return;
+            if (Application.isPlaying) Object.Destroy(value);
+            else Object.DestroyImmediate(value);
+        }
+
+        public void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+            foreach (var sprite in spriteCache.Values) DestroyOwned(sprite);
+            spriteCache.Clear();
+            foreach (var texture in textureCache.Values) DestroyOwned(texture);
+            textureCache.Clear();
+            textureLru.Clear();
+            textureLruNodes.Clear();
+            cachedTextureBytes = 0;
+            foreach (var clip in audioCache.Values) DestroyOwned(clip);
+            audioCache.Clear();
+            audioLru.Clear();
+            audioLruNodes.Clear();
+            textCache.Clear();
+            textLru.Clear();
+            textLruNodes.Clear();
+            prefabCache.Clear();
+            animationClipCache.Clear();
+            DestroyOwned(prefabContainer);
+            prefabContainer = null;
+            foreach (var importer in gltfImporters) importer?.Dispose();
+            gltfImporters.Clear();
+            lock (rawBytesCache)
+            {
+                rawBytesCache.Clear();
+                rawBytesLru.Clear();
+                rawBytesLruNodes.Clear();
+                cachedRawBytes = 0;
+            }
+        }
+    }
+}

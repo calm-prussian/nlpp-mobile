@@ -1,0 +1,176 @@
+{
+  "schema": "loveplus-file-select-redraw-v1",
+  "scale": 8,
+  "font_sha256": "68a3fc98800b2a27b371f2fb79991daf3633bd89309d4ffaa6946fd587f375b5",
+  "mode_text": {
+    "font_size": 15,
+    "outline": 6.8,
+    "units": "original canvas pixels"
+  },
+  "sources": [
+    {
+      "resource": "LovePlusDemo/UI/FileSelect/D_Select_icon02",
+      "drawing": "D_Select_icon02",
+      "source": "resource/textures/converted/partition0/romfs/Image/Package_05142/FileSelect/timg/D_Select_icon02.png",
+      "source_sha256": "929cebc813075c2db6c4e41b7006eaff89aeb7568c05e259b85a44c98e1b4165",
+      "png_sha256": "2da38f0024177765203b9798e128987e561e242799886a24fc4bbef75be01ae2",
+      "width": 256,
+      "height": 256
+    },
+    {
+      "resource": "LovePlusDemo/UI/FileSelect/D_Select_icon03",
+      "drawing": "D_Select_icon03",
+      "source": "resource/textures/converted/partition0/romfs/Image/Package_05142/FileSelect/timg/D_Select_icon03.png",
+      "source_sha256": "745fc192333d7972f4ca8b4d9f745d78b92bcc03fb922103f88c55ee411e4b82",
+      "png_sha256": "efa64d6b1ec51aca9b687b3d4b3c99fe3f5b4a5f1188c20c390b659cfa943dec",
+      "width": 256,
+      "height": 256
+    },
+    {
+      "resource": "LovePlusDemo/UI/FileSelect/D_Select_icon04",
+      "drawing": "D_Select_icon04",
+      "source": "resource/textures/converted/partition0/romfs/Image/Package_05142/FileSelect/timg/D_Select_icon04.png",
+      "source_sha256": "b0e8f8e6766a67609e03c2846c3d9dd73099853bbda4673f9703bf30a307c371",
+      "png_sha256": "d56bf19ba9e77314b712270ad5c8426e07b824d9237505640e6f002c45f40cc2",
+      "width": 256,
+      "height": 256
+    },
+    {
+      "resource": "LovePlusDemo/UI/FileSelectNative/D_Select_b_btn_r01_a",
+      "drawing": "D_Select_b_btn_r01_a",
+      "source": "resource/textures/converted/partition0/romfs/Image/Package_05142/FileSelect/timg/D_Select_b_btn_r01_a.png",
+      "source_sha256": "d4b6fc07ae834b3ccfe6bd2149660d4ec855131bc5a111e9f384bbf7e635b23a",
+      "png_sha256": "dac348b0911521bf287b8e2676b14d45b000cb518e8ecdc8b9a0b4a6b01ec105",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "resource": "LovePlusDemo/UI/FileSelectNative/D_Select_b_btn_r01_b",
+      "drawing": "D_Select_b_btn_r01_b",
+      "source": "resource/textures/converted/partition0/romfs/Image/Package_05142/FileSelect/timg/D_Select_b_btn_r01_b.png",
+      "source_sha256": "ebf978d6ff3eddf4fad32487f614f977b88f70d99850c44a91df0285ec5c0117",
+      "png_sha256": "cea5af16ef1d5da5ce72a3bbaefe2f918b8faac80ded63e2b6dfb60103e1c000",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "resource": "LovePlusDemo/UI/FileSelectNative/D_Select_b_btn_r01_c",
+      "drawing": "D_Select_b_btn_r01_c",
+      "source": "resource/textures/converted/partition0/romfs/Image/Package_05142/FileSelect/timg/D_Select_b_btn_r01_c.png",
+      "source_sha256": "dffd6209c48bbdfdd698e1503c3c898d60ffafbe779d0ed6637ca2ec739ad6d2",
+      "png_sha256": "560c7b86fe1c3547efcf2bd87c15cb6afdd6d89ce1f35e820bba3c6e3113917f",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "resource": "LovePlusDemo/UI/FileSelectNative/D_Select_b_btn_r01_d",
+      "drawing": "D_Select_b_btn_r01_d",
+      "source": "resource/textures/converted/partition0/romfs/Image/Package_05142/FileSelect/timg/D_Select_b_btn_r01_d.png",
+      "source_sha256": "da854fdf3942aa90ee69b1ce26ccf57296e8333a314e92e08fff828e29b2dda4",
+      "png_sha256": "50dc12413fafba3787fae8a78f7f19550aedf28a2665b1a1346e99e356746de8",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "resource": "LovePlusDemo/UI/FileSelectNative/D_Select_mode_Plate",
+      "drawing": "D_Select_mode_Plate",
+      "source": "resource/textures/converted/partition0/romfs/Image/Package_05142/FileSelect/timg/D_Select_mode_Plate.png",
+      "source_sha256": "3b15dc236144444b7538999a0419604f0e792e78fcf9aa386c7286bb568d1ace",
+      "png_sha256": "6bd12125234509df1173495f2fc927308eb55f68699a7cde8d95dab011dbc34c",
+      "width": 1024,
+      "height": 1024
+    },
+    {
+      "resource": "LovePlusDemo/UI/FileSelectNative/D_Select_mode_Txt01",
+      "drawing": "D_Select_mode_Txt01",
+      "source": "resource/textures/converted/partition0/romfs/Image/Package_05142/FileSelect/timg/D_Select_mode_Txt01.png",
+      "source_sha256": "a1246b2900523d4d04f7370c6da6bc1c26dce842690ad2a54f56bfd500bca2ff",
+      "png_sha256": "3b588887569ae83e5e61eaad3962190fe13c769ca3c4385241cf3a5bcd21e8ba",
+      "width": 1024,
+      "height": 512
+    },
+    {
+      "resource": "LovePlusDemo/UI/FileSelectNative/D_Select_mode_Txt02",
+      "drawing": "D_Select_mode_Txt02",
+      "source": "resource/textures/converted/partition0/romfs/Image/Package_05142/FileSelect/timg/D_Select_mode_Txt02.png",
+      "source_sha256": "0e0ea29c3680cef42433634760b9e88997613754443333f2b60cb9b660525256",
+      "png_sha256": "e7c3a926421e35de0242b809bc533f3d4499f64fd4d067e7c733ebae466b8848",
+      "width": 1024,
+      "height": 512
+    },
+    {
+      "resource": "LovePlusDemo/UI/FileSelect/D_Select_arrow_a",
+      "drawing": "D_Select_arrow_a",
+      "source": "resource/textures/converted/partition0/romfs/Image/Package_05142/FileSelect/timg/D_Select_arrow_a.png",
+      "source_sha256": "895dae98fd8089c1040174144e1acb98ac17596067c9f8a9708666dfae5ec2ac",
+      "png_sha256": "73edc4c8c7a0ab1ed193b3f833251cebd8e2152bce4c2f5d756852e0540d266b",
+      "width": 256,
+      "height": 512
+    },
+    {
+      "resource": "LovePlusDemo/UI/FileSelectNative/D_Select_arrow_b",
+      "drawing": "D_Select_arrow_b",
+      "source": "resource/textures/converted/partition0/romfs/Image/Package_05142/FileSelect/timg/D_Select_arrow_b.png",
+      "source_sha256": "d4535c99812070bccfd0b918f9ca6b9e223cca1468674113af7f0aab86cebffb",
+      "png_sha256": "a1f1784528febe7c8f7fecd86bae3468a8eca0df68455767e1e32ace78e6ca1c",
+      "width": 256,
+      "height": 512
+    },
+    {
+      "resource": "LovePlusDemo/UI/FileSelectNative/D_Select_arrow_c",
+      "drawing": "D_Select_arrow_c",
+      "source": "resource/textures/converted/partition0/romfs/Image/Package_05142/FileSelect/timg/D_Select_arrow_c.png",
+      "source_sha256": "457beec607513ab01891b873fbad67a284a756de52c5f62611e5ff7f8d8af6be",
+      "png_sha256": "e10db213f9b5d8fddb9a82498e81b50cb164191720ec60c9e47c34cd116221dd",
+      "width": 256,
+      "height": 512
+    },
+    {
+      "resource": "LovePlusDemo/UI/FileSelectNative/D_Select_b_btn_r02abc",
+      "drawing": "D_Select_b_btn_r02abc",
+      "source": "resource/textures/converted/partition0/romfs/Image/Package_05142/FileSelect/timg/D_Select_b_btn_r02abc.png",
+      "source_sha256": "d072ea3373857a4313ecce91e1ef45ebc20643b69995e57ce327235eb1ec78f8",
+      "png_sha256": "3a976dddd03e38cad476ae33ab60a33fa94f34fd53c6eaa28a3f76392a89d288",
+      "width": 512,
+      "height": 128
+    },
+    {
+      "resource": "LovePlusDemo/UI/FileSelectNative/D_Select_b_btn_r02d",
+      "drawing": "D_Select_b_btn_r02d",
+      "source": "resource/textures/converted/partition0/romfs/Image/Package_05142/FileSelect/timg/D_Select_b_btn_r02d.png",
+      "source_sha256": "d1682750dbd4d3f847838acb37d7498f91515e07327101b0f476e5e17178ddfc",
+      "png_sha256": "4a65d859ec1c0011a86b786e5c4fe04d735ae6367926a01ce0dca12ded60411c",
+      "width": 512,
+      "height": 128
+    }
+  ],
+  "slot_labels": [
+    {
+      "resource": "LovePlusDemo/UI/FileSelectRedraw/D_Select_big_data_t04",
+      "drawing": "D_Select_big_data_t04",
+      "source": "resource/textures/converted/partition0/romfs/Image/Package_05142/FileSelect/timg/D_Select_big_data_t01.png",
+      "source_sha256": "a77f5f27566342062024bb0a2834cac272939e5982cff6f7ad8b5df326ddcc72",
+      "png_sha256": "c0e0a68dad87ffc71f96d4036d531e4339a32b05dba948ffabdc84e0793be7eb",
+      "width": 2048,
+      "height": 512
+    },
+    {
+      "resource": "LovePlusDemo/UI/FileSelectRedraw/D_Select_big_data_t05",
+      "drawing": "D_Select_big_data_t05",
+      "source": "resource/textures/converted/partition0/romfs/Image/Package_05142/FileSelect/timg/D_Select_big_data_t01.png",
+      "source_sha256": "a77f5f27566342062024bb0a2834cac272939e5982cff6f7ad8b5df326ddcc72",
+      "png_sha256": "1ab475c4e76588e75a4a9afb4a98a934cf8e6dcfe680c05096ec04bdc01b4e17",
+      "width": 2048,
+      "height": 512
+    },
+    {
+      "resource": "LovePlusDemo/UI/FileSelectRedraw/D_Select_big_data_t06",
+      "drawing": "D_Select_big_data_t06",
+      "source": "resource/textures/converted/partition0/romfs/Image/Package_05142/FileSelect/timg/D_Select_big_data_t01.png",
+      "source_sha256": "a77f5f27566342062024bb0a2834cac272939e5982cff6f7ad8b5df326ddcc72",
+      "png_sha256": "5dbacbf447d6d02f903a71f74e353723db90eafeb4e6fb74cde27610da4987af",
+      "width": 2048,
+      "height": 512
+    }
+  ]
+}

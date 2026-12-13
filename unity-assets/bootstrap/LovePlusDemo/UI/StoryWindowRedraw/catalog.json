@@ -1,0 +1,134 @@
+{
+  "assets": [
+    {
+      "name": "dat_talkwin_autoplay_off",
+      "original": "LovePlusDemo/UI/ScenarioHud/TalkWindow/dat_talkwin_autoplay_off",
+      "resource": "LovePlusDemo/UI/StoryWindowRedraw/dat_talkwin_autoplay_off",
+      "size": [
+        2048,
+        256
+      ],
+      "sha256": "b2f8079e6a7dd74c12b62a049c5b7b767d77649901417f3d36753c4a7ed47098"
+    },
+    {
+      "name": "dat_talkwin_autoplay_off_t",
+      "original": "LovePlusDemo/UI/ScenarioHud/TalkWindow/dat_talkwin_autoplay_off_t",
+      "resource": "LovePlusDemo/UI/StoryWindowRedraw/dat_talkwin_autoplay_off_t",
+      "size": [
+        2048,
+        256
+      ],
+      "sha256": "40cc841859e5db15efa5c6808ca267140f3b826831e05479414ee441d8ef99cd"
+    },
+    {
+      "name": "dat_talkwin_autoplay_on",
+      "original": "LovePlusDemo/UI/ScenarioHud/TalkWindow/dat_talkwin_autoplay_on",
+      "resource": "LovePlusDemo/UI/StoryWindowRedraw/dat_talkwin_autoplay_on",
+      "size": [
+        2048,
+        256
+      ],
+      "sha256": "f38f5a04364617d01d95f581e07d809684218b6a82c33ade5564d63e769a0a87"
+    },
+    {
+      "name": "dat_talkwin_autoplay_on_t",
+      "original": "LovePlusDemo/UI/ScenarioHud/TalkWindow/dat_talkwin_autoplay_on_t",
+      "resource": "LovePlusDemo/UI/StoryWindowRedraw/dat_talkwin_autoplay_on_t",
+      "size": [
+        2048,
+        256
+      ],
+      "sha256": "ac5d387499750cb514cb0323f8445f2122efb97e52cf7c3a865463dbbfd2727e"
+    },
+    {
+      "name": "dat_talkwin_base02",
+      "original": "LovePlusDemo/UI/ScenarioHud/TalkWindow/dat_talkwin_base02",
+      "resource": "LovePlusDemo/UI/StoryWindowRedraw/dat_talkwin_base02",
+      "size": [
+        512,
+        512
+      ],
+      "sha256": "e814ff2a27ee895a646c04f4e65f8d3f852c392e5417b3a92e72d6dafd2d87c3"
+    },
+    {
+      "name": "dat_talkwin_base02_01",
+      "original": "LovePlusDemo/UI/ScenarioHud/TalkWindow/dat_talkwin_base02_01",
+      "resource": "LovePlusDemo/UI/StoryWindowRedraw/dat_talkwin_base02_01",
+      "size": [
+        512,
+        512
+      ],
+      "sha256": "e83a6eebd9ee54b64fc136de658a6a570311f504682a7a351f9e605da2959a6b"
+    },
+    {
+      "name": "dat_talkwin_base02_02",
+      "original": "LovePlusDemo/UI/ScenarioHud/TalkWindow/dat_talkwin_base02_02",
+      "resource": "LovePlusDemo/UI/StoryWindowRedraw/dat_talkwin_base02_02",
+      "size": [
+        512,
+        512
+      ],
+      "sha256": "85f0bfc010599a60db4bd2942246bd479e1a582aebc8d933fa17edf77e78d437"
+    },
+    {
+      "name": "dat_talkwin_base_00",
+      "original": "LovePlusDemo/UI/ScenarioHud/TalkWindow/dat_talkwin_base_00",
+      "resource": "LovePlusDemo/UI/StoryWindowRedraw/dat_talkwin_base_00",
+      "size": [
+        512,
+        2048
+      ],
+      "sha256": "e6c26243d47ae17bcbd8e4a78088436cf125f4378e118a7b1685cc01f8827404"
+    },
+    {
+      "name": "dat_talkwin_base_01",
+      "original": "LovePlusDemo/UI/ScenarioHud/TalkWindow/dat_talkwin_base_01",
+      "resource": "LovePlusDemo/UI/StoryWindowRedraw/dat_talkwin_base_01",
+      "size": [
+        512,
+        2048
+      ],
+      "sha256": "afaa9be082bd6724d35d13d593230538e167adf379e4be4c543442ec820eb9ab"
+    },
+    {
+      "name": "dat_talkwin_show",
+      "original": "LovePlusDemo/UI/ScenarioHud/TalkWindow/dat_talkwin_show",
+      "resource": "LovePlusDemo/UI/StoryWindowRedraw/dat_talkwin_show",
+      "size": [
+        256,
+        256
+      ],
+      "sha256": "25cd50dc7c9c4c0872e26dd49a5ed016eaa7b1d0d46aa18aee5cc7611997e4a9"
+    },
+    {
+      "name": "dat_talkwin_show_on",
+      "original": "LovePlusDemo/UI/ScenarioHud/TalkWindow/dat_talkwin_show_on",
+      "resource": "LovePlusDemo/UI/StoryWindowRedraw/dat_talkwin_show_on",
+      "size": [
+        256,
+        256
+      ],
+      "sha256": "837a2d432e118eca71e26cf723967109cb477090926b7d56b33728c9cf34f8bf"
+    },
+    {
+      "name": "main_left_icon_feeling",
+      "original": "LovePlusDemo/UI/ScenarioHud/ClockInfo/main_left_icon_feeling",
+      "resource": "LovePlusDemo/UI/StoryWindowRedraw/main_left_icon_feeling",
+      "size": [
+        1568,
+        608
+      ],
+      "sha256": "ade59f7ae1bfb744df055e3dcc1588bacbaf6691ca13def37f28e4f272aa7532"
+    },
+    {
+      "name": "main_left_icon_type",
+      "original": "LovePlusDemo/UI/ScenarioHud/ClockInfo/main_left_icon_type",
+      "resource": "LovePlusDemo/UI/StoryWindowRedraw/main_left_icon_type",
+      "size": [
+        1184,
+        608
+      ],
+      "sha256": "3f16d3e2648e111323653b42736eab300126012e1018a92b5f9075f013763c47"
+    }
+  ]
+}

@@ -1,0 +1,92 @@
+using UnityEngine;
+
+namespace LovePlus.Scenario
+{
+    /// <summary>Presentation mix adjustment; native archive/script gains stay unchanged.</summary>
+    public sealed class LovePlusBgmOutputGain : MonoBehaviour
+    {
+        public const float Gain = 1.2589254f; // +2 dB, applied to music only.
+
+        public static AudioSource CreateSource(Transform parent)
+        {
+            var host = new GameObject("Background Music Output");
+            host.transform.SetParent(parent, false);
+            var source = host.AddComponent<AudioSource>();
+            source.playOnAwake = false;
+            host.AddComponent<LovePlusBgmOutputGain>();
+            return source;
+        }
+
+        public static float ProcessSample(float sample)
+        {
+            var value = sample * Gain;
+            var magnitude = value < 0 ? -value : value;
+            // Soft knee leaves quiet samples linear and bounds isolated peaks.
+            if (magnitude <= .9f) return value;
+            var excess = magnitude - .9f;
+            var limited = .9f + .1f * excess / (.1f + excess);
+            return value < 0 ? -limited : limited;
+        }
+
+        private void OnAudioFilterRead(float[] data, int channels)
+        {
+            // Audio thread: no allocations or Unity object access.
+            for (var index = 0; index < data.Length; index++)
+                data[index] = ProcessSample(data[index]);
+        }
+    }
+
+    /// <summary>
+    /// Soft-knee output gain for Title BG Girl greeting voice so quiet voice clips
+    /// (-7..-9 dBFS dry mono peaks) remain clear over mobile speakers without clipping.
+    /// </summary>
+    public sealed class LovePlusTitleVoiceOutputGain : MonoBehaviour
+    {
+        public const float TitleVoiceGain = 2.2387211f; // +7.0 dB
+        private volatile bool boostActive;
+
+        public bool BoostActive
+        {
+            get => boostActive;
+            set => boostActive = value;
+        }
+
+        public static float ProcessSample(float sample, float gain)
+        {
+            var value = sample * gain;
+            var magnitude = value < 0 ? -value : value;
+            if (magnitude <= .85f) return value;
+            var excess = magnitude - .85f;
+            var limited = .85f + .14f * excess / (.14f + excess);
+            return value < 0 ? -limited : limited;
+        }
+
+        private void OnAudioFilterRead(float[] data, int channels)
+        {
+            if (!boostActive) return;
+            for (var index = 0; index < data.Length; index++)
+                data[index] = ProcessSample(data[index], TitleVoiceGain);
+        }
+    }
+
+    /// <summary>
+    /// Per-channel DSP filter attached to each dedicated child voice AudioSource GameObject
+    /// spawned by UnityScenarioVoicePlayback, ensuring Unity invokes OnAudioFilterRead
+    /// on the active voice source rather than only on the idle template AudioSource.
+    /// </summary>
+    public sealed class LovePlusTitleVoiceChannelGain : MonoBehaviour
+    {
+        private volatile LovePlusTitleVoiceOutputGain owner;
+
+        public void Bind(LovePlusTitleVoiceOutputGain controller) => owner = controller;
+
+        private void OnAudioFilterRead(float[] data, int channels)
+        {
+            var controller = owner;
+            if (controller == null || !controller.BoostActive) return;
+            for (var index = 0; index < data.Length; index++)
+                data[index] = LovePlusTitleVoiceOutputGain.ProcessSample(
+                    data[index], LovePlusTitleVoiceOutputGain.TitleVoiceGain);
+        }
+    }
+}

@@ -1,0 +1,654 @@
+using System;
+using System.IO;
+using System.Linq;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using UnityEngine;
+
+namespace LovePlus.Scenario.Editor
+{
+    public static class LoverResultMailSmokeTest
+    {
+        public static void RunFromCommandLine()
+        {
+            var root = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
+            var proof = JObject.Parse(File.ReadAllText(Path.Combine(root, "tools/data/lover_result_mail_native.json")));
+            var catalog = LovePlusFriendMailNativeCatalog.Parse(
+                File.ReadAllBytes(Path.Combine(root,"unity-assets/content/LovePlusDemo/Runtime/Mail/condition.bytes")),
+                File.ReadAllBytes(Path.Combine(root,"unity-assets/content/LovePlusDemo/Runtime/Mail/sendinfo.bytes")));
+            var cases = 0;
+            foreach (var row in proof["rows"])
+            {
+                //ARM's all120-protected adversarial fixture is not reachable
+                //through the actual100-protection UI cap. Test its failure
+                //result in Python; do not fabricate that portable save state.
+                if ((bool)row["full"]) continue;
+                var progression = Create((int)row["girl"],(int)row["character"],(int)row["feeling"]);
+                progression.LoverMode.AddFriendshipDelta((int)row["friendship"]);
+                var game = Seed((uint)row["seed"]);
+                var now = new DateTime(2012,4,(int)row["day"],(int)row["hour"],(int)row["minute"],0);
+                var result = new LovePlusLoverResultMailDelivery(game,progression,catalog).AttemptRequest(
+                    new LovePlusLoverDateMailRequests.Request { girl=(byte)row["girl"],kind=(byte)row["kind"] },
+                    now, now.DayOfWeek == DayOfWeek.Sunday, false);
+                Require(result.SelectedId==(int)row["selected"], "Selected original result mail differs: " + row);
+                Require((result.Received!=null)==((int)row["received"]!=0), "Second qualification/storage differs");
+                Require(game.CaptureRandomState().SequenceEqual(row["rng"].Values<uint>()), "Result mail RNG differs");
+                Require(progression.LoverMode.Feeling==(int)row["after_feeling"], "Result mail raw Feeling delta differs");
+                if (result.Received!=null)
+                {
+                    Require(result.Received.NativeBodyStyle==(int)row["style"] && !result.Received.IsRead,
+                        "Fixed body style/read state differs");
+                    Require(new LovePlusLoverMailDateEffects(game).TryReadDateReplyEnabled(result.Received,out var enabled) && enabled,
+                        "280190 reply bit4 not recorded");
+                    var restored=LovePlusSaveCodec.Restore(LovePlusSaveCodec.Deserialize(LovePlusSaveCodec.Serialize(
+                        LovePlusSaveCodec.Capture(progression,game,1))));
+                    var mail=restored.Progression.FriendMode.Communications.Mail.Single();
+                    Require(new LovePlusLoverMailDateEffects(restored.ScenarioState).TryReadDateReplyEnabled(mail,out enabled) && enabled,
+                        "Result mail identity/reply bit lost on reload");
+                }
+                cases++;
+            }
+            VerifyClock(catalog);
+            VerifyMissedDateRequests(catalog);
+            VerifyNaturalMailForLowFeeling(catalog);
+            VerifyRealtimeContactMail(catalog);
+            VerifyRealtimeTravelMail(catalog);
+            VerifyRealtimeSuspendedAccumulationRoundTrip(catalog);
+            VerifyRealtimeQuestNotices(catalog);
+            VerifyRealtimeQuestNoticeDeadline(catalog);
+            VerifyRealtimeQuestNoticeRearm(catalog);
+            VerifyRealtimeRelationshipAndPeriodicNotices(catalog);
+            VerifyRealtimeScriptAndCalendarNotices(catalog);
+            Debug.Log("LoverResultMailSmokeTest passed: " + cases + " ARM selection/receipt cases, poll/reload/day-reset gates.");
+        }
+
+        private static void VerifyRealtimeQuestNotices(LovePlusFriendMailNativeCatalog catalog)
+        {
+            var afternoonQuests = new[] { 1, 2, 3, 4, 5 };
+            var eveningQuests = new[] { 13, 14, 15, 17 };
+            var eveningMail = new[] { 0x448, 0x449, 0x441, 0x442 };
+            var cases = new[]
+            {
+                (month: 4, finished: false, variant: 5u, notice: 0x42c, seasonNotice: 0x432),
+                (month: 4, finished: true, variant: 0u, notice: 0x42c, seasonNotice: 0x432),
+                (month: 4, finished: true, variant: 1u, notice: 0x42c, seasonNotice: 0x432),
+                (month: 7, finished: true, variant: 2u, notice: 0x42d, seasonNotice: 0x433),
+                (month: 10, finished: true, variant: 3u, notice: 0x42e, seasonNotice: 0x434),
+                (month: 1, finished: true, variant: 4u, notice: 0x42f, seasonNotice: 0x435),
+                (month: 4, finished: true, variant: 5u, notice: 0x430, seasonNotice: 0x432)
+            };
+            foreach (var item in cases)
+            {
+                var (game, progression) = CreateRealtimeQuestMailFixture();
+                var now = new DateTime(2026, item.month, 12, 15, 0, 0);
+                if (item.finished)
+                {
+                    LovePlusFriendQuestState.Activate(game, 1);
+                    LovePlusFriendQuestState.Complete(game, 1, now.AddDays(-1));
+                }
+                game.WriteU8Flag(0x0400021d, item.variant);
+                // Start in reverse order to ensure selection follows record ID rather than insertion.
+                foreach (var id in eveningQuests.Concat(afternoonQuests).Reverse())
+                    LovePlusFriendQuestState.StartFromScenario(game, id, dueDate: now.Date.AddDays(14));
+                var receiver = new LovePlusLoverResultMailDelivery(game, progression, catalog);
+                var afternoon = receiver.Poll(now, false, false)
+                    .Where(mail => mail.NativeMailId >= 0x42c && mail.NativeMailId <= 0x435).ToArray();
+                Require(afternoon.Select(mail => mail.NativeMailId).SequenceEqual(new[] { item.notice, item.seasonNotice }) &&
+                    afternoon.All(mail => mail.NativeBodyStyle == 13 && mail.GirlSelector == 0 && !mail.IsRead),
+                    "Active quest records used a wrong variant, season, sender, style or order");
+                var evening = receiver.Poll(now.AddHours(3), false, false)
+                    .Where(mail => eveningMail.Contains(mail.NativeMailId));
+                Require(evening.Select(mail => mail.NativeMailId).SequenceEqual(eveningMail),
+                    "Evening quest notices did not follow the original active record order");
+            }
+        }
+
+        private static void VerifyRealtimeQuestNoticeDeadline(LovePlusFriendMailNativeCatalog catalog)
+        {
+            var (game, progression) = CreateRealtimeQuestMailFixture();
+            var now = new DateTime(2026, 11, 30, 15, 0, 0);
+            LovePlusFriendQuestState.StartFromScenario(game, 1, dueDate: now.Date.AddDays(24));
+            LovePlusFriendQuestState.Activate(game, 2); // Legacy active record with no calendar date.
+            LovePlusFriendQuestState.StartFromScenario(game, 13, dueDate: now.Date);
+            LovePlusFriendQuestState.Complete(game, 13, now.Date);
+            var receiver = new LovePlusLoverResultMailDelivery(game, progression, catalog);
+            Require(!receiver.Poll(now, false, false).Any(IsNotice) &&
+                !receiver.Poll(now.AddHours(3), false, false).Any(mail => mail.NativeMailId == 0x448),
+                "Future, unknown or inactive quest record released a notice");
+
+            var threshold = now.AddDays(1);
+            Require(!receiver.Poll(threshold, false, true).Any(IsNotice) &&
+                !receiver.Poll(threshold.AddMinutes(5), false, false).Any(IsNotice),
+                "Regular quest notice bypassed the calendar or retried without a band change");
+            var mail = receiver.Poll(now.AddDays(2), false, false).Single(IsNotice);
+            progression.FriendMode.Communications.Delete(mail.Id);
+            var restored = LovePlusSaveCodec.Restore(LovePlusSaveCodec.Deserialize(LovePlusSaveCodec.Serialize(
+                LovePlusSaveCodec.Capture(progression, game, 1))));
+            var restoredReceiver = new LovePlusLoverResultMailDelivery(restored.ScenarioState, restored.Progression, catalog);
+            Require(!restoredReceiver.Poll(now.AddDays(3), false, false).Any(IsNotice),
+                "Deleting a notice or reloading should not clear its receipt history");
+
+            var (edgeGame, edgeProgression) = CreateRealtimeQuestMailFixture();
+            LovePlusFriendQuestState.StartFromScenario(edgeGame, 1, dueDate: threshold.Date.AddDays(23));
+            var edgeReceiver = new LovePlusLoverResultMailDelivery(edgeGame, edgeProgression, catalog);
+            edgeReceiver.Poll(threshold.AddMinutes(-1), false, false);
+            edgeProgression.CommitPlayerActive(LovePlusPlayerActiveState.CreateNew());
+            var compose = new LovePlusLoverMailComposeTransaction(LovePlusSaveCodec.Capture(edgeProgression, edgeGame, 1));
+            var outgoing = LovePlusLoverMailComposeTransaction.Options(0, compose.Progression, compose.State).First();
+            compose.Send(0, outgoing, -1, threshold, false, false);
+            var afterSend = new LovePlusLoverResultMailDelivery(compose.State, compose.Progression, catalog);
+            Require(afterSend.Poll(threshold, false, false).Any(IsNotice),
+                "23 days before the deadline must be inclusive even if sending observed the band first");
+
+            bool IsNotice(LovePlusFriendMail entry) => entry.NativeMailId is 0x42c or 0x432 or 0x434;
+        }
+
+        private static void VerifyRealtimeQuestNoticeRearm(LovePlusFriendMailNativeCatalog catalog)
+        {
+            var (game, progression) = CreateRealtimeQuestMailFixture();
+            var now = new DateTime(2026, 11, 30, 18, 0, 0);
+            const int mailId = 0x443;
+            const uint storyFlag = 0x90000368;
+            var receiver = new LovePlusLoverResultMailDelivery(game, progression, catalog);
+            game.WriteBitFlag(storyFlag, 1);
+            Require(!receiver.Poll(now, false, false).Any(IsNotice), "The story bit alone must not send quest 18 mail");
+            LovePlusFriendQuestState.Activate(game, 18);
+            Require(!receiver.Poll(now.AddMinutes(5), false, true).Any(IsNotice) &&
+                receiver.Poll(now.AddMinutes(10), false, false).Count(IsNotice) == 1 &&
+                !receiver.Poll(now.AddMinutes(15), false, false).Any(IsNotice),
+                "Quest 18 should retry on a later pulse and deliver once while its bit is set");
+            game.WriteBitFlag(storyFlag, 0);
+            var history = new LovePlusLoverMailNotificationState(game);
+            Require(!receiver.Poll(now.AddMinutes(20), false, true).Any(IsNotice) && receiver.LastPollChangedDelivery &&
+                history.TryReadReceived(mailId, 0, out var received) && !received &&
+                progression.FriendMode.Communications.Mail.Count(IsNotice) == 1,
+                "Quest 18 must clear history even on a busy pulse and keep the stored letter");
+            game.WriteBitFlag(storyFlag, 1);
+            Require(receiver.Poll(now.AddMinutes(25), false, false).Count(IsNotice) == 1 &&
+                progression.FriendMode.Communications.Mail.Count(IsNotice) == 2,
+                "Re-armed quest 18 must send a new letter without deleting the previous one");
+
+            bool IsNotice(LovePlusFriendMail mail) => mail.NativeMailId == mailId;
+        }
+
+        private static (ScenarioGameState state, LovePlusProgressionState progression) CreateRealtimeQuestMailFixture()
+        {
+            var game = Seed(123);
+            LovePlusLoverDateMailRequests.InitializeNewSave(game);
+            LovePlusLoverResultMailDelivery.InitializeNewSave(game);
+            game.WriteNativeValue(0x4c510180, 1);
+            game.WriteNativeValue(0x4c510181, 0);
+            game.WriteNativeValue(0x4c510186, 0);
+            game.WriteNativeValue(LovePlusLoverPlayerNameSession.DailyKnownKey, 1);
+            game.WriteNativeValue(LovePlusLoverPlayerNameSession.DailyValuesKey + 4, 0);
+            return (game, Create(0, 3, 240));
+        }
+
+        private static void VerifyRealtimeRelationshipAndPeriodicNotices(LovePlusFriendMailNativeCatalog catalog)
+        {
+            var (game, progression) = CreateRealtimeQuestMailFixture();
+            var now = new DateTime(2026, 11, 30, 18, 0, 0);
+            var history = new LovePlusLoverMailNotificationState(game);
+            var receiver = new LovePlusLoverResultMailDelivery(game, progression, catalog);
+            receiver.Poll(now.AddMinutes(-1), false, false);
+            game.WriteNativeValue(LovePlusLoverStatisticsState.ClockTotalsKnownKey, 1);
+            game.WriteNativeValue(LovePlusLoverStatisticsState.ClockTotalsKnownKey + 1, 5);
+            progression.LoverMode.AddFriendshipDelta(255);
+            progression.LoverMode.Appearance.clothing_260 = 1;
+            history.ObserveReceived(0x1f4, 0, true);
+            var appointments = progression.LoverMode.Appointments;
+            appointments.BeginDraft(1);
+            appointments.SelectDate(now.Date.AddDays(10).AddHours(12));
+            appointments.SelectSpot(201);
+            appointments.CommitDraft(false);
+
+            var first = receiver.Poll(now, false, false);
+            Require(first.Count(mail => mail.NativeMailId is 0x4bf or 0x4c0) == 1 &&
+                first.Any(mail => mail.NativeMailId == 0x1ef) && first.Any(mail => mail.NativeMailId == 0x1f5) &&
+                history.TryReadReceived(0x1f4, 0, out var beforeChange) && !beforeChange,
+                "Extra date bucket, relationship cycle or change-of-clothes history differs");
+            var second = receiver.Poll(now.AddDays(1), false, false);
+            Require(second.Any(mail => mail.NativeMailId == 0x1f8) &&
+                !second.Any(mail => mail.NativeMailId == 0x1f5), "The periodic follow-up or the clothing history did not persist");
+        }
+
+        private static void VerifyRealtimeScriptAndCalendarNotices(LovePlusFriendMailNativeCatalog catalog)
+        {
+            var (game, progression) = CreateRealtimeQuestMailFixture();
+            var now = new DateTime(2026, 11, 30, 15, 0, 0);
+            var calendar = new LovePlusLoverCalendar(null, new DateTime(2025, 12, 1), 0);
+            var receiver = new LovePlusLoverResultMailDelivery(game, progression, catalog);
+            var first = receiver.Poll(now, false, true, calendar);
+            Require(first.Any(mail => mail.NativeMailId == 0x59a),
+                "The native anniversary preview is exempt from the normal busy-calendar block");
+            receiver.Poll(now.AddHours(3), false, false, calendar);
+            game.WriteBitFlag(0x04000120, 1);
+            Require(!receiver.Poll(now.AddHours(3).AddMinutes(5), false, true, calendar)
+                .Any(mail => mail.NativeMailId == 0x5e7) && game.ReadBitFlag(0x04000120) != 0,
+                "A blocked story notice must retain its pending bit");
+            Require(receiver.Poll(now.AddHours(3).AddMinutes(10), false, false, calendar)
+                .Any(mail => mail.NativeMailId == 0x5e7) && game.ReadBitFlag(0x04000120) == 0,
+                "The story notice must be retried during the same band and clear its bit on receipt");
+        }
+
+        private static void VerifyRealtimeContactMail(LovePlusFriendMailNativeCatalog catalog)
+        {
+            var progression = Create(0, 3, 0);
+            var game = Seed(123);
+            LovePlusLoverDateMailRequests.InitializeNewSave(game);
+            LovePlusLoverResultMailDelivery.InitializeNewSave(game);
+            game.WriteBitFlag(0x8b0031c3, 1); // Rin's native 288b28 gate.
+            var now = new DateTime(2026, 11, 30, 18, 5, 0);
+            var receiver = new LovePlusLoverResultMailDelivery(game, progression, catalog);
+            var first = receiver.Poll(now, false, false);
+            Require(first.Any(mail => mail.NativeMailId == 0x707 && mail.GirlSelector == 1) &&
+                game.ReadNativeValue(0x4c4d0e06) == (uint)now.DayOfWeek,
+                "707 must store the other girl's original contact weekday");
+            var contact = first.Single(mail => catalog.Condition(mail.NativeMailId).TriggerCategory == 102);
+            Require(contact.GirlSelector == 1 && contact.NativeRealtimeReceipt == true &&
+                LovePlusLoverMailReplyTransaction.CanReplyTo(catalog.Condition(contact.NativeMailId), 1, 0, 584),
+                "Original contact mail lost its actual sender or available reply");
+            Require(!receiver.Poll(now.AddHours(3), false, false).Any(IsContact) &&
+                !receiver.Poll(now.AddDays(7), false, false).Any(IsContact) &&
+                receiver.Poll(now.AddDays(14), false, false).Any(IsContact),
+                "Contact selection should skip this week and the immediately previous week");
+
+            bool IsContact(LovePlusFriendMail mail) => catalog.Condition(mail.NativeMailId).TriggerCategory == 102;
+        }
+
+        private static void VerifyRealtimeTravelMail(LovePlusFriendMailNativeCatalog catalog)
+        {
+            foreach (var kind in new[] { 1, 2, 3 })
+            {
+                var progression = Create(0, 3, 240);
+                var game = Seed(123);
+                LovePlusLoverDateMailRequests.InitializeNewSave(game);
+                LovePlusLoverResultMailDelivery.InitializeNewSave(game);
+                // Explicit saved NameCodeRecord for notices sent by the actual Lover.
+                game.WriteNativeValue(0x4c510180, 1);
+                game.WriteNativeValue(0x4c510181, 0);
+                game.WriteNativeValue(0x4c510186, 0);
+                game.WriteNativeValue(LovePlusLoverPlayerNameSession.DailyKnownKey, 1);
+                game.WriteNativeValue(LovePlusLoverPlayerNameSession.DailyValuesKey + 4, 0);
+                var receiver = new LovePlusLoverResultMailDelivery(game, progression, catalog);
+                var now = new DateTime(2026, 11, 30, 18, 5, 0);
+                receiver.Poll(now.AddMinutes(-5), false, false); // Observe today's clock before today's booking.
+                var appointments = progression.LoverMode.Appointments;
+                appointments.BeginDraft(3);
+                appointments.SelectDate(now.Date.AddDays(2).AddHours(8));
+                appointments.CommitDraft(false);
+                game.WriteU8Flag(0x04000885, (uint)kind);
+                game.WriteBitFlag(0x0400069b, 1);
+                var booking = new[] { 0x406, 0x4a0, 0x635 }[kind - 1];
+                var twoDays = new[] { 0x410, 0x4aa, 0x63f }[kind - 1];
+                var sevenDays = new[] { 0x40a, 0x4a4, 0x639 }[kind - 1];
+                var delivered = receiver.Poll(now, false, false);
+                var flags = new LovePlusLoverMailNotificationState(game);
+                Require(delivered.Any(mail => mail.NativeMailId == booking) && delivered.Any(mail => mail.NativeMailId == twoDays) &&
+                    flags.TryReadReceived(sevenDays, 0, out var skippedEarly) && skippedEarly,
+                    "The booking and nearest reminder must follow the original appointment and suppress earlier windows");
+
+                appointments.Clear(3);
+                game.WriteU8Flag(0x04000885u + (uint)kind, 1);
+                game.WriteU8Flag(0x0400088e, 8);
+                var returned = new[] { 0x417, 0x4b1, 0x646 }[kind - 1];
+                var evening = now.Date.AddHours(21).AddMinutes(5);
+                Require(receiver.Poll(evening, false, false).Any(mail => mail.NativeMailId == returned),
+                    "Return day chose the wrong destination's night notice");
+                Require(!receiver.Poll(evening.AddMinutes(5), false, false).Any(mail => mail.NativeMailId == returned),
+                    "Return notice repeated after it was received");
+                receiver.Poll(evening.AddDays(8), false, false);
+                Require(game.ReadU8Flag(0x04000885) == 0 && game.ReadBitFlag(0x0400069b) == 0 &&
+                    game.ReadU8Flag(0x0400088e) == 0, "Travel follow-up cleanup retained an expired trip");
+
+                if (kind == 1)
+                {
+                    var missed = evening.AddDays(10);
+                    appointments.BeginDraft(3);
+                    appointments.SelectDate(missed.AddDays(-1));
+                    appointments.CommitDraft(false);
+                    game.WriteU8Flag(0x04000885, 1);
+                    progression.LoverMode.ApplyClockFeeling(240);
+                    var missedNotice = receiver.Poll(missed, false, false).Single(mail => mail.NativeMailId == 0x41f);
+                    Require(appointments.Record(3).Status == 4 && progression.LoverMode.Feeling == 48 &&
+                        missedNotice.GirlSelector == 0 && flags.TryReadPrivateFlag(62, out var pending) && !pending,
+                        "Expired travel should set the missed status and penalty once and consume the native notice");
+                }
+            }
+        }
+
+        public static void RunTravelSuspendedAccumulationFromCommandLine()
+        {
+            var root = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
+            var catalog = LovePlusFriendMailNativeCatalog.Parse(
+                File.ReadAllBytes(Path.Combine(root,"unity-assets/content/LovePlusDemo/Runtime/Mail/condition.bytes")),
+                File.ReadAllBytes(Path.Combine(root,"unity-assets/content/LovePlusDemo/Runtime/Mail/sendinfo.bytes")));
+            VerifyRealtimeSuspendedAccumulationRoundTrip(catalog);
+            VerifyIsolatedTravelPublishIgnoresSharedProcessRandom(root);
+            VerifyTravelDay2SkipsExpiredEarlyEvent(root);
+            Debug.Log("LoverResultMailSmokeTest.RunTravelSuspendedAccumulationFromCommandLine passed.");
+        }
+
+        private static void VerifyTravelDay2SkipsExpiredEarlyEvent(string root)
+        {
+            var database = LovePlusFriendConditionDatabase.Parse(
+                File.ReadAllBytes(Path.Combine(root, "unity-assets/content/LovePlusDemo/Runtime/FriendMode/condition_database.bytes")));
+            var profile = LovePlusPlayerProfile.CreateDefault();
+            var departure = new DateTime(2026, 5, 2, 8, 1, 0);
+            var day2Morning = new DateTime(2026, 5, 3, 8, 20, 0);
+            var day2Early = new DateTime(2026, 5, 3, 6, 15, 0);
+
+            for (var girl = 0; girl < 3; girl++)
+            {
+                for (var kind = 1; kind <= 3; kind++)
+                {
+                    var progression = Create(girl, 0, 200);
+                    progression.LoverMode.AddFriendshipDelta(120);
+                    var state = Seed(42u);
+                    state.WriteU8Flag(0x0400083b, (uint)kind);
+                    state.WriteU8Flag(0x0400083c, 2);
+                    var query = LovePlusLoverTravelEventResolver.QueryName(girl, kind, 2);
+
+                    var morningContext = new LovePlusLoverTravelConditionContext(
+                        state, progression, profile, day2Morning, departure, true);
+                    var morningQueue = new LovePlusLoverTravelQueue();
+                    morningQueue.AppendQualifiedDay(2, false, 8u * 3600u + 20u * 60u,
+                        database.EvaluateTravelCaptured(query, morningContext.Evaluate));
+                    Require(morningQueue.FirstToken != 0 && morningQueue.Entries.Count >= 5,
+                        "Day 2 travel queue at 08:20 collapsed after 06:00-06:29 expired: girl=" + girl + " kind=" + kind + " count=" + morningQueue.Entries.Count);
+                    Require(morningQueue.Entries[0].Day == 2 && morningQueue.Entries[0].BeginSeconds >= 6u * 3600u + 30u * 60u,
+                        "Day 2 travel queue at 08:20 kept an expired early event: girl=" + girl + " kind=" + kind);
+                    Require(!LovePlusLoverTravelReturn.CanReturn(state.ReadU8Flag(0x0400083c), morningQueue.FirstToken),
+                        "Day 2 travel at 08:20 triggered early return: girl=" + girl + " kind=" + kind);
+
+                    var earlyContext = new LovePlusLoverTravelConditionContext(
+                        state, progression, profile, day2Early, departure, true);
+                    var earlyQueue = new LovePlusLoverTravelQueue();
+                    earlyQueue.AppendQualifiedDay(2, false, 6u * 3600u + 15u * 60u,
+                        database.EvaluateTravelCaptured(query, earlyContext.Evaluate));
+                    Require(earlyQueue.Entries.Count >= 5 &&
+                        earlyQueue.Entries[0].BeginSeconds == 6u * 3600u &&
+                        earlyQueue.Entries[0].EndSeconds > 0 &&
+                        earlyQueue.Entries[0].EndSeconds < 6u * 3600u + 30u * 60u &&
+                        earlyQueue.Entries[1].BeginSeconds >= 6u * 3600u + 30u * 60u,
+                        "Day 2 travel queue at 06:15 failed to retain lower-priority follow-up events: girl=" + girl + " kind=" + kind + " count=" + earlyQueue.Entries.Count);
+                }
+            }
+        }
+
+        private static void VerifyIsolatedTravelPublishIgnoresSharedProcessRandom(string root)
+        {
+            var tempDir = Path.Combine(Path.GetTempPath(), "loveplus-travel-rng-" + Guid.NewGuid().ToString("N"));
+            var previousRandom = LovePlusNativePresentationRandom.BoundProcessRandom;
+            try
+            {
+                var store = new LovePlusJsonSaveStore(tempDir);
+                var sharedRandom = new ScenarioRandomStream(12345u);
+                LovePlusNativePresentationRandom.BindProcessRandom(sharedRandom);
+                var session = new LovePlusPersistentSession(store, processRandom: sharedRandom);
+                var clock = new DateTime(2026, 5, 16, 8, 5, 0);
+                session.Progression.Relationship(0).SetCharacterType(0);
+                session.Progression.LoverMode.CompleteConfession(0, session.Progression.Relationship(0),
+                    new LovePlusOriginalCalendarDate(2026, 4, 8, LovePlusOriginalCalendarDateSeed.Id));
+                session.Progression.LoverMode.ApplyClockFeeling(200);
+                var appt = session.Progression.LoverMode.Appointments;
+                appt.BeginDraft(3);
+                appt.SelectDate(new DateTime(2026, 5, 16, 8, 0, 0));
+                appt.CommitDraft(false);
+                session.ScenarioState.WriteU8Flag(0x04000885, 1);
+                var doc = LovePlusSaveCodec.Capture(session.Progression, session.ScenarioState, 1, storyMode: session.StoryMode);
+                doc.story_mode.lover_current_day = LovePlusLoverDayState.CreateFreshClock(clock).CaptureSnapshot();
+                doc.story_mode.lover_current_diary = LovePlusLoverDiaryDay.Create(clock).CaptureSnapshot();
+                doc.story_mode.lover_diary = Array.Empty<LovePlusLoverDiaryDaySnapshot>();
+                doc.story_mode.lover_diary_separated = true;
+                store.Save(session.SlotName, doc);
+                Require(session.TryLoad(), "Isolated travel publish fixture failed to load");
+
+                var database = LovePlusFriendConditionDatabase.Parse(
+                    File.ReadAllBytes(Path.Combine(root, "unity-assets/content/LovePlusDemo/Runtime/FriendMode/condition_database.bytes")));
+                var baseline = LovePlusSaveCodec.Capture(session.Progression, session.ScenarioState, session.Revision, storyMode: session.StoryMode);
+                using var travel = new LovePlusLoverTravelSession(session.ScenarioState, session.Progression, session.StoryMode, clock, database);
+                // Presentation blink/gaze/motion draws from the shared process RNG during travel.
+                LovePlusNativePresentationRandom.Next(2000);
+                LovePlusNativePresentationRandom.NextFloat();
+                session.BeginEvent("lover-travel");
+                session.PublishLoverTravelBoundary(travel, baseline);
+                Require(session.ScenarioState.ReadU8Flag(0x0400083b) == 1,
+                    "Travel boundary did not publish after shared process RNG advanced");
+
+                // Real persisted ScenarioState mutations must still be rejected.
+                var secondBaseline = LovePlusSaveCodec.Capture(session.Progression, session.ScenarioState, session.Revision, storyMode: session.StoryMode);
+                session.ScenarioState.WriteBitFlag(0x0400069bu, 1);
+                session.BeginEvent("lover-travel");
+                var rejected = false;
+                try { session.PublishLoverTravelBoundary(travel, secondBaseline); }
+                catch (InvalidOperationException) { rejected = true; }
+                Require(rejected, "Persisted ScenarioState mutation during isolated travel was not rejected");
+            }
+            finally
+            {
+                LovePlusNativePresentationRandom.BindProcessRandom(previousRandom);
+                if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
+            }
+        }
+
+        private static void VerifyRealtimeSuspendedAccumulationRoundTrip(LovePlusFriendMailNativeCatalog catalog)
+        {
+            const long CountdownUnit = 1000000000L;
+            // Reproduce jumping across days onto an active travel day (5/16) and
+            // ticking minutes while 731308 blocks 283e14, then saving/restoring.
+            var (game, progression) = CreateRealtimeQuestMailFixture();
+            var receiver = new LovePlusLoverResultMailDelivery(game, progression, catalog);
+            var previous = new DateTime(2026, 4, 27, 15, 5, 43, 125);
+            receiver.Poll(previous, false, false);
+            receiver.Poll(previous.AddMilliseconds(715), false, false);
+            var appointments = progression.LoverMode.Appointments;
+            appointments.BeginDraft(3);
+            appointments.SelectDate(new DateTime(2026, 5, 16, 8, 0, 0));
+            appointments.CommitDraft(false);
+            game.WriteU8Flag(0x04000885, 1);
+            var pending = progression.FriendMode.Communications.PendingMail;
+
+            var travelMorning = new DateTime(2026, 5, 16, 8, 5, 0);
+            Require(receiver.Poll(travelMorning, false, false).Count == 0 &&
+                pending.ElapsedUnits >= CountdownUnit,
+                "Active travel day should accumulate elapsed mail units without delivering");
+
+            var savedJson = LovePlusSaveCodec.Serialize(LovePlusSaveCodec.Capture(progression, game, 1));
+            var restored = LovePlusSaveCodec.Restore(LovePlusSaveCodec.Deserialize(savedJson));
+            Require(restored.Progression.FriendMode.Communications.PendingMail.ElapsedUnits == pending.ElapsedUnits,
+                "Travel-day accumulated pending-mail units did not survive save/restore");
+
+            var restoredReceiver = new LovePlusLoverResultMailDelivery(restored.ScenarioState, restored.Progression, catalog);
+            var beforeTick = restored.Progression.FriendMode.Communications.PendingMail.ElapsedUnits;
+            Require(restoredReceiver.Poll(travelMorning.AddMinutes(1), false, false).Count == 0 &&
+                restored.Progression.FriendMode.Communications.PendingMail.ElapsedUnits == beforeTick + 60000000000L,
+                "Travel-day minute tick did not preserve accumulated elapsed units");
+            LovePlusSaveCodec.Restore(LovePlusSaveCodec.Deserialize(LovePlusSaveCodec.Serialize(
+                LovePlusSaveCodec.Capture(restored.Progression, restored.ScenarioState, 2))));
+
+            // Travel-return suspension (0400088e == 8, bands 1..5) must survive
+            // save/restore and still consume queued replies once band 6 resumes.
+            var (returnGame, returnProg) = CreateRealtimeQuestMailFixture();
+            var returnReceiver = new LovePlusLoverResultMailDelivery(returnGame, returnProg, catalog);
+            var returnMorning = new DateTime(2026, 5, 17, 10, 0, 0);
+            returnReceiver.Poll(returnMorning, false, false);
+            returnGame.WriteU8Flag(0x0400088e, 8);
+            var box = returnProg.FriendMode.Communications;
+            var outgoing = box.SendNative(0, 1, returnProg.Calendar.Day, returnProg.Calendar.DayPart);
+            box.PendingMail.EnqueueRealTime(292, 0, 0, returnGame, outgoing.NativeSequence);
+            Require(returnReceiver.Poll(returnMorning.AddMinutes(5), false, false).Count == 0 &&
+                box.PendingMail.Count == 1 &&
+                box.PendingMail.ElapsedUnits >= 300000000000L,
+                "Suspended return daytime delivered early or dropped elapsed units");
+            var restoredReturn = LovePlusSaveCodec.Restore(LovePlusSaveCodec.Deserialize(LovePlusSaveCodec.Serialize(
+                LovePlusSaveCodec.Capture(returnProg, returnGame, 1))));
+            var resumedReceiver = new LovePlusLoverResultMailDelivery(restoredReturn.ScenarioState, restoredReturn.Progression, catalog);
+            var evening = new DateTime(2026, 5, 17, 21, 5, 0);
+            Require(resumedReceiver.Poll(evening, false, false).Any(mail => mail.NativeMailId == 292) &&
+                restoredReturn.Progression.FriendMode.Communications.PendingMail.Count == 0 &&
+                restoredReturn.Progression.FriendMode.Communications.PendingMail.ElapsedUnits < CountdownUnit,
+                "Queued reply did not deliver cleanly after travel-return suspension ended");
+
+            // Repeated huge forward jumps on a travel day must saturate cleanly without long overflow.
+            var (extremeGame, extremeProg) = CreateRealtimeQuestMailFixture();
+            var extremeReceiver = new LovePlusLoverResultMailDelivery(extremeGame, extremeProg, catalog);
+            var farTravelDay = new DateTime(2189, 12, 31, 8, 0, 0);
+            extremeProg.LoverMode.Appointments.BeginDraft(3);
+            extremeProg.LoverMode.Appointments.SelectDate(farTravelDay);
+            extremeProg.LoverMode.Appointments.CommitDraft(false);
+            extremeReceiver.Poll(new DateTime(2000, 1, 2, 8, 0, 0), false, false);
+            extremeReceiver.Poll(farTravelDay.AddMinutes(5), false, false);
+            extremeReceiver.Poll(new DateTime(2000, 1, 2, 8, 0, 0), false, false);
+            extremeReceiver.Poll(farTravelDay.AddMinutes(10), false, false);
+            Require(extremeProg.FriendMode.Communications.PendingMail.ElapsedUnits >= CountdownUnit,
+                "Repeated large elapsed jumps overflowed pending-mail accumulator");
+            LovePlusSaveCodec.Restore(LovePlusSaveCodec.Deserialize(LovePlusSaveCodec.Serialize(
+                LovePlusSaveCodec.Capture(extremeProg, extremeGame, 1))));
+
+            foreach (var badElapsed in new[] { -1L, long.MaxValue })
+            {
+                var badDoc = LovePlusSaveCodec.Capture(extremeProg, extremeGame, 1);
+                badDoc.progression.friend_mode.pending_mail_elapsed_units = badElapsed;
+                var rejected = false;
+                try { LovePlusSaveCodec.Restore(badDoc); }
+                catch (FormatException) { rejected = true; }
+                Require(rejected, "Invalid pending_mail_elapsed_units was accepted: " + badElapsed);
+            }
+        }
+
+        private static void VerifyNaturalMailForLowFeeling(LovePlusFriendMailNativeCatalog catalog)
+        {
+            var progression = Create(0, 3, 0);
+            progression.LoverMode.AddFriendshipDelta(44);
+            var game = Seed(10513446);
+            LovePlusLoverDateMailRequests.InitializeNewSave(game);
+            LovePlusLoverResultMailDelivery.InitializeNewSave(game);
+            var initial = game.CaptureSnapshot();
+            initial.native_values = initial.native_values.Where(value => value.id < 0x4c4d0e00 || value.id >= 0x4c4d0e1b).ToArray();
+            game.RestoreSnapshot(initial);
+
+            var receiver = new LovePlusLoverResultMailDelivery(game, progression, catalog);
+            var now = new DateTime(2026, 11, 30, 15, 40, 0);
+            Require(receiver.Poll(now, false, true).Count == 0, "Busy calendar accepted an ordinary notice");
+            var notice = receiver.Poll(now.AddMinutes(5), false, false).Single();
+            Require(notice.NativeMailId == 0x563 && !notice.IsRead && notice.NativeRealtimeReceipt == true &&
+                progression.LoverMode.Feeling == 0 &&
+                LovePlusLoverDateMailRequests.FromGameState(game).Count == 0 &&
+                !LovePlusSkipMailEventSources.HasPersistedOwner(game),
+                "Original low-Feeling notice must arrive without a reply, request or Skip event owner");
+
+            var box = progression.FriendMode.Communications;
+            box.Delete(notice.Id);
+            var outgoing = box.SendNative(0, 1, progression.Calendar.Day, progression.Calendar.DayPart);
+            box.PendingMail.EnqueueRealTime(292, 0, 0, game, outgoing.NativeSequence);
+            var reply = receiver.Poll(now.AddHours(7), false, false).Single();
+            Require(reply.NativeMailId == 292 && reply.ParentSequence == outgoing.NativeSequence &&
+                box.PendingMail.Count == 0 && new LovePlusLoverMailNotificationState(game).TryReadReceived(0x563, 0, out var seen) && seen,
+                "A due reply must keep its parent and the deleted notice must stay in receipt history");
+        }
+
+        private static void VerifyMissedDateRequests(LovePlusFriendMailNativeCatalog catalog)
+        {
+            foreach (var withCallingAppointment in new[] { false, true })
+            {
+                var progression = Create(0, 3, 240);
+                var game = Seed(999);
+                LovePlusLoverDateMailRequests.InitializeNewSave(game);
+                LovePlusLoverResultMailDelivery.InitializeNewSave(game);
+                var now = new DateTime(2012, 4, 8, 12, 30, 0);
+                var receiver = new LovePlusLoverResultMailDelivery(game, progression, catalog);
+                receiver.Poll(now, true, false);
+                var appointments = progression.LoverMode.Appointments;
+                appointments.BeginDraft(0);
+                appointments.SelectDate(now.AddMinutes(-30));
+                appointments.SelectSpot(201);
+                appointments.CommitDraft(false);
+                if (withCallingAppointment)
+                {
+                    appointments.BeginDraft(2);
+                    appointments.SelectDate(now.Date.AddHours(16));
+                    appointments.SelectSpot(202);
+                    appointments.CommitDraft(false);
+                }
+                var flags = new LovePlusLoverMailNotificationState(game);
+                flags.ObservePrivateFlag(58, true);
+                flags.ObservePrivateFlag(59, true);
+                Require(LovePlusLoverHomeSecondaryRules.SettleExpiredAppointment(progression, game,
+                    LovePlusLoverDayState.CreateFresh(now), now, (_, __) => 30), "Missed appointment mail was not requested.");
+                var delivered = receiver.Poll(now, true, false).Single();
+                var kind = withCallingAppointment ? 16 : 15;
+                Require(catalog.Condition(delivered.NativeMailId).TriggerCategory == kind &&
+                    flags.TryReadReceived(delivered.NativeMailId, out var received) && received &&
+                    flags.TryReadPrivateFlag(kind + 43, out var pending) && !pending &&
+                    flags.TryReadPrivateFlag(withCallingAppointment ? 58 : 59, out var sibling) && sibling,
+                    "Missed appointment receipt or original request flags differ.");
+                Require(receiver.Poll(now, true, false).Count == 0 &&
+                    LovePlusLoverDateMailRequests.FromGameState(game).Count == 0,
+                    "Consumed missed appointment request was delivered twice.");
+            }
+        }
+
+        private static void VerifyClock(LovePlusFriendMailNativeCatalog catalog)
+        {
+            var progression=Create(0,3,240);
+            var game=Seed(999);
+            var legacy = new LovePlusLoverResultMailDelivery(game,progression,catalog);
+            Require(!legacy.IsAvailable, "Legacy delivery clock was invented");
+            LovePlusLoverDateMailRequests.InitializeNewSave(game);
+            LovePlusLoverResultMailDelivery.InitializeNewSave(game);
+            var now=new DateTime(2012,4,8,12,0,0);
+            var receiver=new LovePlusLoverResultMailDelivery(game,progression,catalog);
+            receiver.Poll(now,true,false); //Original fresh empty owner observes the day before producing requests.
+            var bank=LovePlusLoverDateMailRequests.FromGameState(game);bank.Submit(5,0);bank.StoreInGameState(game);
+            var delivered=receiver.Poll(now,true,false);
+            Require(delivered.Count==1 && LovePlusLoverDateMailRequests.FromGameState(game).Count==0,
+                "Changed request count did not dispatch immediately");
+            var before=JsonConvert.SerializeObject(game.CaptureSnapshot());
+            Require(receiver.Poll(now,true,false).Count==0 && JsonConvert.SerializeObject(game.CaptureSnapshot())==before,
+                "Same clock duplicated mail or changed RNG");
+            bank=LovePlusLoverDateMailRequests.FromGameState(game);bank.Submit(9,0);bank.StoreInGameState(game);
+            receiver.Poll(now.AddDays(1),false,false);
+            Require(LovePlusLoverDateMailRequests.FromGameState(game).Count==0 &&
+                LovePlusLoverDateMailRequests.FromGameState(game).Category==0,"Day transition retained old result request");
+            var retryProgression=Create(0,3,240);var retryState=Seed(88675123);
+            LovePlusLoverDateMailRequests.InitializeNewSave(retryState);
+            LovePlusLoverResultMailDelivery.InitializeNewSave(retryState);
+            var retry=new LovePlusLoverResultMailDelivery(retryState,retryProgression,catalog);
+            retry.Poll(now,true,false);
+            var retryBank=LovePlusLoverDateMailRequests.FromGameState(retryState);
+            retryBank.Submit(5,0);retryBank.StoreInGameState(retryState);
+            Require(retry.Poll(now,true,false).Count==0 && retry.LastPollChangedDelivery &&
+                LovePlusLoverDateMailRequests.FromGameState(retryState).Count==1,"No-candidate attempt consumed its request");
+            var retryRng=retryState.CaptureRandomState();
+            retry.Poll(now.AddSeconds(299),true,false);
+            Require(!retry.LastPollChangedDelivery && retryState.CaptureRandomState().SequenceEqual(retryRng),
+                "Idle polling repeated the probability before five minutes");
+            retry.Poll(now.AddMinutes(5),true,false);
+            Require(retry.LastPollChangedDelivery && !retryState.CaptureRandomState().SequenceEqual(retryRng),
+                "Five-minute retry did not execute original qualification");
+            //A calendar-rejected selected candidate is still consumed by281cac.
+            var blocked=Create(0,3,240);var blockedState=Seed(999);
+            var result=new LovePlusLoverResultMailDelivery(blockedState,blocked,catalog).AttemptRequest(
+                new LovePlusLoverDateMailRequests.Request{girl=0,kind=5},now,true,true);
+            Require(result.SelectedId==362 && result.Received==null && blocked.LoverMode.Feeling==240,
+                "Calendar rejection changed live relationship or forgot selected ID");
+        }
+
+        private static LovePlusProgressionState Create(int girl,int character,int feeling)
+        {
+            var p=new LovePlusProgressionState();p.Relationship((uint)girl).SetCharacterType(character);
+            p.LoverMode.CompleteConfession(girl,p.Relationship((uint)girl),
+                new LovePlusOriginalCalendarDate(2012,4,8,LovePlusOriginalCalendarDateSeed.Id));
+            p.LoverMode.ApplyClockFeeling(feeling);return p;
+        }
+        private static ScenarioGameState Seed(uint seed)
+        {
+            var state=new ScenarioGameState();var snapshot=state.CaptureSnapshot();
+            snapshot.random_state_words=new uint[]{123456789,362436069,521288629,seed};
+            state.RestoreSnapshot(snapshot);return state;
+        }
+        private static void Require(bool value,string message)
+        { if(!value)throw new InvalidOperationException(message); }
+    }
+}

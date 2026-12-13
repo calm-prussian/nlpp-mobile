@@ -1,0 +1,20 @@
+name: 功能建议
+description: 提出新功能、跨平台支持或工具链改进建议
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: motivation
+    attributes:
+      label: 背景与需求
+      description: 希望解决什么问题或改善什么体验？
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建议方案
+      description: 描述你期望的交互方式或实现思路。
+    validations:
+      required: true

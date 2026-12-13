@@ -1,0 +1,5 @@
+# Reproducible full-CG and layered-dream thumbnail staging.
+Pillow>=11.0
+# Only for recalibrating crop recipes with --fit, not for normal builds:
+# numpy>=2
+# opencv-python-headless>=4.10

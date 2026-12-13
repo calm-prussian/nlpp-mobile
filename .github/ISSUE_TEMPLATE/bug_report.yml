@@ -1,0 +1,54 @@
+name: Bug 报告
+description: 反馈程序崩溃、界面异常、存档或资源重建问题
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > **合规提示**：请勿在 Issue 中上传或提供 3DS ROM、解密密钥、商业字体、官方素材包或盗版下载链接。
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 运行平台
+      options:
+        - Android 真机
+        - iOS 真机
+        - Unity Editor (macOS)
+        - 玩家端离线重建脚本 (macOS / Windows / Linux)
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: 应用版本 / Commit
+      placeholder: 例如 v1.0.0 或 git commit hash
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 清晰说明发生了什么，以及你期望看到的正常行为。
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开 ...
+        2. 点击 ...
+        3. 观察到 ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志或报错信息（可选）
+      render: text

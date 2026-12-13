@@ -1,0 +1,36 @@
+{
+  "schema": "loveplus-file-select-slot-numbers-v1",
+  "sources": [
+    {
+      "drawing": "D_Select_slot_number04",
+      "resource": "LovePlusDemo/UI/FileSelectRedraw/D_Select_slot_number04",
+      "source": "resource/textures/converted/partition0/romfs/Image/Package_05142/FileSelect/timg/D_Select_big_data01.png",
+      "source_sha256": "f310c2cb62886f6ebee0bb9a3c424431dbf3f333286893e2a295c7e27b07373e",
+      "png_sha256": "e9343344e2941d0b6c0aa126fd00080ad9edc16cb27078a68b32cec494be5fe9",
+      "width": 384,
+      "height": 304
+    },
+    {
+      "drawing": "D_Select_slot_number05",
+      "resource": "LovePlusDemo/UI/FileSelectRedraw/D_Select_slot_number05",
+      "source": "resource/textures/converted/partition0/romfs/Image/Package_05142/FileSelect/timg/D_Select_big_data01.png",
+      "source_sha256": "f310c2cb62886f6ebee0bb9a3c424431dbf3f333286893e2a295c7e27b07373e",
+      "png_sha256": "44e54ae30ddc738dcca2a65dc5d453acad96c9210b3901b958583bbb9f224138",
+      "width": 384,
+      "height": 304
+    },
+    {
+      "drawing": "D_Select_slot_number06",
+      "resource": "LovePlusDemo/UI/FileSelectRedraw/D_Select_slot_number06",
+      "source": "resource/textures/converted/partition0/romfs/Image/Package_05142/FileSelect/timg/D_Select_big_data01.png",
+      "source_sha256": "f310c2cb62886f6ebee0bb9a3c424431dbf3f333286893e2a295c7e27b07373e",
+      "png_sha256": "ce5d61de8457fd7c51d0361104b9690ff7e188533fcc6f83995e6fcdff7d2d09",
+      "width": 384,
+      "height": 304
+    }
+  ],
+  "font_sha256": "a74ea71c366f15c81f9ce00a757cefb938cda21c0d32e51037d9a038e5ebc14b",
+  "font_family": "Arial Rounded MT Bold",
+  "original_font_identity_recovered": false,
+  "review_status": "pending-user-review"
+}

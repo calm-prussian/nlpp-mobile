@@ -1,0 +1,69 @@
+{
+  "entries": [
+    {
+      "id": "sarasa-ui-sc",
+      "label": "更纱黑体 UI（默认）",
+      "resource": "LovePlusDemo/Fonts/sarasa-ui-sc"
+    },
+    {
+      "id": "chill-round-f",
+      "label": "寒蝉全圆体",
+      "resource": "LovePlusDemo/Fonts/chill-round-f"
+    },
+    {
+      "id": "lxgw-wenkai",
+      "label": "霞鹜文楷",
+      "resource": "LovePlusDemo/Fonts/lxgw-wenkai"
+    },
+    {
+      "id": "chill-round-m",
+      "label": "寒蝉半圆体",
+      "resource": "LovePlusDemo/Fonts/chill-round-m"
+    },
+    {
+      "id": "lxgw-975-yuan",
+      "label": "霞鹜 975 圆体",
+      "resource": "LovePlusDemo/Fonts/lxgw-975-yuan"
+    },
+    {
+      "id": "jiangcheng-rounded",
+      "label": "江城圆体",
+      "resource": "LovePlusDemo/Fonts/jiangcheng-rounded"
+    },
+    {
+      "id": "jf-openhuninn",
+      "label": "jf open 粉圆",
+      "resource": "LovePlusDemo/Fonts/jf-openhuninn"
+    },
+    {
+      "id": "lxgw-marker",
+      "label": "霞鹜漫黑",
+      "resource": "LovePlusDemo/Fonts/lxgw-marker"
+    },
+    {
+      "id": "glow-sans",
+      "label": "未来荧黑",
+      "resource": "LovePlusDemo/Fonts/glow-sans"
+    },
+    {
+      "id": "line-seed-jp",
+      "label": "LINE Seed JP",
+      "resource": "LovePlusDemo/Fonts/line-seed-jp"
+    },
+    {
+      "id": "genjyuu-gothic",
+      "label": "源柔黑体",
+      "resource": "LovePlusDemo/Fonts/genjyuu-gothic"
+    },
+    {
+      "id": "han-sans-sc",
+      "label": "思源黑体",
+      "resource": "LovePlusDemo/Fonts/han-sans-sc"
+    },
+    {
+      "id": "noto-original",
+      "label": "Noto Sans CJK",
+      "resource": "LovePlusDemo/Fonts/NotoSansCJKjp-Regular"
+    }
+  ]
+}

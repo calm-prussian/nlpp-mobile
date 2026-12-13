@@ -1,0 +1,20 @@
+{
+  "name": "loveplus-redraw-studio",
+  "version": "1.0.0",
+  "description": "Open-source, auditable Node.js batch HD redraw, side-by-side review, and strict spec validator for New Love Plus+.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "extract": "node src/cli.mjs extract",
+    "generate": "node src/cli.mjs generate",
+    "validate": "node src/cli.mjs validate",
+    "studio": "node src/cli.mjs studio",
+    "test": "node --test test/studio.test.mjs"
+  },
+  "optionalDependencies": {
+    "sharp": "^0.33.5"
+  }
+}

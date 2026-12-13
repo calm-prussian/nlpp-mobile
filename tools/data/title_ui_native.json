@@ -1,0 +1,1265 @@
+{
+  "schema": "loveplus-title-ui-native-v1",
+  "sources": {
+    "extracted/partition0/exefs/code.bin": "6f8aa532a6eae003a37807d22b0efbd3fdfaf3ae052166d24e94c7c76a317f4c",
+    "extracted/partition0/romfs/Image/Package_05251/MenuTitle01.dmst": "0df5c32750c8fb71e2a13e6b55421dedb100d656d80f0630c902457c344d0b7c",
+    "extracted/partition0/romfs/Image/Package_05251/MenuTitle02.dmst": "2173fde6057d613c4f3badaeee15e2a58e5a562e741456c013a690575c7bd20d",
+    "extracted/partition0/romfs/Image/Package_05251/MenuTitleCopyright.dmst": "2dba8cab0894b163dd7901ffc4e043831d0b7195daf3f4d65741d1576140962a",
+    "extracted/partition0/romfs/Image/Package_05251/Title/anim/Pts_Copyright_Tag_Act00.bclan": "d77e6e71c26f10869c50b4c19dc6e0ff9467ea990a72b42e98d3078537205dc7",
+    "extracted/partition0/romfs/Image/Package_05251/Title/anim/Pts_Copyright_Tag_Act01.bclan": "0a69ae047841f779341d9ce4f9ff69e1418ddc646cc07a0123ede6efea04711f",
+    "extracted/partition0/romfs/Image/Package_05251/Title/anim/Pts_Copyright_Tag_Act02.bclan": "ded7e735991082e99c5ecb0862c83c8e980227a868159e2e664297898e679c64",
+    "extracted/partition0/romfs/Image/Package_05251/Title/anim/Pts_Tit01_btn_Tag_Act00.bclan": "403d4e008291de56dca46468787bc035be0923ea8d9d88a25610d4a4bfc16230",
+    "extracted/partition0/romfs/Image/Package_05251/Title/anim/Pts_Tit01_btn_Tag_Act01.bclan": "468afde48a6270f3261a1153cb78c27842961b49fb27bc57b564f86dbe060d80",
+    "extracted/partition0/romfs/Image/Package_05251/Title/anim/Pts_Tit01_btn_Tag_Act02.bclan": "0a0a2dc2e750355b75e4bc993217908a3b56b7d54142fce87806cd528c683465",
+    "extracted/partition0/romfs/Image/Package_05251/Title/anim/Pts_Tit01_btn_Tag_Act03.bclan": "838f8fc0b5db256dbe4b137d05f5d90c61910cfad777675e4bc437ad746c351b",
+    "extracted/partition0/romfs/Image/Package_05251/Title/anim/Pts_Tit01_btn_Tag_Act04.bclan": "f12a0d7931c17bfa9fa2d72581fbc6a37ad8be341c44ac609a1e2595898ed743",
+    "extracted/partition0/romfs/Image/Package_05251/Title/anim/Pts_Tit01_btn_Tag_Act05.bclan": "220f1e4224b9b4e651a2fee6c8bddc545c8756b5ec01714b95eb7abcd6bd349b",
+    "extracted/partition0/romfs/Image/Package_05251/Title/anim/Pts_Tit01_logo_Tag_Act00.bclan": "cce34527a369dfbdf46ccec296b10c5267ba5a6352aa66be8aa06dc65c0d6646",
+    "extracted/partition0/romfs/Image/Package_05251/Title/anim/Pts_Tit01_logo_Tag_Act01.bclan": "18a2affc23ec7292638c0e033eddcabf92563002ca79070f713624637a5fc3b6",
+    "extracted/partition0/romfs/Image/Package_05251/Title/anim/Pts_Tit01_logo_Tag_Act02.bclan": "a9e4ed627d1814fdefd671fd55f4bd39f2b660e7d33a751bd24cb7ced7ef2618",
+    "extracted/partition0/romfs/Image/Package_05251/Title/anim/Pts_Tit01_logo_Tag_Act03.bclan": "e7d20168b1eb3b344310a48b2e10656c6bd7bbc4b9c9c96f9ec61e1e95ad377f",
+    "extracted/partition0/romfs/Image/Package_05251/Title/anim/Pts_Tit02_btn_Tag_Act00.bclan": "44b19a5f82d8c1eb3a03c8faac5587b1e96c3fa13ff3a2e6207cc483cd3a69f4",
+    "extracted/partition0/romfs/Image/Package_05251/Title/anim/Pts_Tit02_btn_Tag_Act01.bclan": "fab8267d11d372ddb8665cc4986be314bde4a23cb498c908313b0d784f987e16",
+    "extracted/partition0/romfs/Image/Package_05251/Title/anim/Pts_Tit02_btn_Tag_Act02.bclan": "b3be206c5b7c854b8e41fc5158b319f4558d1bc63d1d08fc3b5c8c7c38516a2f",
+    "extracted/partition0/romfs/Image/Package_05251/Title/anim/Pts_Tit02_btn_Tag_Act03.bclan": "9ea4242a8037962bead64d718cb282ab1b9901958432eac51960797fc4af9080",
+    "extracted/partition0/romfs/Image/Package_05251/Title/anim/Pts_Tit02_btn_Tag_Act04.bclan": "d52e264409557d0702c5611d14dbf8bd3e5a683879cbcf8f59dbf88ea9a53fbd",
+    "extracted/partition0/romfs/Image/Package_05251/Title/anim/Pts_Tit02_btn_Tag_Act05.bclan": "de3c29a2c851939db007fbeccf7ea0cd7f7fac764d2d0cde37bd0ed32a798e99",
+    "extracted/partition0/romfs/Image/Package_05251/Title/anim/Pts_Tit02_btn_Tag_Act06.bclan": "7185a6cb48630e6115fccc7ec799ac3b13e0a67ad99bf58827b6d6c30625ff5e",
+    "extracted/partition0/romfs/Image/Package_05251/Title/anim/Pts_Title_menu_Tag_Act00.bclan": "948b0155e6381649c149c7f14bf05a38f988b4b6118d7b431522076542256d39",
+    "extracted/partition0/romfs/Image/Package_05251/Title/anim/Pts_Title_menu_Tag_Act01.bclan": "b552adf89d8e0037540ea945982b64e2c84a15cec6ff2c0903523a481ee258bb",
+    "extracted/partition0/romfs/Image/Package_05251/Title/anim/Pts_Title_menu_Tag_Act02.bclan": "492ece6d110bd0952c32c392a4e78942b9ebb3072c131a62c8297c206307b64a",
+    "extracted/partition0/romfs/Image/Package_05531/Title_BG/anim/Pts_C_Title_HlMark_Tag_Act00.bclan": "de412a1053b32feb1fcb22c86eeb31e36c03ea5356570859c74123fc5a8124da",
+    "extracted/partition0/romfs/Image/Package_05531/Title_BG/anim/Pts_C_Title_HlMark_Tag_Act01.bclan": "e588da69669b4352bc21691524218ce0c57aa7e9f7b050f302950ca91bfe4837",
+    "extracted/partition0/romfs/Image/Package_05531/Title_BG/anim/Pts_C_Title_HlMark_Tag_Act02.bclan": "634293d915802287c96e6041f712276e5a94d2d92f220d227811f34f002c2e6b",
+    "extracted/partition0/romfs/Image/Package_05531/Title_BG/anim/Pts_C_Title_HlMark_Tag_Act03.bclan": "5bce6077ebabf83ffb4be6165bf75b5d51528c57aedf604593ffdde15a0aeb82",
+    "extracted/partition0/romfs/Image/Package_05531/Title_BG/anim/Pts_C_Title_HlMark_Tag_Act04.bclan": "d88f6bfec3c84bbc089ef072c37b48cc663a9647583dff8ad144a6fab0a332ca",
+    "extracted/partition0/romfs/Image/Package_05531/Title_BG/anim/Pts_C_Title_HlMark_Tag_Act05.bclan": "95e270020cf559094dc899ecabb5a28de5d25ca4af3c662fdc83a72d425c8448",
+    "extracted/partition0/romfs/Image/Package_05531/Title_BG/anim/Pts_C_Title_HlMark_Tag_Act06.bclan": "8f292f3227330953faf171cd9a51f301331e5da5f8374c3687d6a532e21c7263",
+    "extracted/partition0/romfs/Image/Package_05531/Title_BG/anim/Pts_C_Title_Hline_Tag_Act00.bclan": "eb6a3ff7092bf0c512873db924b5d645c57369bae0d39b6f86a5bedaca93e523",
+    "extracted/partition0/romfs/Image/Package_05531/Title_BG/anim/Pts_C_Title_Hline_Tag_Act01.bclan": "457e132d6131a3a74566124093d86f0db491933069de3afa038081ce8631ce8c",
+    "extracted/partition0/romfs/Image/Package_05531/Title_BG/anim/Pts_C_Title_Hline_Tag_Act02.bclan": "b0294e37281ab218517d60276ef7d9b0ce504d0d327a7e7d963cae239c0c4c15",
+    "extracted/partition0/romfs/Image/Package_05531/Title_BG/anim/Pts_C_Title_Hline_Tag_Act03.bclan": "257c40201641674551c1bd79c492681f4ea7906a2098f87e76fab1d7c9bf2fe3",
+    "extracted/partition0/romfs/Image/Package_05531/Title_BG/anim/Pts_C_Title_Hline_Tag_Act04.bclan": "8a6fa5efa88fd07610008d8e835e4963e184becb34117c399376a169b186e8e0",
+    "extracted/partition0/romfs/Image/Package_05531/Title_BG/anim/Pts_C_Title_Hline_Tag_Act05.bclan": "51b693956e1caf9f9271afb99ed481c98c7e906e90c1f884d610a21588af441d",
+    "extracted/partition0/romfs/Image/Package_05531/Title_BG/anim/Pts_C_Title_Hline_Tag_Act06.bclan": "bee25359c952c316d30013bd76ec4d8a55a03828c783418f3417aba85ef62b1b",
+    "extracted/partition0/romfs/Image/Package_05531/Title_BG/anim/Pts_C_Title_Hline_Tag_Act07.bclan": "4b5d93272931bb6bed19461d3dc17e27ffae837fee5b1b9062eebe821e7c2752",
+    "extracted/partition0/romfs/Image/Package_05531/Title_BG/anim/Pts_C_Title_Hline_Tag_Act08.bclan": "4a4d689ed8dc72c2a97dcbb351c230a68b3e048ac522c23cba846f96f2daf228",
+    "extracted/partition0/romfs/Image/Package_05531/Title_BG/anim/Pts_C_Title_Hline_Tag_Act09.bclan": "761fc745a9a324d7d75376856eea4421ede2631a4205e5b121ebeae217a1ccbb",
+    "extracted/partition0/romfs/Image/Package_05531/Title_BG/anim/Pts_C_Title_Hline_Tag_Act10.bclan": "e2fc77b3c723c7dbd3e398ed618fa17a957a4c789ac9c0e8378d6e970722112d",
+    "extracted/partition0/romfs/Image/Package_05531/Title_BG/anim/Pts_C_Title_Hline_Tag_Act11.bclan": "150e68f721c6f82ad7b353b79d8f2c25a83ebf81ce1c36c366cc70c357751ebe",
+    "extracted/partition0/romfs/Image/Package_05531/Title_BG/anim/Pts_C_Title_Hline_Tag_Act12.bclan": "b19a1d0b21e8be2df85c57e0a2d6257e3eddcfde8ecd30c6544c243f43c041e6",
+    "extracted/partition0/romfs/Image/Package_05531/Title_BG/anim/Pts_C_Title_Vline_Tag_Act00.bclan": "ff227a0b283dbdd8277b1e2ac4131f22a426524ab0a1b4f6d6be3e4a7ac3fc85",
+    "extracted/partition0/romfs/Image/Package_05531/Title_BG/anim/Pts_C_Title_Vline_Tag_Act01.bclan": "be94098875937523136b8a9effcd60ecdd230f283dd763bbf7b02412d9edaa51",
+    "extracted/partition0/romfs/Image/Package_05531/Title_BG/anim/Pts_C_Title_Vline_Tag_Act02.bclan": "cace02305867d0f1ee18173d8feeda3ecc5263fcaf01d646dacf1735a7f97213",
+    "extracted/partition0/romfs/Image/Package_05531/Title_BG/anim/Pts_C_Title_Vline_Tag_Act03.bclan": "5864c351ca4f9f8cad9ab98a2d875b2aefe5f7f9dd0195a0fab524eba5cc2b84",
+    "extracted/partition0/romfs/Image/Package_05531/Title_BG/anim/Pts_C_Title_Vline_Tag_Act04.bclan": "367d9ca4e0eaf12adf414a620d84a67095031cf1eb2abc9a950da0a38116136a",
+    "extracted/partition0/romfs/Image/Package_05531/Title_BG/anim/Pts_C_Title_Vline_Tag_Act05.bclan": "b6d63036d96ab65e9b6dc368933296b699a0bff1a9b5d6964f52c7ebf8c8d938",
+    "extracted/partition0/romfs/Image/Package_05531/Title_BG/anim/Pts_C_Title_Vline_Tag_Act06.bclan": "c29462b3f60a712809a476b90423082ac522b2f0fd414cb86cdc95b711f913cd",
+    "extracted/partition0/romfs/Image/Package_05531/Title_BG/anim/Pts_C_Title_nowloading_Tag_Act13.bclan": "5ffca15ef20e26c1a842ac21d2a6ab59b32ec6581f50f536e46a7106d1910baf"
+  },
+  "descriptors": [
+    {
+      "name": "MenuTitle01",
+      "controls": [
+        {
+          "control": 0,
+          "anchor": "Pos_Tit01_logo",
+          "layout": "Pts_Tit01_logo",
+          "acts": [
+            "Pts_Tit01_logo_Tag_Act00.bclan",
+            "Pts_Tit01_logo_Tag_Act01.bclan",
+            "Pts_Tit01_logo_Tag_Act02.bclan",
+            "Pts_Tit01_logo_Tag_Act03.bclan"
+          ],
+          "textures": []
+        },
+        {
+          "control": 1,
+          "anchor": "Pos_Tit01_btn",
+          "layout": "Pts_Tit01_btn",
+          "acts": [
+            "Pts_Tit01_btn_Tag_Act00.bclan",
+            "Pts_Tit01_btn_Tag_Act01.bclan",
+            "Pts_Tit01_btn_Tag_Act02.bclan",
+            "Pts_Tit01_btn_Tag_Act03.bclan",
+            "Pts_Tit01_btn_Tag_Act04.bclan",
+            "Pts_Tit01_btn_Tag_Act05.bclan"
+          ],
+          "textures": []
+        }
+      ]
+    },
+    {
+      "name": "MenuTitle02",
+      "controls": [
+        {
+          "control": 0,
+          "anchor": "Pos_Tit02_btn01",
+          "layout": "Pts_Tit02_btn",
+          "acts": [
+            "Pts_Tit02_btn_Tag_Act00.bclan",
+            "Pts_Tit02_btn_Tag_Act01.bclan",
+            "Pts_Tit02_btn_Tag_Act02.bclan",
+            "Pts_Tit02_btn_Tag_Act03.bclan",
+            "Pts_Tit02_btn_Tag_Act04.bclan",
+            "Pts_Tit02_btn_Tag_Act05.bclan",
+            "Pts_Tit02_btn_Tag_Act06.bclan"
+          ],
+          "textures": [
+            {
+              "pane": "Pic_btn_icon",
+              "slot": 0,
+              "texture": "Title_btn02_01.bclim"
+            },
+            {
+              "pane": "Pic_btn_text",
+              "slot": 0,
+              "texture": "Title_btn02_t01.bclim"
+            }
+          ]
+        },
+        {
+          "control": 1,
+          "anchor": "Pos_Tit02_btn02",
+          "layout": "Pts_Tit02_btn",
+          "acts": [
+            "Pts_Tit02_btn_Tag_Act00.bclan",
+            "Pts_Tit02_btn_Tag_Act01.bclan",
+            "Pts_Tit02_btn_Tag_Act02.bclan",
+            "Pts_Tit02_btn_Tag_Act03.bclan",
+            "Pts_Tit02_btn_Tag_Act04.bclan",
+            "Pts_Tit02_btn_Tag_Act05.bclan",
+            "Pts_Tit02_btn_Tag_Act06.bclan"
+          ],
+          "textures": [
+            {
+              "pane": "Pic_btn_icon",
+              "slot": 0,
+              "texture": "Title_btn02_02.bclim"
+            },
+            {
+              "pane": "Pic_btn_text",
+              "slot": 0,
+              "texture": "Title_btn02_t02.bclim"
+            }
+          ]
+        },
+        {
+          "control": 2,
+          "anchor": "Pos_Tit02_btn03",
+          "layout": "Pts_Tit02_btn",
+          "acts": [
+            "Pts_Tit02_btn_Tag_Act00.bclan",
+            "Pts_Tit02_btn_Tag_Act01.bclan",
+            "Pts_Tit02_btn_Tag_Act02.bclan",
+            "Pts_Tit02_btn_Tag_Act03.bclan",
+            "Pts_Tit02_btn_Tag_Act04.bclan",
+            "Pts_Tit02_btn_Tag_Act05.bclan",
+            "Pts_Tit02_btn_Tag_Act06.bclan"
+          ],
+          "textures": [
+            {
+              "pane": "Pic_btn_icon",
+              "slot": 0,
+              "texture": "Title_btn02_03.bclim"
+            },
+            {
+              "pane": "Pic_btn_text",
+              "slot": 0,
+              "texture": "Title_btn02_t03.bclim"
+            }
+          ]
+        },
+        {
+          "control": 3,
+          "anchor": "Pos_Tit02_btn04",
+          "layout": "Pts_Tit02_btn",
+          "acts": [
+            "Pts_Tit02_btn_Tag_Act00.bclan",
+            "Pts_Tit02_btn_Tag_Act01.bclan",
+            "Pts_Tit02_btn_Tag_Act02.bclan",
+            "Pts_Tit02_btn_Tag_Act03.bclan",
+            "Pts_Tit02_btn_Tag_Act04.bclan",
+            "Pts_Tit02_btn_Tag_Act05.bclan",
+            "Pts_Tit02_btn_Tag_Act06.bclan"
+          ],
+          "textures": [
+            {
+              "pane": "Pic_btn_icon",
+              "slot": 0,
+              "texture": "Title_btn02_04.bclim"
+            },
+            {
+              "pane": "Pic_btn_text",
+              "slot": 0,
+              "texture": "Title_btn02_t04.bclim"
+            }
+          ]
+        },
+        {
+          "control": 4,
+          "anchor": "Pos_Tit02_btn05",
+          "layout": "Pts_Tit02_btn",
+          "acts": [
+            "Pts_Tit02_btn_Tag_Act00.bclan",
+            "Pts_Tit02_btn_Tag_Act01.bclan",
+            "Pts_Tit02_btn_Tag_Act02.bclan",
+            "Pts_Tit02_btn_Tag_Act03.bclan",
+            "Pts_Tit02_btn_Tag_Act04.bclan",
+            "Pts_Tit02_btn_Tag_Act05.bclan",
+            "Pts_Tit02_btn_Tag_Act06.bclan"
+          ],
+          "textures": [
+            {
+              "pane": "Pic_btn_icon",
+              "slot": 0,
+              "texture": "Title_btn02_05.bclim"
+            },
+            {
+              "pane": "Pic_btn_text",
+              "slot": 0,
+              "texture": "Title_btn02_t05.bclim"
+            }
+          ]
+        },
+        {
+          "control": 5,
+          "anchor": "Pos_Tit02_btn06",
+          "layout": "Pts_Tit02_btn",
+          "acts": [
+            "Pts_Tit02_btn_Tag_Act00.bclan",
+            "Pts_Tit02_btn_Tag_Act01.bclan",
+            "Pts_Tit02_btn_Tag_Act02.bclan",
+            "Pts_Tit02_btn_Tag_Act03.bclan",
+            "Pts_Tit02_btn_Tag_Act04.bclan",
+            "Pts_Tit02_btn_Tag_Act05.bclan",
+            "Pts_Tit02_btn_Tag_Act06.bclan"
+          ],
+          "textures": [
+            {
+              "pane": "Pic_btn_icon",
+              "slot": 0,
+              "texture": "Title_btn02_06.bclim"
+            },
+            {
+              "pane": "Pic_btn_text",
+              "slot": 0,
+              "texture": "Title_btn02_t06.bclim"
+            }
+          ]
+        },
+        {
+          "control": 6,
+          "anchor": "Pos_Tit02_menu",
+          "layout": "Pts_Title_menu",
+          "acts": [
+            "Pts_Title_menu_Tag_Act00.bclan",
+            "Pts_Title_menu_Tag_Act01.bclan",
+            "Pts_Title_menu_Tag_Act02.bclan"
+          ],
+          "textures": []
+        }
+      ]
+    },
+    {
+      "name": "MenuTitleCopyright",
+      "controls": [
+        {
+          "control": 0,
+          "anchor": "Pos_Copyright_H",
+          "layout": "Pts_Copyright",
+          "acts": [],
+          "textures": []
+        },
+        {
+          "control": 1,
+          "anchor": "Pos_Copyright_VR",
+          "layout": "Pts_Copyright",
+          "acts": [],
+          "textures": []
+        },
+        {
+          "control": 2,
+          "anchor": "Pos_Copyright_VL",
+          "layout": "Pts_Copyright",
+          "acts": [],
+          "textures": []
+        }
+      ]
+    }
+  ],
+  "animations": [
+    {
+      "name": "Pts_Copyright_Tag_Act00.bclan",
+      "package": "partition0/romfs/Image/Package_05251/Title",
+      "frames": 2,
+      "loop": false
+    },
+    {
+      "name": "Pts_Copyright_Tag_Act01.bclan",
+      "package": "partition0/romfs/Image/Package_05251/Title",
+      "frames": 21,
+      "loop": false
+    },
+    {
+      "name": "Pts_Copyright_Tag_Act02.bclan",
+      "package": "partition0/romfs/Image/Package_05251/Title",
+      "frames": 21,
+      "loop": false
+    },
+    {
+      "name": "Pts_Tit01_btn_Tag_Act00.bclan",
+      "package": "partition0/romfs/Image/Package_05251/Title",
+      "frames": 2,
+      "loop": false
+    },
+    {
+      "name": "Pts_Tit01_btn_Tag_Act01.bclan",
+      "package": "partition0/romfs/Image/Package_05251/Title",
+      "frames": 70,
+      "loop": true
+    },
+    {
+      "name": "Pts_Tit01_btn_Tag_Act02.bclan",
+      "package": "partition0/romfs/Image/Package_05251/Title",
+      "frames": 10,
+      "loop": false
+    },
+    {
+      "name": "Pts_Tit01_btn_Tag_Act03.bclan",
+      "package": "partition0/romfs/Image/Package_05251/Title",
+      "frames": 32,
+      "loop": true
+    },
+    {
+      "name": "Pts_Tit01_btn_Tag_Act04.bclan",
+      "package": "partition0/romfs/Image/Package_05251/Title",
+      "frames": 21,
+      "loop": false
+    },
+    {
+      "name": "Pts_Tit01_btn_Tag_Act05.bclan",
+      "package": "partition0/romfs/Image/Package_05251/Title",
+      "frames": 21,
+      "loop": false
+    },
+    {
+      "name": "Pts_Tit01_logo_Tag_Act00.bclan",
+      "package": "partition0/romfs/Image/Package_05251/Title",
+      "frames": 1,
+      "loop": true
+    },
+    {
+      "name": "Pts_Tit01_logo_Tag_Act01.bclan",
+      "package": "partition0/romfs/Image/Package_05251/Title",
+      "frames": 131,
+      "loop": false
+    },
+    {
+      "name": "Pts_Tit01_logo_Tag_Act02.bclan",
+      "package": "partition0/romfs/Image/Package_05251/Title",
+      "frames": 21,
+      "loop": false
+    },
+    {
+      "name": "Pts_Tit01_logo_Tag_Act03.bclan",
+      "package": "partition0/romfs/Image/Package_05251/Title",
+      "frames": 21,
+      "loop": false
+    },
+    {
+      "name": "Pts_Tit02_btn_Tag_Act00.bclan",
+      "package": "partition0/romfs/Image/Package_05251/Title",
+      "frames": 2,
+      "loop": false
+    },
+    {
+      "name": "Pts_Tit02_btn_Tag_Act01.bclan",
+      "package": "partition0/romfs/Image/Package_05251/Title",
+      "frames": 180,
+      "loop": true
+    },
+    {
+      "name": "Pts_Tit02_btn_Tag_Act02.bclan",
+      "package": "partition0/romfs/Image/Package_05251/Title",
+      "frames": 180,
+      "loop": true
+    },
+    {
+      "name": "Pts_Tit02_btn_Tag_Act03.bclan",
+      "package": "partition0/romfs/Image/Package_05251/Title",
+      "frames": 2,
+      "loop": false
+    },
+    {
+      "name": "Pts_Tit02_btn_Tag_Act04.bclan",
+      "package": "partition0/romfs/Image/Package_05251/Title",
+      "frames": 2,
+      "loop": false
+    },
+    {
+      "name": "Pts_Tit02_btn_Tag_Act05.bclan",
+      "package": "partition0/romfs/Image/Package_05251/Title",
+      "frames": 21,
+      "loop": false
+    },
+    {
+      "name": "Pts_Tit02_btn_Tag_Act06.bclan",
+      "package": "partition0/romfs/Image/Package_05251/Title",
+      "frames": 21,
+      "loop": false
+    },
+    {
+      "name": "Pts_Title_menu_Tag_Act00.bclan",
+      "package": "partition0/romfs/Image/Package_05251/Title",
+      "frames": 1,
+      "loop": true
+    },
+    {
+      "name": "Pts_Title_menu_Tag_Act01.bclan",
+      "package": "partition0/romfs/Image/Package_05251/Title",
+      "frames": 21,
+      "loop": false
+    },
+    {
+      "name": "Pts_Title_menu_Tag_Act02.bclan",
+      "package": "partition0/romfs/Image/Package_05251/Title",
+      "frames": 21,
+      "loop": false
+    },
+    {
+      "name": "Pts_C_Title_HlMark_Tag_Act00.bclan",
+      "package": "partition0/romfs/Image/Package_05531/Title_BG",
+      "frames": 720,
+      "loop": true
+    },
+    {
+      "name": "Pts_C_Title_HlMark_Tag_Act01.bclan",
+      "package": "partition0/romfs/Image/Package_05531/Title_BG",
+      "frames": 2,
+      "loop": false
+    },
+    {
+      "name": "Pts_C_Title_HlMark_Tag_Act02.bclan",
+      "package": "partition0/romfs/Image/Package_05531/Title_BG",
+      "frames": 720,
+      "loop": true
+    },
+    {
+      "name": "Pts_C_Title_HlMark_Tag_Act03.bclan",
+      "package": "partition0/romfs/Image/Package_05531/Title_BG",
+      "frames": 2,
+      "loop": false
+    },
+    {
+      "name": "Pts_C_Title_HlMark_Tag_Act04.bclan",
+      "package": "partition0/romfs/Image/Package_05531/Title_BG",
+      "frames": 21,
+      "loop": false
+    },
+    {
+      "name": "Pts_C_Title_HlMark_Tag_Act05.bclan",
+      "package": "partition0/romfs/Image/Package_05531/Title_BG",
+      "frames": 21,
+      "loop": false
+    },
+    {
+      "name": "Pts_C_Title_HlMark_Tag_Act06.bclan",
+      "package": "partition0/romfs/Image/Package_05531/Title_BG",
+      "frames": 2,
+      "loop": false
+    },
+    {
+      "name": "Pts_C_Title_Hline_Tag_Act00.bclan",
+      "package": "partition0/romfs/Image/Package_05531/Title_BG",
+      "frames": 1,
+      "loop": true
+    },
+    {
+      "name": "Pts_C_Title_Hline_Tag_Act01.bclan",
+      "package": "partition0/romfs/Image/Package_05531/Title_BG",
+      "frames": 21,
+      "loop": false
+    },
+    {
+      "name": "Pts_C_Title_Hline_Tag_Act02.bclan",
+      "package": "partition0/romfs/Image/Package_05531/Title_BG",
+      "frames": 21,
+      "loop": false
+    },
+    {
+      "name": "Pts_C_Title_Hline_Tag_Act03.bclan",
+      "package": "partition0/romfs/Image/Package_05531/Title_BG",
+      "frames": 21,
+      "loop": false
+    },
+    {
+      "name": "Pts_C_Title_Hline_Tag_Act04.bclan",
+      "package": "partition0/romfs/Image/Package_05531/Title_BG",
+      "frames": 21,
+      "loop": false
+    },
+    {
+      "name": "Pts_C_Title_Hline_Tag_Act05.bclan",
+      "package": "partition0/romfs/Image/Package_05531/Title_BG",
+      "frames": 1,
+      "loop": true
+    },
+    {
+      "name": "Pts_C_Title_Hline_Tag_Act06.bclan",
+      "package": "partition0/romfs/Image/Package_05531/Title_BG",
+      "frames": 21,
+      "loop": false
+    },
+    {
+      "name": "Pts_C_Title_Hline_Tag_Act07.bclan",
+      "package": "partition0/romfs/Image/Package_05531/Title_BG",
+      "frames": 21,
+      "loop": false
+    },
+    {
+      "name": "Pts_C_Title_Hline_Tag_Act08.bclan",
+      "package": "partition0/romfs/Image/Package_05531/Title_BG",
+      "frames": 1,
+      "loop": true
+    },
+    {
+      "name": "Pts_C_Title_Hline_Tag_Act09.bclan",
+      "package": "partition0/romfs/Image/Package_05531/Title_BG",
+      "frames": 31,
+      "loop": false
+    },
+    {
+      "name": "Pts_C_Title_Hline_Tag_Act10.bclan",
+      "package": "partition0/romfs/Image/Package_05531/Title_BG",
+      "frames": 1,
+      "loop": true
+    },
+    {
+      "name": "Pts_C_Title_Hline_Tag_Act11.bclan",
+      "package": "partition0/romfs/Image/Package_05531/Title_BG",
+      "frames": 31,
+      "loop": false
+    },
+    {
+      "name": "Pts_C_Title_Hline_Tag_Act12.bclan",
+      "package": "partition0/romfs/Image/Package_05531/Title_BG",
+      "frames": 2,
+      "loop": false
+    },
+    {
+      "name": "Pts_C_Title_Vline_Tag_Act00.bclan",
+      "package": "partition0/romfs/Image/Package_05531/Title_BG",
+      "frames": 1,
+      "loop": true
+    },
+    {
+      "name": "Pts_C_Title_Vline_Tag_Act01.bclan",
+      "package": "partition0/romfs/Image/Package_05531/Title_BG",
+      "frames": 21,
+      "loop": false
+    },
+    {
+      "name": "Pts_C_Title_Vline_Tag_Act02.bclan",
+      "package": "partition0/romfs/Image/Package_05531/Title_BG",
+      "frames": 21,
+      "loop": false
+    },
+    {
+      "name": "Pts_C_Title_Vline_Tag_Act03.bclan",
+      "package": "partition0/romfs/Image/Package_05531/Title_BG",
+      "frames": 1,
+      "loop": true
+    },
+    {
+      "name": "Pts_C_Title_Vline_Tag_Act04.bclan",
+      "package": "partition0/romfs/Image/Package_05531/Title_BG",
+      "frames": 21,
+      "loop": false
+    },
+    {
+      "name": "Pts_C_Title_Vline_Tag_Act05.bclan",
+      "package": "partition0/romfs/Image/Package_05531/Title_BG",
+      "frames": 21,
+      "loop": false
+    },
+    {
+      "name": "Pts_C_Title_Vline_Tag_Act06.bclan",
+      "package": "partition0/romfs/Image/Package_05531/Title_BG",
+      "frames": 1,
+      "loop": true
+    },
+    {
+      "name": "Pts_C_Title_nowloading_Tag_Act13.bclan",
+      "package": "partition0/romfs/Image/Package_05531/Title_BG",
+      "frames": 110,
+      "loop": true
+    }
+  ],
+  "line_tables": {
+    "horizontal": [
+      {
+        "index": 0,
+        "idle": 0,
+        "enter": 2,
+        "exit": 1
+      },
+      {
+        "index": 1,
+        "idle": 5,
+        "enter": 4,
+        "exit": 3
+      },
+      {
+        "index": 2,
+        "idle": 8,
+        "enter": 7,
+        "exit": 6
+      },
+      {
+        "index": 3,
+        "idle": 10,
+        "enter": 9,
+        "exit": 11
+      }
+    ],
+    "vertical": [
+      {
+        "index": 0,
+        "idle": 6,
+        "enter": 5,
+        "exit": 4
+      },
+      {
+        "index": 1,
+        "idle": 3,
+        "enter": 2,
+        "exit": 1
+      }
+    ]
+  },
+  "screen_directions": [
+    0,
+    1
+  ],
+  "control_timing": {
+    "constructor": "0x002eee30",
+    "sampling": "0x006c33a8",
+    "duration_ticks": 12,
+    "resource_frames": 21,
+    "sampled_frames": [
+      0.0,
+      1.0,
+      3.0,
+      5.0,
+      6.0,
+      8.0,
+      10.0,
+      11.0,
+      13.0,
+      15.0,
+      16.0,
+      18.0,
+      20.0
+    ]
+  },
+  "pane_alpha_probes": [
+    {
+      "function": "0x006455dc",
+      "authored_alpha": [
+        64,
+        128,
+        255
+      ],
+      "transmit_alpha": [
+        false,
+        false,
+        false
+      ],
+      "effective_alpha": [
+        64,
+        128,
+        255
+      ],
+      "restored_context_alpha": 1.0,
+      "restored_context_flags": 0
+    },
+    {
+      "function": "0x006455dc",
+      "authored_alpha": [
+        64,
+        128,
+        255
+      ],
+      "transmit_alpha": [
+        true,
+        false,
+        false
+      ],
+      "effective_alpha": [
+        64,
+        32,
+        64
+      ],
+      "restored_context_alpha": 1.0,
+      "restored_context_flags": 0
+    },
+    {
+      "function": "0x006455dc",
+      "authored_alpha": [
+        64,
+        128,
+        255
+      ],
+      "transmit_alpha": [
+        true,
+        true,
+        false
+      ],
+      "effective_alpha": [
+        64,
+        32,
+        32
+      ],
+      "restored_context_alpha": 1.0,
+      "restored_context_flags": 0
+    }
+  ],
+  "horizontal_probes": [
+    {
+      "function": "0x0016ab3c",
+      "index": 0,
+      "phases": [
+        {
+          "phase": "enter",
+          "complete": false,
+          "state": 1,
+          "acts": [
+            2
+          ]
+        },
+        {
+          "phase": "wait_enter",
+          "complete": false,
+          "state": 1,
+          "acts": []
+        },
+        {
+          "phase": "idle",
+          "complete": true,
+          "state": 2,
+          "acts": [
+            0
+          ]
+        },
+        {
+          "phase": "exit",
+          "complete": false,
+          "state": 3,
+          "acts": [
+            1
+          ]
+        },
+        {
+          "phase": "wait_exit",
+          "complete": false,
+          "state": 3,
+          "acts": []
+        },
+        {
+          "phase": "reset",
+          "complete": true,
+          "state": 0,
+          "acts": [
+            12
+          ]
+        }
+      ]
+    },
+    {
+      "function": "0x0016ab3c",
+      "index": 1,
+      "phases": [
+        {
+          "phase": "enter",
+          "complete": false,
+          "state": 1,
+          "acts": [
+            4
+          ]
+        },
+        {
+          "phase": "wait_enter",
+          "complete": false,
+          "state": 1,
+          "acts": []
+        },
+        {
+          "phase": "idle",
+          "complete": true,
+          "state": 2,
+          "acts": [
+            5
+          ]
+        },
+        {
+          "phase": "exit",
+          "complete": false,
+          "state": 3,
+          "acts": [
+            3
+          ]
+        },
+        {
+          "phase": "wait_exit",
+          "complete": false,
+          "state": 3,
+          "acts": []
+        },
+        {
+          "phase": "reset",
+          "complete": true,
+          "state": 0,
+          "acts": [
+            12
+          ]
+        }
+      ]
+    },
+    {
+      "function": "0x0016ab3c",
+      "index": 2,
+      "phases": [
+        {
+          "phase": "enter",
+          "complete": false,
+          "state": 1,
+          "acts": [
+            7
+          ]
+        },
+        {
+          "phase": "wait_enter",
+          "complete": false,
+          "state": 1,
+          "acts": []
+        },
+        {
+          "phase": "idle",
+          "complete": true,
+          "state": 2,
+          "acts": [
+            8
+          ]
+        },
+        {
+          "phase": "exit",
+          "complete": false,
+          "state": 3,
+          "acts": [
+            6
+          ]
+        },
+        {
+          "phase": "wait_exit",
+          "complete": false,
+          "state": 3,
+          "acts": []
+        },
+        {
+          "phase": "reset",
+          "complete": true,
+          "state": 0,
+          "acts": [
+            12
+          ]
+        }
+      ]
+    },
+    {
+      "function": "0x0016ab3c",
+      "index": 3,
+      "phases": [
+        {
+          "phase": "enter",
+          "complete": false,
+          "state": 1,
+          "acts": [
+            9
+          ]
+        },
+        {
+          "phase": "wait_enter",
+          "complete": false,
+          "state": 1,
+          "acts": []
+        },
+        {
+          "phase": "idle",
+          "complete": true,
+          "state": 2,
+          "acts": [
+            10
+          ]
+        },
+        {
+          "phase": "exit",
+          "complete": false,
+          "state": 3,
+          "acts": [
+            11
+          ]
+        },
+        {
+          "phase": "wait_exit",
+          "complete": false,
+          "state": 3,
+          "acts": []
+        },
+        {
+          "phase": "reset",
+          "complete": true,
+          "state": 0,
+          "acts": [
+            12
+          ]
+        }
+      ]
+    }
+  ],
+  "vertical_probes": [
+    {
+      "function": "0x0016ad40",
+      "index": 0,
+      "phases": [
+        {
+          "phase": "enter",
+          "complete": false,
+          "state": 1,
+          "acts": [
+            5
+          ]
+        },
+        {
+          "phase": "wait_enter",
+          "complete": false,
+          "state": 1,
+          "acts": []
+        },
+        {
+          "phase": "idle",
+          "complete": true,
+          "state": 2,
+          "acts": [
+            6
+          ]
+        },
+        {
+          "phase": "exit",
+          "complete": false,
+          "state": 3,
+          "acts": [
+            4
+          ]
+        },
+        {
+          "phase": "wait_exit",
+          "complete": false,
+          "state": 3,
+          "acts": []
+        },
+        {
+          "phase": "reset",
+          "complete": true,
+          "state": 0,
+          "acts": [
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "function": "0x0016ad40",
+      "index": 1,
+      "phases": [
+        {
+          "phase": "enter",
+          "complete": false,
+          "state": 1,
+          "acts": [
+            2
+          ]
+        },
+        {
+          "phase": "wait_enter",
+          "complete": false,
+          "state": 1,
+          "acts": []
+        },
+        {
+          "phase": "idle",
+          "complete": true,
+          "state": 2,
+          "acts": [
+            3
+          ]
+        },
+        {
+          "phase": "exit",
+          "complete": false,
+          "state": 3,
+          "acts": [
+            1
+          ]
+        },
+        {
+          "phase": "wait_exit",
+          "complete": false,
+          "state": 3,
+          "acts": []
+        },
+        {
+          "phase": "reset",
+          "complete": true,
+          "state": 0,
+          "acts": [
+            0
+          ]
+        }
+      ]
+    }
+  ],
+  "control_probes": [
+    {
+      "event": "title_begin",
+      "function": "0x002bdda8",
+      "tick": 0,
+      "duration": 20,
+      "result": 0,
+      "operations": [
+        {
+          "control": 0,
+          "act": 1
+        }
+      ]
+    },
+    {
+      "event": "title_fade_start",
+      "function": "0x002bda44",
+      "tick": 0,
+      "duration": 20,
+      "result": 0,
+      "operations": [
+        {
+          "control": 0,
+          "act": 2
+        }
+      ]
+    },
+    {
+      "event": "touch_press",
+      "function": "0x002bd91c",
+      "tick": 0,
+      "duration": 20,
+      "result": 1,
+      "operations": [
+        {
+          "control": 1,
+          "act": 2
+        }
+      ]
+    },
+    {
+      "event": "touch_release",
+      "function": "0x002bdc18",
+      "tick": 0,
+      "duration": 20,
+      "result": 1,
+      "operations": [
+        {
+          "control": 1,
+          "act": 3
+        }
+      ]
+    },
+    {
+      "event": "touch_reset",
+      "function": "0x002bde64",
+      "tick": 0,
+      "duration": 20,
+      "result": 120,
+      "operations": [
+        {
+          "control": 1,
+          "act": 0
+        }
+      ]
+    },
+    {
+      "event": "menu_enter_start",
+      "function": "0x002be1b4",
+      "tick": 0,
+      "duration": 20,
+      "result": 0,
+      "operations": [
+        {
+          "control": 6,
+          "act": 2
+        },
+        {
+          "control": 0,
+          "act": 6
+        },
+        {
+          "control": 1,
+          "act": 6
+        },
+        {
+          "control": 2,
+          "act": 6
+        },
+        {
+          "control": 3,
+          "act": 6
+        },
+        {
+          "control": 4,
+          "act": 6
+        },
+        {
+          "control": 5,
+          "act": 6
+        }
+      ]
+    },
+    {
+      "event": "menu_enter_complete",
+      "function": "0x002be1b4",
+      "tick": 20,
+      "duration": 20,
+      "result": 1,
+      "operations": [
+        {
+          "control": 6,
+          "act": 0
+        },
+        {
+          "control": 0,
+          "act": 1
+        },
+        {
+          "control": 1,
+          "act": 1
+        },
+        {
+          "control": 2,
+          "act": 1
+        },
+        {
+          "control": 3,
+          "act": 1
+        },
+        {
+          "control": 4,
+          "act": 1
+        },
+        {
+          "control": 5,
+          "act": 1
+        }
+      ]
+    },
+    {
+      "event": "menu_exit_start",
+      "function": "0x002be24c",
+      "tick": 0,
+      "duration": 20,
+      "result": 0,
+      "operations": [
+        {
+          "control": 6,
+          "act": 1
+        },
+        {
+          "control": 0,
+          "act": 5
+        },
+        {
+          "control": 1,
+          "act": 5
+        },
+        {
+          "control": 2,
+          "act": 5
+        },
+        {
+          "control": 3,
+          "act": 5
+        },
+        {
+          "control": 4,
+          "act": 5
+        },
+        {
+          "control": 5,
+          "act": 5
+        }
+      ]
+    },
+    {
+      "event": "menu_exit_complete",
+      "function": "0x002be24c",
+      "tick": 20,
+      "duration": 20,
+      "result": 1,
+      "operations": []
+    },
+    {
+      "event": "menu_focus",
+      "function": "0x002be0ec",
+      "tick": 0,
+      "duration": 20,
+      "result": 0,
+      "operations": [
+        {
+          "control": 2,
+          "act": 2
+        }
+      ]
+    },
+    {
+      "event": "menu_unfocus",
+      "function": "0x002be59c",
+      "tick": 0,
+      "duration": 20,
+      "result": 0,
+      "operations": [
+        {
+          "control": 2,
+          "act": 1
+        }
+      ]
+    },
+    {
+      "event": "menu_confirm",
+      "function": "0x002be51c",
+      "tick": 0,
+      "duration": 20,
+      "result": 0,
+      "operations": [
+        {
+          "control": 2,
+          "act": 4
+        }
+      ]
+    }
+  ],
+  "limits": [
+    "UI/render endpoints and input predicates are stubbed; pixels are not observed.",
+    "One-shot readiness is an explicit probe input; original state waits are executed.",
+    "Menu tick/duration values probe the caller progress contract, not a frame-count claim.",
+    "Pane alpha probes skip matrix calculation using internal flag 0x80; alpha accumulation and recursive child dispatch execute unchanged.",
+    "Screen 0/1 directions are original; the port keeps a combined Title/Girl screen.",
+    "Existence of an animation or DMST slot does not establish a natural caller."
+  ]
+}

@@ -1,0 +1,169 @@
+# =============================================================================
+# 1. Unity & Build Outputs
+# =============================================================================
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Mm]emoryCaptures/
+/[Rr]ecordings/
+/[Cc]rashes/
+sysinfo.txt
+crashlytics-build.properties
+
+# =============================================================================
+# 2. IDE & Editor Project Files
+# =============================================================================
+/.vs/
+/.idea/
+/.vscode/
+*.csproj
+*.sln
+*.suo
+*.tmp
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+
+# =============================================================================
+# 3. Python & Node Tooling Caches
+# =============================================================================
+__pycache__/
+*.py[cod]
+/.pytest_cache/
+/.coverage
+/.venv/
+/venv/
+node_modules/
+
+# =============================================================================
+# 4. Signing Credentials & Local Secrets
+# =============================================================================
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.key
+.env
+.env.*
+!.env.example
+/config.local.json
+/.local-signing/
+**/keystore-password.txt
+
+# =============================================================================
+# 5. Local Game Inputs, Rebuilt Resources & Private Workspaces
+# =============================================================================
+/game
+/extracted
+/resource/*
+/unity-assets/*
+*.3ds
+*.cia
+*.cci
+*.nds
+*.rom
+*.lpk
+*.lpcontent
+
+/docs/others/
+/docs/project/
+/docs/learning/
+
+/tools/ffmpeg-loveplus-macos-arm64
+/tools/resource_builder/bin/
+/tools/redraw-studio/workspace/
+/tools/redraw-studio/input/
+/tools/redraw-studio/output/
+/tools/redraw-studio/history/
+
+# =============================================================================
+# 6. Compiled Native Binaries & Local Unity Import Aliases
+# =============================================================================
+/Assets/Plugins/Android/arm64-v8a/libloveplus_vorbis.so
+/Assets/Plugins/macOS/libloveplus_vorbis.dylib
+/Assets/Plugins/iOS/libloveplus_vorbis.a
+/Assets/Plugins/x86_64
+/Assets/Plugins/x86_64.meta
+
+/Assets/LovePlusContent
+/Assets/LovePlusContent.meta
+/Assets/LovePlusDemo/Art
+/Assets/LovePlusDemo/Dialogue
+/Assets/LovePlusDemo/Dialogue.meta
+/Assets/LovePlusDemo/Source
+/Assets/LovePlusDemo/Source.meta
+/Assets/Resources/LovePlusDemo
+/Assets/StreamingAssets
+/Assets/StreamingAssets.meta
+
+/Assets/LovePlusDemo/ThirdParty/*
+!/Assets/LovePlusDemo/ThirdParty/NotoSansCJK-LICENSE.txt
+!/Assets/LovePlusDemo/ThirdParty/NotoSansCJK-LICENSE.txt.meta
+
+# =============================================================================
+# 7. Whitelisted Bootstrap Assets (Shaders, Open Fonts, Generic UI & Contracts)
+# =============================================================================
+!/unity-assets/bootstrap/
+/unity-assets/bootstrap/**
+!/unity-assets/bootstrap/**/
+!/unity-assets/bootstrap/AppIcon/**
+!/unity-assets/bootstrap/LovePlusDemo/Shaders.meta
+!/unity-assets/bootstrap/LovePlusDemo/Shaders/**
+!/unity-assets/bootstrap/LovePlusDemo/Fonts.meta
+!/unity-assets/bootstrap/LovePlusDemo/Fonts/**
+!/unity-assets/bootstrap/LovePlusDemo/UI.meta
+!/unity-assets/bootstrap/LovePlusDemo/UI/*.meta
+!/unity-assets/bootstrap/LovePlusDemo/UI/*/*.json
+!/unity-assets/bootstrap/LovePlusDemo/UI/*/*.json.meta
+!/unity-assets/bootstrap/LovePlusDemo/UI/Components.meta
+!/unity-assets/bootstrap/LovePlusDemo/UI/Components/**
+!/unity-assets/bootstrap/LovePlusDemo/UI/CommunicationIcons.meta
+!/unity-assets/bootstrap/LovePlusDemo/UI/CommunicationIcons/**
+!/unity-assets/bootstrap/LovePlusDemo/UI/LplusStatus.meta
+!/unity-assets/bootstrap/LovePlusDemo/UI/LplusStatus/**
+!/unity-assets/bootstrap/LovePlusDemo/UI/DreamAuxiliary.meta
+!/unity-assets/bootstrap/LovePlusDemo/UI/DreamAuxiliary/**
+!/unity-assets/bootstrap/LovePlusDemo/UI/RenewalArt.meta
+!/unity-assets/bootstrap/LovePlusDemo/UI/RenewalArt/**
+!/unity-assets/bootstrap/LovePlusDemo/UI/ScenarioTouch.meta
+!/unity-assets/bootstrap/LovePlusDemo/UI/ScenarioTouch/**
+!/unity-assets/bootstrap/LovePlusDemo/UI/StoryCamera.meta
+!/unity-assets/bootstrap/LovePlusDemo/UI/StoryCamera/**
+!/unity-assets/bootstrap/LovePlusDemo/UI/DataManagementRedraw/DD_Data_iconImport3ds.png
+!/unity-assets/bootstrap/LovePlusDemo/UI/DataManagementRedraw/DD_Data_iconImport3ds.png.meta
+!/unity-assets/bootstrap/LovePlusDemo/*.json
+!/unity-assets/bootstrap/LovePlusDemo/*.json.meta
+!/unity-assets/bootstrap/LovePlusDemo/Runtime.meta
+!/unity-assets/bootstrap/LovePlusDemo/Runtime/*.json
+!/unity-assets/bootstrap/LovePlusDemo/Runtime/*.json.meta
+!/unity-assets/bootstrap/LovePlusDemo/Runtime/Mail.meta
+!/unity-assets/bootstrap/LovePlusDemo/Runtime/Mail/mail_name_rules.bytes
+!/unity-assets/bootstrap/LovePlusDemo/Runtime/Mail/mail_name_rules.bytes.meta
+!/unity-assets/bootstrap/LovePlusDemo/HighDefinition.meta
+!/unity-assets/bootstrap/LovePlusDemo/HighDefinition/UI.meta
+!/unity-assets/bootstrap/LovePlusDemo/HighDefinition/UI/*.json
+!/unity-assets/bootstrap/LovePlusDemo/HighDefinition/UI/*.json.meta
+!/unity-assets/bootstrap/LovePlusDemo/HighDefinition/UI/Schedule.meta
+!/unity-assets/bootstrap/LovePlusDemo/HighDefinition/UI/Schedule/*.json
+!/unity-assets/bootstrap/LovePlusDemo/HighDefinition/UI/Schedule/*.json.meta
+
+!/unity-assets/content/
+/unity-assets/content/**
+!/unity-assets/content/**/
+!/unity-assets/content/LovePlusDemo.meta
+
+# =============================================================================
+# 8. OS Metadata (placed last so whitelisted directories never admit .DS_Store)
+# =============================================================================
+**/.DS_Store
+**/Thumbs.db

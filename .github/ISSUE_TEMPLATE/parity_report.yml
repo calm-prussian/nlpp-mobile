@@ -1,0 +1,39 @@
+name: 原版行为差异报告
+description: 反馈与 3DS《New Love Plus+》原版逻辑、动画、音效或流程不一致的表现
+title: "[Parity]: "
+labels: ["parity"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > **合规提示**：请描述复现条件与行为差异，勿上传原版 ROM、脚本原文包或版权素材文件。
+
+  - type: dropdown
+    id: mode
+    attributes:
+      label: 所属模式 / 模块
+      options:
+        - 朋友模式（Friend Mode）
+        - 恋人模式（Lover Mode）
+        - 回想模式（Retrospect）
+        - 3DS 存档导入
+        - 演出 / 3D 模型 / 动画 / 音频
+        - UI 布局与单屏适配
+    validations:
+      required: true
+
+  - type: textarea
+    id: original_behavior
+    attributes:
+      label: 3DS 原版行为
+      description: 说明原版实机/模拟器中的触发条件与预期行为。
+    validations:
+      required: true
+
+  - type: textarea
+    id: current_behavior
+    attributes:
+      label: 当前移植版行为
+      description: 说明当前版本中的实际表现与差异。
+    validations:
+      required: true

@@ -1,0 +1,5228 @@
+{
+  "entries": [
+    {
+      "resource": "LovePlusDemo/UI/Mail/mail_tex_jyusin_RGBA4",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/mail_tex_jyusin_RGBA4",
+      "sourceBounds": {
+        "x": 0.18604651162790697,
+        "y": 0.1,
+        "width": 0.627906976744186,
+        "height": 0.85
+      },
+      "targetBounds": {
+        "x": 0.16018518518518518,
+        "y": 0.21153846153846156,
+        "width": 0.674537037037037,
+        "height": 0.6016483516483516
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/mail_tex_shinki_RGBA4",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/mail_tex_shinki_RGBA4",
+      "sourceBounds": {
+        "x": 0.18604651162790697,
+        "y": 0.1,
+        "width": 0.627906976744186,
+        "height": 0.85
+      },
+      "targetBounds": {
+        "x": 0.18025949953660797,
+        "y": 0.19615912208504804,
+        "width": 0.633920296570899,
+        "height": 0.5843621399176955
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/C_Btn_Delete_Off",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/C_Btn_Delete_Off",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0.02941176470588236,
+        "width": 0.9807692307692307,
+        "height": 0.9705882352941176
+      },
+      "targetBounds": {
+        "x": 0.07225806451612904,
+        "y": 0.1124260355029586,
+        "width": 0.8561290322580645,
+        "height": 0.7751479289940828
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/C_Btn_Sort1_Icon",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/C_Btn_Sort1_Icon",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0.02941176470588236,
+        "width": 0.9807692307692307,
+        "height": 0.9705882352941176
+      },
+      "targetBounds": {
+        "x": 0.09348807221147647,
+        "y": 0.1587771203155819,
+        "width": 0.813023855577047,
+        "height": 0.6824457593688363
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/milmnu_dodai01",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/milmnu_dodai01",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0.13793103448275867,
+        "width": 0.847457627118644,
+        "height": 0.8620689655172413
+      },
+      "targetBounds": {
+        "x": 0.23046251993620415,
+        "y": 0.22248803827751196,
+        "width": 0.5470494417862839,
+        "height": 0.5470494417862839
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/C_Btn_Lock_Off",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/C_Btn_Lock_Off",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0.02941176470588236,
+        "width": 0.9807692307692307,
+        "height": 0.9705882352941176
+      },
+      "targetBounds": {
+        "x": 0.07221147646679561,
+        "y": 0.14201183431952658,
+        "width": 0.8555770470664088,
+        "height": 0.7169625246548323
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/C_Btn_Lock_On",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/C_Btn_Lock_On",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0.02941176470588236,
+        "width": 0.9807692307692307,
+        "height": 0.9705882352941176
+      },
+      "targetBounds": {
+        "x": 0.07156673114119923,
+        "y": 0.14201183431952658,
+        "width": 0.8555770470664088,
+        "height": 0.717948717948718
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/milmnu_dodai02",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/milmnu_dodai02",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0.02040816326530612,
+        "width": 0.990909090909091,
+        "height": 0.9795918367346939
+      },
+      "targetBounds": {
+        "x": 0.001594896331738437,
+        "y": 0.28588516746411485,
+        "width": 0.9984051036682615,
+        "height": 0.4665071770334928
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Mail_Btn02_Off",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Mail_Btn02_Off",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0.03125,
+        "width": 0.99,
+        "height": 0.96875
+      },
+      "targetBounds": {
+        "x": 0.015128593040847202,
+        "y": 0.3455233291298865,
+        "width": 0.9697428139183056,
+        "height": 0.3026481715006305
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/mail_icon_jyusin_RGBA4",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/mail_icon_jyusin_RGBA4",
+      "sourceBounds": {
+        "x": 0.0,
+        "y": 0.033333333333333326,
+        "width": 0.9642857142857143,
+        "height": 0.9666666666666667
+      },
+      "targetBounds": {
+        "x": 0.20132013201320131,
+        "y": 0.18721109399075497,
+        "width": 0.5981848184818482,
+        "height": 0.5624036979969184
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/mail_icon_shinki_RGBA4",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/mail_icon_shinki_RGBA4",
+      "sourceBounds": {
+        "x": 0.03125,
+        "y": 0.03125,
+        "width": 0.96875,
+        "height": 0.96875
+      },
+      "targetBounds": {
+        "x": 0.11244019138755981,
+        "y": 0.15709728867623607,
+        "width": 0.8365231259968102,
+        "height": 0.6395534290271132
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/FileSelect/D_Select_txt01",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/FileSelect/D_Select_txt01",
+      "sourceBounds": {
+        "x": 0.328125,
+        "y": 0.3125,
+        "width": 0.34765625,
+        "height": 0.375
+      },
+      "targetBounds": {
+        "x": 0.35174953959484345,
+        "y": 0.44337016574585636,
+        "width": 0.2960405156537753,
+        "height": 0.12154696132596685
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Myroom/common_icon_MYdata_RGBA4",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Myroom/common_icon_MYdata_RGBA4",
+      "sourceBounds": {
+        "x": 0.09090909090909091,
+        "y": 0.022727272727272728,
+        "width": 0.8181818181818182,
+        "height": 0.9772727272727273
+      },
+      "targetBounds": {
+        "x": 0.189792663476874,
+        "y": 0.07496012759170653,
+        "width": 0.620414673046252,
+        "height": 0.8580542264752791
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Myroom/common_icon_album_RGBA4",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Myroom/common_icon_album_RGBA4",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0.06818181818181818,
+        "width": 0.9545454545454546,
+        "height": 0.8863636363636364
+      },
+      "targetBounds": {
+        "x": 0.09250398724082935,
+        "y": 0.12440191387559808,
+        "width": 0.8365231259968102,
+        "height": 0.773524720893142
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Myroom/common_icon_calender_RGBA4",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Myroom/common_icon_calender_RGBA4",
+      "sourceBounds": {
+        "x": 0.045454545454545456,
+        "y": 0.045454545454545456,
+        "width": 0.8863636363636364,
+        "height": 0.9545454545454546
+      },
+      "targetBounds": {
+        "x": 0.16507177033492823,
+        "y": 0.12041467304625199,
+        "width": 0.7009569377990431,
+        "height": 0.7256778309409888
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Myroom/common_icon_game_RGBA4",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Myroom/common_icon_game_RGBA4",
+      "sourceBounds": {
+        "x": 0.11363636363636363,
+        "y": 0.045454545454545456,
+        "width": 0.75,
+        "height": 0.9318181818181818
+      },
+      "targetBounds": {
+        "x": 0.2025518341307815,
+        "y": 0.13955342902711323,
+        "width": 0.594896331738437,
+        "height": 0.7240829346092504
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Myroom/common_icon_map_RGBA4",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Myroom/common_icon_map_RGBA4",
+      "sourceBounds": {
+        "x": 0.045454545454545456,
+        "y": 0.09090909090909091,
+        "width": 0.8409090909090909,
+        "height": 0.8863636363636364
+      },
+      "targetBounds": {
+        "x": 0.11164274322169059,
+        "y": 0.14752791068580542,
+        "width": 0.8245614035087719,
+        "height": 0.7464114832535885
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Myroom/common_icon_option_RGBA4",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Myroom/common_icon_option_RGBA4",
+      "sourceBounds": {
+        "x": 0.045454545454545456,
+        "y": 0.045454545454545456,
+        "width": 0.8636363636363636,
+        "height": 0.9090909090909091
+      },
+      "targetBounds": {
+        "x": 0.11323763955342903,
+        "y": 0.08771929824561403,
+        "width": 0.7719298245614035,
+        "height": 0.7942583732057417
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Myroom/common_icon_save_RGBA4",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Myroom/common_icon_save_RGBA4",
+      "sourceBounds": {
+        "x": 0.045454545454545456,
+        "y": 0.09090909090909091,
+        "width": 0.8409090909090909,
+        "height": 0.9090909090909091
+      },
+      "targetBounds": {
+        "x": 0.21291866028708134,
+        "y": 0.15869218500797447,
+        "width": 0.5885167464114832,
+        "height": 0.6483253588516746
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Myroom/common_icon_sleep",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Myroom/common_icon_sleep",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0.125,
+        "width": 0.9375,
+        "height": 0.78125
+      },
+      "targetBounds": {
+        "x": 0.06778309409888357,
+        "y": 0.16586921850079744,
+        "width": 0.8652312599681021,
+        "height": 0.6539074960127592
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Myroom/common_icon_web_RGBA4",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Myroom/common_icon_web_RGBA4",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0.11363636363636363,
+        "width": 0.9545454545454546,
+        "height": 0.75
+      },
+      "targetBounds": {
+        "x": 0.09409888357256778,
+        "y": 0.18341307814992025,
+        "width": 0.8205741626794258,
+        "height": 0.645933014354067
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Myroom/main_icon_mail_RGBA4_NEW",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Myroom/main_icon_mail_RGBA4_NEW",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 0.9583333333333334
+      },
+      "targetBounds": {
+        "x": 0.12553495007132667,
+        "y": 0.1711229946524064,
+        "width": 0.7489300998573466,
+        "height": 0.6577540106951871
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Myroom/main_icon_scdule_RGBA4_NEW",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Myroom/main_icon_scdule_RGBA4_NEW",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.15550239234449761,
+        "y": 0.11642743221690591,
+        "width": 0.6953748006379585,
+        "height": 0.766347687400319
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Myroom/main_icon_tel_RGBA4_NEW",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Myroom/main_icon_tel_RGBA4_NEW",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0.029411764705882353,
+        "width": 1,
+        "height": 0.9705882352941176
+      },
+      "targetBounds": {
+        "x": 0.14354066985645933,
+        "y": 0.1339712918660287,
+        "width": 0.7177033492822966,
+        "height": 0.6993620414673046
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Schedule/common_icon_scdule_RGBA4_NEW",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Schedule/common_icon_scdule_RGBA4_NEW",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.15550239234449761,
+        "y": 0.11642743221690591,
+        "width": 0.6953748006379585,
+        "height": 0.766347687400319
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Startup/KONAMI_CI_240X400",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Startup/KONAMI_CI_240X400",
+      "sourceBounds": {
+        "x": 0.19921875,
+        "y": 0.587890625,
+        "width": 0.53515625,
+        "height": 0.04296875
+      },
+      "targetBounds": {
+        "x": 0.17361894024802707,
+        "y": 0.6025930101465614,
+        "width": 0.4881623449830891,
+        "height": 0.04171364148816235
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Startup/ProductionLogo_240X320",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Startup/ProductionLogo_240X320",
+      "sourceBounds": {
+        "x": 0.2109375,
+        "y": 0.521484375,
+        "width": 0.5625,
+        "height": 0.35546875
+      },
+      "targetBounds": {
+        "x": 0.14543404735062007,
+        "y": 0.49210822998872605,
+        "width": 0.5918827508455468,
+        "height": 0.37598647125140927
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Copyright",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Title/Copyright",
+      "sourceBounds": {
+        "x": 0.013761467889908258,
+        "y": 0,
+        "width": 0.9724770642201835,
+        "height": 0.9285714285714286
+      },
+      "targetBounds": {
+        "x": 0.012921089063221043,
+        "y": 0.31129476584022037,
+        "width": 0.972773419473927,
+        "height": 0.3650137741046832
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_Logo01",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Title/Title_Logo01",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 0.90625
+      },
+      "targetBounds": {
+        "x": 0.017873941674506115,
+        "y": 0.062162162162162166,
+        "width": 0.9727187206020697,
+        "height": 0.8689189189189189
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_Logo01_01",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Title/Title_Logo01_01",
+      "sourceBounds": {
+        "x": 0.225,
+        "y": 0.05,
+        "width": 0.475,
+        "height": 0.875
+      },
+      "targetBounds": {
+        "x": 0.2727272727272727,
+        "y": 0.12360446570972887,
+        "width": 0.45215311004784686,
+        "height": 0.715311004784689
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_Logo01_02",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Title/Title_Logo01_02",
+      "sourceBounds": {
+        "x": 0.1,
+        "y": 0.05,
+        "width": 0.725,
+        "height": 0.875
+      },
+      "targetBounds": {
+        "x": 0.16427432216905902,
+        "y": 0.10925039872408293,
+        "width": 0.6762360446570973,
+        "height": 0.7472089314194578
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_Logo01_03",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Title/Title_Logo01_03",
+      "sourceBounds": {
+        "x": 0.225,
+        "y": 0.05,
+        "width": 0.55,
+        "height": 0.875
+      },
+      "targetBounds": {
+        "x": 0.2711323763955343,
+        "y": 0.145933014354067,
+        "width": 0.4696969696969697,
+        "height": 0.6993620414673046
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_Logo01_04",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Title/Title_Logo01_04",
+      "sourceBounds": {
+        "x": 0.225,
+        "y": 0.05,
+        "width": 0.55,
+        "height": 0.725
+      },
+      "targetBounds": {
+        "x": 0.284688995215311,
+        "y": 0.189792663476874,
+        "width": 0.4649122807017544,
+        "height": 0.5661881977671451
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_Logo01_05",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Title/Title_Logo01_05",
+      "sourceBounds": {
+        "x": 0.5681818181818182,
+        "y": 0.05357142857142857,
+        "width": 0.3977272727272727,
+        "height": 0.625
+      },
+      "targetBounds": {
+        "x": 0.09409888357256778,
+        "y": 0.10925039872408293,
+        "width": 0.8118022328548644,
+        "height": 0.7767145135566188
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_Logo02",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Title/Title_Logo02",
+      "sourceBounds": {
+        "x": 0.0625,
+        "y": 0.375,
+        "width": 0.8671875,
+        "height": 0.3125
+      },
+      "targetBounds": {
+        "x": 0.05985267034990792,
+        "y": 0.44060773480662985,
+        "width": 0.8802946593001841,
+        "height": 0.12845303867403315
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_Logo02_01",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Title/Title_Logo02_01",
+      "sourceBounds": {
+        "x": 0.09090909090909091,
+        "y": 0.3125,
+        "width": 0.803030303030303,
+        "height": 0.4375
+      },
+      "targetBounds": {
+        "x": 0.11817279046673287,
+        "y": 0.35979513444302175,
+        "width": 0.7636544190665343,
+        "height": 0.2880921895006402
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_Logo02_W",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Title/Title_Logo02_W",
+      "sourceBounds": {
+        "x": 0.13020833333333334,
+        "y": 0,
+        "width": 0.8697916666666666,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.09576427255985268,
+        "y": 0.4240331491712707,
+        "width": 0.8830570902394107,
+        "height": 0.15193370165745856
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_Logo03",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Title/Title_Logo03",
+      "sourceBounds": {
+        "x": 0.03571428571428571,
+        "y": 0,
+        "width": 0.9107142857142857,
+        "height": 0.9090909090909091
+      },
+      "targetBounds": {
+        "x": 0.035982008995502246,
+        "y": 0.062340966921119595,
+        "width": 0.9215392303848076,
+        "height": 0.8498727735368957
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_btn01_text",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Title/Title_btn01_text",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0.16666666666666666,
+        "width": 0.9868421052631579,
+        "height": 0.75
+      },
+      "targetBounds": {
+        "x": 0.14433523021210554,
+        "y": 0.39926289926289926,
+        "width": 0.7128815312984997,
+        "height": 0.2076167076167076
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_btn02_01",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Title/Title_btn02_01",
+      "sourceBounds": {
+        "x": 0.03125,
+        "y": 0.0625,
+        "width": 0.9375,
+        "height": 0.90625
+      },
+      "targetBounds": {
+        "x": 0.049441786283891544,
+        "y": 0.04066985645933014,
+        "width": 0.9003189792663477,
+        "height": 0.9011164274322169
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_btn02_02",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Title/Title_btn02_02",
+      "sourceBounds": {
+        "x": 0.03125,
+        "y": 0.0625,
+        "width": 0.9375,
+        "height": 0.90625
+      },
+      "targetBounds": {
+        "x": 0.03907496012759171,
+        "y": 0.03588516746411483,
+        "width": 0.9202551834130781,
+        "height": 0.9202551834130781
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_btn02_03",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Title/Title_btn02_03",
+      "sourceBounds": {
+        "x": 0.03125,
+        "y": 0.0625,
+        "width": 0.9375,
+        "height": 0.90625
+      },
+      "targetBounds": {
+        "x": 0.023923444976076555,
+        "y": 0.02631578947368421,
+        "width": 0.9505582137161085,
+        "height": 0.9481658692185008
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_btn02_04",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Title/Title_btn02_04",
+      "sourceBounds": {
+        "x": 0.03125,
+        "y": 0.0625,
+        "width": 0.9375,
+        "height": 0.90625
+      },
+      "targetBounds": {
+        "x": 0.07097288676236045,
+        "y": 0.07814992025518341,
+        "width": 0.8580542264752791,
+        "height": 0.8500797448165869
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_btn02_05",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Title/Title_btn02_05",
+      "sourceBounds": {
+        "x": 0.03125,
+        "y": 0.0625,
+        "width": 0.9375,
+        "height": 0.90625
+      },
+      "targetBounds": {
+        "x": 0.04066985645933014,
+        "y": 0.04146730462519936,
+        "width": 0.9186602870813397,
+        "height": 0.9170653907496013
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_btn02_06",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Title/Title_btn02_06",
+      "sourceBounds": {
+        "x": 0.03125,
+        "y": 0.0625,
+        "width": 0.9375,
+        "height": 0.90625
+      },
+      "targetBounds": {
+        "x": 0.05980861244019139,
+        "y": 0.04864433811802233,
+        "width": 0.8787878787878788,
+        "height": 0.8827751196172249
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_btn02_t01",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Title/Title_btn02_t01",
+      "sourceBounds": {
+        "x": 0.1,
+        "y": 0.1,
+        "width": 0.68,
+        "height": 0.8
+      },
+      "targetBounds": {
+        "x": 0.2040586245772266,
+        "y": 0.3697857948139797,
+        "width": 0.5975197294250282,
+        "height": 0.25817361894024804
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_btn02_t02",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Title/Title_btn02_t02",
+      "sourceBounds": {
+        "x": 0.1,
+        "y": 0.1,
+        "width": 0.68,
+        "height": 0.8
+      },
+      "targetBounds": {
+        "x": 0.13979706877113868,
+        "y": 0.3788049605411499,
+        "width": 0.5496054114994363,
+        "height": 0.2491544532130778
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_btn02_t03",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Title/Title_btn02_t03",
+      "sourceBounds": {
+        "x": 0.28,
+        "y": 0.1,
+        "width": 0.32,
+        "height": 0.8
+      },
+      "targetBounds": {
+        "x": 0.37993235625704624,
+        "y": 0.3945885005636979,
+        "width": 0.23844419391206315,
+        "height": 0.21307779030439683
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_btn02_t04",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Title/Title_btn02_t04",
+      "sourceBounds": {
+        "x": 0.09,
+        "y": 0.1,
+        "width": 0.69,
+        "height": 0.8
+      },
+      "targetBounds": {
+        "x": 0.25437112239142695,
+        "y": 0.3878241262683202,
+        "width": 0.49294980259447263,
+        "height": 0.22435174746335965
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_btn02_t05",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Title/Title_btn02_t05",
+      "sourceBounds": {
+        "x": 0.27,
+        "y": 0.1,
+        "width": 0.33,
+        "height": 0.8
+      },
+      "targetBounds": {
+        "x": 0.36809470124013527,
+        "y": 0.37316798196166856,
+        "width": 0.262119503945885,
+        "height": 0.23900789177001128
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_btn02_t06",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Title/Title_btn02_t06",
+      "sourceBounds": {
+        "x": 0.11,
+        "y": 0.1,
+        "width": 0.67,
+        "height": 0.75
+      },
+      "targetBounds": {
+        "x": 0.2576099210822999,
+        "y": 0.3923337091319053,
+        "width": 0.4881623449830891,
+        "height": 0.22435174746335965
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_menu_word",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Title/Title_menu_word",
+      "sourceBounds": {
+        "x": 0.15,
+        "y": 0.3,
+        "width": 0.72,
+        "height": 0.45
+      },
+      "targetBounds": {
+        "x": 0.1459977452085682,
+        "y": 0.40586245772266066,
+        "width": 0.7080045095828635,
+        "height": 0.1882750845546787
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/mail_base_00",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/mail_base_00",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/mail_base_01",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/mail_base_01",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/mail_base_02",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/mail_base_02",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/mail_base_03",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/mail_base_03",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Tel_Win01a",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Tel_Win01a",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Tel_Win01c",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Tel_Win01c",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/C_Com_Win01",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/C_Com_Win01",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Mail_Popup01",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Mail_Popup01",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Mail_Popup01c",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Mail_Popup01c",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Mail_Btn02_Line",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Mail_Btn02_Line",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Mail_Btn03_Off",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Mail_Btn03_Off",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Mail_Fol01_Off",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Mail_Fol01_Off",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Sel_Box03_Off",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Sel_Box03_Off",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Sel_Box03_On",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Sel_Box03_On",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Mail_Fol01_Icon",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Mail_Fol01_Icon",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Mail_Fol01_Icon3",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Mail_Fol01_Icon3",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Mail_Fol01_Lock",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Mail_Fol01_Lock",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Mail_PopTxt03",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Mail_PopTxt03",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Mail_PopTxt04",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Mail_PopTxt04",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Mail_PopTxt05",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Mail_PopTxt05",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/C_Com_Win01_Btn02_Cancel_Off",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/C_Com_Win01_Btn02_Cancel_Off",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/C_Com_Win01_Btn02_Ok_Off",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/C_Com_Win01_Btn02_Ok_Off",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/C_Com_icon_Repry1",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/C_Com_icon_Repry1",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/C_Com_icon_sou",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/C_Com_icon_sou",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Emoji_Name_01",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Emoji_Name_01",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Emoji_Name_02",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Emoji_Name_02",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Emoji_Name_03",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Emoji_Name_03",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Emoji_Name_04",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Emoji_Name_04",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Emoji_Name_05",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Emoji_Name_05",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Emoji_Name_06",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Emoji_Name_06",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Emoji_Name_07",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Emoji_Name_07",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Emoji_Name_08",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Emoji_Name_08",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Emoji_Name_09",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Emoji_Name_09",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Emoji_Name_10",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Emoji_Name_10",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Emoji_Name_11",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Emoji_Name_11",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Emoji_Name_12",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Emoji_Name_12",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Emoji_Name_13",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Emoji_Name_13",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Emoji_Name_14",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Emoji_Name_14",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Emoji_Name_15",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Emoji_Name_15",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Emoji_Name_16",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Emoji_Name_16",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Emoji_Name_17",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Emoji_Name_17",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Emoji_Name_18",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Emoji_Name_18",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Emoji_Name_19",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Emoji_Name_19",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Emoji_Name_20",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Emoji_Name_20",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Emoji_Name_21",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Emoji_Name_21",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Emoji_Name_22",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Emoji_Name_22",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Emoji_Name_23",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Emoji_Name_23",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Mail/Emoji_Name_24",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/Emoji_Name_24",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/SysPopup/C_Com_Win_Btn_Yes_Off",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/C_Com_Win_Btn_Yes_Off",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/SysPopup/C_Com_Win_Btn_No_Off",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/C_Com_Win_Btn_No_Off",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Myroom/common_modoru_RGBA4",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Mail/Geometry/common_modoru_RGBA4",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/HomeAction/AcInfo_01_Plate01",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/HomeAction/AcInfo_01_Plate01",
+      "sourceBounds": {
+        "x": 0.0,
+        "y": 0.017857142857142905,
+        "width": 0.9949238578680203,
+        "height": 0.9821428571428571
+      },
+      "targetBounds": {
+        "x": 0.001447178002894356,
+        "y": 0.13852242744063326,
+        "width": 0.9942112879884226,
+        "height": 0.7203166226912929
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/HomeAction/Scd_Acticon_L_38_00",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/HomeAction/Scd_Acticon_L_38_00",
+      "sourceBounds": {
+        "x": 0.0,
+        "y": 0.0,
+        "width": 1.0,
+        "height": 1.0
+      },
+      "targetBounds": {
+        "x": 0.043859649122807015,
+        "y": 0.04066985645933019,
+        "width": 0.9090909090909091,
+        "height": 0.9082934609250398
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/HomeAction/Scd_Acticon_L_02_00",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/HomeAction/Scd_Acticon_L_02_00",
+      "sourceBounds": {
+        "x": 0.0,
+        "y": 0.0,
+        "width": 1.0,
+        "height": 1.0
+      },
+      "targetBounds": {
+        "x": 0.012759170653907496,
+        "y": 0.015151515151515138,
+        "width": 0.9720893141945773,
+        "height": 0.9728867623604466
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Myroom/main_icon_love_RGBA4",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Myroom/main_icon_love_RGBA4",
+      "sourceBounds": {
+        "x": 0.0,
+        "y": 0.05555555555555558,
+        "width": 1.0,
+        "height": 0.9444444444444444
+      },
+      "targetBounds": {
+        "x": 0.14832535885167464,
+        "y": 0.18580542264752786,
+        "width": 0.70414673046252,
+        "height": 0.6259968102073366
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/ScenarioHud/ClockInfo/main_left_underflame",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/ScenarioHud/ClockInfo/main_left_underflame",
+      "sourceBounds": {
+        "x": 0.0,
+        "y": 0.0,
+        "width": 1.0,
+        "height": 1.0
+      },
+      "targetBounds": {
+        "x": 0.0,
+        "y": 0.0,
+        "width": 1.0,
+        "height": 1.0
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/ScenarioHud/ClockInfo/main_left_tex_month1",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/ScenarioHud/ClockInfo/month-glyphs",
+      "sourceBounds": {
+        "x": 0.0,
+        "y": 0.045454545454545414,
+        "width": 0.875,
+        "height": 0.9545454545454546
+      },
+      "targetBounds": {
+        "x": 0.12200956937799043,
+        "y": 0.75518341307815,
+        "width": 0.03189792663476874,
+        "height": 0.1762360446570973
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/ScenarioHud/ClockInfo/main_left_tex_month2",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/ScenarioHud/ClockInfo/month-glyphs",
+      "sourceBounds": {
+        "x": 0.0,
+        "y": 0.045454545454545414,
+        "width": 1.0,
+        "height": 0.9545454545454546
+      },
+      "targetBounds": {
+        "x": 0.3524720893141946,
+        "y": 0.75518341307815,
+        "width": 0.05342902711323764,
+        "height": 0.1762360446570973
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/ScenarioHud/ClockInfo/main_left_tex_month3",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/ScenarioHud/ClockInfo/month-glyphs",
+      "sourceBounds": {
+        "x": 0.08333333333333333,
+        "y": 0.045454545454545414,
+        "width": 0.9166666666666666,
+        "height": 0.9090909090909091
+      },
+      "targetBounds": {
+        "x": 0.5925039872408293,
+        "y": 0.75518341307815,
+        "width": 0.05502392344497608,
+        "height": 0.1762360446570973
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/ScenarioHud/ClockInfo/main_left_tex_month4",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/ScenarioHud/ClockInfo/month-glyphs",
+      "sourceBounds": {
+        "x": 0.0,
+        "y": 0.0,
+        "width": 1.0,
+        "height": 0.9545454545454546
+      },
+      "targetBounds": {
+        "x": 0.8269537480063796,
+        "y": 0.75518341307815,
+        "width": 0.06618819776714513,
+        "height": 0.1762360446570973
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/ScenarioHud/ClockInfo/main_left_tex_month5",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/ScenarioHud/ClockInfo/month-glyphs",
+      "sourceBounds": {
+        "x": 0.0,
+        "y": 0.045454545454545414,
+        "width": 1.0,
+        "height": 0.9090909090909091
+      },
+      "targetBounds": {
+        "x": 0.11562998405103668,
+        "y": 0.5103668261562999,
+        "width": 0.05422647527910686,
+        "height": 0.17862838915470494
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/ScenarioHud/ClockInfo/main_left_tex_month6",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/ScenarioHud/ClockInfo/month-glyphs",
+      "sourceBounds": {
+        "x": 0.0,
+        "y": 0.0,
+        "width": 1.0,
+        "height": 1.0
+      },
+      "targetBounds": {
+        "x": 0.3524720893141946,
+        "y": 0.5103668261562999,
+        "width": 0.05502392344497608,
+        "height": 0.17862838915470494
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/ScenarioHud/ClockInfo/main_left_tex_month7",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/ScenarioHud/ClockInfo/month-glyphs",
+      "sourceBounds": {
+        "x": 0.0,
+        "y": 0.0,
+        "width": 1.0,
+        "height": 0.9545454545454546
+      },
+      "targetBounds": {
+        "x": 0.5925039872408293,
+        "y": 0.5103668261562999,
+        "width": 0.05422647527910686,
+        "height": 0.17862838915470494
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/ScenarioHud/ClockInfo/main_left_tex_month8",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/ScenarioHud/ClockInfo/month-glyphs",
+      "sourceBounds": {
+        "x": 0.0,
+        "y": 0.0,
+        "width": 1.0,
+        "height": 1.0
+      },
+      "targetBounds": {
+        "x": 0.8317384370015949,
+        "y": 0.5103668261562999,
+        "width": 0.05502392344497608,
+        "height": 0.17862838915470494
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/ScenarioHud/ClockInfo/main_left_tex_month9",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/ScenarioHud/ClockInfo/month-glyphs",
+      "sourceBounds": {
+        "x": 0.0,
+        "y": 0.0,
+        "width": 1.0,
+        "height": 1.0
+      },
+      "targetBounds": {
+        "x": 0.11483253588516747,
+        "y": 0.26794258373205737,
+        "width": 0.058213716108452954,
+        "height": 0.18181818181818182
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/ScenarioHud/ClockInfo/main_left_tex_month10",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/ScenarioHud/ClockInfo/month-glyphs",
+      "sourceBounds": {
+        "x": 0.0,
+        "y": 0.045454545454545414,
+        "width": 0.95,
+        "height": 0.9545454545454546
+      },
+      "targetBounds": {
+        "x": 0.3237639553429027,
+        "y": 0.26794258373205737,
+        "width": 0.11004784688995216,
+        "height": 0.18181818181818182
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/ScenarioHud/ClockInfo/main_left_tex_month11",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/ScenarioHud/ClockInfo/month-glyphs",
+      "sourceBounds": {
+        "x": 0.0,
+        "y": 0.045454545454545414,
+        "width": 0.9444444444444444,
+        "height": 0.9545454545454546
+      },
+      "targetBounds": {
+        "x": 0.5757575757575758,
+        "y": 0.26794258373205737,
+        "width": 0.08293460925039872,
+        "height": 0.18181818181818182
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/ScenarioHud/ClockInfo/main_left_tex_month12",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/ScenarioHud/ClockInfo/month-glyphs",
+      "sourceBounds": {
+        "x": 0.0,
+        "y": 0.045454545454545414,
+        "width": 1.0,
+        "height": 0.9545454545454546
+      },
+      "targetBounds": {
+        "x": 0.8006379585326954,
+        "y": 0.26794258373205737,
+        "width": 0.11244019138755981,
+        "height": 0.18181818181818182
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/ScenarioHud/ClockInfo/main_left_marutuki_mounth",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/ScenarioHud/ClockInfo/month-glyphs",
+      "sourceBounds": {
+        "x": 0.0,
+        "y": 0.09999999999999998,
+        "width": 0.875,
+        "height": 0.9
+      },
+      "targetBounds": {
+        "x": 0.09808612440191387,
+        "y": 0.055023923444976086,
+        "width": 0.08692185007974482,
+        "height": 0.14354066985645933
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/ScenarioHud/ClockInfo/main_left_real",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/ScenarioHud/ClockInfo/main_left_real",
+      "sourceBounds": {
+        "x": 0.0,
+        "y": 0.0,
+        "width": 1.0,
+        "height": 0.9761904761904762
+      },
+      "targetBounds": {
+        "x": 0.08599290780141844,
+        "y": 0.04519368723098993,
+        "width": 0.8289007092198581,
+        "height": 0.9024390243902439
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Web/Web_Top_Spot",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Web/menu-spot",
+      "sourceBounds": {
+        "x": 0.0,
+        "y": 0.03125,
+        "width": 0.9722222222222222,
+        "height": 0.96875
+      },
+      "targetBounds": {
+        "x": 0.0055248618784530384,
+        "y": 0.2582872928176796,
+        "width": 0.9884898710865562,
+        "height": 0.4530386740331492
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Web/Web_Top_Event",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Web/menu-event",
+      "sourceBounds": {
+        "x": 0.0,
+        "y": 0.03125,
+        "width": 0.9722222222222222,
+        "height": 0.96875
+      },
+      "targetBounds": {
+        "x": 0.003829583532790809,
+        "y": 0.29482071713147406,
+        "width": 0.9918621349928195,
+        "height": 0.4249667994687915
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Web/Web_Top_Weather",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Web/menu-weather",
+      "sourceBounds": {
+        "x": 0.0,
+        "y": 0.03125,
+        "width": 0.9722222222222222,
+        "height": 0.96875
+      },
+      "targetBounds": {
+        "x": 0.0068368277119416595,
+        "y": 0.2845188284518828,
+        "width": 0.9863263445761167,
+        "height": 0.44490934449093444
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Web/Web_Top_Blood",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Web/menu-fortune",
+      "sourceBounds": {
+        "x": 0.0,
+        "y": 0.03125,
+        "width": 0.9722222222222222,
+        "height": 0.96875
+      },
+      "targetBounds": {
+        "x": 0.013351749539594844,
+        "y": 0.2900552486187845,
+        "width": 0.9732965009208103,
+        "height": 0.4143646408839779
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Web/towano_00",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Web/logo",
+      "sourceBounds": {
+        "x": 0.296875,
+        "y": 0.34375,
+        "width": 0.65625,
+        "height": 0.46875
+      },
+      "targetBounds": {
+        "x": 0.0363720073664825,
+        "y": 0.35635359116022103,
+        "width": 0.9267955801104972,
+        "height": 0.32734806629834257
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Web/Web_Tab_Spot",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Web/tab-spot",
+      "sourceBounds": {
+        "x": 0.2,
+        "y": 0.15625,
+        "width": 0.6,
+        "height": 0.71875
+      },
+      "targetBounds": {
+        "x": 0.20972886762360446,
+        "y": 0.2009569377990431,
+        "width": 0.6124401913875598,
+        "height": 0.5917065390749602
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Web/Web_Tab_Event",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Web/tab-event",
+      "sourceBounds": {
+        "x": 0.2,
+        "y": 0.21875,
+        "width": 0.65,
+        "height": 0.5625
+      },
+      "targetBounds": {
+        "x": 0.23923444976076555,
+        "y": 0.2783094098883573,
+        "width": 0.5303030303030303,
+        "height": 0.423444976076555
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Web/Web_Tab_Weather",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Web/tab-weather",
+      "sourceBounds": {
+        "x": 0.1,
+        "y": 0.28125,
+        "width": 0.75,
+        "height": 0.5
+      },
+      "targetBounds": {
+        "x": 0.08532695374800638,
+        "y": 0.25677830940988833,
+        "width": 0.8157894736842105,
+        "height": 0.48086124401913877
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Web/Web_Tab_Fortune",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Web/tab-fortune",
+      "sourceBounds": {
+        "x": 0.25,
+        "y": 0.25,
+        "width": 0.475,
+        "height": 0.53125
+      },
+      "targetBounds": {
+        "x": 0.10845295055821372,
+        "y": 0.1658692185007975,
+        "width": 0.79585326953748,
+        "height": 0.6706539074960127
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Web/Tab_Spo_00",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Web/tab-spot",
+      "sourceBounds": {
+        "x": 0.0,
+        "y": 0.03125,
+        "width": 0.9375,
+        "height": 0.90625
+      },
+      "targetBounds": {
+        "x": 0.20972886762360446,
+        "y": 0.2009569377990431,
+        "width": 0.6124401913875598,
+        "height": 0.5917065390749602
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Web/Tab_Eve_00",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Web/note",
+      "sourceBounds": {
+        "x": 0.25,
+        "y": 0.125,
+        "width": 0.4583333333333333,
+        "height": 0.75
+      },
+      "targetBounds": {
+        "x": 0.20334928229665072,
+        "y": 0.062200956937799035,
+        "width": 0.6236044657097288,
+        "height": 0.8692185007974481
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Web/Tab_Eve_01",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Web/film",
+      "sourceBounds": {
+        "x": 0.08333333333333333,
+        "y": 0.0,
+        "width": 0.8333333333333334,
+        "height": 0.9583333333333334
+      },
+      "targetBounds": {
+        "x": 0.18660287081339713,
+        "y": 0.01754385964912286,
+        "width": 0.6259968102073366,
+        "height": 0.9681020733652312
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Web/Tab_Wea_01",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Web/umbrella",
+      "sourceBounds": {
+        "x": 0.125,
+        "y": 0.125,
+        "width": 0.75,
+        "height": 0.75
+      },
+      "targetBounds": {
+        "x": 0.07097288676236045,
+        "y": 0.10526315789473684,
+        "width": 0.8620414673046252,
+        "height": 0.8189792663476874
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Web/Tab_Wea_02",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Web/sun",
+      "sourceBounds": {
+        "x": 0.125,
+        "y": 0.15625,
+        "width": 0.71875,
+        "height": 0.71875
+      },
+      "targetBounds": {
+        "x": 0.09250398724082935,
+        "y": 0.1044657097288676,
+        "width": 0.8141945773524721,
+        "height": 0.8070175438596491
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Web/Tab_blo_00",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Web/star-outline",
+      "sourceBounds": {
+        "x": 0.16666666666666666,
+        "y": 0.16666666666666663,
+        "width": 0.6666666666666666,
+        "height": 0.625
+      },
+      "targetBounds": {
+        "x": 0.10606060606060606,
+        "y": 0.1291866028708134,
+        "width": 0.7878787878787878,
+        "height": 0.7543859649122807
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Web/Tab_blo_01",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Web/star-filled",
+      "sourceBounds": {
+        "x": 0.1875,
+        "y": 0.25,
+        "width": 0.5625,
+        "height": 0.5
+      },
+      "targetBounds": {
+        "x": 0.11084529505582137,
+        "y": 0.13237639553429026,
+        "width": 0.7783094098883573,
+        "height": 0.7384370015948963
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Web/Tab_blo_02",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Web/star-base",
+      "sourceBounds": {
+        "x": 0.125,
+        "y": 0.375,
+        "width": 0.78125,
+        "height": 0.3125
+      },
+      "targetBounds": {
+        "x": 0.08011049723756906,
+        "y": 0.3204419889502762,
+        "width": 0.8397790055248618,
+        "height": 0.2914364640883978
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Web/Web_Txt_Spot",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Web/Labels/Web_Txt_Spot",
+      "sourceBounds": {
+        "x": 0.14583333333333334,
+        "y": 0.1875,
+        "width": 0.5625,
+        "height": 0.625
+      },
+      "targetBounds": {
+        "x": 0.2880859375,
+        "y": 0.2109375,
+        "width": 0.4267578125,
+        "height": 0.578125
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Web/Web_Txt_Event",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Web/Labels/Web_Txt_Event",
+      "sourceBounds": {
+        "x": 0.14583333333333334,
+        "y": 0.25,
+        "width": 0.7083333333333334,
+        "height": 0.5625
+      },
+      "targetBounds": {
+        "x": 0.2451171875,
+        "y": 0.220703125,
+        "width": 0.5185546875,
+        "height": 0.55859375
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Web/Web_Txt_Live",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Web/Labels/Web_Txt_Live",
+      "sourceBounds": {
+        "x": 0.14583333333333334,
+        "y": 0.25,
+        "width": 0.5625,
+        "height": 0.5625
+      },
+      "targetBounds": {
+        "x": 0.33447265625,
+        "y": 0.220703125,
+        "width": 0.3359375,
+        "height": 0.55859375
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Web/Web_Txt_Movie",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Web/Labels/Web_Txt_Movie",
+      "sourceBounds": {
+        "x": 0.14583333333333334,
+        "y": 0.1875,
+        "width": 0.7083333333333334,
+        "height": 0.625
+      },
+      "targetBounds": {
+        "x": 0.25341796875,
+        "y": 0.2109375,
+        "width": 0.4970703125,
+        "height": 0.578125
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Web/Spot_Hot00",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Web/Labels/Spot_Hot00",
+      "sourceBounds": {
+        "x": 0.1875,
+        "y": 0.1875,
+        "width": 0.5625,
+        "height": 0.625
+      },
+      "targetBounds": {
+        "x": 0.3125,
+        "y": 0.216796875,
+        "width": 0.375,
+        "height": 0.56640625
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Web/Spot_Hot01",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Web/Labels/Spot_Hot01",
+      "sourceBounds": {
+        "x": 0.1875,
+        "y": 0.1875,
+        "width": 0.5625,
+        "height": 0.625
+      },
+      "targetBounds": {
+        "x": 0.275390625,
+        "y": 0.20703125,
+        "width": 0.453125,
+        "height": 0.5859375
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Web/Spot_Hot02",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Web/Labels/Spot_Hot02",
+      "sourceBounds": {
+        "x": 0.25,
+        "y": 0.1875,
+        "width": 0.5,
+        "height": 0.625
+      },
+      "targetBounds": {
+        "x": 0.314453125,
+        "y": 0.216796875,
+        "width": 0.373046875,
+        "height": 0.56640625
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Web/Spot_Hot03",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Web/Labels/Spot_Hot03",
+      "sourceBounds": {
+        "x": 0.375,
+        "y": 0.1875,
+        "width": 0.25,
+        "height": 0.625
+      },
+      "targetBounds": {
+        "x": 0.447265625,
+        "y": 0.216796875,
+        "width": 0.103515625,
+        "height": 0.56640625
+      }
+    },
+    {
+      "resource": "LovePlusDemo/TownMap/map_00_00/Textures__map_00_00_00",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/TownMap/portrait-spring-v3",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/TownMap/map_00_01/Textures__map_00_01_00",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/TownMap/portrait-summer-v3",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/TownMap/map_00_02/Textures__map_00_02_00",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/TownMap/portrait-autumn-v2",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/TownMap/map_00_03/Textures__map_00_03_00",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/TownMap/portrait-winter-v3",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/TownMap/Btn_List00",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/TownMap/Btn_List00-v2",
+      "sourceBounds": {
+        "x": 0.15,
+        "y": 0.07499999999999996,
+        "width": 0.725,
+        "height": 0.825
+      },
+      "targetBounds": {
+        "x": 0.21052631578947367,
+        "y": 0.10127591706539074,
+        "width": 0.5813397129186603,
+        "height": 0.7384370015948963
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/TownMap/Btn_List00_Obj",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/TownMap/Btn_List00_Obj-v1",
+      "sourceBounds": {
+        "x": 0.125,
+        "y": 0.0625,
+        "width": 0.8125,
+        "height": 0.8125
+      },
+      "targetBounds": {
+        "x": 0.2719298245614035,
+        "y": 0.2727272727272727,
+        "width": 0.45614035087719296,
+        "height": 0.4473684210526316
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/TownMap/Btn_Change_Obj01",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/TownMap/Btn_Change_Obj01-v1",
+      "sourceBounds": {
+        "x": 0.075,
+        "y": 0.07499999999999996,
+        "width": 0.85,
+        "height": 0.85
+      },
+      "targetBounds": {
+        "x": 0.10446570972886762,
+        "y": 0.10287081339712922,
+        "width": 0.7918660287081339,
+        "height": 0.7687400318979266
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/TownMap/Btn_Change_Obj02",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/TownMap/Btn_Change_Obj02-v1",
+      "sourceBounds": {
+        "x": 0.075,
+        "y": 0.07499999999999996,
+        "width": 0.875,
+        "height": 0.9
+      },
+      "targetBounds": {
+        "x": 0.09808612440191387,
+        "y": 0.08293460925039875,
+        "width": 0.8022328548644339,
+        "height": 0.8373205741626795
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/TownMap/Btn_Change_Obj03",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/TownMap/Btn_Change_Obj03-v1",
+      "sourceBounds": {
+        "x": 0.075,
+        "y": 0.07499999999999996,
+        "width": 0.85,
+        "height": 0.85
+      },
+      "targetBounds": {
+        "x": 0.094896331738437,
+        "y": 0.10207336523125998,
+        "width": 0.8094098883572568,
+        "height": 0.7671451355661882
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/TownMap/Btn_Change_Obj04",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/TownMap/Btn_Change_Obj04-v1",
+      "sourceBounds": {
+        "x": 0.1,
+        "y": 0.07499999999999996,
+        "width": 0.85,
+        "height": 0.85
+      },
+      "targetBounds": {
+        "x": 0.11562998405103668,
+        "y": 0.12200956937799046,
+        "width": 0.7695374800637959,
+        "height": 0.8205741626794258
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/TownMap/List_Btn01_Off",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/TownMap/List_Btn01_Off-v1",
+      "sourceBounds": {
+        "x": 0.010638297872340425,
+        "y": 0.0,
+        "width": 0.973404255319149,
+        "height": 0.9545454545454546
+      },
+      "targetBounds": {
+        "x": 0.0649171270718232,
+        "y": 0.2886740331491713,
+        "width": 0.8701657458563536,
+        "height": 0.39640883977900554
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/TownMap/Btn_Change_Arrow_L",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/TownMap/Btn_Change_Arrow_L-v1",
+      "sourceBounds": {
+        "x": 0.25,
+        "y": 0.125,
+        "width": 0.5,
+        "height": 0.75
+      },
+      "targetBounds": {
+        "x": 0.4138755980861244,
+        "y": 0.37400318979266345,
+        "width": 0.1722488038277512,
+        "height": 0.2503987240829346
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/TownMap/Btn_Change_Arrow_R",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/TownMap/Btn_Change_Arrow_R-v1",
+      "sourceBounds": {
+        "x": 0.25,
+        "y": 0.125,
+        "width": 0.5,
+        "height": 0.75
+      },
+      "targetBounds": {
+        "x": 0.43859649122807015,
+        "y": 0.4019138755980861,
+        "width": 0.13157894736842105,
+        "height": 0.19856459330143542
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Telephone/Sel_Icon_te01",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Telephone/Sel_Icon_te01-v1",
+      "sourceBounds": {
+        "x": 0.2894736842105263,
+        "y": 0.3026315789473685,
+        "width": 0.4605263157894737,
+        "height": 0.42105263157894735
+      },
+      "targetBounds": {
+        "x": 0.304564907275321,
+        "y": 0.2014260249554367,
+        "width": 0.4165477888730385,
+        "height": 0.5115864527629234
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Telephone/Sel_Icon_te02",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Telephone/Sel_Icon_te02-v1",
+      "sourceBounds": {
+        "x": 0.2894736842105263,
+        "y": 0.3026315789473685,
+        "width": 0.4342105263157895,
+        "height": 0.39473684210526316
+      },
+      "targetBounds": {
+        "x": 0.21291866028708134,
+        "y": 0.2296650717703349,
+        "width": 0.5925039872408293,
+        "height": 0.5143540669856459
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Telephone/Sel_Icon_te03",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Telephone/Sel_Icon_te03-v1",
+      "sourceBounds": {
+        "x": 0.0,
+        "y": 0.25,
+        "width": 0.75,
+        "height": 0.5921052631578947
+      },
+      "targetBounds": {
+        "x": 0.10116448326055313,
+        "y": 0.12489082969432319,
+        "width": 0.75764192139738,
+        "height": 0.7100436681222707
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Telephone/Sel_Icon_te04",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Telephone/Sel_Icon_te04-v1",
+      "sourceBounds": {
+        "x": 0.27631578947368424,
+        "y": 0.3157894736842105,
+        "width": 0.5,
+        "height": 0.3684210526315789
+      },
+      "targetBounds": {
+        "x": 0.3124108416547789,
+        "y": 0.28342245989304815,
+        "width": 0.4115549215406562,
+        "height": 0.3983957219251337
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Telephone/Sel_Icon_te06",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Telephone/Sel_Icon_te06-v1",
+      "sourceBounds": {
+        "x": 0.25,
+        "y": 0.2763157894736842,
+        "width": 0.5,
+        "height": 0.4342105263157895
+      },
+      "targetBounds": {
+        "x": 0.2938288920056101,
+        "y": 0.2293744333635539,
+        "width": 0.4102384291725105,
+        "height": 0.4786944696282865
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Telephone/Sel_Icon_te07",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Telephone/Sel_Icon_te07-v1",
+      "sourceBounds": {
+        "x": 0.27631578947368424,
+        "y": 0.25,
+        "width": 0.47368421052631576,
+        "height": 0.5
+      },
+      "targetBounds": {
+        "x": 0.1708051166290444,
+        "y": 0.1597633136094675,
+        "width": 0.6583897667419112,
+        "height": 0.6382079459002535
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Telephone/Sel_Icon_te08",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Telephone/Sel_Icon_te08-v1",
+      "sourceBounds": {
+        "x": 0.2894736842105263,
+        "y": 0.3026315789473685,
+        "width": 0.4473684210526316,
+        "height": 0.40789473684210525
+      },
+      "targetBounds": {
+        "x": 0.22872340425531915,
+        "y": 0.22677824267782432,
+        "width": 0.5425531914893617,
+        "height": 0.5732217573221757
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Album/Alb_Book02",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Album/Alb_Book02-v1",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Album/Scd_Calendar_Arrow",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Album/Scd_Calendar_Arrow-v1",
+      "sourceBounds": {
+        "x": 0.125,
+        "y": 0.025000000000000022,
+        "width": 0.75,
+        "height": 0.8
+      },
+      "targetBounds": {
+        "x": 0.28698752228163993,
+        "y": 0.24251069900142652,
+        "width": 0.39928698752228164,
+        "height": 0.4978601997146933
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Frm01",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/Scd_Calendar_Frm01",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "regions": [
+        {
+          "sourceBounds": {
+            "x": 0.008333333333333333,
+            "y": 0.835,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.15,
+            "y": 0.835,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.2916666666666667,
+            "y": 0.835,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.43333333333333335,
+            "y": 0.835,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.575,
+            "y": 0.835,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.7166666666666667,
+            "y": 0.835,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.8583333333333333,
+            "y": 0.835,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.008333333333333333,
+            "y": 0.67,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.15,
+            "y": 0.67,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.2916666666666667,
+            "y": 0.67,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.43333333333333335,
+            "y": 0.67,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.575,
+            "y": 0.67,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.7166666666666667,
+            "y": 0.67,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.8583333333333333,
+            "y": 0.67,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.008333333333333333,
+            "y": 0.505,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.15,
+            "y": 0.505,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.2916666666666667,
+            "y": 0.505,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.43333333333333335,
+            "y": 0.505,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.575,
+            "y": 0.505,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.7166666666666667,
+            "y": 0.505,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.8583333333333333,
+            "y": 0.505,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.008333333333333333,
+            "y": 0.34,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.15,
+            "y": 0.34,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.2916666666666667,
+            "y": 0.34,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.43333333333333335,
+            "y": 0.34,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.575,
+            "y": 0.34,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.7166666666666667,
+            "y": 0.34,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.8583333333333333,
+            "y": 0.34,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.008333333333333333,
+            "y": 0.175,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.15,
+            "y": 0.175,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.2916666666666667,
+            "y": 0.175,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.43333333333333335,
+            "y": 0.175,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.575,
+            "y": 0.175,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.7166666666666667,
+            "y": 0.175,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.8583333333333333,
+            "y": 0.175,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.008333333333333333,
+            "y": 0.01,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        },
+        {
+          "sourceBounds": {
+            "x": 0.15,
+            "y": 0.01,
+            "width": 0.13333333333333333,
+            "height": 0.16
+          },
+          "targetBounds": {
+            "x": 0.004366812227074236,
+            "y": 0.8288209606986899,
+            "width": 0.14119359534206696,
+            "height": 0.16943231441048034
+          }
+        }
+      ]
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Day01",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Day01",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Day02",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Day02",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Day03",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Day03",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Day04",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Day04",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Day05",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Day05",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Day06",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Day06",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Day07",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Day07",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Day08",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Day08",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Day09",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Day09",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Day10",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Day10",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Day11",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Day11",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Day12",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Day12",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Day13",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Day13",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Day14",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Day14",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Day15",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Day15",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Day16",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Day16",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Day17",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Day17",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Day18",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Day18",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Day19",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Day19",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Day20",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Day20",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Day21",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Day21",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Day22",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Day22",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Day23",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Day23",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Day24",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Day24",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Day25",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Day25",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Day26",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Day26",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Day27",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Day27",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Day28",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Day28",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Day29",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Day29",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Day30",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Day30",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Day31",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Day31",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Month01",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Month01",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Month02",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Month02",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Month03",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Month03",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Month04",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Month04",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Month05",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Month05",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Month06",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Month06",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Month07",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Month07",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Month08",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Month08",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Month09",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Month09",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Month10",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Month10",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Month11",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Month11",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Month12",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Month12",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Month13",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Month13",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Month14",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Month14",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Month15",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Month15",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Month16",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Month16",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_AD0",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_AD0",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_AD1",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_AD1",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_AD2",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_AD2",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_AD3",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_AD3",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_AD4",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_AD4",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_AD5",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_AD5",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_AD6",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_AD6",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_AD7",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_AD7",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_AD8",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_AD8",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_AD9",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_AD9",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Week01",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Week01",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Week02",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Week02",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Arrow",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Arrow",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Arrow_L01",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Arrow_L01",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_Arrow_R01",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_Arrow_R01",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Change_Btn03_Off",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Change_Btn03_Off",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Change_Btn06_Off",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Change_Btn06_Off",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Change_Btn07_Off",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Change_Btn07_Off",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_RockObj00",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_RockObj00",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_RockObj01",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_RockObj01",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_RockObj02",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Scd_Calendar_RockObj02",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon00",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.03962264150943396,
+        "y": 0.8274932614555256,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon01",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.22641509433962265,
+        "y": 0.8221024258760108,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon02",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.40943396226415096,
+        "y": 0.8234501347708895,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon03",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.6018867924528302,
+        "y": 0.8274932614555256,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon04",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.789622641509434,
+        "y": 0.8221024258760108,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon05",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.04150943396226415,
+        "y": 0.6859838274932615,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon06",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.22452830188679246,
+        "y": 0.683288409703504,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon07",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.40943396226415096,
+        "y": 0.6873315363881402,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon08",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.5981132075471698,
+        "y": 0.6846361185983828,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon09",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.7886792452830189,
+        "y": 0.683288409703504,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon10",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.033962264150943396,
+        "y": 0.5404312668463612,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon11",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.22452830188679246,
+        "y": 0.5404312668463612,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon12",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.40849056603773587,
+        "y": 0.5404312668463612,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon13",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.6009433962264151,
+        "y": 0.5451482479784366,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon14",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.8,
+        "y": 0.5417789757412399,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon15",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.04245283018867924,
+        "y": 0.408355795148248,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon16",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.22264150943396227,
+        "y": 0.41307277628032346,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon17",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.41132075471698115,
+        "y": 0.40700808625336926,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon18",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.5943396226415094,
+        "y": 0.40970350404312667,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon19",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.7905660377358491,
+        "y": 0.4123989218328841,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon20",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.03773584905660377,
+        "y": 0.2803234501347709,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon21",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.22452830188679246,
+        "y": 0.27964959568733155,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon22",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.40943396226415096,
+        "y": 0.27628032345013476,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon23",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.5943396226415094,
+        "y": 0.2749326145552561,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon24",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.7924528301886793,
+        "y": 0.27628032345013476,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon25",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.03962264150943396,
+        "y": 0.14690026954177898,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon26",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.22452830188679246,
+        "y": 0.1522911051212938,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon27",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.40943396226415096,
+        "y": 0.1509433962264151,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon28",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.6,
+        "y": 0.1509433962264151,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon29",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.7905660377358491,
+        "y": 0.14420485175202155,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon30",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.035849056603773584,
+        "y": 0.02425876010781671,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon31",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.22075471698113208,
+        "y": 0.024932614555256066,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon32",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.40943396226415096,
+        "y": 0.025606469002695417,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon33",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.6018867924528302,
+        "y": 0.0215633423180593,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Scd_Calendar_icon34",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/RedrawV2/Calendar_EventIcons",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0.7867924528301887,
+        "y": 0.024932614555256066,
+        "width": 0.1660377358490566,
+        "height": 0.11859838274932614
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Diary/Scd_TimeLine_Btn01_Obj01",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/Diary/LayeredV4/Scd_TimeLine_Btn01_Obj01",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Diary/Scd_TimeLine_Btn01_Obj02",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/Diary/LayeredV4/Scd_TimeLine_Btn01_Obj02",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Diary/Scd_TimeLine_Btn01_Obj03",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/Diary/LayeredV4/Scd_TimeLine_Btn01_Obj03",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Diary/Scd_TimeLine_Btn02_Obj01",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/Diary/LayeredV4/Scd_TimeLine_Btn02_Obj01",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Diary/Scd_TimeLine_Btn03_Obj01",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/Diary/LayeredV4/Scd_TimeLine_Btn03_Obj01",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Diary/Scd_TimeLine_Btn03_Obj02",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/Diary/LayeredV4/Scd_TimeLine_Btn03_Obj02",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Diary/Scd_TimeLine_Btn03_Obj03",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/Diary/LayeredV4/Scd_TimeLine_Btn03_Obj03",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Diary/Scd_TimeLine_Btn03_Obj04",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/Diary/LayeredV4/Scd_TimeLine_Btn03_Obj04",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Diary/Scd_TimeLine_Btn_Base01",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/Diary/LayeredV4/Scd_TimeLine_Btn_Base01",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Calendar/Diary/Scd_TimeLine_Btn_Base02",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Calendar/Diary/LayeredV4/Scd_TimeLine_Btn_Base02",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Components/StandardButtonNormal",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Components/StandardButtonNormal",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/Components/StandardButtonPressed",
+      "highDefinition": "LovePlusDemo/HighDefinition/UI/Components/StandardButtonPressed",
+      "sourceBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "targetBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/ScenarioHud/ClockInfo/main_left_icon_manaka_feel00",
+      "highDefinition": "LovePlusDemo/UI/StoryFooterRedraw/main_left_icon_manaka_feel00",
+      "sourceBounds": {
+        "x": 0.03125,
+        "y": 0.07894736842105265,
+        "width": 0.9375,
+        "height": 0.8421052631578947
+      },
+      "targetBounds": {
+        "x": 0.02631578947368421,
+        "y": 0.024691358024691357,
+        "width": 0.9473684210526315,
+        "height": 0.9629629629629629
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/ScenarioHud/ClockInfo/main_left_icon_manaka_feel01",
+      "highDefinition": "LovePlusDemo/UI/StoryFooterRedraw/main_left_icon_manaka_feel01",
+      "sourceBounds": {
+        "x": 0.03125,
+        "y": 0.07894736842105265,
+        "width": 0.9375,
+        "height": 0.8421052631578947
+      },
+      "targetBounds": {
+        "x": 0.02631578947368421,
+        "y": 0.024691358024691357,
+        "width": 0.9473684210526315,
+        "height": 0.9629629629629629
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/ScenarioHud/ClockInfo/main_left_icon_manaka_feel02",
+      "highDefinition": "LovePlusDemo/UI/StoryFooterRedraw/main_left_icon_manaka_feel02",
+      "sourceBounds": {
+        "x": 0.03125,
+        "y": 0.07894736842105265,
+        "width": 0.9375,
+        "height": 0.8421052631578947
+      },
+      "targetBounds": {
+        "x": 0.02631578947368421,
+        "y": 0.024691358024691357,
+        "width": 0.9473684210526315,
+        "height": 0.9629629629629629
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/ScenarioHud/ClockInfo/main_left_icon_rinko_feel00",
+      "highDefinition": "LovePlusDemo/UI/StoryFooterRedraw/main_left_icon_rinko_feel00",
+      "sourceBounds": {
+        "x": 0.03125,
+        "y": 0.13157894736842102,
+        "width": 0.96875,
+        "height": 0.6578947368421053
+      },
+      "targetBounds": {
+        "x": 0.024390243902439025,
+        "y": 0.05555555555555558,
+        "width": 0.9634146341463414,
+        "height": 0.9166666666666666
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/ScenarioHud/ClockInfo/main_left_icon_rinko_feel01",
+      "highDefinition": "LovePlusDemo/UI/StoryFooterRedraw/main_left_icon_rinko_feel01",
+      "sourceBounds": {
+        "x": 0.0,
+        "y": 0.13157894736842102,
+        "width": 1.0,
+        "height": 0.6578947368421053
+      },
+      "targetBounds": {
+        "x": 0.0,
+        "y": 0.06578947368421051,
+        "width": 1.0,
+        "height": 0.9078947368421053
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/ScenarioHud/ClockInfo/main_left_icon_rinko_feel02",
+      "highDefinition": "LovePlusDemo/UI/StoryFooterRedraw/main_left_icon_rinko_feel02",
+      "sourceBounds": {
+        "x": 0.0,
+        "y": 0.13157894736842102,
+        "width": 1.0,
+        "height": 0.6578947368421053
+      },
+      "targetBounds": {
+        "x": 0.024390243902439025,
+        "y": 0.05555555555555558,
+        "width": 0.975609756097561,
+        "height": 0.9166666666666666
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/ScenarioHud/ClockInfo/main_left_icon_nene_feel00",
+      "highDefinition": "LovePlusDemo/UI/StoryFooterRedraw/main_left_icon_nene_feel00",
+      "sourceBounds": {
+        "x": 0.0625,
+        "y": 0.07894736842105265,
+        "width": 0.875,
+        "height": 0.7631578947368421
+      },
+      "targetBounds": {
+        "x": 0.02857142857142857,
+        "y": 0.05405405405405406,
+        "width": 0.9428571428571428,
+        "height": 0.918918918918919
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/ScenarioHud/ClockInfo/main_left_icon_nene_feel01",
+      "highDefinition": "LovePlusDemo/UI/StoryFooterRedraw/main_left_icon_nene_feel01",
+      "sourceBounds": {
+        "x": 0.0625,
+        "y": 0.07894736842105265,
+        "width": 0.875,
+        "height": 0.7631578947368421
+      },
+      "targetBounds": {
+        "x": 0.02857142857142857,
+        "y": 0.05405405405405406,
+        "width": 0.9428571428571428,
+        "height": 0.918918918918919
+      }
+    },
+    {
+      "resource": "LovePlusDemo/UI/ScenarioHud/ClockInfo/main_left_icon_nene_feel02",
+      "highDefinition": "LovePlusDemo/UI/StoryFooterRedraw/main_left_icon_nene_feel02",
+      "sourceBounds": {
+        "x": 0.0625,
+        "y": 0.07894736842105265,
+        "width": 0.875,
+        "height": 0.7631578947368421
+      },
+      "targetBounds": {
+        "x": 0.02857142857142857,
+        "y": 0.05405405405405406,
+        "width": 0.9428571428571428,
+        "height": 0.918918918918919
+      }
+    }
+  ]
+}

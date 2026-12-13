@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BCLYT 布局预览</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<header><div><h1>BCLYT 布局预览</h1><span class="muted">原始布局 · 现有 PNG · 只读</span></div><button id="export" disabled>导出 PNG</button></header>
+<section id="catalogBar" aria-label="原游戏布局资源目录">
+ <div class="catalog-controls"><label for="resourceSearch">查找资源</label><input id="resourceSearch" type="search" placeholder="搜索包号、目录或布局文件名，如 Telephone / 05250" aria-label="搜索资源目录"><div class="resource-nav"><button id="prevGroup" class="nav-button" aria-label="上一个资源文件夹" title="上一个资源文件夹（←）" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12 5-5 5 5 5"/></svg></button><select id="resourceGroup" aria-label="资源组目录" disabled><option value="">正在扫描资源目录…</option></select><button id="nextGroup" class="nav-button" aria-label="下一个资源文件夹" title="下一个资源文件夹（→）" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg></button></div><button id="rescan">重新扫描</button></div>
+ <div id="catalogSummary" role="status">正在扫描 Image/Package_* 下的全部子目录…</div>
+</section>
+<details id="manualOpen"><summary>其他来源（可选）</summary><form id="openForm" class="open-bar"><button id="chooseDirectory" type="button">打开目录…</button><input id="directoryInput" type="file" webkitdirectory multiple hidden><label for="path">或输入路径</label><input id="path" placeholder="资源目录或 .bclyt 文件路径" required><button id="loadPath" type="submit">载入路径</button></form></details>
+<div id="openFeedback" role="status" aria-live="polite"></div>
+<div id="error" role="alert" hidden></div>
+<main>
+ <aside class="left">
+  <div class="layout-heading"><label class="section-title" for="layout">布局文件</label><div class="layout-nav"><button id="prevLayout" class="nav-button" aria-label="上一个布局" title="上一个布局（↑）" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 12 5-5 5 5"/></svg></button><button id="nextLayout" class="nav-button" aria-label="下一个布局" title="下一个布局（↓）" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 8 5 5 5-5"/></svg></button></div></div><select id="layout" aria-label="布局文件"></select>
+  <div class="file-meta" id="fileMeta">正在读取资源…</div>
+  <label class="section-title" for="textureSource">图片来源</label><select id="textureSource"><option value="converted">项目 converted 优先</option><option value="local">包内 timg 优先</option></select>
+  <label class="check"><input type="checkbox" id="assemble" checked>按名称挂载子布局 <span title="Pos_ → Pts_ 名称匹配是预览推断，不代表原游戏代码的实际装配">ⓘ</span></label>
+  <p class="hint">主布局可能只有定位锚点。可关闭自动挂载，查看单个文件的原始内容。</p>
+  <label class="check"><input type="checkbox" id="showHidden">显示原始隐藏元素（检查用）</label>
+  <p class="hint">忽略布局和动画的显隐；保留透明度与手动隐藏。不代表游戏实际显示状态。</p>
+  <div class="section-row"><label class="section-title" for="filter">元素层级</label><button id="reset" class="quiet">重置预览</button></div>
+  <input id="filter" type="search" placeholder="筛选元素名称" aria-label="筛选元素名称">
+  <div id="tree" role="tree" aria-label="元素层级"></div>
+ </aside>
+ <section class="center">
+  <div class="toolbar"><div class="zoom"><button id="minus" aria-label="缩小">−</button><select id="zoom" aria-label="缩放"><option value="0.5">50%</option><option value="1">100%</option><option value="2" selected>200%</option><option value="3">300%</option><option value="4">400%</option><option value="6">600%</option><option value="8">800%</option></select><button id="plus" aria-label="放大">+</button><button id="fit">适应窗口</button></div><div class="view"><label><input type="checkbox" id="bounds">元素边框</label><label for="background">背景</label><select id="background"><option value="checker">透明棋盘</option><option value="#a9bfc1">青灰</option><option value="#ffffff">白色</option><option value="#20252b">深色</option></select></div></div>
+  <div id="contentNotice" class="notice" role="status" hidden><span id="contentMessage"></span><div id="pictureLayouts"></div></div>
+  <div id="visibilityNotice" class="notice" role="status" hidden><span id="visibilityMessage"></span><button id="revealHidden" hidden>显示隐藏元素</button></div>
+  <div id="viewport"><div id="stage"><canvas id="canvas" aria-label="原布局预览画布"></canvas><div id="empty">选择布局以开始预览</div></div></div>
+  <section id="animationPanel" aria-label="BCLAN 动画预览">
+   <div class="animation-selects"><label>动画对象<select id="animationTarget" aria-label="动画对象"></select></label><label>动作 .bclan<select id="animationAct" aria-label="动画动作"></select></label><button id="clearActs">清除动作</button></div>
+   <div class="animation-controls"><button id="play" disabled>播放</button><button id="stepBack" aria-label="上一帧" disabled>−1</button><button id="stepNext" aria-label="下一帧" disabled>+1</button><input id="frame" aria-label="动画帧" type="range" min="0" max="1" value="0" step="0.1" disabled><output id="frameLabel">0 / 0 帧</output><select id="speed" aria-label="播放速度"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select><label><input id="loop" type="checkbox" checked>循环</label></div>
+   <div id="animationInfo" class="hint">选择动画对象和动作；可给多个部件分别选择动作，一起播放。</div>
+  </section>
+  <footer><span id="status" role="status">正在加载…</span><span id="coordinates"></span></footer>
+  <details id="diagnostics"><summary id="diagnosticTitle">资源与显示说明</summary><ul id="warnings"></ul><p>未选择动画时使用布局默认状态；日期、姓名与运行时显隐由原程序决定。复杂材质、字体和原生窗格可能与游戏不同。</p></details>
+ </section>
+ <aside class="right"><div class="section-title">元素属性</div><div id="inspector"><p class="muted">点击画布或左侧元素，查看原始属性与贴图来源。</p></div></aside>
+</main>
+<script type="module" src="/app.js"></script>
+</body></html>

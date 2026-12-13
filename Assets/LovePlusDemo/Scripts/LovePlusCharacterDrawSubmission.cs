@@ -1,0 +1,306 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using LovePlus.Models;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace LovePlus.Demo
+{
+    // A deliberately scoped port: one character and its attached owners in
+    // one ordinary character-camera pass. Not a global scene/pass emulator.
+    // Native STAT remains unchanged; the common Unity queue only prevents
+    // Unity's opaque/alpha classification from reordering native submissions.
+    public sealed partial class LovePlusCharacterDrawSubmission : IDisposable
+    {
+        private Camera camera;
+        private Camera secondaryCamera;
+        private Camera activeRenderCamera;
+        private bool cameraCallbacksSubscribed;
+        private LovePlusExternalModelCommandSession.DrawOwner[] owners =
+            Array.Empty<LovePlusExternalModelCommandSession.DrawOwner>();
+        private Renderer[][] draws = Array.Empty<Renderer[]>();
+        private readonly Dictionary<Renderer, int> savedOrders = new Dictionary<Renderer, int>();
+        private readonly Dictionary<Renderer, int> savedLayers = new Dictionary<Renderer, int>();
+        private readonly Dictionary<Material, int> savedQueues = new Dictionary<Material, int>();
+        private readonly Dictionary<Material, (Vector4 range, Vector4 plane)> savedClips =
+            new Dictionary<Material, (Vector4, Vector4)>();
+        private Transform clipReference;
+        private LovePlusNativeBoneMatrices clipMatrices;
+        private Vector2? savedCameraRange;
+        private int[] lightingOrder = Array.Empty<int>();
+        private CommandBuffer depthBoundary;
+        private bool depthBoundaryAttached;
+        private readonly List<SceneSurface> sceneSurfaces = new List<SceneSurface>();
+
+        // L+ tables share the character pass's depth. Ordinary background
+        // objects remain before its depth clear. The model owner releases this
+        // registration on replacement/exit; an appearance republish retains it.
+        public IDisposable RegisterSceneSurface(GameObject root)
+        {
+            if (root == null) throw new ArgumentNullException(nameof(root));
+            var surface = new SceneSurface(this, root.GetComponentsInChildren<Renderer>(true));
+            sceneSurfaces.Add(surface);
+            return surface;
+        }
+        private sealed class SceneSurface : IDisposable
+        {
+            private LovePlusCharacterDrawSubmission owner;
+            public readonly Renderer[] Renderers;
+            public SceneSurface(LovePlusCharacterDrawSubmission owner, Renderer[] renderers)
+            { this.owner = owner; Renderers = renderers; }
+            public void Dispose() { owner?.sceneSurfaces.Remove(this); owner = null; }
+        }
+        public int[] LastOwnerOrder { get; private set; } = Array.Empty<int>();
+        public int PreparedDrawCount { get; private set; }
+
+        public void BindCamera(Camera value)
+        {
+            Restore();
+            camera = value;
+            SyncCameraCallbacks();
+        }
+
+        public void BindSecondaryCamera(Camera value)
+        {
+            if (activeRenderCamera != null && activeRenderCamera == secondaryCamera) Restore();
+            secondaryCamera = value;
+            SyncCameraCallbacks();
+        }
+
+        private void SyncCameraCallbacks()
+        {
+            var shouldSubscribe = camera != null || secondaryCamera != null;
+            if (shouldSubscribe == cameraCallbacksSubscribed) return;
+            if (shouldSubscribe)
+            {
+                Camera.onPreCull += BeforeCamera;
+                Camera.onPostRender += AfterCamera;
+            }
+            else
+            {
+                Camera.onPreCull -= BeforeCamera;
+                Camera.onPostRender -= AfterCamera;
+            }
+            cameraCallbacksSubscribed = shouldSubscribe;
+        }
+
+        public void Publish(IReadOnlyList<LovePlusExternalModelCommandSession.DrawOwner> publication)
+        {
+            var next = publication.ToArray();
+            var prepared = new Renderer[next.Length][];
+            var seen = new HashSet<Renderer>();
+            for (var index = 0; index < next.Length; index++)
+            {
+                var owner = next[index];
+                if (owner.Transform == null || owner.Parent < -1 || owner.Parent >= index)
+                    throw new InvalidDataException("Invalid character draw owner tree.");
+                var identities = new Dictionary<(string model, int mesh, int slot), Renderer>();
+                foreach (var renderer in owner.Renderers)
+                {
+                    if (renderer == null || !seen.Add(renderer) || renderer.sharedMaterials.Length != 1 ||
+                        !LovePlusLoadedDebugModel.TryParseSourcePrimitiveIndex(renderer.name, out var mesh))
+                        throw new InvalidDataException("Character submission requires unique source primitive renderers.");
+                    var material = renderer.sharedMaterial;
+                    if (material == null || !int.TryParse(material.GetTag("LovePlusSourceMaterial", false),
+                        NumberStyles.Integer, CultureInfo.InvariantCulture, out var slot))
+                        throw new InvalidDataException("Character submission material identity is missing.");
+                    identities.Add((material.GetTag("LovePlusSourceModel", false), mesh, slot), renderer);
+                }
+                var order = LovePlusNativeLighting.ResolveCompositeDrawOrder(owner.Models);
+                prepared[index] = order.Select(draw => identities.TryGetValue((draw.Model, draw.Mesh, draw.MaterialSlot), out var renderer)
+                    ? renderer : throw new InvalidDataException("Native character draw has no published renderer.")).ToArray();
+                if (prepared[index].Length != identities.Count || prepared[index].Distinct().Count() != identities.Count)
+                    throw new InvalidDataException("Native registration instances do not match published character draws.");
+            }
+            Restore();
+            owners = next;
+            draws = prepared;
+            lightingOrder = Array.Empty<int>();
+            clipReference = null;
+            clipMatrices = null;
+        }
+
+        public static int[] ResolveOwnerOrder(IReadOnlyList<LovePlusExternalModelCommandSession.DrawOwner> owners,
+            Vector3 cameraPosition)
+        {
+            if (owners.Count == 0) return Array.Empty<int>();
+            var inputs = owners.Select(owner => new LovePlusNativeSceneQueue.Owner
+            {
+                Parent = owner.Parent, CameraPriority = true,
+                WorldPosition = owner.Transform.position
+            }).ToArray();
+            // Ordinary character camera (0x741684). An orthographic debug
+            // projection does not turn the character into a native UI owner.
+            var roots = Enumerable.Range(0, owners.Count).Where(index => owners[index].Parent < 0)
+                .Select(index => new LovePlusNativeSceneQueue.Visit(0, index)).ToArray();
+            return LovePlusNativeSceneQueue.Evaluate(inputs, roots, cameraPosition, false)
+                .Sorted.Where(index => index >= 0).ToArray();
+        }
+
+        private void BeforeCamera(Camera current)
+        {
+            if ((current != camera && current != secondaryCamera) || owners.Length == 0) return;
+            Restore();
+            activeRenderCamera = current;
+            var order = ResolveOwnerOrder(owners, current.transform.position);
+            try
+            {
+                var clipRange = Vector4.zero;
+                var clipPlane = Vector4.zero;
+                var context = current.GetComponent<LovePlusCharacterClipContext>();
+                if (context != null && context.Applies(current, owners[0].Transform))
+                {
+                    Vector3? referenceWorld = null;
+                    if (context.RequiresModelReference && clipReference == null)
+                    {
+                        var identity = owners[0].Transform.GetComponent<LovePlusModelIdentity>();
+                        if (identity == null || !identity.BoneTransforms().TryGetValue(
+                            LovePlusNativeCharacterCamera.ReferenceBoneId, out clipReference))
+                            throw new InvalidDataException("Character camera lacks its original reference BONE identity.");
+                        clipMatrices = LovePlusNativeBoneMatrices.Bind(owners[0].Transform.gameObject);
+                    }
+                    if (context.RequiresModelReference)
+                    {
+                        var world = owners[0].Transform.localToWorldMatrix *
+                            LovePlusNativeBoneMatrices.Unity(clipMatrices.World(clipReference));
+                        referenceWorld = world.GetColumn(3);
+                    }
+                    context.Evaluate(current, referenceWorld, out clipRange, out clipPlane);
+                    // Only enlarge the broad raster envelope if needed. The
+                    // narrower native range belongs to characters, not scenery.
+                    var unitsPerMeter = new Vector3(clipPlane.x, clipPlane.y, clipPlane.z).magnitude;
+                    savedCameraRange = new Vector2(current.nearClipPlane, current.farClipPlane);
+                    current.nearClipPlane = Mathf.Min(current.nearClipPlane, clipRange.x / unitsPerMeter);
+                    current.farClipPlane = Mathf.Max(current.farClipPlane, clipRange.y / unitsPerMeter);
+                }
+                if (!order.SequenceEqual(lightingOrder))
+                {
+                    var history = new Dictionary<int, int>();
+                    var pendingLighting = new List<(Material material, LovePlusNativeLighting.InheritedBinding binding)>();
+                    foreach (var owner in order)
+                    foreach (var binding in LovePlusNativeLighting.ResolveInheritedComposite(owners[owner].Models, history))
+                    foreach (var material in draws[owner].Select(renderer => renderer.sharedMaterial).Distinct())
+                        if (material.GetTag("LovePlusSourceModel", false) == binding.Model &&
+                            material.GetTag("LovePlusSourceMaterial", false) == binding.Slot.ToString(CultureInfo.InvariantCulture))
+                            pendingLighting.Add((material, binding));
+                    foreach (var item in pendingLighting) LovePlusNativeLighting.ConfigureInherited(item.material, item.binding);
+                    lightingOrder = order;
+                }
+                var sequence = 1;
+                foreach (var surface in sceneSurfaces)
+                foreach (var renderer in surface.Renderers)
+                {
+                    if (renderer == null || !renderer.enabled || !renderer.gameObject.activeInHierarchy ||
+                        (current.cullingMask & (1 << renderer.gameObject.layer)) == 0) continue;
+                    savedOrders.Add(renderer, renderer.sortingOrder);
+                    savedLayers.Add(renderer, renderer.sortingLayerID);
+                    renderer.sortingLayerID = 0;
+                    renderer.sortingOrder = sequence++;
+                    foreach (var material in renderer.sharedMaterials)
+                    {
+                        if (material == null) continue;
+                        if (!savedQueues.ContainsKey(material)) savedQueues.Add(material, material.renderQueue);
+                        material.renderQueue = (int)RenderQueue.Transparent;
+                    }
+                }
+                var firstCharacterSequence = sequence;
+                foreach (var owner in order)
+                foreach (var renderer in draws[owner])
+                {
+                    if (renderer == null || !renderer.enabled || !renderer.gameObject.activeInHierarchy ||
+                        (current.cullingMask & (1 << renderer.gameObject.layer)) == 0) continue;
+                    savedOrders.Add(renderer, renderer.sortingOrder);
+                    savedLayers.Add(renderer, renderer.sortingLayerID);
+                    renderer.sortingLayerID = 0;
+                    renderer.sortingOrder = sequence++;
+                    var material = renderer.sharedMaterial;
+                    if (!savedQueues.ContainsKey(material))
+                    {
+                        savedQueues.Add(material, material.renderQueue);
+                        savedClips.Add(material, (material.GetVector("_NativeCharacterClipRange"),
+                            material.GetVector("_NativeCharacterClipPlane")));
+                        material.SetVector("_NativeCharacterClipRange", clipRange);
+                        material.SetVector("_NativeCharacterClipPlane", clipPlane);
+                    }
+                    material.renderQueue = (int)RenderQueue.Transparent;
+                }
+                LastOwnerOrder = order;
+                PreparedDrawCount = sequence - firstCharacterSequence;
+                if (draws.Any(group => group.Any(renderer => renderer != null &&
+                    (current.cullingMask & 1 << renderer.gameObject.layer) != 0)))
+                {
+                    //6a70cc scene9 flags+40 ->690938(...,2): retain scene8
+                    //color, clear its depth before character/food submissions.
+                    //Registered L+ tables are submitted after this boundary,
+                    //so their depth can occlude the seated character.
+                    //Their unchanged STAT must not compare against room depth.
+                    //A hidden character still owns this pass (food can remain).
+                    //Mask-zero explicit photography submissions own their depth.
+                    if (depthBoundary == null)
+                    {
+                        depthBoundary = new CommandBuffer { name = "Original character scene9 depth boundary" };
+                        depthBoundary.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
+                        depthBoundary.ClearRenderTarget(true, false, Color.clear, 1);
+                    }
+                    current.AddCommandBuffer(CameraEvent.BeforeForwardAlpha, depthBoundary);
+                    depthBoundaryAttached = true;
+                }
+            }
+            catch { Restore(); throw; }
+        }
+
+        private void AfterCamera(Camera current)
+        {
+            if (current != null && current == activeRenderCamera) Restore();
+        }
+
+        private void Restore()
+        {
+            var targetCamera = activeRenderCamera ?? camera;
+            if (depthBoundaryAttached && targetCamera != null)
+                targetCamera.RemoveCommandBuffer(CameraEvent.BeforeForwardAlpha, depthBoundary);
+            depthBoundaryAttached = false;
+            foreach (var pair in savedOrders) if (pair.Key != null) pair.Key.sortingOrder = pair.Value;
+            foreach (var pair in savedLayers) if (pair.Key != null) pair.Key.sortingLayerID = pair.Value;
+            foreach (var pair in savedQueues) if (pair.Key != null) pair.Key.renderQueue = pair.Value;
+            foreach (var pair in savedClips) if (pair.Key != null)
+            {
+                pair.Key.SetVector("_NativeCharacterClipRange", pair.Value.range);
+                pair.Key.SetVector("_NativeCharacterClipPlane", pair.Value.plane);
+            }
+            if (targetCamera != null && savedCameraRange.HasValue)
+            {
+                targetCamera.nearClipPlane = savedCameraRange.Value.x;
+                targetCamera.farClipPlane = savedCameraRange.Value.y;
+            }
+            savedCameraRange = null;
+            activeRenderCamera = null;
+            savedClips.Clear();
+            savedOrders.Clear(); savedLayers.Clear(); savedQueues.Clear();
+        }
+
+        public void Clear()
+        {
+            Restore();
+            owners = Array.Empty<LovePlusExternalModelCommandSession.DrawOwner>();
+            draws = Array.Empty<Renderer[]>();
+            LastOwnerOrder = Array.Empty<int>();
+            PreparedDrawCount = 0;
+            lightingOrder = Array.Empty<int>();
+            clipReference = null;
+            clipMatrices = null;
+        }
+
+        public void Dispose()
+        {
+            BindSecondaryCamera(null);
+            BindCamera(null);
+            Clear();
+            foreach (var surface in sceneSurfaces.ToArray()) surface.Dispose();
+            depthBoundary?.Release(); depthBoundary = null;
+        }
+    }
+}

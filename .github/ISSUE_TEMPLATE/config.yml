@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 玩家安装与资源重建指南
+    url: https://github.com/dongxuan/nlpp-mobile/blob/main/docs/guide/player-guide.md
+    about: 提交问题前请先查阅 docs/guide/player-guide.md 与 docs/README.md

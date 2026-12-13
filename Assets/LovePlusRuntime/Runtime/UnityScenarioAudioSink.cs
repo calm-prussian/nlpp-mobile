@@ -1,0 +1,2062 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using LovePlus.Content;
+using UnityEngine;
+using UnityEngine.Networking;
+
+namespace LovePlus.Scenario
+{
+    /// <summary>
+    /// Portable AudioSource implementation for recovered SDNM selectors. It
+    /// schedules every layer at one DSP timestamp and preserves intro/loop
+    /// splits rather than relying on imprecise coroutine restarts.
+    /// </summary>
+    public sealed partial class UnityScenarioAudioSink : MonoBehaviour,
+        IScenarioAudioSink,
+        IScenarioBackgroundMusicState,
+        IScenarioResolvedAudioSink,
+        IScenarioTicketCompletionSource
+    {
+        private sealed class PlaybackGroup
+        {
+            public uint Selector;
+            public LovePlusSoundArchivePlayerRules.Binding? ArchivePlayer;
+            public long PlaybackOrder;
+            public string Name;
+            public ScenarioAudioBus RequestedBus;
+            public ScenarioAudioBus Bus;
+            public float ArchiveGain;
+            public float NativeVolumeGain = 1f, NativeVolumeFrom = 1f;
+            public readonly LovePlusNativeSoundEnvelope NativeVolumeEnvelope = new LovePlusNativeSoundEnvelope();
+            public short NativeVolumeFrames;
+            public double NativeVolumeStartedDsp, NativeVolumeDurationSeconds;
+            public int PendingLoads;
+            public bool Stopped;
+            public bool HasLoop;
+            public bool FrameSynchronized;
+            public bool TransientUiEffect;
+            public short NativeFadeInFrames;
+            public readonly LovePlusNativeSoundEnvelope NativeStartEnvelope = new LovePlusNativeSoundEnvelope();
+            public double NativeStartEnvelopeDsp = double.NaN;
+            public bool NativeStartEnvelopeUpdating;
+            public double ScheduledEndDsp;
+            public double StopReleaseDsp;
+            public readonly List<AudioSource> Sources = new List<AudioSource>();
+            public readonly List<AudioClip> Clips = new List<AudioClip>();
+            public readonly Dictionary<AudioSource, float> SourceGains =
+                new Dictionary<AudioSource, float>();
+            public readonly Dictionary<AudioSource, float> ReleaseGains = new Dictionary<AudioSource, float>();
+            public readonly List<IDisposable> Disposables = new List<IDisposable>();
+
+            public bool IsComplete(double dspTime) =>
+                Stopped ? dspTime >= StopReleaseDsp :
+                PendingLoads == 0 && !HasLoop && dspTime >= ScheduledEndDsp;
+        }
+
+        private sealed class WaitRecord
+        {
+            public ScenarioAudioWaitKind Kind;
+        }
+
+        private sealed class LoadedRandomAsset
+        {
+            public int VariantIndex;
+            public LovePlusAudioLayerData Layer;
+            public LovePlusAudioAssetData Asset;
+            public AudioClip Clip;
+        }
+
+        private sealed class ScheduledLoopSource
+        {
+            public AudioSource Source;
+            public double ReusableAfterDsp;
+        }
+
+        private sealed class PortableTrackState
+        {
+            public int Program;
+            public int Volume = 127;
+            public int Expression = 127;
+            public int Pan = 64;
+            public int Transpose;
+            public int PitchBend;
+            public int PitchBendRange = 2;
+        }
+
+        private sealed class PortablePlaybackState
+        {
+            public double StartDsp;
+            public double MaximumEndDsp;
+            public int MasterVolume = 127;
+            public int TicksPerQuarterNote = 48;
+            public readonly Dictionary<int, PortableTrackState> Tracks =
+                new Dictionary<int, PortableTrackState>();
+            public readonly SortedDictionary<int, int> TempoByTick =
+                new SortedDictionary<int, int> { { 0, 120 } };
+        }
+
+        [SerializeField] private AudioSource voiceSource;
+        private LovePlusAudioDocument document;
+        private readonly Dictionary<ScenarioAudioBus, List<PlaybackGroup>> groups =
+            new Dictionary<ScenarioAudioBus, List<PlaybackGroup>>();
+        private readonly Dictionary<long, WaitRecord> waits = new Dictionary<long, WaitRecord>();
+        private readonly Dictionary<ScenarioAudioBus, float> userBusVolumes =
+            new Dictionary<ScenarioAudioBus, float>();
+        private readonly HashSet<ScenarioAudioBus> modeMutedBuses = new HashSet<ScenarioAudioBus>();
+        private int activeFadeCount;
+        private uint[] girlBgmArguments = Array.Empty<uint>();
+        private uint activeGirlAxis;
+        private Func<uint, int?> girlBgmRelationshipProvider;
+        private bool useSpotBgm;
+        private Func<LovePlusSpotBgmContext> spotBgmContextProvider;
+        private bool footstepsActive;
+        private uint? activeFootstepSelector;
+        private LovePlusRandomAudioRuntimeDocument randomRuntimeDocument;
+        private readonly LovePlusBcseqGlobalState bcseqGlobalState =
+            new LovePlusBcseqGlobalState();
+        private readonly Dictionary<string, AudioClip> cachedUiClips =
+            new Dictionary<string, AudioClip>(StringComparer.Ordinal);
+        private readonly Stack<AudioSource> pooledUiSources = new Stack<AudioSource>();
+        private readonly HashSet<AudioSource> pooledUiSourceRegistry = new HashSet<AudioSource>();
+        private readonly Dictionary<uint, double> lastTransientUiTime = new Dictionary<uint, double>();
+        private const int MaxPooledUiSources = 6;
+        private const double TransientUiVoiceStealWindowSeconds = 0.045;
+        private uint portableRandomPlaybackCounter;
+
+        public event Action<ScenarioAudioBus, LovePlusAudioEntryData> PlaybackStarted;
+        public event Action<ScenarioAudioBus, uint, string> PlaybackUnavailable;
+        public event Action<bool> LipSyncChanged;
+        public event Action<bool, IReadOnlyList<uint>> FootstepsChanged;
+
+        public LovePlusAudioDocument Document => document;
+        public bool FootstepsActive => footstepsActive;
+        public uint? ActiveFootstepSelector => activeFootstepSelector;
+        public IReadOnlyList<uint> GirlBgmArguments => girlBgmArguments;
+        public bool UseSpotBgm => useSpotBgm;
+        public LovePlusSpotBgmResolution LastSpotBgmResolution { get; private set; }
+        public uint ActiveGirlAxis => activeGirlAxis;
+        public bool IsFading => activeFadeCount > 0;
+
+        public void Initialize(LovePlusAudioDocument audioDocument, AudioSource dialogueVoiceSource)
+        {
+            if (audioDocument == null) throw new ArgumentNullException(nameof(audioDocument));
+            if (document != null) { ResetAtPortableBoundary(); Update(); }
+            audioGeneration++;
+            backgroundMusic.Initialize();
+            soundEffectPool.Reset();
+            document = audioDocument;
+            voiceSource = dialogueVoiceSource;
+            BindBackgroundMusicVoice(dialogueVoiceSource);
+            groups.Clear();
+            userBusVolumes.Clear();
+            modeMutedBuses.Clear();
+            foreach (ScenarioAudioBus bus in Enum.GetValues(typeof(ScenarioAudioBus)))
+            {
+                groups.Add(bus, new List<PlaybackGroup>());
+                userBusVolumes.Add(bus, 1f);
+            }
+            waits.Clear();
+            activeFadeCount = 0;
+            girlBgmArguments = Array.Empty<uint>();
+            activeGirlAxis = 0;
+            girlBgmRelationshipProvider = null;
+            useSpotBgm = false;
+            spotBgmContextProvider = null;
+            LastSpotBgmResolution = null;
+            footstepsActive = false;
+            activeFootstepSelector = null;
+            randomRuntimeDocument = null;
+            bcseqGlobalState.Reset();
+            portableRandomPlaybackCounter = 0;
+            if (Application.isPlaying)
+                StartCoroutine(PrewarmUiEffectClips(audioDocument, audioGeneration));
+        }
+
+        /// <summary>
+        /// Applies the player-facing option volume without replacing a script's
+        /// recovered 0..127 bus automation. The two gains remain multiplicative.
+        /// </summary>
+        public void SetUserVolume(ScenarioAudioBus bus, float volume)
+        {
+            RequireInitialized();
+            var normalized = Mathf.Clamp01(volume);
+            userBusVolumes[bus] = normalized;
+            foreach (var group in groups.Values.SelectMany(value => value))
+            {
+                if (group.Bus != bus)
+                {
+                    continue;
+                }
+                foreach (var source in group.Sources)
+                {
+                    if (source == null)
+                    {
+                        continue;
+                    }
+                    source.volume = SourceVolume(group, source, AudioSettings.dspTime);
+                }
+            }
+        }
+
+        /// <summary>Task-owned output mute. Playback clocks, waits, script fades
+        /// and user volume remain intact while the task disables an audio category.</summary>
+        public void SetModeMuted(ScenarioAudioBus bus, bool muted)
+        {
+            RequireInitialized();
+            if (muted) modeMutedBuses.Add(bus); else modeMutedBuses.Remove(bus);
+            foreach (var group in groups.Values.SelectMany(value => value))
+                if (group.Bus == bus)
+                    foreach (var source in group.Sources)
+                        if (source != null) source.mute = muted;
+        }
+        public bool IsModeMuted(ScenarioAudioBus bus) => modeMutedBuses.Contains(bus);
+
+        public float UserVolume(ScenarioAudioBus bus)
+        {
+            RequireInitialized();
+            return userBusVolumes[bus];
+        }
+
+        public void Play(
+            ScenarioAudioBus bus,
+            uint selector,
+            IReadOnlyList<uint> arguments)
+        {
+            PlayCore(bus, selector, arguments, false);
+        }
+
+        /// <summary>
+        /// An original animation has already reached this cue's frame. Do not
+        /// add the generic stream scheduler's 100 ms look-ahead to that cue.
+        /// Asset decoding and the device audio buffer can still introduce latency.
+        /// </summary>
+        public void PlayFrameSynchronizedEffect(uint selector)
+        {
+            PlayCore(ScenarioAudioBus.SoundEffect, selector, new uint[] { 0, selector }, true);
+        }
+
+        /// <summary>
+        /// UI feedback shares archive admission and gain with gameplay SE.
+        /// It can finish across a page change and does not register a script SE wait.
+        /// </summary>
+        public void PlayUiEffect(uint selector) =>
+            PlayCore(ScenarioAudioBus.SoundEffect, selector, null, true, transientUiEffect: true);
+
+        public void PlayEventMusic(uint selector, bool independent, uint transitionMilliseconds)
+        {
+            RequireInitialized();
+            if (independent)
+            {
+                Stop(ScenarioAudioBus.BackgroundMusic, new[] { transitionMilliseconds });
+                // 6db4b4 uses a general sound handle even for a BGM-named
+                // archive entry. Do not route it back into the BGM owner.
+                PlayCore(ScenarioAudioBus.SoundEffect, selector, new[] { 0u, selector },
+                    false, preserveRequestedBus: true);
+                return;
+            }
+            PlayKeptBackgroundMusic(selector, transitionMilliseconds);
+        }
+
+        //Original 6db3f4 captures the current BGM selector before an ItemHome
+        //preview. Include pending loads: they are already active sound handles.
+        public uint? ActiveBackgroundMusicSelector
+        {
+            get
+            {
+                RequireInitialized();
+                var current = groups[ScenarioAudioBus.BackgroundMusic].LastOrDefault(group => !group.Stopped);
+                return current == null ? (uint?)null : current.Selector;
+            }
+        }
+
+        //6db3d8 -> 6d9650 checks all sixteen general sound handles.
+        public bool HasNativeSoundEffectHandle => soundEffectPool.Slots.Any(slot => slot.Handle != -1);
+
+        public void PlayHomeMusic(uint selector)
+        {
+            RequireInitialized();
+            // Home 4dbd34 -> 6db548(selector, 0, 1, 127, 0): retain the
+            // same handle; a replacement releases the old one over 12/60 s.
+            PlayKeptBackgroundMusic(selector, 200u);
+        }
+
+        private void PlayKeptBackgroundMusic(uint selector, uint transitionMilliseconds)
+        {
+            // 6da35c keep-if-same tests the owner's selector/handle, not the
+            // name of the source event. Pending loads are active handles too.
+            if (groups[ScenarioAudioBus.BackgroundMusic].Any(group =>
+                !group.Stopped && group.Selector == selector)) return;
+            PlayCore(ScenarioAudioBus.BackgroundMusic, selector, new[] { 0u, selector },
+                false, replacementFadeMilliseconds: transitionMilliseconds);
+        }
+
+        private void PlayCore(
+            ScenarioAudioBus bus,
+            uint selector,
+            IReadOnlyList<uint> arguments,
+            bool frameSynchronized,
+            bool preserveRequestedBus = false,
+            uint? replacementFadeMilliseconds = null,
+            bool nativeFootstep = false,
+            bool transientUiEffect = false)
+        {
+            RequireInitialized();
+            LovePlusAudioEntryData entry;
+            if (selector == 1000 || selector == 1001)
+            {
+                var dynamicSelector = selector;
+                if (!document.TryResolveDynamic(dynamicSelector, activeGirlAxis, out entry))
+                {
+                    PlaybackUnavailable?.Invoke(
+                        bus, dynamicSelector,
+                        $"dynamic_girl_bgm_has_no_row_for_girl_{activeGirlAxis}");
+                    return;
+                }
+                selector = entry.selector;
+            }
+            else if (!document.TryGet(selector, out entry))
+            {
+                PlaybackUnavailable?.Invoke(bus, selector, "selector_not_in_verified_sdnm_archives");
+                return;
+            }
+            var requestedBus = bus;
+            // Retaining a live original handle must not choose another random
+            // variant or repeat an intentional-control sequence.
+            if (requestedBus == ScenarioAudioBus.BackgroundMusic && backgroundMusic.Keeps(selector, true)) return;
+            // General handles do not take ownership of the BGM slot merely
+            // because the archive entry has a BGM name/category.
+            bus = preserveRequestedBus || requestedBus != ScenarioAudioBus.BackgroundMusic ? requestedBus : ResolvePlaybackBus(requestedBus, entry);
+            if (entry.playback_status == "intentional_silence")
+            {
+                foreach (var write in entry.bcseq_global_writes)
+                {
+                    bcseqGlobalState.SetOriginalVariable(write.variable, write.value);
+                }
+                return;
+            }
+            LovePlusAudioLayerData[] playbackLayers;
+            var resampleBoundedControlLoops = false;
+            var usePortableSampleScheduler = false;
+            if (entry.playback_status == "rendered")
+            {
+                playbackLayers = entry.layers;
+            }
+            else if (entry.playback_status == "bounded_random_variants")
+            {
+                resampleBoundedControlLoops = entry.HasBoundedControlFlowLoopLayer();
+                playbackLayers = resampleBoundedControlLoops
+                    ? Array.Empty<LovePlusAudioLayerData>()
+                    : entry.variants[UnityEngine.Random.Range(0, entry.variants.Length)].layers;
+            }
+            else if (entry.playback_status == "portable_random_sample_scheduler" ||
+                     entry.playback_status == "portable_random_loop_sample_scheduler")
+            {
+                usePortableSampleScheduler = true;
+                playbackLayers = Array.Empty<LovePlusAudioLayerData>();
+            }
+            else
+            {
+                PlaybackUnavailable?.Invoke(bus, selector, entry.playback_status);
+                return;
+            }
+
+            if (Application.isEditor || Debug.isDebugBuild)
+            {
+                Debug.Log(
+                    $"LOVEPLUS_ORIGINAL_AUDIO_ROUTE: requestedBus={requestedBus}, " +
+                    $"playbackBus={bus}, selector={entry.selector_hex}, name={entry.name}, " +
+                    $"archiveVolume={entry.archive_volume}, archiveGain={entry.ArchiveGain:F6}");
+            }
+
+            DispatchAudioRequest(new AudioPlaybackRequest
+            {
+                Owner = this, Selector = selector, Bus = bus, RequestedBus = requestedBus,
+                Entry = entry, Layers = playbackLayers, FrameSynchronized = frameSynchronized,
+                ResampleBounded = resampleBoundedControlLoops, PortableScheduler = usePortableSampleScheduler,
+                FadeMilliseconds = arguments != null && arguments.Count > 1 ? arguments[0] : 0,
+                ReplacementFadeMilliseconds = replacementFadeMilliseconds,
+                TransientUiEffect = transientUiEffect,
+            }, arguments, nativeFootstep);
+        }
+
+        public static ScenarioAudioBus ResolvePlaybackBus(
+            ScenarioAudioBus requestedBus,
+            LovePlusAudioEntryData entry) =>
+            entry != null && string.Equals(
+                entry.semantic_family,
+                "background_music",
+                StringComparison.Ordinal)
+                ? ScenarioAudioBus.BackgroundMusic
+                : requestedBus;
+
+        public void Stop(ScenarioAudioBus bus, IReadOnlyList<uint> arguments)
+        {
+            RequireInitialized();
+            uint Arg(int top, uint fallback) => arguments != null && arguments.Count > top ? arguments[arguments.Count - top - 1] : fallback;
+            if (bus == ScenarioAudioBus.SoundEffect)
+            {
+                if (arguments == null || arguments.Count == 0) return;
+                var selector = Arg(0, 0);
+                if (selector == 1000 || selector == 1001)
+                {
+                    if (!document.TryResolveDynamic(selector, activeGirlAxis, out var entry)) return;
+                    selector = entry.selector;
+                }
+                else if (!document.TryGet(selector, out _)) return;
+                soundEffectPool.Stop(selector, Arg(1, 500));
+            }
+            else if (bus == ScenarioAudioBus.Environment) soundEffectPool.StopEnvironment(Arg(0, 500));
+            else if (bus == ScenarioAudioBus.BackgroundMusic) backgroundMusic.Stop(Arg(0, 500));
+            else StopGroups(groups.Values.SelectMany(value => value).Where(group =>
+                group.RequestedBus == bus || group.Bus == bus).ToArray(), arguments != null && arguments.Count > 0 ? arguments[0] : 0);
+        }
+
+        /// <summary>
+        /// Stops sound owned by a standalone portable event when its host UI
+        /// crosses an event boundary. The original game normally supplies an
+        /// outer scene lifecycle; the demo must not let a loop escape into its
+        /// title, summary, or next independently launched scene.
+        /// </summary>
+        public void ResetAtPortableBoundary()
+        {
+            RequireInitialized();
+            backgroundMusic.Stop(0);
+            backgroundMusic.Reset();
+            foreach (var values in groups.Values)
+            {
+                StopGroups(values.Where(group => !group.TransientUiEffect).ToArray(), 0);
+            }
+            soundEffectPool.Reset();
+            waits.Clear();
+            if (voiceSource != null)
+            {
+                UnityScenarioVoicePlayback.Find(voiceSource)?.Retire();
+                voiceSource.Stop();
+            }
+            if (footstepsActive)
+            {
+                footstepsActive = false;
+                FootstepsChanged?.Invoke(false, Array.Empty<uint>());
+            }
+            activeFootstepSelector = null;
+            useSpotBgm = false;
+            LastSpotBgmResolution = null;
+        }
+
+        public void SetVolume(ScenarioAudioBus bus, IReadOnlyList<uint> arguments)
+        {
+            RequireInitialized();
+            if (bus == ScenarioAudioBus.SoundEffect || bus == ScenarioAudioBus.Environment)
+            {
+                SetNativeInstanceVolume(bus, arguments);
+                return;
+            }
+            if (bus == ScenarioAudioBus.BackgroundMusic)
+            {
+                var command = LovePlusNativeAudioVolumeCommand.Environment(arguments);
+                backgroundMusic.SetVolume(command.Volume, unchecked((uint)command.Milliseconds));
+            }
+        }
+
+        public void StartFootsteps(IReadOnlyList<uint> arguments)
+        {
+            RequireInitialized();
+            var option = arguments != null && arguments.Count > 0 ? arguments[arguments.Count - 1] : 0;
+            var selector = FootstepSelectorForOption(option);
+            if (selector == uint.MaxValue)
+            {
+                soundEffectPool.PlayFootsteps(option, SoundClockMilliseconds, null);
+                footstepsActive = false; activeFootstepSelector = null;
+                FootstepsChanged?.Invoke(false, arguments ?? Array.Empty<uint>());
+                return;
+            }
+            PlayCore(ScenarioAudioBus.SoundEffect, selector, arguments, false, nativeFootstep: true);
+        }
+
+        public void StopFootsteps(IReadOnlyList<uint> arguments)
+        {
+            RequireInitialized();
+            soundEffectPool.StopFootsteps(arguments != null && arguments.Count > 0 ? arguments[arguments.Count - 1] : 0);
+            footstepsActive = false; activeFootstepSelector = null;
+            FootstepsChanged?.Invoke(false, arguments ?? Array.Empty<uint>());
+        }
+
+        public static uint FootstepSelectorForOption(uint option) => LovePlusNativeSoundEffectPool.FootstepSelector(option);
+
+        public void SetGirlBgm(IReadOnlyList<uint> arguments)
+        {
+            if (arguments == null || arguments.Count == 0)
+            {
+                return;
+            }
+            var girlAxis = arguments[arguments.Count - 1];
+            if (girlAxis >= 3)
+            {
+                PlaybackUnavailable?.Invoke(
+                    ScenarioAudioBus.BackgroundMusic,
+                    girlAxis,
+                    "sdBgmGirl_girl_selector_outside_0_to_2");
+                return;
+            }
+            girlBgmArguments = arguments.ToArray();
+            useSpotBgm = false;
+            activeGirlAxis = girlAxis;
+            var relationship = girlBgmRelationshipProvider?.Invoke(girlAxis);
+            if (!document.TryResolveGirlBgm(
+                    girlAxis,
+                    relationship,
+                    relationship.HasValue,
+                    out var entry))
+            {
+                PlaybackUnavailable?.Invoke(
+                    ScenarioAudioBus.BackgroundMusic,
+                    girlAxis,
+                    "sdBgmGirl_verified_table_resolution_failed");
+                return;
+            }
+            SetResolvedGirlBgm(arguments, entry.selector);
+        }
+
+        public void SetResolvedGirlBgm(IReadOnlyList<uint> arguments, uint selector)
+        {
+            girlBgmArguments = arguments.ToArray();
+            activeGirlAxis = arguments[arguments.Count - 1];
+            useSpotBgm = false;
+            //268b88 supplies its own zero fade, independent of the script stack.
+            Play(ScenarioAudioBus.BackgroundMusic, selector, Array.Empty<uint>());
+        }
+
+        public void ConfigureGirlBgmContext(
+            uint girlAxis,
+            int? relationshipState,
+            bool useRelationshipState)
+        {
+            RequireInitialized();
+            if (girlAxis >= 3)
+            {
+                throw new ArgumentOutOfRangeException(nameof(girlAxis));
+            }
+            if (relationshipState.HasValue &&
+                (relationshipState.Value < 0 || relationshipState.Value > 3))
+            {
+                throw new ArgumentOutOfRangeException(nameof(relationshipState));
+            }
+            activeGirlAxis = girlAxis;
+            ConfigureGirlBgmRelationshipProvider(girl => useRelationshipState && girl == girlAxis
+                ? relationshipState : null);
+        }
+
+        public void ConfigureGirlBgmRelationshipProvider(Func<uint, int?> provider) =>
+            girlBgmRelationshipProvider = provider ?? throw new ArgumentNullException(nameof(provider));
+
+        public void ConfigureSpotBgmContextProvider(
+            Func<LovePlusSpotBgmContext> contextProvider)
+        {
+            spotBgmContextProvider = contextProvider ??
+                throw new ArgumentNullException(nameof(contextProvider));
+        }
+
+        public bool TryResolveConfiguredSpotBgm(
+            out LovePlusSpotBgmResolution resolution,
+            out string reason)
+        {
+            RequireInitialized();
+            resolution = null;
+            reason = null;
+            if (spotBgmContextProvider == null)
+            {
+                reason = "sdBgmSpot_original_host_context_not_configured";
+                return false;
+            }
+
+            LovePlusSpotBgmContext context;
+            try
+            {
+                context = spotBgmContextProvider();
+            }
+            catch (Exception exception) when (
+                exception is ArgumentException ||
+                exception is InvalidOperationException ||
+                exception is OverflowException)
+            {
+                reason = "sdBgmSpot_original_host_context_unavailable: " +
+                    exception.Message;
+                return false;
+            }
+            if (context == null || !document.TryResolveSpotBgm(context, out resolution))
+            {
+                reason = context == null
+                    ? "sdBgmSpot_original_host_context_unavailable"
+                    : $"sdBgmSpot_no_row_for_background_{context.RawSpotId}";
+                resolution = null;
+                return false;
+            }
+            return true;
+        }
+
+        public void SetSpotBgm()
+        {
+            useSpotBgm = true;
+            if (!TryResolveConfiguredSpotBgm(out var resolution, out var reason))
+            {
+                PlaybackUnavailable?.Invoke(
+                    ScenarioAudioBus.BackgroundMusic,
+                    0u,
+                    reason);
+                return;
+            }
+
+            SetResolvedSpotBgm(resolution);
+        }
+
+        public void SetResolvedSpotBgm(LovePlusSpotBgmResolution resolution, bool backgroundMusicApplied = false)
+        {
+            if (resolution == null) throw new ArgumentNullException(nameof(resolution));
+            useSpotBgm = true;
+            LastSpotBgmResolution = resolution;
+            LovePlusAudioProcessCommands.ApplySpotResolution(this, resolution, backgroundMusicApplied);
+
+            Debug.Log(
+                "LOVEPLUS_ORIGINAL_SPOT_AUDIO: " +
+                $"raw={resolution.RawSpotId}, spot={resolution.ResolverSpotId}, " +
+                $"bgm={(resolution.BgmSelector.HasValue ? $"0x{resolution.BgmSelector.Value:x8}" : "stop")}, " +
+                $"ambience={(resolution.AmbienceSelector.HasValue ? $"0x{resolution.AmbienceSelector.Value:x8}" : "stop")}, " +
+                $"schedule={resolution.SpotScheduleState?.ToString() ?? "none"}");
+        }
+
+        public void SetLipSync(bool enabled) => LipSyncChanged?.Invoke(enabled);
+
+        public ScenarioAsyncTicket CreateWaitTicket(ScenarioAudioWaitKind kind)
+        {
+            RequireInitialized();
+            var voice = UnityScenarioVoicePlayback.Find(voiceSource);
+            if (kind == ScenarioAudioWaitKind.Voice && voice != null) return voice.CreateWaitTicket();
+            var ticket = new ScenarioAsyncTicket(
+                ScenarioTicketKind.Audio, (uint)kind, $"audio:{kind}");
+            waits.Add(ticket.Id, new WaitRecord { Kind = kind });
+            return ticket;
+        }
+
+        public bool IsComplete(ScenarioAsyncTicket ticket)
+        {
+            var voice = UnityScenarioVoicePlayback.Find(voiceSource);
+            if (voice != null && voice.OwnsTicket(ticket)) return voice.IsComplete(ticket);
+            if (ticket == null || ticket.Kind != ScenarioTicketKind.Audio ||
+                !waits.TryGetValue(ticket.Id, out var wait))
+            {
+                return false;
+            }
+            var complete = wait.Kind == ScenarioAudioWaitKind.Voice
+                ? voiceSource == null || !voiceSource.isPlaying
+                : !soundEffectPool.IsBusy;
+            if (complete)
+            {
+                waits.Remove(ticket.Id);
+            }
+            return complete;
+        }
+
+        private IEnumerator LoadAndSchedulePortableRandomSamples(
+            PlaybackGroup group,
+            LovePlusAudioEntryData entry)
+        {
+            if (randomRuntimeDocument == null)
+            {
+                var contractUri = ResolveRandomRuntimeUri(
+                    "resource/audio/random_audio_runtime_contract_v1.json",
+                    "random_source/random_audio_runtime_contract_v1.json");
+                string contractText;
+                if (TryGetLocalFilePath(contractUri, out var contractPath))
+                {
+                    var readTask = System.Threading.Tasks.Task.Run(
+                        () => File.ReadAllText(contractPath, System.Text.Encoding.UTF8));
+                    while (!readTask.IsCompleted) yield return null;
+                    if (group.Stopped) yield break;
+                    if (readTask.IsFaulted)
+                    {
+                        FailPortableRandom(
+                            group,
+                            $"runtime_contract_load_failed:{readTask.Exception?.GetBaseException().Message}");
+                        yield break;
+                    }
+                    contractText = readTask.Result;
+                }
+                else
+                {
+                    using (var request = UnityWebRequest.Get(contractUri))
+                    {
+                        yield return request.SendWebRequest();
+                        if (group.Stopped) yield break;
+                        if (request.result != UnityWebRequest.Result.Success)
+                        {
+                            FailPortableRandom(
+                                group, $"runtime_contract_load_failed:{request.error}");
+                            yield break;
+                        }
+                        contractText = request.downloadHandler.text;
+                    }
+                }
+                try
+                {
+                    randomRuntimeDocument = LovePlusRandomAudioRuntimeDocument.FromJson(
+                        contractText);
+                }
+                catch (Exception exception)
+                {
+                    FailPortableRandom(
+                        group, $"runtime_contract_invalid:{exception.Message}");
+                    yield break;
+                }
+            }
+            if (group.Stopped)
+            {
+                group.PendingLoads = 0;
+                yield break;
+            }
+            if (!randomRuntimeDocument.TryGet(
+                    entry.selector, out var row, out var sequence, out var soundfont))
+            {
+                FailPortableRandom(group, "runtime_recipe_missing");
+                yield break;
+            }
+
+            var soundfontUri = ResolveRandomRuntimeUri(soundfont.source, soundfont.runtime_path);
+            byte[] soundfontBytes;
+            if (TryGetLocalFilePath(soundfontUri, out var soundfontPath))
+            {
+                var readTask = System.Threading.Tasks.Task.Run(() => File.ReadAllBytes(soundfontPath));
+                while (!readTask.IsCompleted) yield return null;
+                if (group.Stopped) yield break;
+                if (readTask.IsFaulted)
+                {
+                    FailPortableRandom(
+                        group,
+                        $"soundfont_load_failed:{soundfont.runtime_path}:{readTask.Exception?.GetBaseException().Message}");
+                    yield break;
+                }
+                soundfontBytes = readTask.Result;
+            }
+            else
+            {
+                using (var request = UnityWebRequest.Get(soundfontUri))
+                {
+                    yield return request.SendWebRequest();
+                    if (group.Stopped) yield break;
+                    if (request.result != UnityWebRequest.Result.Success)
+                    {
+                        FailPortableRandom(
+                            group, $"soundfont_load_failed:{soundfont.runtime_path}:{request.error}");
+                        yield break;
+                    }
+                    soundfontBytes = request.downloadHandler.data;
+                }
+            }
+            {
+                if (group.Stopped)
+                {
+                    group.PendingLoads = 0;
+                    yield break;
+                }
+                try
+                {
+                    var pcm = new LovePlusSoundFontPcm(
+                        soundfont, soundfontBytes);
+                    group.Disposables.Add(pcm);
+                    var seed = ((ulong)entry.selector << 32) |
+                        unchecked(++portableRandomPlaybackCounter);
+                    var noteBindings = soundfont.bindings.ToDictionary(
+                        binding => (
+                            binding.encoded_program,
+                            binding.key,
+                            binding.velocity));
+                    LovePlusBcseqNaturalNoteWait ResolveNaturalNoteWait(
+                        int program, int key, int velocity)
+                    {
+                        if (!noteBindings.TryGetValue(
+                                (program, key, velocity), out var binding))
+                        {
+                            throw new FormatException(
+                                $"No SoundFont natural-note zone for " +
+                                $"{program}/{key}/{velocity}.");
+                        }
+                        return new LovePlusBcseqNaturalNoteWait
+                        {
+                            DurationSeconds = binding.samples.Max(
+                                sample => sample.duration_seconds),
+                            Loops = binding.samples.Any(sample => sample.loops),
+                        };
+                    }
+                    var execution = LovePlusBcseqInterpreter.Execute(
+                        sequence,
+                        row.bcseq_entry_offset,
+                        seed,
+                        bcseqGlobalState,
+                        ResolveNaturalNoteWait,
+                        row.initial_soundfont_encoded_program);
+                    group.PendingLoads = 0;
+                    var startDsp = AudioSettings.dspTime + (group.FrameSynchronized ? 0.0 : 0.1);
+                    BeginNativeStartEnvelope(group, startDsp);
+                    var playback = new PortablePlaybackState
+                    {
+                        StartDsp = startDsp,
+                        MaximumEndDsp = startDsp,
+                    };
+                    SchedulePortableRandomExecutionBatch(
+                        group, row, soundfont, pcm, execution, playback);
+                    if (execution.Continuation != null)
+                    {
+                        group.HasLoop = true;
+                        StartCoroutine(ContinuePortableRandomExecution(
+                            group,
+                            row,
+                            sequence,
+                            soundfont,
+                            pcm,
+                            seed,
+                            ResolveNaturalNoteWait,
+                            playback,
+                            execution.Continuation));
+                    }
+                    group.ScheduledEndDsp = group.HasLoop
+                        ? double.PositiveInfinity
+                        : playback.MaximumEndDsp;
+                    PlaybackStarted?.Invoke(group.Bus, entry);
+                }
+                catch (Exception exception)
+                {
+                    FailPortableRandom(group, $"sample_scheduler_failed:{exception.Message}");
+                    yield break;
+                }
+            }
+        }
+
+        private void SchedulePortableRandomExecutionBatch(
+            PlaybackGroup group,
+            LovePlusRandomAudioRuntimeRow row,
+            LovePlusRandomSoundFontData soundfont,
+            LovePlusSoundFontPcm pcm,
+            LovePlusBcseqExecution execution,
+            PortablePlaybackState playback)
+        {
+            var bindings = soundfont.bindings.ToDictionary(
+                binding => (binding.encoded_program, binding.key, binding.velocity));
+            var validPrograms = new HashSet<int>(
+                soundfont.bindings.Select(binding => binding.encoded_program));
+            var indexedEvents = execution.Events.Select(
+                (value, index) => (value, index)).ToArray();
+            playback.TicksPerQuarterNote = execution.TicksPerQuarterNote;
+            var tempoEvents = execution.Events.Where(value =>
+                value.Kind == "tempo_bpm" && value.Track == 0).ToArray();
+            if (tempoEvents.Length == 0)
+            {
+                tempoEvents = execution.Events.Where(value =>
+                    value.Kind == "tempo_bpm").ToArray();
+            }
+            foreach (var tempo in tempoEvents)
+            {
+                playback.TempoByTick[tempo.Tick] = tempo.Values[0];
+            }
+            var maximumEnd = playback.MaximumEndDsp;
+            foreach (var track in execution.Tracks.OrderBy(value => value.Track))
+            {
+                if (!playback.Tracks.TryGetValue(track.Track, out var state))
+                {
+                    state = new PortableTrackState
+                    {
+                        Program = row.initial_soundfont_encoded_program,
+                    };
+                    playback.Tracks.Add(track.Track, state);
+                }
+                foreach (var indexed in indexedEvents.Where(value =>
+                    value.value.Track == track.Track).OrderBy(value => value.value.Tick)
+                    .ThenBy(value => value.index))
+                {
+                    var audioEvent = indexed.value;
+                    switch (audioEvent.Kind)
+                    {
+                        case "program":
+                            if (validPrograms.Contains(audioEvent.Values[0]))
+                            {
+                                state.Program = audioEvent.Values[0];
+                            }
+                            break;
+                        case "volume": state.Volume = audioEvent.Values[0]; break;
+                        case "expression": state.Expression = audioEvent.Values[0]; break;
+                        case "pan": state.Pan = audioEvent.Values[0]; break;
+                        case "transpose": state.Transpose = audioEvent.Values[0]; break;
+                        case "pitch_bend": state.PitchBend = audioEvent.Values[0]; break;
+                        case "pitch_bend_range": state.PitchBendRange = audioEvent.Values[0]; break;
+                        case "master_volume":
+                            playback.MasterVolume = audioEvent.Values[0];
+                            break;
+                        case "note":
+                            var bindingKey = (
+                                state.Program, audioEvent.Values[0], audioEvent.Values[1]);
+                            if (!bindings.TryGetValue(bindingKey, out var binding))
+                            {
+                                throw new FormatException(
+                                    $"No SoundFont zone for program/key/velocity {bindingKey}.");
+                            }
+                            var noteStart = playback.StartDsp +
+                                PortableSecondsAtTick(playback, audioEvent.Tick);
+                            var noteEnd = audioEvent.Values[2] > 0
+                                ? noteStart + PortableSecondsAtTick(
+                                    playback,
+                                    audioEvent.Tick + audioEvent.Values[2]) -
+                                    PortableSecondsAtTick(playback, audioEvent.Tick)
+                                : double.PositiveInfinity;
+                            foreach (var sample in binding.samples)
+                            {
+                                SchedulePortableSample(
+                                    group, pcm, sample, state, playback.MasterVolume,
+                                    audioEvent.Values[1], noteStart, noteEnd,
+                                    ref maximumEnd);
+                            }
+                            break;
+                    }
+                }
+            }
+            playback.MaximumEndDsp = maximumEnd;
+        }
+
+        private static double PortableSecondsAtTick(
+            PortablePlaybackState playback,
+            int targetTick)
+        {
+            var elapsed = 0.0;
+            var previousTick = 0;
+            var bpm = 120;
+            foreach (var tempo in playback.TempoByTick)
+            {
+                if (tempo.Key > targetTick)
+                {
+                    break;
+                }
+                elapsed += (tempo.Key - previousTick) * 60.0 /
+                    bpm / playback.TicksPerQuarterNote;
+                previousTick = tempo.Key;
+                bpm = tempo.Value;
+            }
+            return elapsed + (targetTick - previousTick) * 60.0 /
+                bpm / playback.TicksPerQuarterNote;
+        }
+
+        private IEnumerator ContinuePortableRandomExecution(
+            PlaybackGroup group,
+            LovePlusRandomAudioRuntimeRow row,
+            LovePlusRandomSequenceData sequence,
+            LovePlusRandomSoundFontData soundfont,
+            LovePlusSoundFontPcm pcm,
+            ulong seed,
+            Func<int, int, int, LovePlusBcseqNaturalNoteWait> naturalNoteWait,
+            PortablePlaybackState playback,
+            LovePlusBcseqContinuation continuation)
+        {
+            const double scheduleAheadSeconds = 0.15;
+            var reportedFirstContinuation = false;
+            while (!group.Stopped && continuation != null)
+            {
+                if (continuation.Tracks == null || continuation.Tracks.Length == 0)
+                {
+                    FailPortableRandom(group, "continuation_has_no_tracks");
+                    yield break;
+                }
+                var earliestTick = continuation.Tracks.Min(track => track.Tick);
+                var dueTracks = continuation.Tracks
+                    .Where(track => track.Tick == earliestTick)
+                    .Select(track => track.Track)
+                    .ToArray();
+                var boundaryDsp = playback.StartDsp +
+                    PortableSecondsAtTick(playback, earliestTick);
+                while (!group.Stopped &&
+                       AudioSettings.dspTime < boundaryDsp - scheduleAheadSeconds)
+                {
+                    yield return null;
+                }
+                if (group.Stopped)
+                {
+                    yield break;
+                }
+                try
+                {
+                    var execution = LovePlusBcseqInterpreter.Execute(
+                        sequence,
+                        row.bcseq_entry_offset,
+                        seed,
+                        bcseqGlobalState,
+                        naturalNoteWait,
+                        row.initial_soundfont_encoded_program,
+                        1,
+                        continuation,
+                        dueTracks);
+                    SchedulePortableRandomExecutionBatch(
+                        group, row, soundfont, pcm, execution, playback);
+                    if (!reportedFirstContinuation)
+                    {
+                        reportedFirstContinuation = true;
+                        Debug.Log(
+                            $"LOVEPLUS_BCSEQ_LOOP_CONTINUATION: " +
+                            $"selector=0x{group.Selector:x8}, " +
+                            $"tracks={string.Join(",", dueTracks)}, tick={earliestTick}");
+                    }
+                    continuation = execution.Continuation;
+                }
+                catch (Exception exception)
+                {
+                    FailPortableRandom(
+                        group, $"sample_continuation_failed:{exception.Message}");
+                    yield break;
+                }
+                yield return null;
+            }
+        }
+
+        private void SchedulePortableSample(
+            PlaybackGroup group,
+            LovePlusSoundFontPcm pcm,
+            LovePlusRandomResolvedSampleData sample,
+            PortableTrackState state,
+            int masterVolume,
+            int velocity,
+            double startDsp,
+            double noteEndDsp,
+            ref double maximumEnd)
+        {
+            var bendSemitones = state.PitchBend / 128.0 * state.PitchBendRange;
+            var pitch = (float)Math.Pow(2.0, (state.Transpose + bendSemitones) / 12.0);
+            if (pitch < 0.01f || pitch > 3f)
+            {
+                throw new FormatException($"Portable AudioSource pitch {pitch} is outside range.");
+            }
+            var attenuation = Math.Pow(
+                10.0, -Math.Max(0, sample.initial_attenuation_centibels) / 200.0);
+            var gain = (float)(
+                state.Volume / 127.0 * state.Expression / 127.0 *
+                masterVolume / 127.0 * velocity / 127.0 * attenuation);
+            var pan = Mathf.Clamp(
+                (state.Pan - 64f) / 63f + sample.pan_units / 500f,
+                -1f,
+                1f);
+            if ((sample.sample_type & 0x2) != 0)
+            {
+                pan = 1f;
+            }
+            else if ((sample.sample_type & 0x4) != 0)
+            {
+                pan = -1f;
+            }
+
+            if (!sample.loops)
+            {
+                var clip = pcm.GetFullClip(sample);
+                var source = CreatePortableSource(group, clip, gain, pan, pitch, false);
+                source.PlayScheduled(startDsp);
+                var naturalEnd = startDsp + clip.length / pitch;
+                if (!double.IsPositiveInfinity(noteEndDsp) && noteEndDsp < naturalEnd)
+                {
+                    source.SetScheduledEndTime(noteEndDsp);
+                    naturalEnd = noteEndDsp;
+                }
+                maximumEnd = Math.Max(maximumEnd, naturalEnd);
+                StartCoroutine(ReleasePortableSourceAfterDsp(
+                    group, source, naturalEnd));
+                return;
+            }
+
+            var intro = pcm.GetIntroClip(sample);
+            var loopStart = startDsp;
+            if (intro != null)
+            {
+                var introSource = CreatePortableSource(
+                    group, intro, gain, pan, pitch, false);
+                introSource.PlayScheduled(startDsp);
+                loopStart += intro.length / pitch;
+                if (!double.IsPositiveInfinity(noteEndDsp) && noteEndDsp <= loopStart)
+                {
+                    introSource.SetScheduledEndTime(noteEndDsp);
+                    maximumEnd = Math.Max(maximumEnd, noteEndDsp);
+                    StartCoroutine(ReleasePortableSourceAfterDsp(
+                        group, introSource, noteEndDsp));
+                    return;
+                }
+                StartCoroutine(ReleasePortableSourceAfterDsp(
+                    group, introSource, loopStart));
+            }
+            var loopClip = pcm.GetLoopClip(sample);
+            var loopSource = CreatePortableSource(
+                group, loopClip, gain, pan, pitch, true);
+            loopSource.PlayScheduled(loopStart);
+            if (double.IsPositiveInfinity(noteEndDsp))
+            {
+                group.HasLoop = true;
+            }
+            else
+            {
+                loopSource.SetScheduledEndTime(noteEndDsp);
+                maximumEnd = Math.Max(maximumEnd, noteEndDsp);
+                StartCoroutine(ReleasePortableSourceAfterDsp(
+                    group, loopSource, noteEndDsp));
+            }
+        }
+
+        private IEnumerator ReleasePortableSourceAfterDsp(
+            PlaybackGroup group,
+            AudioSource source,
+            double releaseDsp)
+        {
+            while (!group.Stopped && source != null &&
+                   AudioSettings.dspTime < releaseDsp + 0.02)
+            {
+                yield return null;
+            }
+            if (group.Stopped || source == null)
+            {
+                yield break;
+            }
+            group.Sources.Remove(source);
+            group.SourceGains.Remove(source);
+            group.ReleaseGains.Remove(source);
+            DestroyOutputSource(source);
+        }
+
+        private AudioSource CreatePortableSource(
+            PlaybackGroup group,
+            AudioClip clip,
+            float gain,
+            float pan,
+            float pitch,
+            bool loop)
+        {
+            var source = CreateSource(group, clip, loop);
+            source.volume = userBusVolumes[group.Bus] *
+                group.ArchiveGain * gain * CurrentNativeVolume(group, AudioSettings.dspTime) *
+                CurrentStartEnvelope(group, AudioSettings.dspTime);
+            source.panStereo = pan;
+            source.pitch = pitch;
+            group.Sources.Add(source);
+            group.SourceGains[source] = gain;
+            return source;
+        }
+
+        private void FailPortableRandom(PlaybackGroup group, string reason)
+        {
+            group.PendingLoads = 0;
+            group.Stopped = true;
+            PlaybackUnavailable?.Invoke(group.Bus, group.Selector, reason);
+        }
+
+        private IEnumerator LoadAndSchedule(
+            PlaybackGroup group,
+            LovePlusAudioEntryData entry,
+            LovePlusAudioLayerData[] playbackLayers)
+        {
+            var cacheForUi = group.TransientUiEffect || IsCacheableUiEffect(entry);
+            var loaded = new List<(LovePlusAudioLayerData layer, LovePlusAudioAssetData asset, AudioClip clip)>();
+            foreach (var layer in playbackLayers)
+            {
+                var layerHasIntro = layer.assets.Any(a => a.role == "intro");
+                foreach (var asset in layer.assets)
+                {
+                    if (cacheForUi && cachedUiClips.TryGetValue(asset.path, out var existingClip) && existingClip != null)
+                    {
+                        group.PendingLoads--;
+                        loaded.Add((layer, asset, existingClip));
+                        continue;
+                    }
+                    AudioClip clip = null;
+                    var decodedLocally = false;
+                    if (TryResolveLocalPortableVorbisPath(asset.path, out var localVorbisPath))
+                    {
+                        var decodeTask = System.Threading.Tasks.Task.Run(
+                            () => LovePlusVorbisDecoder.DecodeToPcm(File.ReadAllBytes(localVorbisPath)));
+                        while (!decodeTask.IsCompleted) yield return null;
+                        if (group.Stopped) yield break;
+                        if (!decodeTask.IsFaulted)
+                        {
+                            group.PendingLoads--;
+                            clip = LovePlusVorbisDecoder.CreateClip(
+                                Path.GetFileNameWithoutExtension(localVorbisPath), decodeTask.Result);
+                            decodedLocally = true;
+                        }
+                        else if (!(decodeTask.Exception?.GetBaseException() is DllNotFoundException))
+                        {
+                            group.PendingLoads--;
+                            group.Stopped = true;
+                            PlaybackUnavailable?.Invoke(
+                                group.Bus, group.Selector,
+                                $"asset_decode_failed:{asset.path}:{decodeTask.Exception?.GetBaseException().Message}");
+                            yield break;
+                        }
+                    }
+                    if (!decodedLocally)
+                    {
+                        var uri = ResolveAssetUri(asset.path);
+                        using (var request = UnityWebRequestMultimedia.GetAudioClip(uri, AudioType.OGGVORBIS))
+                        {
+                            // Stream standalone loop-only BGM/ambient clips to avoid full PCM decode spikes;
+                            // keep full decode when sample-accurate intro->loop handoff or UI caching is needed.
+                            var canStream = !cacheForUi && !layerHasIntro && asset.role == "loop";
+                            ((DownloadHandlerAudioClip)request.downloadHandler).streamAudio = canStream;
+                            yield return request.SendWebRequest();
+                            if (RetireCancelledDecode(group, request)) yield break;
+                            group.PendingLoads--;
+                            if (request.result != UnityWebRequest.Result.Success)
+                            {
+                                group.Stopped = true;
+                                PlaybackUnavailable?.Invoke(
+                                    group.Bus, group.Selector,
+                                    $"asset_load_failed:{asset.path}:{request.error}");
+                                yield break;
+                            }
+                            clip = DownloadHandlerAudioClip.GetContent(request);
+                        }
+                    }
+                    if (clip == null)
+                    {
+                        group.Stopped = true;
+                        PlaybackUnavailable?.Invoke(
+                            group.Bus, group.Selector, $"asset_decode_failed:{asset.path}");
+                        yield break;
+                    }
+                    loaded.Add((layer, asset, clip));
+                    if (cacheForUi && !cachedUiClips.ContainsKey(asset.path))
+                        cachedUiClips[asset.path] = clip;
+                    else
+                        group.Clips.Add(clip);
+                    if (group.Stopped)
+                    {
+                        yield break;
+                    }
+                }
+            }
+
+            var startDsp = AudioSettings.dspTime + (group.FrameSynchronized ? 0.0 : 0.1);
+            BeginNativeStartEnvelope(group, startDsp);
+            var maximumEnd = startDsp;
+            foreach (var layer in playbackLayers)
+            {
+                var layerAssets = loaded.Where(value => ReferenceEquals(value.layer, layer)).ToArray();
+                var oneShot = layerAssets.FirstOrDefault(value => value.asset.role == "one_shot");
+                if (oneShot.clip != null)
+                {
+                    var source = CreateSource(group, oneShot.clip, false);
+                    group.Sources.Add(source);
+                    source.PlayScheduled(startDsp);
+                    maximumEnd = Math.Max(maximumEnd, startDsp + oneShot.clip.length);
+                    continue;
+                }
+
+                var intro = layerAssets.FirstOrDefault(value => value.asset.role == "intro");
+                var loop = layerAssets.FirstOrDefault(value => value.asset.role == "loop");
+                if (loop.clip == null)
+                {
+                    group.Stopped = true;
+                    PlaybackUnavailable?.Invoke(
+                        group.Bus, group.Selector, $"layer_{layer.layer_index}_has_no_loop_asset");
+                    yield break;
+                }
+                var loopStart = startDsp;
+                if (intro.clip != null)
+                {
+                    var introSource = CreateSource(group, intro.clip, false);
+                    group.Sources.Add(introSource);
+                    introSource.PlayScheduled(startDsp);
+                    loopStart += intro.clip.length;
+                }
+                var loopSource = CreateSource(group, loop.clip, true);
+                group.Sources.Add(loopSource);
+                loopSource.PlayScheduled(loopStart);
+                group.HasLoop = true;
+            }
+            group.ScheduledEndDsp = group.HasLoop ? double.PositiveInfinity : maximumEnd;
+            PlaybackStarted?.Invoke(group.Bus, entry);
+        }
+
+        private IEnumerator LoadAndScheduleBoundedRandom(
+            PlaybackGroup group,
+            LovePlusAudioEntryData entry)
+        {
+            var selected = entry.variants[
+                UnityEngine.Random.Range(0, entry.variants.Length)];
+            var requiresAllVariants = entry.variants.Any(variant =>
+                variant.layers.Any(layer => entry.CanResampleControlFlowLayer(layer.layer_index)));
+            var variantsToLoad = requiresAllVariants ? entry.variants : new[] { selected };
+            if (!requiresAllVariants)
+            {
+                group.PendingLoads = selected.layers.Sum(layer => layer.assets.Length);
+            }
+            var loaded = new List<LoadedRandomAsset>();
+            foreach (var variant in variantsToLoad)
+            {
+                foreach (var layer in variant.layers)
+                {
+                    foreach (var asset in layer.assets)
+                    {
+                        AudioClip clip = null;
+                        var decodedLocally = false;
+                        if (TryResolveLocalPortableVorbisPath(asset.path, out var localVorbisPath))
+                        {
+                            var decodeTask = System.Threading.Tasks.Task.Run(
+                                () => LovePlusVorbisDecoder.DecodeToPcm(File.ReadAllBytes(localVorbisPath)));
+                            while (!decodeTask.IsCompleted) yield return null;
+                            if (group.Stopped) yield break;
+                            if (!decodeTask.IsFaulted)
+                            {
+                                group.PendingLoads--;
+                                clip = LovePlusVorbisDecoder.CreateClip(
+                                    Path.GetFileNameWithoutExtension(localVorbisPath), decodeTask.Result);
+                                decodedLocally = true;
+                            }
+                            else if (!(decodeTask.Exception?.GetBaseException() is DllNotFoundException))
+                            {
+                                group.PendingLoads--;
+                                group.Stopped = true;
+                                PlaybackUnavailable?.Invoke(
+                                    group.Bus, group.Selector,
+                                    $"asset_decode_failed:{asset.path}:{decodeTask.Exception?.GetBaseException().Message}");
+                                yield break;
+                            }
+                        }
+                        if (!decodedLocally)
+                        {
+                            var uri = ResolveAssetUri(asset.path);
+                            using (var request = UnityWebRequestMultimedia.GetAudioClip(
+                                uri, AudioType.OGGVORBIS))
+                            {
+                                ((DownloadHandlerAudioClip)request.downloadHandler).streamAudio = false;
+                                yield return request.SendWebRequest();
+                                if (RetireCancelledDecode(group, request)) yield break;
+                                group.PendingLoads--;
+                                if (request.result != UnityWebRequest.Result.Success)
+                                {
+                                    group.Stopped = true;
+                                    PlaybackUnavailable?.Invoke(
+                                        group.Bus, group.Selector,
+                                        $"asset_load_failed:{asset.path}:{request.error}");
+                                    yield break;
+                                }
+                                clip = DownloadHandlerAudioClip.GetContent(request);
+                            }
+                        }
+                        if (clip == null)
+                        {
+                            group.Stopped = true;
+                            PlaybackUnavailable?.Invoke(
+                                group.Bus, group.Selector,
+                                $"asset_decode_failed:{asset.path}");
+                            yield break;
+                        }
+                        loaded.Add(new LoadedRandomAsset
+                        {
+                            VariantIndex = variant.variant_index,
+                            Layer = layer,
+                            Asset = asset,
+                            Clip = clip,
+                        });
+                        group.Clips.Add(clip);
+                        if (group.Stopped)
+                        {
+                            yield break;
+                        }
+                    }
+                }
+            }
+
+            var startDsp = AudioSettings.dspTime + (group.FrameSynchronized ? 0.0 : 0.1);
+            BeginNativeStartEnvelope(group, startDsp);
+            var maximumEnd = startDsp;
+            foreach (var layer in selected.layers)
+            {
+                var layerAssets = loaded.Where(value =>
+                    value.VariantIndex == selected.variant_index &&
+                    value.Layer.layer_index == layer.layer_index).ToArray();
+                if (!entry.CanResampleControlFlowLayer(layer.layer_index))
+                {
+                    if (!ScheduleFixedLayer(
+                            group, layer, layerAssets, startDsp, ref maximumEnd))
+                    {
+                        yield break;
+                    }
+                    continue;
+                }
+
+                var loopStart = startDsp;
+                var intro = layerAssets.FirstOrDefault(value => value.Asset.role == "intro");
+                if (intro?.Clip != null)
+                {
+                    var introSource = CreateSource(group, intro.Clip, false);
+                    group.Sources.Add(introSource);
+                    introSource.PlayScheduled(startDsp);
+                    loopStart += intro.Clip.length;
+                }
+                group.HasLoop = true;
+                StartCoroutine(ScheduleBoundedControlFlowLoop(
+                    group, layer.layer_index, selected.variant_index, loaded, loopStart));
+            }
+            group.ScheduledEndDsp = group.HasLoop ? double.PositiveInfinity : maximumEnd;
+            PlaybackStarted?.Invoke(group.Bus, entry);
+        }
+
+        private bool ScheduleFixedLayer(
+            PlaybackGroup group,
+            LovePlusAudioLayerData layer,
+            LoadedRandomAsset[] layerAssets,
+            double startDsp,
+            ref double maximumEnd)
+        {
+            var oneShot = layerAssets.FirstOrDefault(value => value.Asset.role == "one_shot");
+            if (oneShot?.Clip != null)
+            {
+                var source = CreateSource(group, oneShot.Clip, false);
+                group.Sources.Add(source);
+                source.PlayScheduled(startDsp);
+                maximumEnd = Math.Max(maximumEnd, startDsp + oneShot.Clip.length);
+                return true;
+            }
+
+            var intro = layerAssets.FirstOrDefault(value => value.Asset.role == "intro");
+            var loop = layerAssets.FirstOrDefault(value => value.Asset.role == "loop");
+            if (loop?.Clip == null)
+            {
+                group.Stopped = true;
+                PlaybackUnavailable?.Invoke(
+                    group.Bus, group.Selector,
+                    $"layer_{layer.layer_index}_has_no_loop_asset");
+                return false;
+            }
+            var loopStart = startDsp;
+            if (intro?.Clip != null)
+            {
+                var introSource = CreateSource(group, intro.Clip, false);
+                group.Sources.Add(introSource);
+                introSource.PlayScheduled(startDsp);
+                loopStart += intro.Clip.length;
+            }
+            var loopSource = CreateSource(group, loop.Clip, true);
+            group.Sources.Add(loopSource);
+            loopSource.PlayScheduled(loopStart);
+            group.HasLoop = true;
+            return true;
+        }
+
+        private IEnumerator ScheduleBoundedControlFlowLoop(
+            PlaybackGroup group,
+            int layerIndex,
+            int initialVariantIndex,
+            List<LoadedRandomAsset> loaded,
+            double firstLoopDsp)
+        {
+            const double scheduleAheadSeconds = 0.15;
+            var loops = loaded.Where(value =>
+                value.Layer.layer_index == layerIndex &&
+                value.Layer.loop_source == "bcseq_control_flow" &&
+                value.Asset.role == "loop").ToArray();
+            var sources = new List<ScheduledLoopSource>();
+            var nextDsp = firstLoopDsp;
+            var isFirstLoop = true;
+            while (!group.Stopped)
+            {
+                var now = AudioSettings.dspTime;
+                if (nextDsp < now)
+                {
+                    nextDsp = now + 0.02;
+                }
+                while (!group.Stopped && nextDsp <= now + scheduleAheadSeconds)
+                {
+                    var choice = isFirstLoop
+                        ? loops.Single(value => value.VariantIndex == initialVariantIndex)
+                        : loops[UnityEngine.Random.Range(0, loops.Length)];
+                    isFirstLoop = false;
+                    var slot = sources.FirstOrDefault(value => value.ReusableAfterDsp <= now);
+                    if (slot == null)
+                    {
+                        slot = new ScheduledLoopSource
+                        {
+                            Source = CreateSource(group, null, false),
+                        };
+                        sources.Add(slot);
+                        group.Sources.Add(slot.Source);
+                    }
+                    slot.Source.clip = choice.Clip;
+                    slot.Source.PlayScheduled(nextDsp);
+                    var endDsp = nextDsp + choice.Clip.length;
+                    slot.Source.SetScheduledEndTime(endDsp);
+                    slot.ReusableAfterDsp = endDsp;
+                    nextDsp = endDsp;
+                }
+                yield return null;
+            }
+        }
+
+        private AudioSource CreateSource(PlaybackGroup group, AudioClip clip, bool loop)
+        {
+            AudioSource source;
+            if (group.Bus == ScenarioAudioBus.BackgroundMusic)
+            {
+                source = LovePlusBgmOutputGain.CreateSource(transform);
+            }
+            else if (group.TransientUiEffect && !loop && pooledUiSources.Count > 0)
+            {
+                source = pooledUiSources.Pop();
+            }
+            else
+            {
+                source = gameObject.AddComponent<AudioSource>();
+                if (group.TransientUiEffect && !loop && pooledUiSourceRegistry.Count < MaxPooledUiSources)
+                    pooledUiSourceRegistry.Add(source);
+            }
+            source.playOnAwake = false;
+            source.mute = modeMutedBuses.Contains(group.Bus);
+            source.loop = loop;
+            source.clip = clip;
+            source.volume = userBusVolumes[group.Bus] *
+                group.ArchiveGain * CurrentNativeVolume(group, AudioSettings.dspTime) *
+                CurrentStartEnvelope(group, AudioSettings.dspTime);
+            source.spatialBlend = 0f;
+            return source;
+        }
+
+        private void DestroyOutputSource(AudioSource source)
+        {
+            if (source == null) return;
+            if (pooledUiSourceRegistry.Contains(source))
+            {
+                source.Stop();
+                source.clip = null;
+                if (!pooledUiSources.Contains(source))
+                    pooledUiSources.Push(source);
+                return;
+            }
+            if (source.GetComponent<LovePlusBgmOutputGain>() != null)
+                Destroy(source.gameObject);
+            else Destroy(source);
+        }
+
+        private void StopGroups(IEnumerable<PlaybackGroup> targets, double fadeMilliseconds)
+        {
+            foreach (var group in targets)
+            {
+                // A scene retirement's immediate stop must also retire a
+                // previous release; Initialize clears this owner's group list.
+                if (group.Stopped && fadeMilliseconds != 0) continue;
+                var now = AudioSettings.dspTime;
+                var requestedFrames = fadeMilliseconds <= 0 ? 0 :
+                    (int)Math.Round(fadeMilliseconds * (60d / 1000d), MidpointRounding.AwayFromZero);
+                var releaseFrames = group.NativeStartEnvelope.BeginRelease(requestedFrames, NativeStartEnvelopeFrame(group, now));
+                group.NativeStartEnvelopeDsp = now;
+                var releaseMilliseconds = Math.Max(0, releaseFrames) * (1000d / 60d);
+                group.Stopped = true;
+                // The old native sound handle remains alive for its release
+                // fade. Update must not destroy its sources on the next frame.
+                group.StopReleaseDsp = now +
+                    (group.Sources.Any(source => source != null) ? releaseMilliseconds / 1000.0 : 0.0);
+                foreach (var source in group.Sources)
+                {
+                    if (source != null)
+                    {
+                        StartTrackedFade(source, 0f, releaseMilliseconds, true, group);
+                    }
+                }
+            }
+        }
+
+        private void StartTrackedFade(
+            AudioSource source,
+            float target,
+            double durationMilliseconds,
+            bool stopAtEnd,
+            PlaybackGroup releaseGroup = null)
+        {
+            if (source == null)
+            {
+                return;
+            }
+            // Portable scene teardown also runs from OnDisable. Immediate
+            // stops must not start a coroutine on an inactive scene owner.
+            if (durationMilliseconds == 0)
+            {
+                if (releaseGroup != null) releaseGroup.ReleaseGains[source] = 0f;
+                source.volume = target;
+                if (stopAtEnd) source.Stop();
+                return;
+            }
+            activeFadeCount++;
+            StartCoroutine(FadeSource(
+                source, target, durationMilliseconds, stopAtEnd, audioGeneration, releaseGroup));
+        }
+
+        private IEnumerator FadeSource(
+            AudioSource source,
+            float target,
+            double durationMilliseconds,
+            bool stopAtEnd, int generation, PlaybackGroup releaseGroup)
+        {
+            try
+            {
+                if (source == null)
+                {
+                    yield break;
+                }
+                var initial = source.volume;
+                var duration = durationMilliseconds / 1000f;
+                if (duration > 0)
+                {
+                    var elapsed = 0f;
+                    while (source != null && (releaseGroup != null ?
+                        AudioSettings.dspTime < releaseGroup.StopReleaseDsp : elapsed < duration))
+                    {
+                        if (releaseGroup != null)
+                        {
+                            source.volume = SourceVolume(releaseGroup, source, AudioSettings.dspTime);
+                        }
+                        else
+                        {
+                            elapsed += Time.unscaledDeltaTime;
+                            var amount = Mathf.Clamp01((float)(elapsed / duration));
+                            source.volume = Mathf.Lerp(initial, target, amount);
+                        }
+                        yield return null;
+                    }
+                }
+                if (source != null)
+                {
+                    if (releaseGroup != null) releaseGroup.ReleaseGains[source] = 0f;
+                    source.volume = target;
+                    if (stopAtEnd)
+                    {
+                        source.Stop();
+                    }
+                }
+            }
+            finally
+            {
+                if (generation == audioGeneration) activeFadeCount = Math.Max(0, activeFadeCount - 1);
+            }
+        }
+
+        private static string ResolveEditorRepositoryPath(string projectRelativePath)
+        {
+            var repository = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
+            var direct = Path.GetFullPath(Path.Combine(repository, projectRelativePath));
+            if (File.Exists(direct)) return direct;
+            const string resourcePrefix = "resource/";
+            if (projectRelativePath.StartsWith(resourcePrefix, StringComparison.Ordinal))
+            {
+                var romCandidate = Path.GetFullPath(Path.Combine(
+                    repository, "resource", "rom",
+                    projectRelativePath.Substring(resourcePrefix.Length)));
+                if (File.Exists(romCandidate)) return romCandidate;
+            }
+            return direct;
+        }
+
+        private static string ResolveAssetUri(string projectRelativePath)
+        {
+            const string portablePrefix = "resource/audio/portable/";
+            if (string.IsNullOrWhiteSpace(projectRelativePath) ||
+                !projectRelativePath.StartsWith(portablePrefix, StringComparison.Ordinal))
+            {
+                throw new FormatException(
+                    $"Unexpected LovePlus portable audio path: {projectRelativePath}");
+            }
+#if UNITY_EDITOR
+            return new Uri(ResolveEditorRepositoryPath(projectRelativePath)).AbsoluteUri;
+#else
+            var relative = projectRelativePath.Substring(portablePrefix.Length).Replace('\\', '/');
+            var externalPath = Path.GetFullPath(Path.Combine(
+                LovePlusExternalContentRoot.DefaultPath,
+                "audio",
+                "portable",
+                relative.Replace('/', Path.DirectorySeparatorChar)));
+            if (File.Exists(externalPath))
+            {
+                Debug.Log(
+                    "LOVEPLUS_MOBILE_AUDIO_EXTERNAL: " +
+                    $"relative={relative}");
+                return new Uri(externalPath).AbsoluteUri;
+            }
+            return ResolveStreamingAssetUri($"LovePlusAudio/{relative}");
+#endif
+        }
+
+        private static string ResolveRandomRuntimeUri(
+            string editorProjectRelativePath,
+            string mobileAudioRelativePath)
+        {
+#if UNITY_EDITOR
+            return new Uri(ResolveEditorRepositoryPath(editorProjectRelativePath)).AbsoluteUri;
+#else
+            var relative = mobileAudioRelativePath.Replace('\\', '/');
+            var externalPath = Path.GetFullPath(Path.Combine(
+                LovePlusExternalContentRoot.DefaultPath,
+                "audio",
+                relative.Replace('/', Path.DirectorySeparatorChar)));
+            if (File.Exists(externalPath))
+            {
+                return new Uri(externalPath).AbsoluteUri;
+            }
+            return ResolveStreamingAssetUri($"LovePlusAudio/{relative}");
+#endif
+        }
+
+        public static bool TryGetLocalFilePath(string uriOrPath, out string localPath)
+        {
+            localPath = null;
+            if (string.IsNullOrWhiteSpace(uriOrPath) ||
+                uriOrPath.StartsWith("jar:", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            if (uriOrPath.IndexOf("://", StringComparison.Ordinal) < 0)
+            {
+                if (!Path.IsPathRooted(uriOrPath)) return false;
+                localPath = uriOrPath;
+                return true;
+            }
+            if (Uri.TryCreate(uriOrPath, UriKind.Absolute, out var parsed) && parsed.IsFile)
+            {
+                localPath = parsed.LocalPath;
+                return !string.IsNullOrEmpty(localPath);
+            }
+            return false;
+        }
+
+        private static string ResolveStreamingAssetUri(string relativePath)
+        {
+            var normalized = relativePath.TrimStart('/', '\\').Replace('\\', '/');
+            var resolved = LovePlus.Content.LovePlusResources.StreamingPath(normalized);
+            if (resolved.IndexOf("://", StringComparison.Ordinal) >= 0 ||
+                resolved.StartsWith("jar:", StringComparison.OrdinalIgnoreCase))
+            {
+                // Android exposes StreamingAssets through a jar:file:// URI.
+                return resolved;
+            }
+
+            // Standalone players expose a filesystem path. UnityWebRequest
+            // otherwise interprets that bare absolute path as a remote URL and can
+            // report an unrelated SSL failure even though the asset is local.
+            var path = Path.GetFullPath(resolved);
+            return new Uri(path).AbsoluteUri;
+        }
+
+        private void Update()
+        {
+            if (document == null)
+            {
+                return;
+            }
+            soundEffectPool.Tick(SoundClockMilliseconds);
+            backgroundMusic.TickPlayback();
+            var dspTime = AudioSettings.dspTime;
+            foreach (var values in groups.Values)
+            {
+                for (var index = values.Count - 1; index >= 0; index--)
+                {
+                    var group = values[index];
+                    UpdateNativeVolume(group, dspTime);
+                    if (!group.IsComplete(dspTime))
+                    {
+                        continue;
+                    }
+                    foreach (var source in group.Sources)
+                    {
+                        if (source != null)
+                        {
+                            DestroyOutputSource(source);
+                        }
+                    }
+                    foreach (var clip in group.Clips)
+                    {
+                        if (clip != null)
+                        {
+                            Destroy(clip);
+                        }
+                    }
+                    foreach (var disposable in group.Disposables)
+                    {
+                        disposable.Dispose();
+                    }
+                    values.RemoveAt(index);
+                }
+            }
+        }
+
+        private void OnDestroy()
+        {
+            BindBackgroundMusicVoice(null);
+            backgroundMusic.Reset();
+            foreach (var values in groups.Values)
+            {
+                StopGroups(values, 0);
+                foreach (var group in values)
+                {
+                    foreach (var disposable in group.Disposables)
+                    {
+                        disposable.Dispose();
+                    }
+                    group.Disposables.Clear();
+                }
+            }
+            foreach (var clip in cachedUiClips.Values)
+            {
+                if (clip != null) Destroy(clip);
+            }
+            cachedUiClips.Clear();
+            pooledUiSources.Clear();
+            pooledUiSourceRegistry.Clear();
+            lastTransientUiTime.Clear();
+        }
+
+        internal static bool IsCacheableUiEffect(LovePlusAudioEntryData entry) =>
+            entry != null &&
+            string.Equals(entry.playback_status, "rendered", StringComparison.Ordinal) &&
+            !string.IsNullOrEmpty(entry.name) &&
+            entry.name.StartsWith("SAR_SE_SYS_", StringComparison.Ordinal) &&
+            entry.layers != null &&
+            entry.layers.Length > 0 &&
+            entry.layers.All(layer => layer?.assets != null &&
+                layer.assets.Length == 1 &&
+                string.Equals(layer.assets[0].role, "one_shot", StringComparison.Ordinal));
+
+        private bool TryResolveImmediateUiClips(AudioPlaybackRequest request, out AudioClip[] clips)
+        {
+            clips = null;
+            if (!(request.TransientUiEffect || IsCacheableUiEffect(request.Entry)) ||
+                request.Layers == null || request.Layers.Length == 0 ||
+                !request.Layers.All(layer => layer?.assets != null &&
+                    layer.assets.Length == 1 &&
+                    string.Equals(layer.assets[0].role, "one_shot", StringComparison.Ordinal)))
+            {
+                return false;
+            }
+
+            var resolved = new AudioClip[request.Layers.Length];
+            for (var index = 0; index < request.Layers.Length; index++)
+            {
+                var path = request.Layers[index].assets[0].path;
+                if (!cachedUiClips.TryGetValue(path, out var clip) || clip == null)
+                {
+                    if (!TryDecodeLocalPortableVorbis(path, out clip))
+                        return false;
+                    cachedUiClips[path] = clip;
+                }
+                resolved[index] = clip;
+            }
+            clips = resolved;
+            return true;
+        }
+
+        private void ScheduleImmediateUiClips(PlaybackGroup group, LovePlusAudioEntryData entry, AudioClip[] clips)
+        {
+            var startDsp = AudioSettings.dspTime + (group.FrameSynchronized ? 0.0 : 0.1);
+            BeginNativeStartEnvelope(group, startDsp);
+            var maximumEnd = startDsp;
+            var immediatePlay = group.TransientUiEffect && group.FrameSynchronized;
+            if (immediatePlay)
+            {
+                // Avoid stacking overlapping copies of the same UI click when a weak phone
+                // delivers two pointer events back-to-back after a brief frame spike.
+                var nowRealtime = Time.realtimeSinceStartupAsDouble;
+                if (lastTransientUiTime.TryGetValue(group.Selector, out var previousRealtime) &&
+                    nowRealtime - previousRealtime < TransientUiVoiceStealWindowSeconds)
+                {
+                    var busGroups = groups[group.Bus];
+                    for (var i = busGroups.Count - 1; i >= 0; i--)
+                    {
+                        var existing = busGroups[i];
+                        if (!ReferenceEquals(existing, group) && existing.TransientUiEffect &&
+                            existing.Selector == group.Selector && !existing.Stopped)
+                        {
+                            existing.Stopped = true;
+                            existing.StopReleaseDsp = startDsp;
+                            foreach (var oldSource in existing.Sources)
+                                if (oldSource != null) oldSource.Stop();
+                        }
+                    }
+                }
+                lastTransientUiTime[group.Selector] = nowRealtime;
+            }
+            foreach (var clip in clips)
+            {
+                var source = CreateSource(group, clip, false);
+                group.Sources.Add(source);
+                if (immediatePlay)
+                    source.Play();
+                else
+                    source.PlayScheduled(startDsp);
+                maximumEnd = Math.Max(maximumEnd, startDsp + clip.length);
+            }
+            group.ScheduledEndDsp = maximumEnd;
+            PlaybackStarted?.Invoke(group.Bus, entry);
+        }
+
+        private IEnumerator PrewarmUiEffectClips(LovePlusAudioDocument sourceDocument, int generation)
+        {
+            if (sourceDocument?.entries == null) yield break;
+            var entries = sourceDocument.entries
+                .Where(IsCacheableUiEffect)
+                .OrderBy(entry => entry.selector >= 0x01000317u && entry.selector <= 0x01000334u ? 0 : 1)
+                .ThenBy(entry => entry.selector)
+                .ToArray();
+            var localJobs = new List<(string LogicalPath, string LocalPath)>();
+            var webPaths = new List<string>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var entry in entries)
+            {
+                foreach (var layer in entry.layers)
+                {
+                    var path = layer.assets[0].path;
+                    if (!seen.Add(path)) continue;
+                    if (cachedUiClips.TryGetValue(path, out var existing) && existing != null) continue;
+                    if (TryResolveLocalPortableVorbisPath(path, out var localPath))
+                        localJobs.Add((path, localPath));
+                    else
+                        webPaths.Add(path);
+                }
+            }
+            if (localJobs.Count > 0)
+            {
+                var decodeTask = System.Threading.Tasks.Task.Run(() =>
+                {
+                    var decoded = new List<(string LogicalPath, string Name, LovePlusVorbisDecoder.DecodedPcm Pcm)>(localJobs.Count);
+                    foreach (var job in localJobs)
+                    {
+                        try
+                        {
+                            var pcm = LovePlusVorbisDecoder.DecodeToPcm(File.ReadAllBytes(job.LocalPath));
+                            decoded.Add((job.LogicalPath, Path.GetFileNameWithoutExtension(job.LocalPath), pcm));
+                        }
+                        catch (Exception) { }
+                    }
+                    return decoded;
+                });
+                while (!decodeTask.IsCompleted) yield return null;
+                if (generation != audioGeneration || decodeTask.IsFaulted) yield break;
+                var uploadedThisFrame = 0;
+                foreach (var item in decodeTask.Result)
+                {
+                    if (generation != audioGeneration) yield break;
+                    if (cachedUiClips.TryGetValue(item.LogicalPath, out var existing) && existing != null) continue;
+                    var clip = LovePlusVorbisDecoder.CreateClip(item.Name, item.Pcm);
+                    cachedUiClips[item.LogicalPath] = clip;
+                    if (++uploadedThisFrame >= 2)
+                    {
+                        uploadedThisFrame = 0;
+                        yield return null;
+                    }
+                }
+            }
+            foreach (var path in webPaths)
+            {
+                if (generation != audioGeneration) yield break;
+                if (cachedUiClips.TryGetValue(path, out var existing) && existing != null) continue;
+                var uri = ResolveAssetUri(path);
+                using (var request = UnityWebRequestMultimedia.GetAudioClip(uri, AudioType.OGGVORBIS))
+                {
+                    ((DownloadHandlerAudioClip)request.downloadHandler).streamAudio = false;
+                    yield return request.SendWebRequest();
+                    if (generation != audioGeneration)
+                    {
+                        if (request.result == UnityWebRequest.Result.Success)
+                        {
+                            var stale = DownloadHandlerAudioClip.GetContent(request);
+                            if (stale != null) Destroy(stale);
+                        }
+                        yield break;
+                    }
+                    if (request.result != UnityWebRequest.Result.Success) continue;
+                    var clip = DownloadHandlerAudioClip.GetContent(request);
+                    if (clip == null) continue;
+                    if (cachedUiClips.TryGetValue(path, out existing) && existing != null)
+                        Destroy(clip);
+                    else
+                        cachedUiClips[path] = clip;
+                }
+            }
+        }
+
+        private static bool TryResolveLocalPortableVorbisPath(string projectRelativePath, out string localPath)
+        {
+            localPath = null;
+            const string portablePrefix = "resource/audio/portable/";
+            if (string.IsNullOrWhiteSpace(projectRelativePath) ||
+                !projectRelativePath.StartsWith(portablePrefix, StringComparison.Ordinal))
+            {
+                return false;
+            }
+#if UNITY_EDITOR
+            var candidate = ResolveEditorRepositoryPath(projectRelativePath);
+            if (!string.IsNullOrEmpty(candidate) && File.Exists(candidate))
+            {
+                localPath = candidate;
+                return true;
+            }
+            return false;
+#else
+            var relative = projectRelativePath.Substring(portablePrefix.Length).Replace('\\', '/');
+            var externalPath = Path.GetFullPath(Path.Combine(
+                LovePlusExternalContentRoot.DefaultPath,
+                "audio",
+                "portable",
+                relative.Replace('/', Path.DirectorySeparatorChar)));
+            if (File.Exists(externalPath))
+            {
+                localPath = externalPath;
+                return true;
+            }
+            var streaming = LovePlusResources.StreamingPath($"LovePlusAudio/{relative}");
+            if (streaming.IndexOf("://", StringComparison.Ordinal) < 0 &&
+                !streaming.StartsWith("jar:", StringComparison.OrdinalIgnoreCase))
+            {
+                var full = Path.GetFullPath(streaming);
+                if (File.Exists(full))
+                {
+                    localPath = full;
+                    return true;
+                }
+            }
+            return false;
+#endif
+        }
+
+        private static bool TryDecodeLocalPortableVorbis(string projectRelativePath, out AudioClip clip)
+        {
+            clip = null;
+            if (!TryResolveLocalPortableVorbisPath(projectRelativePath, out var localPath)) return false;
+            try
+            {
+                clip = LovePlusVorbisDecoder.Decode(
+                    File.ReadAllBytes(localPath),
+                    Path.GetFileNameWithoutExtension(localPath));
+                return clip != null;
+            }
+            catch (Exception)
+            {
+                clip = null;
+                return false;
+            }
+        }
+
+        private bool RetireCancelledDecode(PlaybackGroup group, UnityWebRequest request)
+        {
+            if (!group.Stopped) return false;
+            if (request.result == UnityWebRequest.Result.Success)
+            {
+                var clip = DownloadHandlerAudioClip.GetContent(request);
+                if (clip != null) Destroy(clip);
+            }
+            return true;
+        }
+
+        private void RequireInitialized()
+        {
+            if (document == null)
+            {
+                throw new InvalidOperationException("Initialize UnityScenarioAudioSink before playback.");
+            }
+        }
+    }
+}

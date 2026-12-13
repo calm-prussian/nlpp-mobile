@@ -1,0 +1,150 @@
+{
+  "schema": "loveplus-lplus-approved-icon-masters-v1",
+  "revision": "v2",
+  "status": "approved-master-artwork",
+  "method": "Native-coordinate SVG review; v2 refines call/bell and applies a neutral-gray silhouette keyline to every icon.",
+  "scale": 48,
+  "font": {
+    "file": "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+    "sha256": "d72db21f9242aedd6b917d8549ad5921766b24d5f8d0becfda2ff4c620b3c2e0"
+  },
+  "assets": [
+    {
+      "id": "mail",
+      "label": "邮件提示",
+      "source": "extracted/partition0/romfs/Image/Package_05194/LPM_Icon/timg/LPM_Ico_Mail_1.png",
+      "sourceSize": [
+        24,
+        24
+      ],
+      "sourceSha256": "fa0ecaafcdea8b1d7d55e52c21967ea8a96f8483431c746c1f46e4e67b629876",
+      "nativeFrameCount": 7,
+      "reviewScope": "First-frame master review; the seven original frame shapes are not replaced by this image.",
+      "png": "mail.png",
+      "svg": "mail.svg",
+      "pngSha256": "7bdf1c7c5a70b77fc36e0d8e91d7404b5bae52dd8c85d22654ee8cbd88020102",
+      "svgSha256": "fb830b69d3d84220d8a794ed77b7ac346179589130eb8d325bf1b05ac7103d75",
+      "size": [
+        1152,
+        1152
+      ],
+      "alphaBounds": [
+        34,
+        2,
+        1118,
+        1147
+      ],
+      "transparentPixels": 278459
+    },
+    {
+      "id": "call",
+      "label": "来电提示",
+      "source": "extracted/partition0/romfs/Image/Package_05194/LPM_Icon/timg/LPM_Ico_Call_1.png",
+      "sourceSize": [
+        24,
+        24
+      ],
+      "sourceSha256": "37b7c0f4f563079de18a8e6ff54ea268e61328fce7304d80d263ba2edf51774a",
+      "nativeFrameCount": 7,
+      "reviewScope": "First-frame master review; the seven original frame shapes are not replaced by this image.",
+      "png": "call.png",
+      "svg": "call.svg",
+      "pngSha256": "20f1933e3dce2af931d8aefc7c5f3abfc4f7a0e336f29b54e59ca28ca2ddd014",
+      "svgSha256": "d1b346e8a4fa4354b687b80b92979a4d6f4bfe0aeedb2b11cb1c9ff4a3ed500c",
+      "size": [
+        1152,
+        1152
+      ],
+      "alphaBounds": [
+        27,
+        0,
+        1093,
+        1150
+      ],
+      "transparentPixels": 746661
+    },
+    {
+      "id": "alarm",
+      "label": "闹钟开启提示",
+      "source": "extracted/partition0/romfs/Image/Package_05194/LPM_Icon/timg/LPM_Ico_Alarm.png",
+      "sourceSize": [
+        24,
+        24
+      ],
+      "sourceSha256": "64725ff339adfe23520eaa23ff6bc187d498da75621b8f87cc00433145022794",
+      "nativeFrameCount": 1,
+      "reviewScope": "Static icon review",
+      "png": "alarm.png",
+      "svg": "alarm.svg",
+      "pngSha256": "c935acc31d3551498e2d5443a887cc71fdfd0368bf180cf561316bcb5e01c293",
+      "svgSha256": "3f79158483a1ba862385868927bdc2f3122c0d1afb0fb1d662c5220b99202a32",
+      "size": [
+        1152,
+        1152
+      ],
+      "alphaBounds": [
+        205,
+        92,
+        947,
+        1017
+      ],
+      "transparentPixels": 905441
+    },
+    {
+      "id": "timer",
+      "label": "倒计时提示",
+      "source": "extracted/partition0/romfs/Image/Package_05194/LPM_Icon/timg/LPM_Ico_Timer.png",
+      "sourceSize": [
+        24,
+        24
+      ],
+      "sourceSha256": "9e213043742920b9f5350db939a8cd7abe6ce17e2f8cefdc8561e4c146f82733",
+      "nativeFrameCount": 1,
+      "reviewScope": "Static icon review",
+      "png": "timer.png",
+      "svg": "timer.svg",
+      "pngSha256": "47df4e6d5e6b7ff3f11bcabffcc04d77d11eccda561d0e23e3127b0139189a43",
+      "svgSha256": "c94a1efc01abc420d48de3faa7ace88e59fc48a71afe2301bab75371901a8fa3",
+      "size": [
+        1152,
+        1152
+      ],
+      "alphaBounds": [
+        144,
+        192,
+        960,
+        1008
+      ],
+      "transparentPixels": 794554
+    },
+    {
+      "id": "timer-dialog",
+      "label": "计时设定对话框小图标",
+      "source": "extracted/partition0/romfs/Image/Package_05193/LPM_Call/timg/Clk_Moca_timer.png",
+      "sourceSize": [
+        34,
+        28
+      ],
+      "sourceSha256": "a6f4d340a5e8ab17b6239cedbaa35a08462c98e5c4694ef4fd0f86a579722e30",
+      "nativeFrameCount": 1,
+      "reviewScope": "Static icon review",
+      "png": "timer-dialog.png",
+      "svg": "timer-dialog.svg",
+      "pngSha256": "1da1c23e033c8c1f3492314df7c598c7566606452a983b0e9dbb2ac704c49d91",
+      "svgSha256": "40f4137ce0eb38e357200995af0b82009841ea46f058c6f475eaff33f30550f7",
+      "size": [
+        1632,
+        1344
+      ],
+      "alphaBounds": [
+        384,
+        144,
+        1296,
+        1234
+      ],
+      "transparentPixels": 1485124
+    }
+  ],
+  "approvedDate": "2026-11-19",
+  "scope": "Approved five master images. Mail/call full-frame animation replacement and runtime HUD integration remain separate work."
+}

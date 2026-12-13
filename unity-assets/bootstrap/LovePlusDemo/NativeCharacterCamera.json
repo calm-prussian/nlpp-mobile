@@ -1,0 +1,13 @@
+{
+  "code_sha256": "6f8aa532a6eae003a37807d22b0efbd3fdfaf3ae052166d24e94c7c76a317f4c",
+  "reference_bone_id": 33,
+  "radius_cm": 100.0,
+  "minimum_near_cm": 1.0,
+  "unbound_far_cm": 101.0,
+  "near_cap_cm": 90.0,
+  "near_cap_selectors": [
+    10,
+    95,
+    177
+  ]
+}

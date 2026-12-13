@@ -1,0 +1,74 @@
+{
+  "schema": "loveplus-scenario-ir-v6",
+  "source": "debug://strict-unimplemented",
+  "source_format": "synthetic-m2-fixture",
+  "objects": [
+    {
+      "index": 0,
+      "local_storage_size": 0,
+      "route": {
+        "dispatch_route_high": 4026531840,
+        "dispatch_route_low": 0
+      },
+      "entry_points": [
+        {
+          "index": 0,
+          "selector": 0,
+          "target": "L_00000000",
+          "code_offset": 0
+        }
+      ],
+      "blocks": [
+        {
+          "label": "L_00000000",
+          "offset": 0,
+          "operations": [
+            {
+              "op": "call_native",
+              "function_id": 4294967294,
+              "function": "m2StrictUnknown",
+              "argument_count": 2,
+              "arguments": [
+                {
+                  "push_index": 0,
+                  "value": {
+                    "kind": "constant",
+                    "value": 17
+                  }
+                },
+                {
+                  "push_index": 1,
+                  "value": {
+                    "kind": "constant",
+                    "value": 34
+                  }
+                }
+              ],
+              "source_offsets": [
+                4
+              ]
+            }
+          ],
+          "state_out": {
+            "accumulator": {
+              "kind": "operation_result",
+              "operation": "call_native",
+              "source_offset": 4
+            },
+            "condition_flag": {
+              "kind": "constant",
+              "value": 0
+            }
+          },
+          "terminator": {
+            "op": "return",
+            "value": {
+              "kind": "constant",
+              "value": 0
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

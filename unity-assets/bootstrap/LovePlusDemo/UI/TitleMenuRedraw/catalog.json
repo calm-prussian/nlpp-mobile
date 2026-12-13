@@ -1,0 +1,182 @@
+{
+  "schema": "loveplus-title-menu-redraw-v1",
+  "scale": 8,
+  "reviewCatalogSha256": "b4fc0aed7f20978e7cfce2c6d977f0356739cc10eba0cd606765d506b0d6ca24",
+  "textPosition": [
+    21.5,
+    0
+  ],
+  "sources": [
+    {
+      "resource": "LovePlusDemo/UI/Title/C_Com_Btn_Efe",
+      "drawing": "C_Com_Btn_Efe",
+      "source": "resource/unity/LovePlusDemo/UI/Title/C_Com_Btn_Efe.png",
+      "sourceSha256": "1e0e88cf6ffc679023de0b43f2d9b0abb66a1dbd59e278167927de69b644c773",
+      "sha256": "6d80274f45e96236a882a5ac88b75de27e47a5caa90a70105b63bfa9977ad107",
+      "width": 156,
+      "height": 28,
+      "reviewSvgSha256": "ddf6e9fb0a8fc2805dfa5365b26a0deba3dca4efaaec4c8bd51e19593c99258d"
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Com_btn_Light",
+      "drawing": "Com_btn_Light",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Com_btn_Light.png",
+      "sourceSha256": "3bfdd7a834dad9c8f2d3e492d45633945867f67d1d95c635febd0b4dae678f14",
+      "sha256": "c83ae4e14ffd4bb4aa118f2056f2b9b2bf973418786ad3f5529ac026fde51a64",
+      "width": 32,
+      "height": 32,
+      "reviewSvgSha256": "2c4fd58bccc4ac3edd0586b66f4a56dec26f5cd6c83130026489ad7576ec8d5f"
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Com_btn_Shadow",
+      "drawing": "Com_btn_Shadow",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Com_btn_Shadow.png",
+      "sourceSha256": "94f2dd0d346fd1d6c0667248d5232213460262b6340b6e9b893d6327758e63c5",
+      "sha256": "01f3ac47538aef71ca7bb1e436b4a76989cfd47195f7d3dac0e30d99821821f4",
+      "width": 160,
+      "height": 38,
+      "reviewSvgSha256": "0d16e0a49fb43648303f6d923b83ce7730b4e61dd2fe298468959712744a4508"
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Com_btn_base",
+      "drawing": "Com_btn_base",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Com_btn_base.png",
+      "sourceSha256": "e71a40b044c494a109adae424c85f0ca9ff15edd7e9990bd1574425b84ae8675",
+      "sha256": "566858d6e62cf2d6496f7691980584cd6b315eadb27ad628b6776bf0e6f571ae",
+      "width": 156,
+      "height": 34,
+      "reviewSvgSha256": "8e6e1b3c75186d7ad988a2d9f6af538a1998d5dd9b2f19b72672995f36743319"
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_btn02_01",
+      "drawing": "Title_btn02_01",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Title_btn02_01.png",
+      "sourceSha256": "c0c702fd7ab01f4ae688f29fea6de7df43fca5b2f2cc39636c6c470ea999f26b",
+      "sha256": "ebe860236ee97cadde22b9b8ffade77b458cb7fe35bf4455fe636bdad842934f",
+      "width": 32,
+      "height": 32,
+      "reviewSvgSha256": "8110e8bbdccf497c3ea0f45130d2cbf1719b1b0d542bd93d1ba8b65091d00c25"
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_btn02_02",
+      "drawing": "Title_btn02_02",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Title_btn02_02.png",
+      "sourceSha256": "12f0bca4b2342ec1bea8bd7eb9bae27f92ade4de0bef334d3cf824efe93eb0e7",
+      "sha256": "cb56e1a85676cbc901311758ba761e631ce4975d624a656ed5fd20207c20af39",
+      "width": 32,
+      "height": 32,
+      "reviewSvgSha256": "9880ffbf5e8d8af7e5dc4a25919fc8994a593f20839b6641bb4ac7ad84a58ac4"
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_btn02_03",
+      "drawing": "Title_btn02_03",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Title_btn02_03.png",
+      "sourceSha256": "f7358c1859f2a620931e87ad8bc7c8881b094015a350bd75db7bcf1a998a2e1b",
+      "sha256": "ac8334d95488e17c6d120b56c3e1fab8b703ffc291d665ad03516d6b92b4213f",
+      "width": 32,
+      "height": 32,
+      "reviewSvgSha256": "4d3d20c88a2b82b27353025cbc87cec4177ae285651d0c63711c6309d649d156"
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_btn02_04",
+      "drawing": "Title_btn02_04",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Title_btn02_04.png",
+      "sourceSha256": "2aa95ecb77647c5749fb7c35482fed6ac3936b7f4f27814d629435b372c0c377",
+      "sha256": "a9228cb4bf811d5e36c0c46317b246586fc1adcf3bf0f5f9679159b550c7a95b",
+      "width": 32,
+      "height": 32,
+      "reviewSvgSha256": "4c045c86ec0b88923d955451a42785a90e54e76d42ea1379a079e0c2b93c69e1"
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_btn02_05",
+      "drawing": "Title_btn02_05",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Title_btn02_05.png",
+      "sourceSha256": "38c64598222c8190ba9f409ceda0d4a958f86dbaae04b8c0a230ca094ac76c8f",
+      "sha256": "02d5fa6e23d67db7e2e738833326cbeb27496c1392d5b1bacd795e8d7e5f27e9",
+      "width": 32,
+      "height": 32,
+      "reviewSvgSha256": "f280d1769821f48dbf4a5bcdd573d73b007aaef557a10228d0e66eb60177aeee"
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_btn02_06",
+      "drawing": "Title_btn02_06",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Title_btn02_06.png",
+      "sourceSha256": "d3ba6dc5bf7708d7d7bcc44793afa5612e61efd6cd55f2a333204e909574eeff",
+      "sha256": "f23547378a1c1133167eeebf064340e4dbb3bd1e76de1b825114125bbec05294",
+      "width": 32,
+      "height": 32,
+      "reviewSvgSha256": "41ce2e1f69f7d42668d073024438346844c0992ae01c80f55b0eb73cb5cae22e"
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_btn02_t01",
+      "drawing": "Title_btn02_t01",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Title_btn02_t01.png",
+      "sourceSha256": "d6059eec03246306971ee4f32e865ef3740fa8c11041500ded64dc40f53ac836",
+      "sha256": "9ba70cff0380c2987dec543f15aee2ef06f727eabd0bbd3261941d00f3f8ae70",
+      "width": 100,
+      "height": 20,
+      "reviewSvgSha256": "566ca44581575e12ce49bede12fec4b8ff0cf7dcdf476e239aad3b69c5a002d3"
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_btn02_t02",
+      "drawing": "Title_btn02_t02",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Title_btn02_t02.png",
+      "sourceSha256": "b6cacf8d6ba2a2af263c0b890e2ab82775b66143c1b27d6f9e4f82aec1c387a4",
+      "sha256": "8cca821c1c946ec062037c72f26bc71869550fbe8afbe760ef4b7b1f3a60c216",
+      "width": 100,
+      "height": 20,
+      "reviewSvgSha256": "6203446073b8580573576c91353d2097127b0554619ff29bb0a060289ceb4e3a"
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_btn02_t03",
+      "drawing": "Title_btn02_t03",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Title_btn02_t03.png",
+      "sourceSha256": "99f467b7c6c6057d1dfc3c338e01b53131110fd3be06d70d1321401b26358062",
+      "sha256": "5d616c3cd9aedb31a1ade7ce99907490d70ed08b667b4fa67045dcd6787c115a",
+      "width": 100,
+      "height": 20,
+      "reviewSvgSha256": "30397ee7ad2d5e3c483cac56668444078a003ef6a4c4b0874584234781d29735"
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_btn02_t04",
+      "drawing": "Title_btn02_t04",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Title_btn02_t04.png",
+      "sourceSha256": "7c901c61b1d4b79bd4c95dec8c82884179f4fa103ee1698af9600cc2422c3c18",
+      "sha256": "dc3062b31db2df7bf52a341ff2cb8d7ea7c515707ef073664f021588ee21a8f4",
+      "width": 100,
+      "height": 20,
+      "reviewSvgSha256": "31153d6204a42509c7db493c7f4f23dca2d716b3b226a44cd7f47be4c130db86"
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_btn02_t05",
+      "drawing": "Title_btn02_t05",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Title_btn02_t05.png",
+      "sourceSha256": "0914cd571aab9dd3de91e886c4c7ee20d198d2acc9a5507faf58fec39da08051",
+      "sha256": "e94eed04ede916a83800a8bee83da8654560b605f24ddba9ccad6c4f47afd4c0",
+      "width": 100,
+      "height": 20,
+      "reviewSvgSha256": "64f6004d4489822e6206a54c1d0b1939837afe6c689ec072ee47329c03863253"
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_btn02_t06",
+      "drawing": "Title_btn02_t06",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Title_btn02_t06.png",
+      "sourceSha256": "177b9d87ee7476ea95e0aae5a11516fe33385123a3a45fbc23292a239b75fe5b",
+      "sha256": "068cdfdb1b36c50ddaef1ca122d70662b5a2dec1680b3dacdb4a80eccc863c5e",
+      "width": 100,
+      "height": 20,
+      "reviewSvgSha256": "1e7dea16f491d2a9703ea60f0da1f999d34e56ab59669b4f0069a67dd3b8078d"
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Title_menu_word",
+      "drawing": "Title_menu_word",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Title_menu_word.png",
+      "sourceSha256": "8d49d5deab03b6a6335992f320ada4d752786ffb424d93d0ce8decad38b15c52",
+      "sha256": "efbe12da00d25fcc300eeeb02e41c02b174cff0e5df775967c90f527f0ebe319",
+      "width": 100,
+      "height": 20,
+      "reviewSvgSha256": "7132e7cf5cc004827fa266b1761f0144345c7ade660a04323748546873b31870"
+    }
+  ],
+  "note": "Approved Romantic Round 13.5; native sprites, material colours and BCLAN remain authoritative."
+}

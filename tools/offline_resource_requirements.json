@@ -1,0 +1,8 @@
+{
+  "schema": "loveplus-offline-resource-requirements-v1",
+  "unityResources": [
+    "LovePlusDemo/Runtime/CapsuleGallery/catalog",
+    "LovePlusDemo/UI/TutorialPopup/catalog",
+    "LovePlusDemo/UI/DatePreparation/catalog"
+  ]
+}

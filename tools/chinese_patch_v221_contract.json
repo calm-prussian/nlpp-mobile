@@ -1,0 +1,37 @@
+{
+  "schema": "loveplus-chinese-patch-contract-v1",
+  "patch_name": "New LovePlus+ Chinese Patch V2.2.1",
+  "raw_image": {
+    "path": "game/汉化补丁V2.2/romfs/img.bin",
+    "sha256": "06a3dba8c6e49cc7db92fe95e4856b6d2c6f88c50c7c322efbea7b70766c1b9d",
+    "size": 713013248
+  },
+  "scripts": {
+    "raw_root": "game/汉化补丁V2.2/romfs/script/bin/script",
+    "decoded_root": "extracted/patch/script-cn",
+    "file_count": 577
+  },
+  "system_data": [
+    {
+      "path": "game/汉化补丁V2.2/romfs/SystemData/TextResource/textresource_jpn.trb",
+      "sha256": "676d2c84a5acca442acaa78867ff8f0b445505164309650a4be82429e0c0f4f4"
+    },
+    {
+      "path": "game/汉化补丁V2.2/romfs/SystemData/TextResource/textresource_config.trb",
+      "sha256": "6af2155b885891a939463ba5f98f285c30b3a868b59645dc0039b17ad628ac0a"
+    }
+  ],
+  "localized_workbook": {
+    "path": "extracted/patch/SystemData/TextResource/textresource_jpn.trb.xlsx",
+    "sha256": "73f71abf6f7d2ef136fbe729c4bba3f0d465520e3f581b7470252beea682f65e",
+    "string_count": 25346
+  },
+  "decoded_image": {
+    "root": "extracted/patch/Image",
+    "package_count": 5681,
+    "png_count": 31332,
+    "first_package": 0,
+    "last_package": 5680,
+    "omitted_original_packages": [91, 4064]
+  }
+}

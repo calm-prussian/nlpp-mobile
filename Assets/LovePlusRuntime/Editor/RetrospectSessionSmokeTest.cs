@@ -1,0 +1,494 @@
+#if UNITY_EDITOR
+using System;
+using System.IO;
+using System.Linq;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using UnityEditor;
+using UnityEngine;
+using LovePlus.Demo;
+
+namespace LovePlus.Scenario.Editor
+{
+    public static partial class RetrospectSessionSmokeTest
+    {
+        [MenuItem("LovePlus/Tests/Retrospect independent owner lifecycle")]
+        public static void RunFromCommandLine()
+        {
+            RunAll(Path.GetFullPath(Path.Combine(Application.dataPath, "..")));
+            Debug.Log("LOVEPLUS_RETROSPECT_SESSION_SMOKE_PASS");
+        }
+
+        public static void RunAll(string root)
+        {
+            VerifyCounter(root);
+            VerifyFlags(root);
+            VerifyRoundtrip(root);
+            VerifyConfessionIsolationAndRewards(root);
+            VerifyOriginal3dsImport();
+            VerifyFileSelectModes();
+        }
+
+        private static void VerifyCounter(string root)
+        {
+            var fixture = JObject.Parse(File.ReadAllText(Path.Combine(root, "tools/data/player_event_counter_native.json")));
+            foreach (var row in fixture["rows"])
+            {
+                var state = new ScenarioGameState();
+                var counter = new LovePlusPlayerEventCounterState(state);
+                counter.InitializeNewPlayer(); counter.InitializeNewSharedFlags();
+                state.WriteNativeValue(LovePlusPlayerEventCounterState.ValueKey, (uint)row["current"]);
+                foreach (var id in new uint[] { 0x04000837, 0x04000839 })
+                { state.WriteU8Flag(id, (uint)row["word"]); state.WriteU8Flag(id + 1, (uint)row["word"] >> 8); }
+                counter.AddOriginal((int)row["delta"], (int)row["mode"] < 2, (int)row["mode"] == 1);
+                CheckCounter(state, counter, row["after"]);
+                counter.ApplyPendingRetrospectPoints();
+                CheckCounter(state, counter, row["returned"]);
+            }
+            var absent = new ScenarioGameState();
+            Need(!new LovePlusPlayerEventCounterState(absent).TryRead(out _), "Missing old counter became known zero.");
+            LovePlusFriendQuestState.AddQuestPoints(absent, 4);
+            Need(!new LovePlusPlayerEventCounterState(absent).TryRead(out _), "Legacy unknown initial counter became known after addition.");
+        }
+
+        private static void CheckCounter(ScenarioGameState state, LovePlusPlayerEventCounterState counter, JToken row)
+        {
+            Need(counter.TryRead(out var value) && value == (int)row[0] &&
+                state.ReadNativeValue(LovePlusPlayerEventCounterState.PreviousKey) == (uint)row[1] &&
+                counter.ReadWord(0x04000837) == (ushort)row[2] && counter.ReadWord(0x04000839) == (ushort)row[3],
+                "Original Player+a4 arithmetic or shared words differ: " + row);
+        }
+
+        private static void VerifyFlags(string root)
+        {
+            var fixture = JObject.Parse(File.ReadAllText(Path.Combine(root, "tools/data/retrospect_reset_native.json")));
+            var state = new ScenarioGameState();
+            var writes = fixture["rows"][0]["flag_writes"];
+            foreach (var row in writes) state.WriteBitFlag((uint)row[0], 1);
+            state.WriteBitFlag(0x04000642, 1);
+            foreach (var id in fixture["time_ids"])
+                LovePlusFriendTimeFlags.SetDeadline(state, (uint)id, 55, 23, 1);
+            LovePlusFriendTimeFlags.SetDeadline(state, 0x0400000e, 99, 23, 0);
+            LovePlusRetrospectReset.ApplySharedFlags(state);
+            foreach (var row in writes) Need(state.ReadBitFlag((uint)row[0]) == (uint)row[1], "Native Retrospect flag reset differs.");
+            foreach (var id in fixture["time_ids"])
+                Need(!LovePlusFriendTimeFlags.IsEnabled(state, (uint)id, 1, 0, 1), "Native Retrospect time record was retained.");
+            Need(state.ReadBitFlag(0x04000642) == 1 && LovePlusFriendTimeFlags.IsEnabled(state, 0x0400000e, 1, 0, 0),
+                "Unrelated shared flags were reset.");
+        }
+
+        private static void VerifyRoundtrip(string root)
+        {
+            var now = new DateTime(2026, 10, 25, 12, 0, 0);
+            var path = Path.Combine(Path.GetTempPath(), "loveplus-retrospect-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var store = new LovePlusJsonSaveStore(path);
+                var persistent = new LovePlusPersistentSession(store, localNowProvider: () => now);
+                persistent.StoryMode.BeginOpening(); persistent.StoryMode.CompleteOpening();
+                persistent.Progression.FriendMode.Complete(0);
+                persistent.Progression.LoverMode.CompleteConfession(0, persistent.Progression.Relationship(0),
+                    new LovePlusOriginalCalendarDate(now.Year, now.Month, now.Day, LovePlusOriginalCalendarDateSeed.Id));
+                persistent.StoryMode.CompleteFriendMode();
+                var database = LovePlusFriendConditionDatabase.Parse(File.ReadAllBytes(Path.Combine(root,
+                    "unity-assets/content/LovePlusDemo/Runtime/FriendMode/condition_database.bytes")));
+                var host = new LovePlusStoryModeSession(persistent.Progression, persistent.ScenarioState,
+                    persistent.StoryMode, LovePlusStoryModeDemoContent.Create(), new LovePlusFriendScheduleEventResolver(database));
+                host.InitializeLoverHome(observedTime: now);
+                var state = persistent.ScenarioState;
+                new LovePlusPlayerAbilityState(state).Set(0, 77);
+                LovePlusFriendQuestState.AddQuestPoints(state, 17);
+                new LovePlusLoverScriptDateHistory(state).Record(now.AddDays(-9));
+                state.WriteNativeValue(LovePlusLoverStatisticsState.ClockCounterE0Key, 213);
+                state.WriteNativeValue(0x4c510002u, 31);
+                persistent.Progression.LoverMode.Wallet.balance = 789;
+                persistent.Progression.PlayerActive.Add(-7);
+                persistent.Progression.FriendMode.MailCallbacks.Add10(12);
+                for (uint i = 0; i < 4; i++) state.WriteNativeValue(0x4c510197 + i, 41 + i);
+                state.WriteU8Flag(LovePlusLoverScriptTextCommands.BandFlag, 3);
+                state.ObserveSharedBandWrite(2);
+                var normalActive = JsonConvert.SerializeObject(persistent.Progression.PlayerActive.CaptureSnapshot());
+                var normalDay = JsonConvert.SerializeObject(persistent.StoryMode.LoverCurrentDay.CaptureSnapshot());
+                var normalMail = persistent.Progression.FriendMode.Communications.Receive(0, 0, 0, 1, 0, 1);
+                Need(persistent.Progression.FriendMode.Communications.SetProtected(normalMail.Id, true), "Normal mail fixture protection failed.");
+                var normalMailJson = JsonConvert.SerializeObject(persistent.Progression.FriendMode.Communications.Mail);
+                var normal = persistent.Save();
+                var normalCalendar = JsonConvert.SerializeObject(normal.progression.calendar);
+                //Fixture restores the actual preserved Profile+34 from an accepted confession.
+                normal.progression.profile_girl = 0;
+                store.Save(persistent.SlotName, normal);
+                Need(persistent.TryLoad() && persistent.Progression.ProfileGirl == 0, "Normal Profile+34 was not loaded.");
+                state = persistent.ScenarioState;
+                persistent.BeginRetrospect(now);
+                Need(persistent.Progression.IsRetrospectActive && persistent.Progression.LoverMode.NativeMode == 3,
+                    "Retrospect did not bind independent replay owners.");
+                Need(persistent.Progression.Calendar.Day == 1 && persistent.Progression.Calendar.OriginalDate.Day == 25,
+                    "Original Clock day1/shared current date were confused.");
+                Need(new LovePlusPlayerAbilityState(state).Get(0) == 0 && persistent.Progression.LoverMode.Wallet.balance == 50 &&
+                    persistent.Progression.PlayerActive.Current == 30, "New replay Player constructor/reset differs.");
+                Need(state.ReadNativeValue(LovePlusLoverStatisticsState.ClockCounterE0Key) == 0 && state.ReadNativeValue(0x4c510002u) == 0,
+                    "Replay reused normal Clock or Player history.");
+                Need(state.ReadNativeValue(0x4c510197) == 0 && state.ReadNativeValue(0x4c510198) == uint.MaxValue && state.ReadNativeValue(0x4c510199) == 0 && state.ReadNativeValue(0x4c51019a) == 0, "Retrospect reused normal NameCodeRecord custom fields.");
+                Need(state.ReadU8Flag(LovePlusLoverScriptTextCommands.BandFlag) == 3 && state.SharedBandSettings.TryRead(out var sharedBand) && sharedBand == 2, "Retrospect reset shared Band owners.");
+                state.WriteNativeValue(0x4c510197, 1);
+                Need(new LovePlusLoverScriptDateHistory(state).TryRead(0, out var date) && date == null, "Replay Player date FIFO was not reset.");
+                Need(new LovePlusPlayerEventCounterState(state).TryRead(out var points) && points == 0,
+                    "Replay task counter was not reset independently.");
+                LovePlusFriendQuestState.AddQuestPoints(state, 9);
+                Need(new LovePlusPlayerEventCounterState(state).ReadWord(0x04000839) == 9,
+                    "Native749 failed to record replay task points for return.");
+                var mail = persistent.Progression.FriendMode.Communications;
+                Need(mail.Capacity == 40 && mail.ProtectionLimit == 0 && mail.Mail.Count == 0, "Alternate Mail bank differs.");
+                for (var i = 0; i < 41; i++) mail.Receive(i % 3, i % 40, 0, 1, 0, 1);
+                Need(mail.Mail.Count == 40 && mail.Mail.Min(value => value.NativeSequence) == 2 &&
+                    !mail.SetProtected(mail.Mail[0].Id, true), "Alternate Mail recycling/protection differs.");
+                new LovePlusPlayerAbilityState(state).Set(0, 23);
+                persistent.Progression.LoverMode.Wallet.balance = 99;
+                state.WriteNativeValue(0x4c510002u, 12);
+                persistent.Progression.FriendMode.MailCallbacks.Add10(7);
+                state.WriteBitFlag(0x04000642, 1);
+                persistent.Save(); Need(persistent.TryLoad(), "Retrospect save did not reload.");
+                state = persistent.ScenarioState;
+                Need(persistent.Progression.IsRetrospectActive && persistent.Progression.FriendMode.Communications.Mail.Count == 40 &&
+                    new LovePlusPlayerAbilityState(state).Get(0) == 23, "Active replay owners did not survive save.");
+                var countBefore = state.ReadNativeValue(0x52540002u);
+                Expect<InvalidOperationException>(() => persistent.BeginRetrospect(now));
+                Expect<InvalidOperationException>(() => persistent.CompleteRetrospectAfterEnding());
+                Need(state.ReadNativeValue(0x52540002u) == countBefore, "Rejected entry incremented the replay count.");
+                //Component host boundary: original301 rejection followed by VM END.
+                //This does not claim a100-day natural scenario playthrough.
+                persistent.Progression.FriendMode.RequestEnding(uint.MaxValue);
+                persistent.Progression.FriendMode.Complete(-1);
+                persistent.StoryMode.CompleteFriendMode();
+                persistent.CompleteRetrospectAfterEnding();
+                Need(new LovePlusPlayerEventCounterState(state).TryRead(out points) && points == 26 &&
+                    new LovePlusPlayerEventCounterState(state).ReadWord(0x04000839) == 0,
+                    "Normal Player lost or duplicated replay task-point transfer.");
+                Need(!persistent.Progression.IsRetrospectActive && persistent.Progression.LoverMode.IsActive,
+                    "Completed replay did not resume Lover mode.");
+                Need(new LovePlusPlayerAbilityState(state).Get(0) == 77 && persistent.Progression.LoverMode.Wallet.balance == 789 &&
+                    JsonConvert.SerializeObject(persistent.Progression.PlayerActive.CaptureSnapshot()) == normalActive,
+                    "Replay overwrote normal Player state.");
+                Need(state.ReadNativeValue(LovePlusLoverStatisticsState.ClockCounterE0Key) == 213 && state.ReadNativeValue(0x4c510002u) == 31,
+                    "Replay overwrote normal Clock/history.");
+                for (uint i = 0; i < 4; i++) Need(state.ReadNativeValue(0x4c510197 + i) == 41 + i, "Retrospect lost normal NameCodeRecord custom field.");
+                Need(JsonConvert.SerializeObject(persistent.Progression.FriendMode.Communications.Mail) == normalMailJson &&
+                    persistent.Progression.FriendMode.Communications.Capacity == 120 && persistent.Progression.FriendMode.MailCallbacks.Value10 == 12, "Replay replaced normal Mail.");
+                Need(JsonConvert.SerializeObject(persistent.StoryMode.LoverCurrentDay.CaptureSnapshot()) == normalDay &&
+                    JsonConvert.SerializeObject(persistent.Save().progression.calendar) == normalCalendar,
+                    "Replay replaced normal Action/Clock date.");
+                Need(state.ReadBitFlag(0x04000642) == 1 && new LovePlusLoverScriptDateHistory(state).TryRead(0, out date) && date == now.AddDays(-9),
+                    "Shared change or normal Player FIFO was lost.");
+                Need(persistent.TryLoad(), "Returned normal save failed reload.");
+                persistent.BeginRetrospect(now);
+                Need(persistent.Progression.LoverMode.Wallet.balance == 99 && new LovePlusPlayerAbilityState(persistent.ScenarioState).Get(0) == 0 &&
+                    persistent.ScenarioState.ReadNativeValue(0x4c510002u) == 12 && persistent.Progression.FriendMode.MailCallbacks.Value10 == 7,
+                    "Second attempt reconstructed retained replay Player state.");
+                Need(persistent.Progression.FriendMode.Communications.Mail.Count == 0 && persistent.ScenarioState.ReadNativeValue(0x52540002u) == 2,
+                    "Second attempt failed alternate reset/count boundary.");
+                var invalid = persistent.Save(); invalid.progression.friend_mode.retrospect_mail_bank = false;
+                Expect<FormatException>(() => LovePlusSaveCodec.Restore(invalid));
+                var targetType = (persistent.Progression.LoverMode.CharacterType.Value + 1) % 4;
+                persistent.Progression.Relationship(0).SetCharacterType(targetType);
+                persistent.Progression.FriendMode.RequestEnding(0);
+                persistent.Progression.FriendMode.Complete(0);
+                persistent.StoryMode.CompleteFriendMode();
+                persistent.BeginEvent("retrospect-unfinished-vm");
+                Expect<InvalidOperationException>(() => persistent.CompleteRetrospectAfterEnding());
+                persistent.CompleteEvent();
+                persistent.CompleteRetrospectAfterEnding();
+                Need(new LovePlusPlayerEventCounterState(persistent.ScenarioState).TryRead(out points) && points == 26,
+                    "Repeated replay completion transferred the same task points twice.");
+                Need(persistent.Progression.LoverMode.CharacterType == targetType && persistent.Progression.LoverMode.GirlId == 0,
+                    "Same-girl native301 did not copy the replay personality at END.");
+                var baseline = JsonConvert.SerializeObject(LovePlusSaveCodec.Capture(persistent.Progression,
+                    persistent.ScenarioState, 1, DateTimeOffset.UnixEpoch, persistent.StoryMode));
+                Directory.Delete(path, true); File.WriteAllText(path, "blocked store directory");
+                persistent.BeginRetrospect(now);
+                Need(persistent.Progression.IsRetrospectActive && baseline != JsonConvert.SerializeObject(LovePlusSaveCodec.Capture(
+                    persistent.Progression, persistent.ScenarioState, 1, DateTimeOffset.UnixEpoch, persistent.StoryMode)),
+                    "Entering a replay must publish its owners in memory even when storage is blocked.");
+            }
+            finally { if (Directory.Exists(path)) Directory.Delete(path, true); else if (File.Exists(path)) File.Delete(path); }
+        }
+
+        private static void VerifyConfessionIsolationAndRewards(string root)
+        {
+            var now = new DateTime(2026, 11, 2, 12, 0, 0);
+            var path = Path.Combine(Path.GetTempPath(), "loveplus-retrospect-coda-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var store = new LovePlusJsonSaveStore(path);
+                var persistent = new LovePlusPersistentSession(store, localNowProvider: () => now);
+                persistent.StoryMode.BeginOpening(); persistent.StoryMode.CompleteOpening();
+                persistent.Progression.FriendMode.Complete(0);
+                persistent.Progression.LoverMode.CompleteConfession(0, persistent.Progression.Relationship(0),
+                    new LovePlusOriginalCalendarDate(now.Year, now.Month, now.Day, LovePlusOriginalCalendarDateSeed.Id));
+                persistent.StoryMode.CompleteFriendMode();
+                var database = LovePlusFriendConditionDatabase.Parse(File.ReadAllBytes(Path.Combine(root,
+                    "unity-assets/content/LovePlusDemo/Runtime/FriendMode/condition_database.bytes")));
+                var host = new LovePlusStoryModeSession(persistent.Progression, persistent.ScenarioState,
+                    persistent.StoryMode, LovePlusStoryModeDemoContent.Create(), new LovePlusFriendScheduleEventResolver(database))
+                { CurrentNativeTime = () => now };
+                host.InitializeLoverHome(observedTime: now);
+                // Preserve normal Lover cooking skill (99) and initial Manaka personality before Retrospect.
+                var initialPersonality = persistent.Progression.LoverMode.CharacterType.Value;
+                persistent.ScenarioState.WriteU8Flag(0x04000137u, 99);
+                var normalDoc = persistent.Save();
+                normalDoc.progression.profile_girl = 0;
+                store.Save(persistent.SlotName, normalDoc);
+                Need(persistent.TryLoad(), "Normal Lover fixture reload.");
+
+                persistent.BeginRetrospect(now);
+                host = new LovePlusStoryModeSession(persistent.Progression, persistent.ScenarioState,
+                    persistent.StoryMode, LovePlusStoryModeDemoContent.Create(), new LovePlusFriendScheduleEventResolver(database))
+                { CurrentNativeTime = () => now };
+                // Mutate Manaka's Friend personality in Retrospect, then trigger Rinko (girl 1) coda + Retrospect declaration ending on day 70.
+                persistent.Progression.Relationship(0).SetCharacterType((initialPersonality + 1) % 4);
+                persistent.ScenarioState.WriteNativeValue(LovePlusProgressDayCounterState.CurrentKey, 70u);
+                persistent.ScenarioState.WriteBitFlag(0x8b000036u, 1); // Rinko ordinary coda flag
+                persistent.StoryMode.BeginDayBoundaryEvent(new LovePlusEventState(1, 0, 0x0b00020000040000ul, 1));
+                host.CompleteScheduledEvent();
+                Need(persistent.ScenarioState.ReadU8Flag(0x04000137u) == 99 && persistent.Progression.ProfileGirl == 0,
+                    "Retrospect ordinary event overwrote shared Lover cooking skills or copied Profile+34.");
+                // Clear ordinary coda flag so we test t143/k143 different-girl ending (253254 marker + native301(1)).
+                persistent.ScenarioState.WriteBitFlag(0x8b000036u, 0);
+                persistent.ScenarioState.WriteBitFlag(0x8b0031b4u, 1); // k143 declaration marker
+                persistent.ScenarioState.WriteBitFlag(0x3000032u, 1); // 3c4b48 cleanup target
+                persistent.ScenarioState.WriteU8Flag(0x300000au, 7); // 3c4b48 U8 cleanup target
+                persistent.Progression.FriendMode.RequestEnding(1);
+                persistent.Progression.FriendMode.Complete(1);
+                persistent.StoryMode.CompleteFriendMode();
+                persistent.CompleteRetrospectAfterEnding();
+
+                Need(persistent.Progression.LoverMode.GirlId == 0 &&
+                    persistent.Progression.LoverMode.CharacterType == initialPersonality,
+                    "Different-girl Retrospect ending overwrote normal Lover personality.");
+                Need(persistent.ScenarioState.ReadU8Flag(0x04000137u) == 99,
+                    "Retrospect return corrupted normal Lover cooking skill.");
+                Need(new LovePlusLoverSpecialItemState(persistent.ScenarioState).TryOwns(142u, out var owns142) && owns142,
+                    "Day <= 70 Retrospect declaration did not grant special item 142.");
+                Need(persistent.ScenarioState.ReadBitFlag(0x040003a5u) == 0,
+                    "Different-girl Retrospect ending without personality change set 0x040003a5.");
+                Need(persistent.ScenarioState.ReadBitFlag(0x3000032u) == 0 &&
+                    persistent.ScenarioState.ReadU8Flag(0x300000au) == 0,
+                    "3c4b48 completion cleanup did not clear Friend outing/quest flags.");
+
+                // Second attempt: day 100 same-girl Retrospect declaration WITH personality change -> item 143 + 0x040003a5 = 1.
+                persistent.BeginRetrospect(now);
+                var changedType = (initialPersonality + 2) % 4;
+                persistent.Progression.Relationship(0).SetCharacterType(changedType);
+                persistent.ScenarioState.WriteNativeValue(LovePlusProgressDayCounterState.CurrentKey, 100u);
+                persistent.ScenarioState.WriteBitFlag(0x9400316au, 1); // t143 declaration marker
+                persistent.Progression.FriendMode.RequestEnding(0);
+                persistent.Progression.FriendMode.Complete(0);
+                persistent.StoryMode.CompleteFriendMode();
+                persistent.CompleteRetrospectAfterEnding();
+                Need(persistent.Progression.LoverMode.CharacterType == changedType &&
+                    persistent.ScenarioState.ReadBitFlag(0x040003a5u) == 1 &&
+                    new LovePlusLoverSpecialItemState(persistent.ScenarioState).TryOwns(143u, out var owns143) && owns143,
+                    "Same-girl day 100 Retrospect declaration did not sync personality, set 0x040003a5, and grant item 143.");
+            }
+            finally { if (Directory.Exists(path)) Directory.Delete(path, true); }
+        }
+
+        private static void VerifyOriginal3dsImport()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "loveplus-3ds-retro-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var archiveDir = Path.Combine(root, "3ds");
+                var saveRoot = Path.Combine(root, "unity");
+                Directory.CreateDirectory(archiveDir);
+                Directory.CreateDirectory(saveRoot);
+                WriteSynthetic3dsArchive(archiveDir);
+
+                var assembly = typeof(LovePlusJsonSaveStore).Assembly;
+                var archiveType = assembly.GetType("LovePlus.Scenario.LovePlusOriginal3dsArchive", true);
+                var importerType = assembly.GetType("LovePlus.Scenario.LovePlusOriginal3dsSaveImporter", true);
+                var archive = archiveType.GetMethod("Read", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)
+                    .Invoke(null, new object[] { archiveDir, null });
+                var convert = importerType.GetMethod("Convert", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+                var store = new LovePlusJsonSaveStore(saveRoot);
+
+                // Slot 0: mode 3 (unfinished Retrospect, day 15, ability0=42, wallet=321, 1 incoming + 1 outgoing Retrospect mail, count=3).
+                var doc0 = (LovePlusSaveDocument)convert.Invoke(null, new object[] { archive, 0, store });
+                Need(store.TryImportEmptySlot("save01", doc0), "Import mode 3 slot into save01.");
+                var session = new LovePlusPersistentSession(store, "save01", localNowProvider: () => new DateTime(2026, 11, 5, 10, 0, 0));
+                Need(session.TryLoad() && !session.Progression.IsRetrospectActive &&
+                    session.Progression.LoverMode.IsActive && session.Progression.LoverMode.NativeMode == 2 &&
+                    new LovePlusPlayerAbilityState(session.ScenarioState).Get(0) == 88 &&
+                    session.Progression.LoverMode.Wallet.balance == 654,
+                    "Imported mode 3 normal Lover bank did not heal to mode2 or lost normal ability/wallet.");
+                Need(new LovePlusRetrospectProgress(session.ScenarioState).TryRead(out var active, out var count) &&
+                    active == 1 && count == 3,
+                    "Imported mode 3 did not preserve header +0x51/+0x52 Retrospect progress.");
+
+                // Switch to Retrospect in FileSelect without resetting or incrementing count!
+                session.SelectSavedPlayMode(true, new DateTime(2026, 11, 5, 10, 0, 0));
+                Need(session.Progression.IsRetrospectActive && session.Progression.Calendar.Day == 15 &&
+                    new LovePlusPlayerAbilityState(session.ScenarioState).Get(0) == 42 &&
+                    session.Progression.LoverMode.Wallet.balance == 321 &&
+                    new LovePlusRetrospectProgress(session.ScenarioState).TryRead(out active, out count) &&
+                    active == 1 && count == 3,
+                    "Switching imported mode 3 to Retrospect did not restore section 18 state without reset.");
+                var retroComms = session.Progression.FriendMode.Communications;
+                Need(retroComms.IsRetrospectBank && retroComms.Capacity == 40 && retroComms.Mail.Count == 2 &&
+                    retroComms.PendingMail.Count == 1,
+                    "Imported section 15 alternate Retrospect mailbox or pending queue was lost.");
+                var incoming = retroComms.Mail.Single(m => m.Direction == LovePlusFriendMailDirection.Incoming);
+                Need(incoming.IsReplied && incoming.NativeSequence == 7,
+                    "Imported Retrospect mail reply chain did not resolve.");
+                var tryMeta = importerType.GetMethod("TryReadOriginalMailMetadata",
+                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+                var metaArgs = new object[] { session.ScenarioState, incoming, null };
+                Need((bool)tryMeta.Invoke(null, metaArgs), "Imported Retrospect mail metadata lookup failed.");
+
+                // Slot 1: mode 2 with historical completed Retrospect count=2 and retained section 18 wallet=555.
+                var doc1 = (LovePlusSaveDocument)convert.Invoke(null, new object[] { archive, 1, store });
+                Need(store.TryImportEmptySlot("save02", doc1), "Import mode 2 with Retrospect history into save02.");
+                var session2 = new LovePlusPersistentSession(store, "save02", localNowProvider: () => new DateTime(2026, 11, 5, 10, 0, 0));
+                Need(session2.TryLoad() && session2.Progression.LoverMode.NativeMode == 2 &&
+                    new LovePlusRetrospectProgress(session2.ScenarioState).TryRead(out active, out count) &&
+                    active == 0 && count == 2,
+                    "Imported mode 2 did not preserve historical Retrospect entry count.");
+                session2.SelectSavedPlayMode(true, new DateTime(2026, 11, 5, 10, 0, 0));
+                Need(session2.Progression.IsRetrospectActive && session2.Progression.LoverMode.Wallet.balance == 555 &&
+                    new LovePlusRetrospectProgress(session2.ScenarioState).TryRead(out active, out count) &&
+                    active == 1 && count == 3,
+                    "Starting new Retrospect on imported mode 2 did not reuse retained section 18 wallet or increment count to 3.");
+            }
+            finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+        }
+
+        private static void WriteSynthetic3dsArchive(string dir)
+        {
+            int[] commonSizes = { 0x100, 0x51, 0x1c, 0x5e00, 0x1c, 0x200 };
+            int[] sectionSizes =
+            {
+                0x73, 0xaa, 0xc6, 0x3c0, 0x1fc, 0x1fc, 0x14d, 0x1400, 0x1e4c, 0x2864,
+                0x304, 0x2000, 0x5e4, 0x43, 0xd2d, 0x3f07, 0x41, 0x400, 0xa00, 0x800,
+                0x70, 0x548, 0x29b, 0x152, 0x6b
+            };
+            void WriteU16(byte[] b, int o, ushort v) { b[o] = (byte)v; b[o + 1] = (byte)(v >> 8); }
+            void WriteU32(byte[] b, int o, uint v)
+            { b[o] = (byte)v; b[o + 1] = (byte)(v >> 8); b[o + 2] = (byte)(v >> 16); b[o + 3] = (byte)(v >> 24); }
+            void WriteClock(byte[] b, int o, int y, byte m, byte d, byte h, byte min)
+            { WriteU32(b, o, (uint)y); b[o + 4] = m; b[o + 5] = d; b[o + 7] = h; b[o + 8] = min; }
+            void WriteAscii(byte[] b, int o, string s)
+            { var raw = System.Text.Encoding.UTF8.GetBytes(s); Array.Copy(raw, 0, b, o, raw.Length); }
+
+            for (var i = 0; i < commonSizes.Length; i++)
+            {
+                var b = new byte[commonSizes[i]];
+                if (i == 0) WriteAscii(b, 0, "LP2H69");
+                if (i == 3 || i == 4) WriteU32(b, 0, 1);
+                File.WriteAllBytes(Path.Combine(dir, "savedata" + i), b);
+            }
+            for (var slot = 0; slot < 3; slot++)
+            {
+                var secs = sectionSizes.Select(sz => new byte[sz]).ToArray();
+                WriteU32(secs[0], 0, 4);
+                WriteU32(secs[1], 0, 1);
+                WriteU32(secs[2], 0, 1);
+                WriteU32(secs[6], 0, 2);
+                WriteU32(secs[8], 0, 10);
+                WriteU32(secs[9], 0, 5);
+                WriteU32(secs[12], 0, 2);
+                WriteU32(secs[18], 0, 0);
+                if (slot < 2)
+                {
+                    secs[0][4] = 1; // occupied
+                    WriteClock(secs[0], 0x0c, 2026, 4, 10, 9, 0);
+                    WriteClock(secs[0], 0x18, 2026, 10, 20, 18, 0);
+                    WriteClock(secs[0], 0x30, 2026, 10, 20, 18, 0);
+                    secs[0][0x4c] = 2;
+                    secs[0][0x51] = (byte)(slot == 0 ? 1 : 0);
+                    WriteU16(secs[0], 0x52, (ushort)(slot == 0 ? 3 : 2));
+                    WriteClock(secs[1], 0x1a, 2026, 10, 20, 18, 30);
+
+                    void FillProfile(byte[] prof, int girl)
+                    {
+                        WriteU32(prof, 0, 1);
+                        WriteAscii(prof, 4, "Taro"); WriteAscii(prof, 0x14, "Yamada");
+                        WriteAscii(prof, 0x24, "たろう"); WriteAscii(prof, 0x44, "やまだ");
+                        WriteAscii(prof, 0x64, "Taro");
+                        prof[0x84] = 5; prof[0x85] = 15;
+                        WriteU32(prof, 0x92, 1);
+                        WriteU32(prof, 0x96, (uint)girl);
+                        WriteClock(prof, 0x9a, 2026, 7, 1, 16, 0);
+                    }
+                    FillProfile(secs[2], 0);
+                    WriteU32(secs[3], 0, 3);
+                    WriteU16(secs[3], 0x0c, 88); // normal ability 0
+                    WriteU32(secs[3], 0x2b0, 654); WriteU32(secs[3], 0x2b8, 1000);
+                    WriteU32(secs[3], 0x33c, 30); WriteU32(secs[3], 0x340, 30);
+                    for (var e = 0; e < 8; e++) secs[3][0x370 + e] = 0xff;
+                    WriteU32(secs[6], 8, 50); // normal progress day
+
+                    secs[12][4] = (byte)(slot == 0 ? 3 : 2);
+                    for (var g = 0; g < 3; g++) secs[12][8 + g * 0xaf + 0x0c] = (byte)g;
+                    secs[12][0x215 + 0x0c] = 0;
+                    secs[12][0x215 + 0x1a] = 1;
+                    secs[12][0x215 + 0x2e] = 128;
+
+                    // Section 15 mail clocks (valid year/month/day) + Retrospect mail in slot 0.
+                    WriteU16(secs[15], 0, 2026); secs[15][2] = 10; secs[15][3] = 20;
+                    WriteU16(secs[15], 6, 2026); secs[15][8] = 10; secs[15][9] = 20;
+                    WriteU16(secs[15], 0x2f30, 2026); secs[15][0x2f32] = 10; secs[15][0x2f33] = 20;
+                    if (slot == 0)
+                    {
+                        // 1 incoming Retrospect mail at +0x2f36 (seq 7, id 1, girl 0, flags 0x0c = occupied+replyable).
+                        secs[15][0x2f36] = 10; secs[15][0x2f37] = 18; secs[15][0x2f38] = 8; secs[15][0x2f39] = 15;
+                        WriteU32(secs[15], 0x2f36 + 4, 7);
+                        WriteU16(secs[15], 0x2f36 + 8, 1);
+                        secs[15][0x2f36 + 0x14] = 0;
+                        secs[15][0x2f36 + 0x15] = 0x0e; // occupied + replyable + protected bit (must strip protected)
+                        // 1 outgoing reply at +0x3a4e (seq 3, parent 7, id 1, girl 0).
+                        secs[15][0x3a4e] = 10; secs[15][0x3a4f] = 18; secs[15][0x3a50] = 9; secs[15][0x3a51] = 0;
+                        WriteU32(secs[15], 0x3a4e + 4, 3);
+                        WriteU16(secs[15], 0x3a4e + 8, 1);
+                        WriteU32(secs[15], 0x3a4e + 0x0a, 7);
+                        secs[15][0x3a4e + 0x14] = 0;
+                        secs[15][0x3a4e + 0x15] = 0x08;
+                        // 1 pending Retrospect mail at +0x3e8e.
+                        WriteU16(secs[15], 0x3e8e + 8, 2);
+                        secs[15][0x3e8e + 0x14] = 1;
+                        WriteU16(secs[15], 0x3e8e + 0x19, 120);
+                        WriteU32(secs[15], 0x3efa, 7);
+                        WriteU32(secs[15], 0x3efe, 3);
+                        secs[15][0x3f03] = 1;
+                    }
+
+                    // Section 18 composite: Player (+0x004), Stats (+0x3c4), Profile (+0x511), Plans (+0x5d7, +0x7d3).
+                    var s18 = secs[18];
+                    WriteU32(s18, 0x004, 3);
+                    WriteU16(s18, 0x004 + 0x0c, 42); // Retrospect ability 0
+                    WriteU32(s18, 0x004 + 0x2b0, (uint)(slot == 0 ? 321 : 555));
+                    WriteU32(s18, 0x004 + 0x2b8, 900);
+                    WriteU32(s18, 0x004 + 0x33c, 25); WriteU32(s18, 0x004 + 0x340, 30);
+                    for (var e = 0; e < 8; e++) s18[0x004 + 0x370 + e] = 0xff;
+                    WriteU32(s18, 0x3c4, 2);
+                    WriteU32(s18, 0x3c4 + 8, 15); // Retrospect progress day 15
+                    var prof18 = new byte[0xc6];
+                    FillProfile(prof18, 0);
+                    Array.Copy(prof18, 0, s18, 0x511, 0xc6);
+                    WriteU32(s18, 0x5d7, 1);
+                    WriteClock(s18, 0x5d7 + 4, 2026, 10, 20, 8, 0);
+                    WriteU32(s18, 0x7d3, 1);
+                }
+                for (var s = 0; s < secs.Length; s++)
+                    File.WriteAllBytes(Path.Combine(dir, "savedata" + (commonSizes.Length + slot * 25 + s)), secs[s]);
+            }
+        }
+
+        private static void Expect<T>(Action action) where T : Exception
+        {
+            try { action(); } catch (T) { return; }
+            throw new InvalidOperationException("Expected " + typeof(T).Name);
+        }
+        private static void Need(bool value, string message)
+        { if (!value) throw new InvalidOperationException(message); }
+    }
+}
+#endif

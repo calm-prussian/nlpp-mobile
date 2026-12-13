@@ -1,0 +1,358 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using GLTFast;
+using LovePlus.Content;
+using LovePlus.Scenario;
+using UnityEngine;
+
+namespace LovePlus.Models
+{
+    public static partial class LovePlusNativeMaterialState
+    {
+        private sealed class ComplexTexture
+        {
+            public string name;
+            public string path;
+            public string[] mips;
+            public int wrap_u;
+            public int wrap_v;
+            public int min_filter;
+            public int mag_filter;
+            public uint lod_bias_raw, min_lod_raw;
+            public NativeSampler native_sampler;
+        }
+
+        private sealed class NativeSampler
+        {
+            public int min_filter, mag_filter, min_lod, max_lod;
+            public float lod_bias;
+        }
+
+        private sealed class ComplexProgram
+        {
+            public int[][] stages;
+            public int[][] constants;
+            public int[] buffer;
+            public ComplexTexture[] textures;
+        }
+
+        private static Vector4 NativeColor(int[] bytes) =>
+            new Vector4(bytes[0], bytes[1], bytes[2], bytes[3]) / 255f;
+
+        public static void ConfigureComplexProgram(Material material, string model, int slot)
+        {
+            var slotKey = slot.ToString(CultureInfo.InvariantCulture);
+            if (!Database.complex_programs.TryGetValue(model, out var slots) ||
+                !slots.TryGetValue(slotKey, out var program)) return;
+            ConfigureComplexProgram(material, program);
+            material.SetOverrideTag("LovePlusComplexModel", model);
+            material.SetOverrideTag("LovePlusComplexSlot", slotKey);
+        }
+
+        private static void ConfigureComplexProgram(Material material, ComplexProgram program)
+        {
+            if (!material.HasProperty("_NativeTevCount"))
+                throw new InvalidDataException("Complex TEV requires a native material shader: " + material.name);
+            if (program.stages.Length > 6 || program.textures.Length > 3)
+                throw new InvalidDataException("Native TEV exceeds PICA capacity: " + material.name);
+            var operations = new Vector4[6];
+            var rgbSources = new Vector4[6];
+            var alphaSources = new Vector4[6];
+            var rgbOperands = new Vector4[6];
+            var alphaOperands = new Vector4[6];
+            for (var index = 0; index < program.stages.Length; index++)
+            {
+                var row = program.stages[index];
+                operations[index] = new Vector4(row[0], row[9], Scale(row[1]), Scale(row[10]));
+                rgbSources[index] = new Vector4(row[3], row[4], row[5], row[18]);
+                alphaSources[index] = new Vector4(row[12], row[13], row[14], row[18]);
+                rgbOperands[index] = new Vector4(row[6], row[7], row[8], row[2]);
+                alphaOperands[index] = new Vector4(row[15], row[16], row[17], row[11]);
+            }
+            material.SetInt("_NativeTevCount", program.stages.Length);
+            material.SetVectorArray("_NativeTevOperations", operations);
+            material.SetVectorArray("_NativeTevRgbSources", rgbSources);
+            material.SetVectorArray("_NativeTevAlphaSources", alphaSources);
+            material.SetVectorArray("_NativeTevRgbOperands", rgbOperands);
+            material.SetVectorArray("_NativeTevAlphaOperands", alphaOperands);
+            material.SetVectorArray("_NativeTevConstants", program.constants.Select(NativeColor).ToArray());
+            material.SetColor("_NativeConstant0", NativeColor(program.constants[0]));
+            if (material.HasProperty("_HairColor")) material.SetColor("_HairColor", NativeColor(program.constants[1]));
+            if (material.HasProperty("_FaceConstant0")) material.SetColor("_FaceConstant0", NativeColor(program.constants[0]));
+            if (material.HasProperty("_FaceConstant1")) material.SetColor("_FaceConstant1", NativeColor(program.constants[1]));
+            material.SetVector("_NativeTevBuffer", NativeColor(program.buffer));
+        }
+
+        private static int Scale(int raw) => raw < 3 ? 1 << raw : 1;
+
+        public static void BindComplexTextures(Material material, Func<string, string, string[], Texture2D> load)
+        {
+            var model = material.GetTag("LovePlusComplexModel", false, "");
+            if (model.Length == 0) throw new InvalidDataException("Embedded material has no native source: " + material.name);
+            var program = Database.complex_programs[model][material.GetTag("LovePlusComplexSlot", false)];
+            for (var unit = 0; unit < program.textures.Length; unit++)
+            {
+                var source = program.textures[unit];
+                var texture = load(source.path, source.name, source.mips);
+                material.SetTexture(unit == 0 ? "_MainTex" : "_NativeTex" + unit, texture);
+                if (unit == 0) material.SetTexture("_NativeTex0", texture);
+                var sampler = source.native_sampler;
+                material.SetVector("_NativeSampler" + unit, new Vector4(sampler.min_filter, sampler.mag_filter, sampler.min_lod, sampler.max_lod));
+                material.SetFloat("_NativeSamplerBias" + unit, sampler.lod_bias);
+                material.SetVector("_NativeTextureSize" + unit, new Vector4(texture.width, texture.height, 0, 0));
+            }
+            material.SetInt("_NativeSamplerCount", program.textures.Length);
+        }
+
+        public static void ApplyConstant1(Material material, Color color)
+        {
+            if (material.GetTag("LovePlusComplexModel", false, "").Length == 0) return;
+            var constants = material.GetVectorArray("_NativeTevConstants");
+            constants[1] = color;
+            material.SetVectorArray("_NativeTevConstants", constants);
+        }
+
+        // 0x5bc07c -> 0x6b4900(0xb) -> 0x6b5810: write hair ColorKind RGBA to TEV Constant 5.
+        public static void ApplyConstant5(Material material, byte colorKind)
+        {
+            if (material.GetTag("LovePlusComplexModel", false, "").Length == 0) return;
+            var constants = material.GetVectorArray("_NativeTevConstants");
+            if (constants == null || constants.Length < 6) return;
+            constants[5] = Constant5(colorKind);
+            material.SetVectorArray("_NativeTevConstants", constants);
+        }
+
+        public static void RefreshReplacementSampler(Material material, string property, Texture2D texture)
+        {
+            var model = material.GetTag("LovePlusComplexModel", false, "");
+            if (model.Length == 0) return;
+            var unit = property == "_MainTex" || property == "_NativeTex0" ? 0 :
+                property == "_NativeTex1" ? 1 : property == "_NativeTex2" ? 2 : -1;
+            var program = Database.complex_programs[model][material.GetTag("LovePlusComplexSlot", false)];
+            if (unit < 0 || unit >= program.textures.Length) return;
+            var source = program.textures[unit];
+            // ARM 0x68fbe0 -> 0x11e520. A replacement swaps TEXI, not TEXU:
+            // preserve the original unit's filter bits, recompute for its new
+            // level count. In particular single-level TEXI disables mip filtering.
+            var minimum = texture.mipmapCount == 1 ? (source.min_filter == 3 ? 3 : 0) :
+                // 0x6a3ea8 initializes mip interpolation to linear; TEXU
+                // raw 0/3 leave it intact in 0x68fc0c / 0x68fc38.
+                new[] { 2, 1, 2, 5, 1, 2 }[source.min_filter];
+            material.SetVector("_NativeSampler" + unit,
+                new Vector4(minimum, source.mag_filter, texture.mipmapCount == 1 ? 0 : source.min_lod_raw & 15,
+                    texture.mipmapCount - 1));
+            material.SetFloat("_NativeSamplerBias" + unit, texture.mipmapCount == 1 ? 0 :
+                Math.Min(source.lod_bias_raw, 15f + 255f / 256f));
+            material.SetVector("_NativeTextureSize" + unit,
+                new Vector4(texture.width, texture.height, 0, 0));
+        }
+
+        private const string OriginalTextureArchiveRequired = "LovePlusOriginalTextureArchiveRequired";
+
+        public static void RequireOriginalTextureArchive(Material material)
+        {
+            if (material == null) throw new ArgumentNullException(nameof(material));
+            material.SetOverrideTag(OriginalTextureArchiveRequired, "1");
+        }
+
+        // This is a publication boundary, not a missing-texture fallback. A
+        // marked external hair cannot use the imported GLB or embedded preview
+        // layers in place of any original TEXU/mip declared by its source SMAT.
+        public static void ValidateOriginalTextureArchive(GameObject root)
+        {
+            foreach (var material in root.GetComponentsInChildren<Renderer>(true)
+                         .SelectMany(renderer => renderer.sharedMaterials).Where(value => value != null).Distinct())
+            {
+                if (material.GetTag(OriginalTextureArchiveRequired, false, "") != "1") continue;
+                var model = material.GetTag("LovePlusComplexModel", false, "");
+                var slot = material.GetTag("LovePlusComplexSlot", false, "");
+                if (!Database.complex_programs.TryGetValue(model, out var slots) || !slots.TryGetValue(slot, out var program) ||
+                    program.textures.Length == 0 || material.GetInt("_NativeSamplerCount") != program.textures.Length)
+                    throw new InvalidDataException("External hair has no complete original texture program: " + material.name);
+                for (var unit = 0; unit < program.textures.Length; unit++)
+                {
+                    var texture = material.GetTexture("_NativeTex" + unit) as Texture2D;
+                    var source = program.textures[unit];
+                    if (texture == null || texture.name != source.name || texture.mipmapCount != source.mips.Length + 1)
+                        throw new InvalidDataException("External hair original texture/mips are not ready: " + source.path);
+                }
+            }
+        }
+
+        public static async Task LoadComplexTexturesAsync(GameObject root, IList<Texture2D> ownedTextures,
+            CancellationToken cancellationToken, LovePlusFashionTextureLibrary library = null,
+            IDeferAgent deferAgent = null, LovePlusOriginalTextureCache textureCache = null,
+            IList<IDisposable> textureLeases = null)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var bindings = new List<(Material material, ComplexProgram program)>();
+            var sources = new List<ComplexTexture>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var cache = new Dictionary<string, Texture2D>(StringComparer.Ordinal);
+            foreach (var material in root.GetComponentsInChildren<Renderer>(true)
+                         .SelectMany(renderer => renderer.sharedMaterials).Where(value => value != null).Distinct())
+            {
+                var model = material.GetTag("LovePlusComplexModel", false, "");
+                if (model.Length == 0) continue;
+                var program = Database.complex_programs[model][material.GetTag("LovePlusComplexSlot", false)];
+                bindings.Add((material, program));
+                foreach (var source in program.textures)
+                {
+                    if ((uint)source.wrap_u > 3 || (uint)source.wrap_v > 3 || source.native_sampler == null)
+                        throw new InvalidDataException("Unsupported native complex sampler: " + source.path);
+                    // Same first-source/path cache rule as the original loader.
+                    if (seen.Add(source.path)) sources.Add(source);
+                }
+            }
+            if (sources.Count > 0 && library == null)
+            {
+                var contentRoot = LovePlusExternalContentRoot.DefaultPath;
+                library = await Task.Run(() => new LovePlusFashionTextureLibrary(contentRoot), cancellationToken);
+            }
+            if (textureCache != null)
+            {
+                if (textureLeases == null) throw new ArgumentNullException(nameof(textureLeases));
+                foreach (var source in sources)
+                {
+                    var lease = await AcquireOriginalTextureAsync(source, library, textureCache, deferAgent, cancellationToken);
+                    textureLeases.Add(lease);
+                    cache.Add(source.path, lease.Texture);
+                }
+            }
+            else await LovePlusOrderedReadAhead.RunAsync(sources,
+                source => ReadOriginalMipChain(library, source, cancellationToken),
+                async (source, mipBytes) =>
+                {
+                    // Pre-read at most one future chain. Decode/upload remain
+                    // ordered on Unity's owner thread under the SAME glTF budget.
+                    if (deferAgent != null) await deferAgent.BreakPoint();
+                    else await Task.Yield();
+                    cancellationToken.ThrowIfCancellationRequested();
+                    cache.Add(source.path, DecodeOriginalMipChain(source, mipBytes, ownedTextures, cancellationToken));
+                }, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (var (material, program) in bindings)
+            {
+                for (var unit = 0; unit < program.textures.Length; unit++)
+                {
+                    var source = program.textures[unit];
+                    var texture = cache[source.path];
+                    material.SetTexture(unit == 0 ? "_MainTex" : "_NativeTex" + unit, texture);
+                    if (unit == 0) material.SetTexture("_NativeTex0", texture);
+                    var sampler = source.native_sampler;
+                    material.SetVector("_NativeSampler" + unit, new Vector4(
+                        sampler.min_filter, sampler.mag_filter, sampler.min_lod, sampler.max_lod));
+                    material.SetFloat("_NativeSamplerBias" + unit, sampler.lod_bias);
+                    material.SetVector("_NativeTextureSize" + unit,
+                        new Vector4(texture.width, texture.height, 0, 0));
+                }
+                material.SetInt("_NativeSamplerCount", program.textures.Length);
+            }
+            ValidateOriginalTextureArchive(root);
+        }
+
+        private static Task<LovePlusOriginalTextureCache.Lease> AcquireOriginalTextureAsync(
+            ComplexTexture source, LovePlusFashionTextureLibrary library,
+            LovePlusOriginalTextureCache cache, IDeferAgent deferAgent, CancellationToken token)
+        {
+            var paths = new[] { source.path }.Concat(source.mips);
+            return cache.AcquireAsync(library.MipChainIdentity(source.name, paths), async () =>
+            {
+                var bytes = await Task.Run(() => ReadOriginalMipChain(library, source, CancellationToken.None));
+                if (deferAgent != null) await deferAgent.BreakPoint();
+                else await Task.Yield();
+                var owned = new List<Texture2D>();
+                try { return DecodeOriginalMipChain(source, bytes, owned, CancellationToken.None); }
+                catch
+                {
+                    foreach (var texture in owned)
+                        if (Application.isPlaying) UnityEngine.Object.Destroy(texture);
+                        else UnityEngine.Object.DestroyImmediate(texture);
+                    throw;
+                }
+            }, token);
+        }
+
+        public static async Task PrepareOriginalTexturesAsync(Newtonsoft.Json.Linq.JObject identity,
+            LovePlusFashionTextureLibrary library, LovePlusOriginalTextureCache cache, IDeferAgent deferAgent,
+            CancellationToken token)
+        {
+            var extra = identity["extras"];
+            var models = (extra?["components"] ?? new Newtonsoft.Json.Linq.JArray())
+                .Select(value => ComponentId((string)value["sourceBone"]))
+                .Append(ComponentId((string)extra?["sourceBone"])).Where(value => value != null).Distinct();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var model in models)
+                if (Database.complex_programs.TryGetValue(model, out var programs))
+                    foreach (var source in programs.Values.SelectMany(value => value.textures))
+                        if (seen.Add(source.path))
+                            using (await AcquireOriginalTextureAsync(source, library, cache, deferAgent, token)) { }
+        }
+
+        private static byte[][] ReadOriginalMipChain(LovePlusFashionTextureLibrary library,
+            ComplexTexture source, CancellationToken cancellationToken)
+        {
+            // 0x11e520 uses TEXI's actual level count even for TEXU min=0/3.
+            var paths = new[] { source.path }.Concat(source.mips).ToArray();
+            // Read and verify the whole mip chain in one worker operation,
+            // rather than one main-thread continuation for every tiny mip.
+            return paths.Select(path =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return library.Read(new LovePlusFashionTextureOverrideData { name = source.name, path = path });
+            }).ToArray();
+        }
+
+        public static TextureWrapMode ToUnityWrapMode(int nativeWrap) => nativeWrap switch
+        {
+            0 or 1 => TextureWrapMode.Clamp,
+            3 => TextureWrapMode.Mirror,
+            _ => TextureWrapMode.Repeat
+        };
+
+        private static Texture2D DecodeOriginalMipChain(ComplexTexture source, byte[][] mipBytes,
+            IList<Texture2D> ownedTextures, CancellationToken cancellationToken)
+        {
+            var paths = new[] { source.path }.Concat(source.mips).ToArray();
+            var decoded = new List<Texture2D>();
+            try
+            {
+                for (var mip = 0; mip < paths.Length; mip++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var level = new Texture2D(2, 2, TextureFormat.RGBA32, false, false);
+                    decoded.Add(level);
+                    if (!level.LoadImage(mipBytes[mip], false)) throw new InvalidDataException("Invalid native mip: " + paths[mip]);
+                }
+                var texture = new Texture2D(decoded[0].width, decoded[0].height, TextureFormat.RGBA32, decoded.Count, false)
+                {
+                    name = source.name, filterMode = FilterMode.Point,
+                    wrapModeU = ToUnityWrapMode(source.wrap_u),
+                    wrapModeV = ToUnityWrapMode(source.wrap_v),
+                    // This owner releases textures explicitly. During a frame
+                    // budget yield the TEXU bindings are not published yet,
+                    // and Unity does not trace this async method's local cache.
+                    hideFlags = HideFlags.DontUnloadUnusedAsset
+                };
+                ownedTextures.Add(texture);
+                for (var index = 0; index < decoded.Count; index++)
+                    texture.SetPixels32(decoded[index].GetPixels32(), index);
+                texture.Apply(false, false); // Keep the original mip texels; never regenerate them.
+                return texture;
+            }
+            finally
+            {
+                foreach (var level in decoded)
+                {
+                    if (Application.isPlaying) UnityEngine.Object.Destroy(level);
+                    else UnityEngine.Object.DestroyImmediate(level);
+                }
+            }
+        }
+    }
+}

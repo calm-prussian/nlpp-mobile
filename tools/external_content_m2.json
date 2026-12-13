@@ -1,0 +1,67 @@
+{
+  "schema": "loveplus-content-source-v1",
+  "contentVersion": "m2-scenario-player-2026.07.21",
+  "packages": [
+    {
+      "id": "core",
+      "dependencies": [],
+      "files": [
+        {
+          "id": "scene-data-index",
+          "source": "resource/streaming/LovePlusDemo/Scenario/scene_data_index_v1.json",
+          "path": "scene-data/scene_data_index_v1.json"
+        },
+        {
+          "id": "scene-data-pack",
+          "source": "resource/streaming/LovePlusDemo/Scenario/loveplus_scene_data_v1.pack",
+          "path": "scene-data/loveplus_scene_data_v1.pack"
+        }
+      ]
+    },
+    {
+      "id": "scenario-player",
+      "dependencies": ["core"],
+      "files": [
+        {
+          "id": "scenario-catalog",
+          "source": "tools/scenario_catalog_m2.json",
+          "path": "scenarios/catalog.json"
+        }
+      ]
+    },
+    {
+      "id": "scenario-script-opening",
+      "dependencies": ["core"],
+      "files": [
+        { "id": "script-p000", "source": "resource/streaming/LovePlusDemo/Scenario/script_p000.scenario.json", "path": "scenarios/script_p000.scenario.json" },
+        { "id": "script-t000", "source": "resource/streaming/LovePlusDemo/Scenario/script_t000.scenario.json", "path": "scenarios/script_t000.scenario.json" },
+        { "id": "script-k000", "source": "resource/streaming/LovePlusDemo/Scenario/script_k000.scenario.json", "path": "scenarios/script_k000.scenario.json" },
+        { "id": "script-a000", "source": "resource/streaming/LovePlusDemo/Scenario/script_a000.scenario.json", "path": "scenarios/script_a000.scenario.json" },
+        { "id": "script-p800", "source": "resource/streaming/LovePlusDemo/Scenario/script_p800.scenario.json", "path": "scenarios/script_p800.scenario.json" },
+        { "id": "script-p900", "source": "resource/streaming/LovePlusDemo/Scenario/script_p900.scenario.json", "path": "scenarios/script_p900.scenario.json" }
+      ]
+    },
+    {
+      "id": "scenario-script-t028",
+      "dependencies": ["core"],
+      "files": [
+        { "id": "script-t028-object11", "source": "resource/streaming/LovePlusDemo/Scenario/script_t028_object11.scenario.json", "path": "scenarios/script_t028_object11.scenario.json" },
+        { "id": "script-t800-object1", "source": "resource/streaming/LovePlusDemo/Scenario/script_t800_object1.scenario.json", "path": "scenarios/script_t800_object1.scenario.json" }
+      ]
+    },
+    {
+      "id": "scenario-nlp-t117",
+      "dependencies": ["core"],
+      "files": [
+        { "id": "nlp-t117-object10", "source": "resource/streaming/LovePlusDemo/Scenario/NLP_01_t117_object10.scenario.json", "path": "scenarios/NLP_01_t117_object10.scenario.json" }
+      ]
+    },
+    {
+      "id": "scenario-fixtures",
+      "dependencies": [],
+      "files": [
+        { "id": "strict-unimplemented", "source": "Assets/LovePlusDebug/Fixtures/unimplemented.scenario.json", "path": "scenarios/fixtures/unimplemented.scenario.json" }
+      ]
+    }
+  ]
+}

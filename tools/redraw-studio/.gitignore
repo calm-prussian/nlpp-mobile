@@ -1,0 +1,5 @@
+.env
+.env.local
+workspace/
+node_modules/
+.DS_Store

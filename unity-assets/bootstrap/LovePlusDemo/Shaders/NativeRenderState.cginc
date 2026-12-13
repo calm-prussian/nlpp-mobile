@@ -1,0 +1,26 @@
+#ifndef LOVEPLUS_NATIVE_RENDER_STATE
+#define LOVEPLUS_NATIVE_RENDER_STATE
+float _NativeAlphaTest, _NativeAlphaFunction, _NativeAlphaReference;
+float4 _NativeCharacterClipPlane, _NativeCharacterClipRange;
+void NativeCharacterClip(float3 worldPosition)
+{
+    if (_NativeCharacterClipRange.z == 0) return;
+    float depth = dot(_NativeCharacterClipPlane, float4(worldPosition, 1));
+    clip(float2(depth - _NativeCharacterClipRange.x, _NativeCharacterClipRange.y - depth));
+}
+void NativeAlphaTest(float alpha, float legacyCutoff)
+{
+    // Negative enable is reserved for non-native/UI users of the shader.
+    if (_NativeAlphaTest < 0) { clip(alpha - legacyCutoff); return; }
+    if (_NativeAlphaTest == 0) return;
+    float value = floor(saturate(alpha) * 255.0 + 0.5);
+    int function = (int)_NativeAlphaFunction;
+    bool accepted = function == 1 || (function == 2 && value == _NativeAlphaReference) ||
+        (function == 3 && value != _NativeAlphaReference) ||
+        (function == 4 && value < _NativeAlphaReference) ||
+        (function == 5 && value <= _NativeAlphaReference) ||
+        (function == 6 && value > _NativeAlphaReference) ||
+        (function == 7 && value >= _NativeAlphaReference);
+    clip(accepted ? 1.0 : -1.0);
+}
+#endif

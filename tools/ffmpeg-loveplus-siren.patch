@@ -1,0 +1,215 @@
+diff --git a/libavcodec/siren.c b/libavcodec/siren.c
+index e76f21b..e91ef64 100644
+--- a/libavcodec/siren.c
++++ b/libavcodec/siren.c
+@@ -354,7 +354,7 @@ static const float noise_category6[21] = {
+     0.25f, 0.25f, 0.25f, 0.25f, 0.25f, 0.25f, 0.25f, 0.25f
+ };
+ 
+-#define FRAME_SIZE 320
++#define MAX_FRAME_SIZE 640
+ #define REGION_SIZE 20
+ 
+ typedef struct SirenContext {
+@@ -367,6 +367,7 @@ typedef struct SirenContext {
+     int scale_factor;
+     int sample_rate_bits;
+     int checksum_bits;
++    int frame_size;
+ 
+     unsigned dw1, dw2, dw3, dw4;
+ 
+@@ -375,13 +376,13 @@ typedef struct SirenContext {
+     int power_categories[32];
+     int category_balance[32];
+     float standard_deviation[64];
+-    float backup_frame[FRAME_SIZE];
++    float backup_frame[MAX_FRAME_SIZE];
+ 
+     AVFloatDSPContext *fdsp;
+     av_tx_fn           tx_fn;
+     AVTXContext       *tx_ctx;
+ 
+-    DECLARE_ALIGNED(32, float, imdct_buf)[4][FRAME_SIZE];
++    DECLARE_ALIGNED(32, float, imdct_buf)[4][MAX_FRAME_SIZE];
+     float          *window;
+     float          *imdct_in;
+     float          *imdct_out;
+@@ -406,6 +407,7 @@ static av_cold int siren_init(AVCodecContext *avctx)
+     s->rate_control_possibilities = 16;
+     s->esf_adjustment = 7;
+     s->number_of_regions = 14;
++    s->frame_size = 320;
+     s->scale_factor = 22;
+     s->dw1 = s->dw2 = s->dw3 = s->dw4 = 1;
+ 
+@@ -415,11 +417,6 @@ static av_cold int siren_init(AVCodecContext *avctx)
+         s->standard_deviation[i] = sqrtf(region_power);
+     }
+ 
+-    for (i = 0; i < FRAME_SIZE; i++) {
+-        float angle = ((i + 0.5f) * M_PI_2) / 320.f;
+-        s->window[i] = sinf(angle);
+-    }
+-
+     s->fdsp = avpriv_float_dsp_alloc(avctx->flags & AV_CODEC_FLAG_BITEXACT);
+     if (!s->fdsp)
+         return AVERROR(ENOMEM);
+@@ -431,9 +428,21 @@ static av_cold int siren_init(AVCodecContext *avctx)
+         s->scale_factor = 1;
+         s->sample_rate_bits = 2;
+         s->checksum_bits = 4;
++    } else if (avctx->sample_rate == 32000) {
++        /* LovePlus+ Siren14: 28 regions, 640 samples and a 5-bit rate
++         * control value.  The container supplies 46-byte/368-bit frames. */
++        s->rate_control_possibilities = 32;
++        s->number_of_regions = 28;
++        s->frame_size = 640;
++    }
++
++    for (i = 0; i < s->frame_size; i++) {
++        float angle = ((i + 0.5f) * M_PI_2) / s->frame_size;
++        s->window[i] = sinf(angle);
+     }
+ 
+-    return av_tx_init(&s->tx_ctx, &s->tx_fn, AV_TX_FLOAT_MDCT, 1, FRAME_SIZE, &scale, 0);
++    return av_tx_init(&s->tx_ctx, &s->tx_fn, AV_TX_FLOAT_MDCT, 1,
++                      s->frame_size, &scale, 0);
+ }
+ 
+ static int decode_envelope(SirenContext *s, GetBitContext *gb,
+@@ -461,14 +470,14 @@ static int decode_envelope(SirenContext *s, GetBitContext *gb,
+ }
+ 
+ static int categorize_regions(int number_of_regions, int number_of_available_bits,
++                              int num_rate_control_possibilities,
+                               int *absolute_region_power_index, int *power_categories,
+                               int *category_balance)
+ {
+     int region, delta, i, temp;
+     int expected_number_of_code_bits;
+     int min, max;
+-    int offset, num_rate_control_possibilities = 16,
+-        raw_value, raw_max_idx = 0, raw_min_idx = 0;
++    int offset, raw_value, raw_max_idx = 0, raw_min_idx = 0;
+     int max_rate_categories[28];
+     int min_rate_categories[28];
+     int temp_category_balances[64];
+@@ -729,24 +738,37 @@ static int siren_decode(AVCodecContext *avctx, AVFrame *frame,
+     ret = decode_envelope(s, gb, s->number_of_regions,
+                     s->decoder_standard_deviation,
+                     s->absolute_region_power_index, s->esf_adjustment);
+-    if (ret < 0)
+-        return ret;
++    if (ret < 0) {
++        if (s->number_of_regions != 28)
++            return ret;
++        frame_error = 1;
++        goto conceal_frame;
++    }
+ 
+-    rate_control = get_bits(gb, 4);
++    rate_control = get_bits(gb, s->number_of_regions == 28 ? 5 : 4);
+ 
+     ret = categorize_regions(s->number_of_regions, get_bits_left(gb) - s->checksum_bits,
++                             s->rate_control_possibilities,
+                              s->absolute_region_power_index, s->power_categories,
+                              s->category_balance);
+-    if (ret < 0)
+-        return ret;
++    if (ret < 0) {
++        if (s->number_of_regions != 28)
++            return ret;
++        frame_error = 1;
++        goto conceal_frame;
++    }
+ 
+     for (int i = 0; i < rate_control; i++)
+         s->power_categories[s->category_balance[i]]++;
+ 
+     ret = decode_vector(s, s->number_of_regions,
+                         s->decoder_standard_deviation, s->power_categories,
+                         s->imdct_in, s->scale_factor);
+-    if (ret < 0 && !s->microsoft)
+-        return ret;
++    if (ret < 0 && !s->microsoft) {
++        if (s->number_of_regions != 28)
++            return ret;
++        frame_error = 1;
++        goto conceal_frame;
++    }
+ 
+     if (get_bits_left(gb) - s->checksum_bits > 0) {
+@@ -795,26 +817,27 @@ static int siren_decode(AVCodecContext *avctx, AVFrame *frame,
+             frame_error = 1;
+         }
+     }
+ 
++conceal_frame:
+     if (frame_error) {
+         memcpy(s->imdct_in, s->backup_frame, number_of_valid_coefs * sizeof(float));
+         memset(s->backup_frame, 0, number_of_valid_coefs * sizeof(float));
+     } else {
+         memcpy(s->backup_frame, s->imdct_in, number_of_valid_coefs * sizeof(float));
+     }
+ 
+-    frame->nb_samples = FRAME_SIZE;
++    frame->nb_samples = s->frame_size;
+     if ((ret = ff_get_buffer(avctx, frame, 0)) < 0)
+         return ret;
+ 
+-    for (int i = 0; i < FRAME_SIZE; i += 2)
++    for (int i = 0; i < s->frame_size; i += 2)
+         s->imdct_in[i] *= -1;
+ 
+     s->tx_fn(s->tx_ctx, s->imdct_out, s->imdct_in, sizeof(float));
+     s->fdsp->vector_fmul_window((float *)frame->data[0],
+-                                s->imdct_prev + (FRAME_SIZE >> 1),
++                                s->imdct_prev + (s->frame_size >> 1),
+                                 s->imdct_out, s->window,
+-                                FRAME_SIZE >> 1);
++                                s->frame_size >> 1);
+     FFSWAP(float *, s->imdct_out, s->imdct_prev);
+ 
+     *got_frame = 1;
+@@ -827,8 +850,8 @@ static av_cold void siren_flush(AVCodecContext *avctx)
+     SirenContext *s = avctx->priv_data;
+ 
+     memset(s->backup_frame, 0, sizeof(s->backup_frame));
+-    memset(s->imdct_prev, 0, FRAME_SIZE * sizeof(*s->imdct_prev));
+-    memset(s->imdct_out, 0, FRAME_SIZE * sizeof(*s->imdct_out));
++    memset(s->imdct_prev, 0, MAX_FRAME_SIZE * sizeof(*s->imdct_prev));
++    memset(s->imdct_out, 0, MAX_FRAME_SIZE * sizeof(*s->imdct_out));
+ }
+ 
+ static av_cold int siren_close(AVCodecContext *avctx)
+diff --git a/libavformat/g722.c b/libavformat/g722.c
+index adb78e8..59aa7dd 100644
+--- a/libavformat/g722.c
++++ b/libavformat/g722.c
+@@ -34,7 +34,9 @@ static int g722_read_header(AVFormatContext *s)
+ 
+     st->codecpar->codec_type  = AVMEDIA_TYPE_AUDIO;
+     st->codecpar->codec_id    = AV_CODEC_ID_ADPCM_G722;
+-    st->codecpar->sample_rate = 16000;
++    /* LovePlus+ Siren14 banks use 640-sample, 32 kHz frames.  This build is
++     * intentionally dedicated to those raw banks. */
++    st->codecpar->sample_rate = 32000;
+     st->codecpar->ch_layout   = (AVChannelLayout)AV_CHANNEL_LAYOUT_MONO;
+ 
+     st->codecpar->bits_per_coded_sample = 4;
+diff --git a/libavformat/rawdec.c b/libavformat/rawdec.c
+index d0c829d..e65615a 100644
+--- a/libavformat/rawdec.c
++++ b/libavformat/rawdec.c
+@@ -42,7 +42,9 @@ int ff_raw_read_partial_packet(AVFormatContext *s, AVPacket *pkt)
+ 
+     pkt->pos= avio_tell(s->pb);
+     pkt->stream_index = 0;
+-    ret = avio_read_partial(s->pb, pkt->data, size);
++    /* Preserve the requested fixed packet size. avio_read_partial() may
++     * split a LovePlus+ 46-byte Siren frame at an AVIO buffer boundary. */
++    ret = avio_read(s->pb, pkt->data, size);
+     if (ret < 0) {
+         av_packet_unref(pkt);
+         return ret;

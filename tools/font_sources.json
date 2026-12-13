@@ -1,0 +1,128 @@
+[
+  {
+    "directory": "3",
+    "id": "chill-round-f",
+    "label": "寒蝉全圆体",
+    "member": "ChillRoundFRegular.ttf",
+    "license": "LICENSE.txt",
+    "extension": ".ttf",
+    "embedded": true,
+    "archiveSha256": "b4f491ea4455815e56adad154ec4b740b51c72c427a8a8263706c54eae1216c0"
+  },
+  {
+    "directory": "292",
+    "id": "lxgw-wenkai",
+    "label": "霞鹜文楷",
+    "member": "lxgw-wenkai-v1.530/LXGWWenKai-Regular.ttf",
+    "license": "lxgw-wenkai-v1.530/OFL.txt",
+    "extension": ".ttf",
+    "embedded": true,
+    "archiveSha256": "d71cb01294612274b21c8056e88ffdc3eee8463b947759739c359dc0dc8d0a7d"
+  },
+  {
+    "directory": "243",
+    "id": "chill-round-m",
+    "label": "寒蝉半圆体",
+    "member": "ChillRoundM.ttf",
+    "license": "LICENSE.txt",
+    "extension": ".ttf",
+    "embedded": false,
+    "archiveSha256": "010d3a238db28117817543883d7b36cdbbd8296b16d7fb732ce4c69d87604a92"
+  },
+  {
+    "directory": "184",
+    "id": "lxgw-975-yuan",
+    "label": "霞鹜 975 圆体",
+    "member": "TTF/LXGW975YuanSC-400W.ttf",
+    "license": "OFL.txt",
+    "extension": ".ttf",
+    "embedded": false,
+    "archiveSha256": "e357d36f5ec7d08de1c9c7ce3c174ad74cbb394a647d1dc6d70c1daf65b07c33"
+  },
+  {
+    "directory": "59",
+    "id": "jiangcheng-rounded",
+    "label": "江城圆体",
+    "member": "江城圆体 400W.ttf",
+    "license": "SIL Open Font License 1.1.txt",
+    "extension": ".ttf",
+    "embedded": false,
+    "archiveSha256": "f5efb03a69c481a217bd26ab8a1c39ba7a6d7f2cf0696cb78db8316ebc5a1fc0"
+  },
+  {
+    "directory": "52",
+    "id": "jf-openhuninn",
+    "label": "jf open 粉圆",
+    "member": "jf-openhuninn-2.1.ttf",
+    "license": "LICENSE.txt",
+    "extension": ".ttf",
+    "embedded": false,
+    "archiveSha256": "101893cdf8349343e95caffe391f5131e7bf13773385446b62fda2e1b4e4647a"
+  },
+  {
+    "directory": "134",
+    "id": "lxgw-marker",
+    "label": "霞鹜漫黑",
+    "member": "fonts/ttf/LXGWMarkerGothic-Regular.ttf",
+    "license": "OFL.txt",
+    "extension": ".ttf",
+    "embedded": false,
+    "archiveSha256": "80d1a6b6a1f0204414fe77e229088206adb94ed267266298e6a8685e5eb9138c"
+  },
+  {
+    "directory": "537",
+    "id": "glow-sans",
+    "label": "未来荧黑",
+    "member": "GlowSansSC-Normal-Regular.otf",
+    "license": "OFL.txt",
+    "extension": ".otf",
+    "embedded": false,
+    "archiveSha256": "6bc709fdba3eaaabb166dc9b9b7fb446c1cfd8656ded40324da16b618b2d3379"
+  },
+  {
+    "directory": "283",
+    "id": "line-seed-jp",
+    "label": "LINE Seed JP",
+    "member": "App/TTF/LINESeedJP_A_TTF_Rg.ttf",
+    "license": "OFL.txt",
+    "extension": ".ttf",
+    "embedded": false,
+    "archiveSha256": "b1cb2f1964fbdb7b064092e6a0523f83f1a5b96b2e2cdd700dff62f4152e68ae"
+  },
+  {
+    "directory": "928",
+    "id": "genjyuu-gothic",
+    "label": "源柔黑体",
+    "member": "GenJyuuGothic-Regular.ttf",
+    "license": "SIL_Open_Font_License_1.1.txt",
+    "extension": ".ttf",
+    "embedded": false,
+    "archiveSha256": "3e63299a697516b67a33d161d404a5b797e30909e83a6addaf922e8d76c59447",
+    "extraLicenses": [
+      "mplus-TESTFLIGHT-059/LICENSE_E",
+      "README_GenJyuu.txt"
+    ]
+  },
+  {
+    "directory": "69",
+    "id": "han-sans-sc",
+    "label": "思源黑体",
+    "member": "Variable/TTF/SourceHanSansSC-VF.ttf",
+    "license": "LICENSE.txt",
+    "extension": ".ttf",
+    "embedded": false,
+    "archiveSha256": "45e51d02a83386abe938fd07d77a214e94071e6e9a0577d124995c88325c5651"
+  },
+  {
+    "directory": "159",
+    "id": "sarasa-ui-sc",
+    "label": "更纱黑体 UI",
+    "member": "SarasaUi-TTF-1.0.36.7z",
+    "nested": "SarasaUi-TTF-1.0.36.7z",
+    "fontMember": "SarasaUiSC-Regular.ttf",
+    "license": "LICENSE.txt",
+    "extension": ".ttf",
+    "embedded": false,
+    "archiveSha256": "4eba871b8ed1b9453b1fa3c7d885a17315ffd21d4a1b5ae36ab5bcb8f20a48f4"
+  }
+]

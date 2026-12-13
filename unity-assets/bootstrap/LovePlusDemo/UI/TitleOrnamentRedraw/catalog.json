@@ -1,0 +1,953 @@
+{
+  "schema": "loveplus-title-ornament-redraw-v1",
+  "scale": 8,
+  "pack": "resource/unity/LovePlusDemo/Runtime/title_presentation_pack_v1.json",
+  "packSha256": "c555d2b189cd7e6792487b14be73352c0fd1cb4649e886d8432980bbd39145ec",
+  "sources": [
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG00/C_com_bg_00_02",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG00/C_com_bg_00_02.png",
+      "sourceSha256": "38e1d79707a6bd5506341613575ed83f3b26ca51f766559e9a703e37f1240f43",
+      "drawing": "C_com_bg_00_02",
+      "width": 64,
+      "height": 64
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG05/C_com_bg_00_02",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG05/C_com_bg_00_02.png",
+      "sourceSha256": "38e1d79707a6bd5506341613575ed83f3b26ca51f766559e9a703e37f1240f43",
+      "drawing": "C_com_bg_00_02",
+      "width": 64,
+      "height": 64
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG07/C_com_bg_00_02",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG07/C_com_bg_00_02.png",
+      "sourceSha256": "38e1d79707a6bd5506341613575ed83f3b26ca51f766559e9a703e37f1240f43",
+      "drawing": "C_com_bg_00_02",
+      "width": 64,
+      "height": 64
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG00/C_com_bg_00_03",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG00/C_com_bg_00_03.png",
+      "sourceSha256": "809d0227ac5221776430db21bb23ce33be46a1f85c64581c2ff8d6edff2183ff",
+      "drawing": "C_com_bg_00_03",
+      "width": 64,
+      "height": 64
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG05/C_com_bg_00_03",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG05/C_com_bg_00_03.png",
+      "sourceSha256": "809d0227ac5221776430db21bb23ce33be46a1f85c64581c2ff8d6edff2183ff",
+      "drawing": "C_com_bg_00_03",
+      "width": 64,
+      "height": 64
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG07/C_com_bg_00_03",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG07/C_com_bg_00_03.png",
+      "sourceSha256": "809d0227ac5221776430db21bb23ce33be46a1f85c64581c2ff8d6edff2183ff",
+      "drawing": "C_com_bg_00_03",
+      "width": 64,
+      "height": 64
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG00/C_com_bg_00_04",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG00/C_com_bg_00_04.png",
+      "sourceSha256": "d4830464609152e664254124c1fff6e87cb537e0a834be332d1fbc7703be9e2e",
+      "drawing": "C_com_bg_00_04",
+      "width": 64,
+      "height": 64
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG05/C_com_bg_00_04",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG05/C_com_bg_00_04.png",
+      "sourceSha256": "d4830464609152e664254124c1fff6e87cb537e0a834be332d1fbc7703be9e2e",
+      "drawing": "C_com_bg_00_04",
+      "width": 64,
+      "height": 64
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG07/C_com_bg_00_04",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG07/C_com_bg_00_04.png",
+      "sourceSha256": "d4830464609152e664254124c1fff6e87cb537e0a834be332d1fbc7703be9e2e",
+      "drawing": "C_com_bg_00_04",
+      "width": 64,
+      "height": 64
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG00/C_com_bg_00_05",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG00/C_com_bg_00_05.png",
+      "sourceSha256": "fb111c574ca42269b6a77d5fbc686d6b88b70d1b85c1cec002d7b307822ace72",
+      "drawing": "C_com_bg_00_05",
+      "width": 64,
+      "height": 64
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG07/C_com_bg_00_05",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG07/C_com_bg_00_05.png",
+      "sourceSha256": "fb111c574ca42269b6a77d5fbc686d6b88b70d1b85c1cec002d7b307822ace72",
+      "drawing": "C_com_bg_00_05",
+      "width": 64,
+      "height": 64
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG02/C_com_bg_02_01",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG02/C_com_bg_02_01.png",
+      "sourceSha256": "e097580cb011e37c223954991e8adf2d5da444dde697a60b59da5db579a5e33e",
+      "drawing": "C_com_bg_02_01",
+      "width": 32,
+      "height": 32
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG02/C_com_bg_02_02",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG02/C_com_bg_02_02.png",
+      "sourceSha256": "5813a749ed88ae25d35531f72b13986d10c86c88030f230c1d084a0d2ee69160",
+      "drawing": "C_com_bg_02_02",
+      "width": 32,
+      "height": 32
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG02/C_com_bg_02_03",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG02/C_com_bg_02_03.png",
+      "sourceSha256": "d6ce3c91a55ca2adac83c6d5c92796f747f85517c899056ffebefcb6312b7cd9",
+      "drawing": "C_com_bg_02_03",
+      "width": 64,
+      "height": 64
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG02/C_com_bg_02_04",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG02/C_com_bg_02_04.png",
+      "sourceSha256": "07928ed49537dd33ff61cfde4c1b2a97b1964cb725081f0e6ea6451529befa61",
+      "drawing": "C_com_bg_02_04",
+      "width": 64,
+      "height": 64
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG02/C_com_bg_02_05",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG02/C_com_bg_02_05.png",
+      "sourceSha256": "6ee552002a8790de029792e81b34ee9ab7e41ffdd51df1ed95adf1cab820430c",
+      "drawing": "C_com_bg_02_05",
+      "width": 32,
+      "height": 32
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG02/C_com_bg_02_06",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG02/C_com_bg_02_06.png",
+      "sourceSha256": "bbb159700e01eb6f80dbe1a3ca527b1b5f82f7edd79c03cb03023a0f3815a46b",
+      "drawing": "C_com_bg_02_06",
+      "width": 32,
+      "height": 32
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG02/C_com_bg_02_07",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG02/C_com_bg_02_07.png",
+      "sourceSha256": "095a62f73484d4979a2cab5cd3458963235859a81b072fbfe5e7fe2731267642",
+      "drawing": "C_com_bg_02_07",
+      "width": 64,
+      "height": 64
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG02/C_com_bg_02_08",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG02/C_com_bg_02_08.png",
+      "sourceSha256": "22fc07d8042204281a3a8d0db10b988c8e07b7a17b9764e265f31594d62bbca2",
+      "drawing": "C_com_bg_02_08",
+      "width": 64,
+      "height": 64
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG05/C_com_bg_05_02",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG05/C_com_bg_05_02.png",
+      "sourceSha256": "76615d4e70ac4c50af07cd3271863dd25af97e3742533dfc3d3d5bb560ee2470",
+      "drawing": "C_com_bg_05_02",
+      "width": 64,
+      "height": 64
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG05/C_com_bg_05_03",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG05/C_com_bg_05_03.png",
+      "sourceSha256": "1cc0826f9ebc0138a40e2fef200ef4c5e81b5a815cdfaf2906c041a8b77a684c",
+      "drawing": "C_com_bg_05_03",
+      "width": 128,
+      "height": 64
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG05/C_com_bg_05_04",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG05/C_com_bg_05_04.png",
+      "sourceSha256": "3d5962c625e729e379192ba404469d8aeb337ea9e343038109b4f62a554e42c5",
+      "drawing": "C_com_bg_05_04",
+      "width": 128,
+      "height": 64
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG05/C_com_bg_05_05",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG05/C_com_bg_05_05.png",
+      "sourceSha256": "6b6d72db564c9374c69515e2fb747a936b89e7bab6d6fa31b3ad668cf1d15caa",
+      "drawing": "C_com_bg_05_05",
+      "width": 16,
+      "height": 8
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG05/C_com_bg_05_06",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG05/C_com_bg_05_06.png",
+      "sourceSha256": "af4f4274172ccf0ac0a06fb39ecbfbd4e760a890b7051e9b7f6c54e8befb5de2",
+      "drawing": "C_com_bg_05_06",
+      "width": 128,
+      "height": 64
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG09/C_com_bg_09_02",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG09/C_com_bg_09_02.png",
+      "sourceSha256": "81acd5d1de88fabcfe8472ef4ff2d5ae0cb71879469041f776d208b74b2582fc",
+      "drawing": "C_com_bg_09_02",
+      "width": 150,
+      "height": 150
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG09/C_com_bg_09_03",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG09/C_com_bg_09_03.png",
+      "sourceSha256": "906c02c12299e64c0ee57b37c5cecfcfbef606712edcb274196994af67fca869",
+      "drawing": "C_com_bg_09_03",
+      "width": 150,
+      "height": 150
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG09/C_com_bg_09_04",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG09/C_com_bg_09_04.png",
+      "sourceSha256": "eb8f3a38089cc3941ced76ea7ff9e66591e697c13e6419c9b70a3eae221700af",
+      "drawing": "C_com_bg_09_04",
+      "width": 150,
+      "height": 150
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG09/C_com_bg_09_05",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG09/C_com_bg_09_05.png",
+      "sourceSha256": "ce941a629320601f1942192f03d334409fc7ffe60991d6c8e1695733585e66fd",
+      "drawing": "C_com_bg_09_05",
+      "width": 150,
+      "height": 150
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG09/C_com_bg_09_06",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG09/C_com_bg_09_06.png",
+      "sourceSha256": "dbc52a3d16ccb06b67f9d2e1fd07a7f6f46df5d3727c23119eb563a18b72d098",
+      "drawing": "C_com_bg_09_06",
+      "width": 150,
+      "height": 150
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG09/C_com_bg_09_07",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG09/C_com_bg_09_07.png",
+      "sourceSha256": "1393a5d9669bd54113ac7db9bebf7b17a8b814dc6d01cace892cba1fac370817",
+      "drawing": "C_com_bg_09_07",
+      "width": 150,
+      "height": 150
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG09/C_com_bg_09_08",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG09/C_com_bg_09_08.png",
+      "sourceSha256": "7f38732b1cfb8d29f01b68a1c898036603b2ab07e3de6686f054e00efebea523",
+      "drawing": "C_com_bg_09_08",
+      "width": 32,
+      "height": 8
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG10/C_com_bg_10_02",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG10/C_com_bg_10_02.png",
+      "sourceSha256": "db3f290f5f94274de6a52f84b0a4b466ec259fb2a5aac03a4627d62c05249fd8",
+      "drawing": "C_com_bg_10_02",
+      "width": 256,
+      "height": 256
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG10/C_com_bg_10_03",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG10/C_com_bg_10_03.png",
+      "sourceSha256": "da256988793969f2ea0b71afc018809326a3b55859281cd0f43a2fc2ac604fb4",
+      "drawing": "C_com_bg_10_03",
+      "width": 256,
+      "height": 256
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG10/C_com_bg_10_04",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG10/C_com_bg_10_04.png",
+      "sourceSha256": "f64a889b0365b84b54283f332e6f8002512fb672cf170e2f5c192f9dad20680e",
+      "drawing": "C_com_bg_10_04",
+      "width": 64,
+      "height": 32
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG10/C_com_bg_10_05",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG10/C_com_bg_10_05.png",
+      "sourceSha256": "24a64901e7d4b81575e8b0666b041745b95df771fe024b475e9a5d8d7cc13055",
+      "drawing": "C_com_bg_10_05",
+      "width": 64,
+      "height": 32
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG10/C_com_bg_10_06",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG10/C_com_bg_10_06.png",
+      "sourceSha256": "896a23f505ec5e33525b94266ddd813e8751316770c62dc2cb5144cda2c1d0b3",
+      "drawing": "C_com_bg_10_06",
+      "width": 64,
+      "height": 32
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG10/C_com_bg_10_07",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG10/C_com_bg_10_07.png",
+      "sourceSha256": "d3718e06a8274a375214b9fa0aa1a9282b2ead4e188bcd470d2cc4f505183a70",
+      "drawing": "C_com_bg_10_07",
+      "width": 64,
+      "height": 32
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG10/C_com_bg_10_08",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG10/C_com_bg_10_08.png",
+      "sourceSha256": "3ca795aa7e0bfe4cfdab7824785a04d703eb66beb472cc14fcd96bb8e4ef4e39",
+      "drawing": "C_com_bg_10_08",
+      "width": 128,
+      "height": 64
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG10/C_com_bg_10_09",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG10/C_com_bg_10_09.png",
+      "sourceSha256": "dd856089b9e4b0d948c05301b2057fe28d4045998ebc473fa93fe43c6a3427c3",
+      "drawing": "C_com_bg_10_09",
+      "width": 128,
+      "height": 64
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG11/C_com_bg_11_02",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG11/C_com_bg_11_02.png",
+      "sourceSha256": "22f486ebe91912fbd65c1afabb226a20f8fcbd2a92034b5eb6685e4612f1ca3f",
+      "drawing": "C_com_bg_11_02",
+      "width": 256,
+      "height": 128
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG11/C_com_bg_11_03",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG11/C_com_bg_11_03.png",
+      "sourceSha256": "ad44aa7b096d36f5c0ca8f1750ecea666f56a854f710cf29bff55db10301fd95",
+      "drawing": "C_com_bg_11_03",
+      "width": 256,
+      "height": 128
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG11/C_com_bg_11_04",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG11/C_com_bg_11_04.png",
+      "sourceSha256": "ad2dc4475a7ec0865fba94537dde64f47cdc9b2d8c17cbc016ac688f0f441ad5",
+      "drawing": "C_com_bg_11_04",
+      "width": 256,
+      "height": 128
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG11/C_com_bg_11_05",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG11/C_com_bg_11_05.png",
+      "sourceSha256": "8198a8bb060650d2c4b6b44fc85c34f9e4a54975fe098fdf4add17fd58c49111",
+      "drawing": "C_com_bg_11_05",
+      "width": 256,
+      "height": 128
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG11/C_com_bg_11_06",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG11/C_com_bg_11_06.png",
+      "sourceSha256": "0d902f4d4061e6af7fe907d9667b79be32a2c32547337a44278f04c108cc96d8",
+      "drawing": "C_com_bg_11_06",
+      "width": 256,
+      "height": 128
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG11/C_com_bg_11_07",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG11/C_com_bg_11_07.png",
+      "sourceSha256": "7c20d237af1def5c3532d5efcf0737c4b62d252364b587c1498692b2c04f97f4",
+      "drawing": "C_com_bg_11_07",
+      "width": 256,
+      "height": 128
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG11/C_com_bg_11_08",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG11/C_com_bg_11_08.png",
+      "sourceSha256": "df68d58a349575647074231a55170d99827fcf5cc64c160adb8b0350f5a421b0",
+      "drawing": "C_com_bg_11_08",
+      "width": 16,
+      "height": 16
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG11/C_com_bg_11_09",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG11/C_com_bg_11_09.png",
+      "sourceSha256": "a24390ceea65b48ec21852ef759308bd127fe898a4b0f2b3c4c76017740b23cf",
+      "drawing": "C_com_bg_11_09",
+      "width": 32,
+      "height": 64
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG12/C_com_bg_12_02",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG12/C_com_bg_12_02.png",
+      "sourceSha256": "b55a36db8edafdb07a42af3c06cd5bf20a8664d44e60ca075971dda21b514e51",
+      "drawing": "C_com_bg_12_02",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG12/C_com_bg_12_03",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG12/C_com_bg_12_03.png",
+      "sourceSha256": "733403d48edaf36cce3fb3587a7a6efdbd9582bc1ad9ef8461818ac7139e4111",
+      "drawing": "C_com_bg_12_03",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG12/C_com_bg_12_04",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/BG12/C_com_bg_12_04.png",
+      "sourceSha256": "0ea8aaedd516d1fde223ba7829a0e57365cacf5602196fe658d74766de5f1e6e",
+      "drawing": "C_com_bg_12_04",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/Common/Title_back_H_mark_00",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/Common/Title_back_H_mark_00.png",
+      "sourceSha256": "931066775e7fdd6ffa12c4df3584f29447dae17c8837da642f498dea92e19be7",
+      "drawing": "Title_back_H_mark_00",
+      "width": 64,
+      "height": 64
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/Common/Title_back_H_mark_01",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/Common/Title_back_H_mark_01.png",
+      "sourceSha256": "4747e40287f253ae7998bd615f037cc3b551a034ba56850c9b775332b53b5435",
+      "drawing": "Title_back_H_mark_01",
+      "width": 64,
+      "height": 64
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/Common/Title_back_H_mark_02",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/Common/Title_back_H_mark_02.png",
+      "sourceSha256": "9f53e726e0e64d719dfbc65376cbb92186cc880cf54829d8cce26d1631eb83e5",
+      "drawing": "Title_back_H_mark_02",
+      "width": 64,
+      "height": 64
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/Common/Title_back_H_mark_03",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/Common/Title_back_H_mark_03.png",
+      "sourceSha256": "c6cf0eb80eea198964b1140b22788c1dddd07821de87c6819c5c05c0855a9610",
+      "drawing": "Title_back_H_mark_03",
+      "width": 64,
+      "height": 64
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/Common/Title_back_H_mark_04",
+      "source": "resource/unity/LovePlusDemo/UI/Title/Backgrounds/Common/Title_back_H_mark_04.png",
+      "sourceSha256": "180e6f8f4e63f4919913666481d074bbddd028dfb1edaf48d5c8a44fd628205d",
+      "drawing": "Title_back_H_mark_04",
+      "width": 64,
+      "height": 64
+    }
+  ],
+  "outputs": [
+    {
+      "file": "C_com_bg_00_02.png",
+      "sha256": "28c7278f1e7ea8ee52fbe1ecb27690ef16192979bfda4a1fe3388dae2c02be8a",
+      "width": 512,
+      "height": 512,
+      "format": "Alpha8",
+      "method": "colored-rectangles",
+      "rectangles": 17
+    },
+    {
+      "file": "C_com_bg_00_03.png",
+      "sha256": "a34540a6a9a8a38fe80da0bb1950b081cd91722af789f978c70121ea2166ecd6",
+      "width": 512,
+      "height": 512,
+      "format": "Alpha8",
+      "method": "colored-rectangles",
+      "rectangles": 29
+    },
+    {
+      "file": "C_com_bg_00_04.png",
+      "sha256": "546c9e0956aa128835d0840431acf957b9b1121d260867e5a31224f5164d8919",
+      "width": 512,
+      "height": 512,
+      "format": "Alpha8",
+      "method": "colored-rectangles",
+      "rectangles": 53
+    },
+    {
+      "file": "C_com_bg_00_05.png",
+      "sha256": "29f90d8f0483756703ceb279b6c3918bdb937ac914b358112661333cfec6a74f",
+      "width": 512,
+      "height": 512,
+      "format": "Alpha8",
+      "method": "colored-rectangles",
+      "rectangles": 71
+    },
+    {
+      "file": "C_com_bg_02_01.png",
+      "sha256": "e1d825c0edb5cd74ca4f1fabdf9cf2230260cd76d5d2f382a1665a0df0f46158",
+      "width": 256,
+      "height": 256,
+      "format": "RGBA32",
+      "method": "colored-rectangles",
+      "rectangles": 32
+    },
+    {
+      "file": "C_com_bg_02_02.png",
+      "sha256": "5f9fc67e32e1f861ca6654e84cdd567910579fa754a0aed637ed0fef2657ed17",
+      "width": 256,
+      "height": 256,
+      "format": "RGBA32",
+      "method": "colored-rectangles",
+      "rectangles": 34
+    },
+    {
+      "file": "C_com_bg_02_03.png",
+      "sha256": "06547397a4a2d2b99cf09f92bf9c2e772c0e443f5bd6f29bf75e3c04ab3b88dd",
+      "width": 512,
+      "height": 512,
+      "format": "RGBA32",
+      "method": "colored-rectangles",
+      "rectangles": 45
+    },
+    {
+      "file": "C_com_bg_02_04.png",
+      "sha256": "0650384ca1675900b01dd1c524493618725f0afeaa1aeaf295288cb8bad53006",
+      "width": 512,
+      "height": 512,
+      "format": "RGBA32",
+      "method": "colored-rectangles",
+      "rectangles": 56
+    },
+    {
+      "file": "C_com_bg_02_05.png",
+      "sha256": "50f6d4a36553a1606b15e2c88b63bd565cf95b6c95c3bf91fc63f4c451ca5944",
+      "width": 256,
+      "height": 256,
+      "format": "RGBA32",
+      "method": "colored-rectangles",
+      "rectangles": 14
+    },
+    {
+      "file": "C_com_bg_02_06.png",
+      "sha256": "3f86eb51898f108ba9b75da456395fcf75d5abc0464c1f254a4a45c1a16ff97c",
+      "width": 256,
+      "height": 256,
+      "format": "RGBA32",
+      "method": "colored-rectangles",
+      "rectangles": 25
+    },
+    {
+      "file": "C_com_bg_02_07.png",
+      "sha256": "1b4da487be47e9526ad377b0f37241f9ac9d34fbf2320841b1771ca3e696daf4",
+      "width": 512,
+      "height": 512,
+      "format": "RGBA32",
+      "method": "colored-rectangles",
+      "rectangles": 40
+    },
+    {
+      "file": "C_com_bg_02_08.png",
+      "sha256": "7b33e1eea57859cfd47c7af52b69b1ff4798ab1d390cb4d9fec3fa55bd62158f",
+      "width": 512,
+      "height": 512,
+      "format": "RGBA32",
+      "method": "colored-rectangles",
+      "rectangles": 52
+    },
+    {
+      "file": "C_com_bg_05_02.png",
+      "sha256": "8f32b8d147d7f1e14786e702430567bc1a007d2bbc9be7b04a1c002166650211",
+      "width": 512,
+      "height": 512,
+      "format": "Alpha8",
+      "method": "colored-rectangles",
+      "rectangles": 73
+    },
+    {
+      "file": "C_com_bg_05_03.png",
+      "sha256": "81975da9d0f5ddac3d40b6bbf467f5128e999b3351ab6092aabcca8f4f0df900",
+      "width": 1024,
+      "height": 512,
+      "format": "Alpha8",
+      "method": "colored-rectangles",
+      "rectangles": 169
+    },
+    {
+      "file": "C_com_bg_05_04.png",
+      "sha256": "b6df0cc7668c7d718bb8b146850e497536b579085b9d0426c7eeb8ffd292da4d",
+      "width": 1024,
+      "height": 512,
+      "format": "Alpha8",
+      "method": "colored-rectangles",
+      "rectangles": 153
+    },
+    {
+      "file": "C_com_bg_05_05.png",
+      "sha256": "cb2bef5bec4b39aa61739be0094df9c54966c277c25da100a3d40ed68562fd1a",
+      "width": 128,
+      "height": 64,
+      "format": "Alpha8",
+      "method": "colored-rectangles",
+      "rectangles": 9
+    },
+    {
+      "file": "C_com_bg_05_06.png",
+      "sha256": "186f8285f5e5cf36dd7578f5f835587c34685dedacef03b948fd15fac6b6c490",
+      "width": 1024,
+      "height": 512,
+      "format": "Alpha8",
+      "method": "colored-rectangles",
+      "rectangles": 101
+    },
+    {
+      "file": "C_com_bg_09_02.png",
+      "sha256": "6d1f9ea590deb41f0472afe61cc1fe3d2a76846c0f199f6ebdad2fb6cea90b76",
+      "width": 1200,
+      "height": 1200,
+      "format": "Alpha8",
+      "method": "colored-rectangles",
+      "rectangles": 3
+    },
+    {
+      "file": "C_com_bg_09_03.png",
+      "sha256": "b13aa259fc72cde13685f0e86a5198544170f337e1c6568571bad6fc303c52c5",
+      "width": 1200,
+      "height": 1200,
+      "format": "Alpha8",
+      "method": "colored-rectangles",
+      "rectangles": 17
+    },
+    {
+      "file": "C_com_bg_09_04.png",
+      "sha256": "fe96ed22f31267df2c6bc9dbc038998eac307279fa7feabd7c019e3188a697a2",
+      "width": 1200,
+      "height": 1200,
+      "format": "Alpha8",
+      "method": "colored-rectangles",
+      "rectangles": 32
+    },
+    {
+      "file": "C_com_bg_09_05.png",
+      "sha256": "7409c27e1600ce71c6158b4def194e21165d53910dc13032ccbedfb37de9fc34",
+      "width": 1200,
+      "height": 1200,
+      "format": "Alpha8",
+      "method": "colored-rectangles",
+      "rectangles": 79
+    },
+    {
+      "file": "C_com_bg_09_06.png",
+      "sha256": "5ac9b997e1b90263fdc7d46fde2e2389303dc304c2f3a4b22d4fbb9a69198fc5",
+      "width": 1200,
+      "height": 1200,
+      "format": "Alpha8",
+      "method": "colored-rectangles",
+      "rectangles": 169
+    },
+    {
+      "file": "C_com_bg_09_07.png",
+      "sha256": "4c19d547b2255dd101f40f09ba41477d5246d94cd8be473e6822bece46bde6d8",
+      "width": 1200,
+      "height": 1200,
+      "format": "Alpha8",
+      "method": "colored-rectangles",
+      "rectangles": 192
+    },
+    {
+      "file": "C_com_bg_09_08.png",
+      "sha256": "d33ec11b12b3403a6722d601770a31a666ce0df044b1d2a6d79813688b74937e",
+      "width": 256,
+      "height": 64,
+      "format": "Alpha8",
+      "method": "colored-rectangles",
+      "rectangles": 15
+    },
+    {
+      "file": "C_com_bg_10_02.png",
+      "sha256": "c8305e16ca542a3c93b62120f6c3fd5a170275d6c5fce04fbf9e6ddf9922ef36",
+      "width": 2048,
+      "height": 2048,
+      "format": "Alpha8",
+      "method": "colored-rectangles",
+      "rectangles": 3612
+    },
+    {
+      "file": "C_com_bg_10_03.png",
+      "sha256": "de561b9bc5a855c2e26202b78fea896169cf81e50f26ef1f262e413788fdc8a4",
+      "width": 2048,
+      "height": 2048,
+      "format": "Alpha8",
+      "method": "colored-rectangles",
+      "rectangles": 4286
+    },
+    {
+      "file": "C_com_bg_10_04.png",
+      "sha256": "ea88d6fecf09a5966e12708481e7b6fcbe56f4141a5656867322c06d62f6a23f",
+      "width": 512,
+      "height": 256,
+      "format": "RGBA32",
+      "method": "colored-rectangles",
+      "rectangles": 27
+    },
+    {
+      "file": "C_com_bg_10_05.png",
+      "sha256": "bb0e5b21ef25b455e2b209a8ed564457f5ddca0cbf1b63d946899a390645e84c",
+      "width": 512,
+      "height": 256,
+      "format": "RGBA32",
+      "method": "colored-rectangles",
+      "rectangles": 40
+    },
+    {
+      "file": "C_com_bg_10_06.png",
+      "sha256": "e011c284bf9aa8c77fa4d5370972202abe1e6c5acfe4a18161667f29f544f8e6",
+      "width": 512,
+      "height": 256,
+      "format": "RGBA32",
+      "method": "colored-rectangles",
+      "rectangles": 52
+    },
+    {
+      "file": "C_com_bg_10_07.png",
+      "sha256": "822e729a43c794e622e85b9f1352ba27e3b55dfe22e1d27278c17d4020d3935a",
+      "width": 512,
+      "height": 256,
+      "format": "RGBA32",
+      "method": "colored-rectangles",
+      "rectangles": 52
+    },
+    {
+      "file": "C_com_bg_10_08.png",
+      "sha256": "f56e84c79c196f2bae47c0ffc44a7bb18400f319216e53c53a06e61a6dbad553",
+      "width": 1024,
+      "height": 512,
+      "format": "Alpha8",
+      "method": "colored-rectangles",
+      "rectangles": 171
+    },
+    {
+      "file": "C_com_bg_10_09.png",
+      "sha256": "b90d22161554cab5f41e1c3b9fa8f57a3ac3304b2e621f742c2e3f232ee0a580",
+      "width": 1024,
+      "height": 512,
+      "format": "Alpha8",
+      "method": "colored-rectangles",
+      "rectangles": 257
+    },
+    {
+      "file": "C_com_bg_11_02.png",
+      "sha256": "2566008e224ecb26af04d86b5d3328150cdf8f8ea16369df23980dbf395dbbe4",
+      "width": 2048,
+      "height": 1024,
+      "format": "Alpha8",
+      "method": "colored-rectangles",
+      "rectangles": 1630
+    },
+    {
+      "file": "C_com_bg_11_03.png",
+      "sha256": "becb854eccd5873d439e67109a1e557add8d9da013054450c7facfeeeb58e0fc",
+      "width": 2048,
+      "height": 1024,
+      "format": "Alpha8",
+      "method": "colored-rectangles",
+      "rectangles": 505
+    },
+    {
+      "file": "C_com_bg_11_04.png",
+      "sha256": "15726ea168a702801b55536bd83339b56f03ce8b62ad88d330d933b7493d061a",
+      "width": 2048,
+      "height": 1024,
+      "format": "Alpha8",
+      "method": "colored-rectangles",
+      "rectangles": 487
+    },
+    {
+      "file": "C_com_bg_11_05.png",
+      "sha256": "5e4d6be072f1b7a94eaf0c73f989a341a6fa2f492648242cc762201ddef16132",
+      "width": 2048,
+      "height": 1024,
+      "format": "Alpha8",
+      "method": "colored-rectangles",
+      "rectangles": 494
+    },
+    {
+      "file": "C_com_bg_11_06.png",
+      "sha256": "007e5afe6bef84e92eb75e143470b86a1f720aa8e6c5a9531768984a4aca3f87",
+      "width": 2048,
+      "height": 1024,
+      "format": "Alpha8",
+      "method": "colored-rectangles",
+      "rectangles": 485
+    },
+    {
+      "file": "C_com_bg_11_07.png",
+      "sha256": "4af181eff73b36d02ae9055bbddf599a218ba4923ab3fa11713c0c57da94f786",
+      "width": 2048,
+      "height": 1024,
+      "format": "Alpha8",
+      "method": "colored-rectangles",
+      "rectangles": 487
+    },
+    {
+      "file": "C_com_bg_11_08.png",
+      "sha256": "c90fc793b137285daefe891fbf43e177fa5295985c1618c6bc90ddf2675a43d0",
+      "width": 128,
+      "height": 128,
+      "format": "Alpha8",
+      "method": "colored-rectangles",
+      "rectangles": 17
+    },
+    {
+      "file": "C_com_bg_11_09.png",
+      "sha256": "d0c163d500221e4ed7312beb0de95398cf2f49b8f6491eda3eb0d4428c45f623",
+      "width": 256,
+      "height": 512,
+      "format": "Alpha8",
+      "method": "colored-rectangles",
+      "rectangles": 19
+    },
+    {
+      "file": "C_com_bg_12_02.png",
+      "sha256": "4b7e8372d082c78716957d1f2db9c97cd5d84bfbf5d00334973d3a1358c00df4",
+      "width": 1024,
+      "height": 1024,
+      "format": "Alpha8",
+      "method": "colored-rectangles",
+      "rectangles": 401
+    },
+    {
+      "file": "C_com_bg_12_03.png",
+      "sha256": "a276f32b8e042250be959a2ca3815b5c6815361ceb88df4e4d1766f334011611",
+      "width": 1024,
+      "height": 1024,
+      "format": "Alpha8",
+      "method": "colored-rectangles",
+      "rectangles": 233
+    },
+    {
+      "file": "C_com_bg_12_04.png",
+      "sha256": "b311a85c85cd144d0809fae4863ac81d25a468bc0b450064400e3616ceb5f5fc",
+      "width": 1024,
+      "height": 1024,
+      "format": "Alpha8",
+      "method": "colored-rectangles",
+      "rectangles": 67
+    },
+    {
+      "file": "Title_back_H_mark_00.png",
+      "sha256": "e7a864daeba4fa2afc45057c6132ea5af7df267ff10d7ec551108a0275f8eaf6",
+      "width": 512,
+      "height": 512,
+      "format": "Alpha8",
+      "method": "continuous-native-alpha",
+      "rectangles": 501
+    },
+    {
+      "file": "Title_back_H_mark_01.png",
+      "sha256": "bf189506fa115ec27df544b24d42c5d695444fb862e3b570b03d575cb088ef4a",
+      "width": 512,
+      "height": 512,
+      "format": "Alpha8",
+      "method": "continuous-native-alpha",
+      "rectangles": 42
+    },
+    {
+      "file": "Title_back_H_mark_02.png",
+      "sha256": "0cb4b66ce84dc7120c843fc7078788d0ffde42f22b1344f8ae0b6b0484c40a63",
+      "width": 512,
+      "height": 512,
+      "format": "Alpha8",
+      "method": "continuous-native-alpha",
+      "rectangles": 42
+    },
+    {
+      "file": "Title_back_H_mark_03.png",
+      "sha256": "920c63daa1164c421e64f7dc74b8f6d604fbcf0494d411372466d41c208be0ee",
+      "width": 512,
+      "height": 512,
+      "format": "Alpha8",
+      "method": "continuous-native-alpha",
+      "rectangles": 37
+    },
+    {
+      "file": "Title_back_H_mark_04.png",
+      "sha256": "b807e8d7104a3ad0f4a93dcf3235ffd319e8182518dc2898a254e97c19c21c65",
+      "width": 512,
+      "height": 512,
+      "format": "Alpha8",
+      "method": "continuous-native-alpha",
+      "rectangles": 703
+    }
+  ],
+  "retained": [
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG00/C_com_bg_00_00",
+      "reason": "exact-flat-color-surface"
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG00/C_com_bg_00_01",
+      "reason": "existing-grid-8x"
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG02/C_com_bg_07_00",
+      "reason": "exact-flat-color-surface"
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG02/C_com_bg_07_01",
+      "reason": "existing-grid-8x"
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG05/C_com_bg_07_00",
+      "reason": "exact-flat-color-surface"
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG05/C_com_bg_07_01",
+      "reason": "existing-grid-8x"
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG07/C_com_bg_07_00",
+      "reason": "exact-flat-color-surface"
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG07/C_com_bg_07_01",
+      "reason": "existing-grid-8x"
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG09/C_com_bg_07_00",
+      "reason": "exact-flat-color-surface"
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG09/C_com_bg_07_01",
+      "reason": "existing-grid-8x"
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG10/C_com_bg_07_00",
+      "reason": "exact-flat-color-surface"
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG10/C_com_bg_07_01",
+      "reason": "existing-grid-8x"
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG11/C_com_bg_11_00",
+      "reason": "exact-flat-color-surface"
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG11/C_com_bg_11_01",
+      "reason": "existing-grid-8x"
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG12/C_com_bg_07_00",
+      "reason": "exact-flat-color-surface"
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/BG12/C_com_bg_07_01",
+      "reason": "existing-grid-8x"
+    },
+    {
+      "resource": "LovePlusDemo/UI/Title/Backgrounds/Common/Title_back_W_line",
+      "reason": "exact-flat-color-surface"
+    }
+  ],
+  "textureBytes": 45512192
+}

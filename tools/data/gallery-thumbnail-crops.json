@@ -1,0 +1,6732 @@
+{
+  "schema": "loveplus-gallery-thumbnail-crops-v1",
+  "size": 256,
+  "crops": {
+    "Special/Manaka/Tm_t000_004a.png": {
+      "kind": "cg",
+      "texture": "t000_004a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9877
+    },
+    "Special/Manaka/Tm_t000_104a.png": {
+      "kind": "cg",
+      "texture": "t000_104a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9702
+    },
+    "Special/Manaka/Tm_t000_204a.png": {
+      "kind": "cg",
+      "texture": "t000_204a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9692
+    },
+    "Special/Manaka/Tm_t000_304a.png": {
+      "kind": "cg",
+      "texture": "t000_304a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9883
+    },
+    "Special/Manaka/Tm_t010_004a.png": {
+      "kind": "cg",
+      "texture": "t010_004a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9816
+    },
+    "Special/Manaka/Tm_t010_104a.png": {
+      "kind": "cg",
+      "texture": "t010_104a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        48,
+        384,
+        432
+      ],
+      "rotation": 0,
+      "similarity": 0.9843
+    },
+    "Special/Manaka/Tm_t010_104b.png": {
+      "kind": "cg",
+      "texture": "t010_104b",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9725
+    },
+    "Special/Manaka/Tm_t010_304a.png": {
+      "kind": "cg",
+      "texture": "t010_304a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9762
+    },
+    "Special/Manaka/Tm_t010_304b.png": {
+      "kind": "cg",
+      "texture": "t010_304b",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9816
+    },
+    "Special/Manaka/Tm_t010_404a.png": {
+      "kind": "cg",
+      "texture": "t010_404a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9744
+    },
+    "Special/Manaka/Tm_t010_404b.png": {
+      "kind": "cg",
+      "texture": "t010_404b",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9735
+    },
+    "Special/Manaka/Tm_t010_504a.png": {
+      "kind": "cg",
+      "texture": "t010_504a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        67,
+        384,
+        451
+      ],
+      "rotation": 0,
+      "similarity": 0.9688
+    },
+    "Special/Manaka/Tm_t010_704a.png": {
+      "kind": "cg",
+      "texture": "t010_704a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9826
+    },
+    "Special/Manaka/Tm_t010_704b.png": {
+      "kind": "cg",
+      "texture": "t010_704b",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9877
+    },
+    "Special/Manaka/Tm_t010_804a.png": {
+      "kind": "cg",
+      "texture": "t010_804a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9748
+    },
+    "Special/Manaka/Tm_t010_814a.png": {
+      "kind": "cg",
+      "texture": "t010_814a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        48,
+        384,
+        432
+      ],
+      "rotation": 0,
+      "similarity": 0.9879
+    },
+    "Special/Manaka/Tm_t010_824a.png": {
+      "kind": "cg",
+      "texture": "t010_824a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9907
+    },
+    "Special/Manaka/Tm_t010_834a.png": {
+      "kind": "cg",
+      "texture": "t010_834a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9706
+    },
+    "Special/Manaka/Tm_t010_904a.png": {
+      "kind": "cg",
+      "texture": "t010_904a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9858
+    },
+    "Special/Manaka/Tm_t011_004a.png": {
+      "kind": "cg",
+      "texture": "t011_004a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9888
+    },
+    "Special/Manaka/Tm_t011_004b.png": {
+      "kind": "cg",
+      "texture": "t011_004b",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.988
+    },
+    "Special/Manaka/Tm_t011_104a.png": {
+      "kind": "cg",
+      "texture": "t011_104a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9606
+    },
+    "Special/Manaka/Tm_t011_104b.png": {
+      "kind": "cg",
+      "texture": "t011_104b",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9638
+    },
+    "Special/Manaka/Tm_t011_204a.png": {
+      "kind": "cg",
+      "texture": "t011_204a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9901
+    },
+    "Special/Manaka/Tm_t011_204b.png": {
+      "kind": "cg",
+      "texture": "t011_204b",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9916
+    },
+    "Special/Manaka/Tm_t011_304a.png": {
+      "kind": "cg",
+      "texture": "t011_304a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9933
+    },
+    "Special/Manaka/Tm_t011_304b.png": {
+      "kind": "cg",
+      "texture": "t011_304b",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9936
+    },
+    "Special/Manaka/Tm_t501_105a.png": {
+      "kind": "cg",
+      "texture": "t501_105a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9906
+    },
+    "Special/Manaka/Tm_t501_105b.png": {
+      "kind": "cg",
+      "texture": "t501_105b",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9905
+    },
+    "Special/Manaka/Tm_t501_307a.png": {
+      "kind": "cg",
+      "texture": "t501_307a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.992
+    },
+    "Special/Manaka/Tm_t501_307b.png": {
+      "kind": "cg",
+      "texture": "t501_307b",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9958
+    },
+    "Special/Manaka/Tm_t501_317a.png": {
+      "kind": "cg",
+      "texture": "t501_317a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        67,
+        384,
+        451
+      ],
+      "rotation": 0,
+      "similarity": 0.9668
+    },
+    "Special/Manaka/Tm_t501_317b.png": {
+      "kind": "cg",
+      "texture": "t501_317b",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        67,
+        384,
+        451
+      ],
+      "rotation": 0,
+      "similarity": 0.9658
+    },
+    "Special/Manaka/Tm_t999_001a.png": {
+      "kind": "cg",
+      "texture": "t999_001a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9577
+    },
+    "Special/Manaka/Tm_t999_002a.png": {
+      "kind": "cg",
+      "texture": "t999_002a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9871
+    },
+    "Special/Manaka/Tm_t611_210_10.png": {
+      "kind": "cg",
+      "texture": "t611_210_10",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.9534
+    },
+    "Special/Manaka/Tm_t611_210_11.png": {
+      "kind": "cg",
+      "texture": "t611_210_11",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.9795
+    },
+    "Special/Manaka/Tm_t611_210_12.png": {
+      "kind": "cg",
+      "texture": "t611_210_12",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.9793
+    },
+    "Special/Manaka/Tm_t611_210_30.png": {
+      "kind": "cg",
+      "texture": "t611_210_30",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.9751
+    },
+    "Special/Manaka/Tm_t611_210_31.png": {
+      "kind": "cg",
+      "texture": "t611_210_31",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.9826
+    },
+    "Special/Manaka/Tm_t611_210_32.png": {
+      "kind": "cg",
+      "texture": "t611_210_32",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.9824
+    },
+    "Special/Manaka/Tm_t611_400_10.png": {
+      "kind": "cg",
+      "texture": "t611_400_10",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        48,
+        384,
+        432
+      ],
+      "rotation": 0,
+      "similarity": 0.9794
+    },
+    "Special/Manaka/Tm_t611_400_11.png": {
+      "kind": "cg",
+      "texture": "t611_400_11",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        48,
+        384,
+        432
+      ],
+      "rotation": 0,
+      "similarity": 0.9809
+    },
+    "Special/Manaka/Tm_t611_400_12.png": {
+      "kind": "cg",
+      "texture": "t611_400_12",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        48,
+        384,
+        432
+      ],
+      "rotation": 0,
+      "similarity": 0.9791
+    },
+    "Special/Manaka/Tm_t611_400_30.png": {
+      "kind": "cg",
+      "texture": "t611_400_30",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        48,
+        384,
+        432
+      ],
+      "rotation": 0,
+      "similarity": 0.9778
+    },
+    "Special/Manaka/Tm_t611_400_31.png": {
+      "kind": "cg",
+      "texture": "t611_400_31",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        48,
+        384,
+        432
+      ],
+      "rotation": 0,
+      "similarity": 0.979
+    },
+    "Special/Manaka/Tm_t611_400_32.png": {
+      "kind": "cg",
+      "texture": "t611_400_32",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        48,
+        384,
+        432
+      ],
+      "rotation": 0,
+      "similarity": 0.977
+    },
+    "Special/Manaka/Tm_t611_610_90.png": {
+      "kind": "cg",
+      "texture": "t611_610_90",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        36,
+        29,
+        322,
+        315
+      ],
+      "rotation": 0,
+      "similarity": 0.9501
+    },
+    "Special/Manaka/Tm_t611_610_91.png": {
+      "kind": "cg",
+      "texture": "t611_610_91",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        36,
+        29,
+        322,
+        315
+      ],
+      "rotation": 0,
+      "similarity": 0.9438
+    },
+    "Special/Manaka/Tm_t611_610_92.png": {
+      "kind": "cg",
+      "texture": "t611_610_92",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        36,
+        29,
+        322,
+        315
+      ],
+      "rotation": 0,
+      "similarity": 0.9434
+    },
+    "Special/Manaka/Tm_t611_720_90.png": {
+      "kind": "cg",
+      "texture": "t611_720_90",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.9825
+    },
+    "Special/Manaka/Tm_t611_720_91.png": {
+      "kind": "cg",
+      "texture": "t611_720_91",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.9838
+    },
+    "Special/Manaka/Tm_t611_720_92.png": {
+      "kind": "cg",
+      "texture": "t611_720_92",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.9821
+    },
+    "Special/Manaka/Tm_t612_110_90.png": {
+      "kind": "cg",
+      "texture": "t612_110_90",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9686
+    },
+    "Special/Manaka/Tm_t612_110_91.png": {
+      "kind": "cg",
+      "texture": "t612_110_91",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9647
+    },
+    "Special/Manaka/Tm_t612_110_92.png": {
+      "kind": "cg",
+      "texture": "t612_110_92",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.966
+    },
+    "Special/Manaka/Tm_t612_120_90.png": {
+      "kind": "cg",
+      "texture": "t612_120_90",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9681
+    },
+    "Special/Manaka/Tm_t612_120_91.png": {
+      "kind": "cg",
+      "texture": "t612_120_91",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9644
+    },
+    "Special/Manaka/Tm_t612_120_92.png": {
+      "kind": "cg",
+      "texture": "t612_120_92",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9655
+    },
+    "Special/Manaka/Tm_t612_300_10.png": {
+      "kind": "cg",
+      "texture": "t612_300_10",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9815
+    },
+    "Special/Manaka/Tm_t612_300_11.png": {
+      "kind": "cg",
+      "texture": "t612_300_11",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9829
+    },
+    "Special/Manaka/Tm_t612_300_12.png": {
+      "kind": "cg",
+      "texture": "t612_300_12",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9839
+    },
+    "Special/Manaka/Tm_t612_300_30.png": {
+      "kind": "cg",
+      "texture": "t612_300_30",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9828
+    },
+    "Special/Manaka/Tm_t612_300_31.png": {
+      "kind": "cg",
+      "texture": "t612_300_31",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9829
+    },
+    "Special/Manaka/Tm_t612_300_32.png": {
+      "kind": "cg",
+      "texture": "t612_300_32",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9851
+    },
+    "Special/Manaka/Tm_nlp_ev_t01_99.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_t01_99",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        35,
+        0,
+        383,
+        348
+      ],
+      "rotation": 0,
+      "similarity": 0.9211
+    },
+    "Special/Manaka/Tm_nlp_ev_t02_99.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_t02_99",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        35,
+        0,
+        383,
+        348
+      ],
+      "rotation": 0,
+      "similarity": 0.9752
+    },
+    "Special/Manaka/Tm_nlp_ev_t03_99.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_t03_99",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9908
+    },
+    "Special/Manaka/Tm_nlp_ev_t04_90.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_t04_90",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        10,
+        384,
+        394
+      ],
+      "rotation": 0,
+      "similarity": 0.9776
+    },
+    "Special/Manaka/Tm_nlp_ev_t04_91.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_t04_91",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        10,
+        384,
+        394
+      ],
+      "rotation": 0,
+      "similarity": 0.9802
+    },
+    "Special/Manaka/Tm_nlp_ev_t04_92.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_t04_92",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        10,
+        384,
+        394
+      ],
+      "rotation": 0,
+      "similarity": 0.9797
+    },
+    "Special/Manaka/Tm_nlp_ev_t05_90.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_t05_90",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9838
+    },
+    "Special/Manaka/Tm_nlp_ev_t05_91.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_t05_91",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9851
+    },
+    "Special/Manaka/Tm_nlp_ev_t05_92.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_t05_92",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.985
+    },
+    "Special/Manaka/Tm_nlp_ev_t06_99.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_t06_99",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        35,
+        0,
+        383,
+        348
+      ],
+      "rotation": 0,
+      "similarity": 0.9845
+    },
+    "Special/Manaka/Tm_t777_001a.png": {
+      "kind": "cg",
+      "texture": "t777_001a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9792
+    },
+    "Special/Manaka/Tm_t777_002a.png": {
+      "kind": "cg",
+      "texture": "t777_002a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9749
+    },
+    "Special/Manaka/Tm_t777_003a.png": {
+      "kind": "cg",
+      "texture": "t777_003a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9858
+    },
+    "Special/Manaka/Tm_t777_004a.png": {
+      "kind": "cg",
+      "texture": "t777_004a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        377,
+        395
+      ],
+      "rotation": 0,
+      "similarity": 0.9631
+    },
+    "Special/Manaka/Tm_t777_005a.png": {
+      "kind": "cg",
+      "texture": "t777_005a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9925
+    },
+    "Special/Manaka/Tm_t777_006a.png": {
+      "kind": "cg",
+      "texture": "t777_006a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9856
+    },
+    "Special/Manaka/Tm_t777_007a.png": {
+      "kind": "cg",
+      "texture": "t777_007a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.9683
+    },
+    "Special/Manaka/Tm_t777_008a.png": {
+      "kind": "cg",
+      "texture": "t777_008a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9909
+    },
+    "Special/Manaka/Tm_t777_009a.png": {
+      "kind": "cg",
+      "texture": "t777_009a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9933
+    },
+    "Special/Manaka/Tm_t777_010a.png": {
+      "kind": "cg",
+      "texture": "t777_010a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9629
+    },
+    "Special/Manaka/Tm_t777_011a.png": {
+      "kind": "cg",
+      "texture": "t777_011a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9891
+    },
+    "Special/Manaka/Tm_t777_012a.png": {
+      "kind": "cg",
+      "texture": "t777_012a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9728
+    },
+    "Special/Common/Tm_t888_001a.png": {
+      "kind": "cg",
+      "texture": "t888_001a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.9756
+    },
+    "Special/Common/Tm_t888_002a.png": {
+      "kind": "cg",
+      "texture": "t888_002a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.9663
+    },
+    "Special/Common/Tm_t888_003a.png": {
+      "kind": "cg",
+      "texture": "t888_003a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9639
+    },
+    "Special/Common/Tm_pub_mrn001.png": {
+      "kind": "cg",
+      "texture": "pub_mrn001",
+      "width": 512,
+      "height": 384,
+      "crop": [
+        96,
+        0,
+        480,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9894
+    },
+    "Special/Common/Tm_pub_mrn002.png": {
+      "kind": "cg",
+      "texture": "pub_mrn002",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9784
+    },
+    "Special/Common/Tm_pub_mrn003.png": {
+      "kind": "cg",
+      "texture": "pub_mrn003",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        96,
+        384,
+        480
+      ],
+      "rotation": 0,
+      "similarity": 0.9833
+    },
+    "Special/Common/Tm_pub_mrn004.png": {
+      "kind": "cg",
+      "texture": "pub_mrn004",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9662
+    },
+    "Special/Common/Tm_pub_mrn005.png": {
+      "kind": "cg",
+      "texture": "pub_mrn005",
+      "width": 512,
+      "height": 384,
+      "crop": [
+        58,
+        0,
+        442,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9568
+    },
+    "Special/Common/Tm_pub_mrn006.png": {
+      "kind": "cg",
+      "texture": "pub_mrn006",
+      "width": 512,
+      "height": 384,
+      "crop": [
+        48,
+        0,
+        432,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9895
+    },
+    "Special/Common/Tm_pub_mrn007.png": {
+      "kind": "cg",
+      "texture": "pub_mrn007",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.9715
+    },
+    "Special/Common/Tm_pub_mrn008.png": {
+      "kind": "cg",
+      "texture": "pub_mrn008",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        17,
+        78,
+        366,
+        427
+      ],
+      "rotation": 0,
+      "similarity": 0.9652
+    },
+    "Special/Common/Tm_pub_mrn009.png": {
+      "kind": "cg",
+      "texture": "pub_mrn009",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        77,
+        384,
+        461
+      ],
+      "rotation": 0,
+      "similarity": 0.9747
+    },
+    "Special/Common/Tm_pub_mrn010.png": {
+      "kind": "cg",
+      "texture": "pub_mrn010",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.9738
+    },
+    "Special/Common/Tm_pub_mrn011.png": {
+      "kind": "cg",
+      "texture": "pub_mrn011",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9851
+    },
+    "Special/Common/Tm_pub_mrn012.png": {
+      "kind": "cg",
+      "texture": "pub_mrn012",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        96,
+        384,
+        480
+      ],
+      "rotation": 0,
+      "similarity": 0.9882
+    },
+    "Special/Manaka/Tm_pub_m001.png": {
+      "kind": "cg",
+      "texture": "pub_m001",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9785
+    },
+    "Special/Manaka/Tm_pub_m002.png": {
+      "kind": "cg",
+      "texture": "pub_m002",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        77,
+        384,
+        461
+      ],
+      "rotation": 0,
+      "similarity": 0.99
+    },
+    "Special/Manaka/Tm_pub_m003.png": {
+      "kind": "cg",
+      "texture": "pub_m003",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9881
+    },
+    "Special/Manaka/Tm_pub_m004.png": {
+      "kind": "cg",
+      "texture": "pub_m004",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9488
+    },
+    "Special/Manaka/Tm_pub_m005.png": {
+      "kind": "cg",
+      "texture": "pub_m005",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        377,
+        395
+      ],
+      "rotation": 0,
+      "similarity": 0.9642
+    },
+    "Special/Manaka/Tm_pub_m006.png": {
+      "kind": "cg",
+      "texture": "pub_m006",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9933
+    },
+    "Special/Manaka/Tm_pub_m007.png": {
+      "kind": "cg",
+      "texture": "pub_m007",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9678
+    },
+    "Special/Manaka/Tm_pub_m008.png": {
+      "kind": "cg",
+      "texture": "pub_m008",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9838
+    },
+    "Special/Manaka/Tm_pub_m009.png": {
+      "kind": "cg",
+      "texture": "pub_m009",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        48,
+        384,
+        432
+      ],
+      "rotation": 0,
+      "similarity": 0.993
+    },
+    "Special/Manaka/Tm_pub_m010.png": {
+      "kind": "cg",
+      "texture": "pub_m010",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.9776
+    },
+    "Special/Manaka/Tm_pub_m011.png": {
+      "kind": "cg",
+      "texture": "pub_m011",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.984
+    },
+    "Special/Manaka/Tm_pub_m012.png": {
+      "kind": "cg",
+      "texture": "pub_m012",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9922
+    },
+    "Special/Common/Tm_nlp_pub_mrn001.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_mrn001",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        26,
+        9,
+        374,
+        357
+      ],
+      "rotation": 0,
+      "similarity": 0.9718
+    },
+    "Special/Common/Tm_nlp_pub_mrn002.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_mrn002",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9779
+    },
+    "Special/Common/Tm_nlp_pub_mrn003.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_mrn003",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        63,
+        103,
+        379,
+        419
+      ],
+      "rotation": 0,
+      "similarity": 0.9559
+    },
+    "Special/Common/Tm_nlp_pub_mrn004.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_mrn004",
+      "width": 512,
+      "height": 384,
+      "crop": [
+        58,
+        0,
+        442,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.983
+    },
+    "Special/Common/Tm_nlp_pub_mrn005.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_mrn005",
+      "width": 512,
+      "height": 384,
+      "crop": [
+        47,
+        0,
+        424,
+        377
+      ],
+      "rotation": 0,
+      "similarity": 0.9345
+    },
+    "Special/Common/Tm_nlp_pub_mrn006.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_mrn006",
+      "width": 512,
+      "height": 384,
+      "crop": [
+        67,
+        0,
+        451,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9564
+    },
+    "Special/Common/Tm_nlp_pub_mrn007.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_mrn007",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        64,
+        64,
+        319,
+        319
+      ],
+      "rotation": 0,
+      "similarity": 0.9613
+    },
+    "Special/Manaka/Tm_nlp_pub_m001.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_m001",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        7,
+        88,
+        299,
+        380
+      ],
+      "rotation": 0,
+      "similarity": 0.9867
+    },
+    "Special/Manaka/Tm_nlp_pub_m002.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_m002",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        88,
+        0,
+        380,
+        292
+      ],
+      "rotation": 0,
+      "similarity": 0.9818
+    },
+    "Special/Manaka/Tm_nlp_pub_m003.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_m003",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        35,
+        44,
+        383,
+        392
+      ],
+      "rotation": 0,
+      "similarity": 0.9898
+    },
+    "Special/Manaka/Tm_nlp_pub_m004.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_m004",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        35,
+        44,
+        383,
+        392
+      ],
+      "rotation": 0,
+      "similarity": 0.9906
+    },
+    "Special/Manaka/Tm_nlp_pub_m005.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_m005",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        35,
+        44,
+        383,
+        392
+      ],
+      "rotation": 0,
+      "similarity": 0.9903
+    },
+    "Special/Manaka/Tm_nlp_pub_m006.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_m006",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        37,
+        29,
+        329,
+        321
+      ],
+      "rotation": 0,
+      "similarity": 0.9837
+    },
+    "Special/Manaka/Tm_nlp_pub_m007.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_m007",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        22,
+        0,
+        320,
+        298
+      ],
+      "rotation": 0,
+      "similarity": 0.9723
+    },
+    "Special/Manaka/Tm_nlp_pub_m008.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_m008",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        37,
+        7,
+        329,
+        299
+      ],
+      "rotation": 0,
+      "similarity": 0.9818
+    },
+    "Special/Manaka/Tm_nlp_pub_m009.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_m009",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        16,
+        0,
+        332,
+        316
+      ],
+      "rotation": 0,
+      "similarity": 0.983
+    },
+    "Special/Manaka/Tm_nlp_pub_m010.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_m010",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        22,
+        0,
+        320,
+        298
+      ],
+      "rotation": 0,
+      "similarity": 0.9862
+    },
+    "Special/Manaka/Tm_nlp_pub_m011.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_m011",
+      "width": 512,
+      "height": 384,
+      "crop": [
+        102,
+        44,
+        394,
+        336
+      ],
+      "rotation": 0,
+      "similarity": 0.9636
+    },
+    "Special/Manaka/Tm_nlpp_pub_m0000.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_m0000",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        50,
+        31,
+        300,
+        281
+      ],
+      "rotation": 0,
+      "similarity": 0.9701
+    },
+    "Special/Manaka/Tm_nlpp_pub_m0001.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_m0001",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        35,
+        122,
+        383,
+        470
+      ],
+      "rotation": 0,
+      "similarity": 0.9298
+    },
+    "Special/Manaka/Tm_nlpp_pub_m0002.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_m0002",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9819
+    },
+    "Special/Manaka/Tm_nlpp_pub_m0003.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_m0003",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        26,
+        68,
+        367,
+        410
+      ],
+      "rotation": 0,
+      "similarity": 0.9765
+    },
+    "Special/Manaka/Tm_nlpp_pub_m0004.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_m0004",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        38,
+        129,
+        342,
+        433
+      ],
+      "rotation": 0,
+      "similarity": 0.9921
+    },
+    "Special/Manaka/Tm_nlpp_pub_m0005.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_m0005",
+      "width": 512,
+      "height": 384,
+      "crop": [
+        151,
+        18,
+        506,
+        373
+      ],
+      "rotation": 0,
+      "similarity": 0.975
+    },
+    "Special/Manaka/Tm_nlpp_pub_m0006.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_m0006",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        102,
+        51,
+        329,
+        278
+      ],
+      "rotation": 0,
+      "similarity": 0.9872
+    },
+    "Special/Manaka/Tm_nlpp_pub_m0007.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_m0007",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        86,
+        59,
+        299,
+        273
+      ],
+      "rotation": 0,
+      "similarity": 0.9862
+    },
+    "Special/Manaka/Tm_nlpp_pub_m0008.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_m0008",
+      "width": 512,
+      "height": 384,
+      "crop": [
+        160,
+        27,
+        512,
+        382
+      ],
+      "rotation": 0,
+      "similarity": 0.9487
+    },
+    "Special/Manaka/Tm_nlpp_pub_m0009.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_m0009",
+      "width": 512,
+      "height": 384,
+      "crop": [
+        53,
+        18,
+        408,
+        373
+      ],
+      "rotation": 0,
+      "similarity": 0.9711
+    },
+    "Special/Manaka/Tm_nlpp_pub_m0010.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_m0010",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        125,
+        34,
+        351,
+        261
+      ],
+      "rotation": 0,
+      "similarity": 0.9667
+    },
+    "Special/Manaka/Tm_nlpp_pub_m0011.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_m0011",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        31,
+        37,
+        281,
+        287
+      ],
+      "rotation": 0,
+      "similarity": 0.9563
+    },
+    "Special/Manaka/Tm_nlpp_pub_m0012.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_m0012",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        377,
+        395
+      ],
+      "rotation": 0,
+      "similarity": 0.9477
+    },
+    "Special/Manaka/Tm_nlpp_pub_m0013.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_m0013",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        377,
+        395
+      ],
+      "rotation": 0,
+      "similarity": 0.9479
+    },
+    "Special/Manaka/Tm_nlpp_pub_m0014.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_m0014",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        377,
+        395
+      ],
+      "rotation": 0,
+      "similarity": 0.9524
+    },
+    "Special/Manaka/Tm_nlpp_pub_m0015.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_m0015",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        377,
+        395
+      ],
+      "rotation": 0,
+      "similarity": 0.9514
+    },
+    "Special/Manaka/Tm_nlpp_pub_m0016.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_m0016",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        377,
+        395
+      ],
+      "rotation": 0,
+      "similarity": 0.9516
+    },
+    "Special/Manaka/Tm_nlpp_pub_m0017.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_m0017",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        377,
+        395
+      ],
+      "rotation": 0,
+      "similarity": 0.956
+    },
+    "Special/Manaka/Tm_nlpp_pub_m0018.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_m0018",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        377,
+        395
+      ],
+      "rotation": 0,
+      "similarity": 0.955
+    },
+    "Special/Manaka/Tm_nlpp_pub_m0019.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_m0019",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        377,
+        395
+      ],
+      "rotation": 0,
+      "similarity": 0.9543
+    },
+    "Special/Manaka/Tm_nlpp_pub_m0020.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_m0020",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        377,
+        395
+      ],
+      "rotation": 0,
+      "similarity": 0.9581
+    },
+    "Special/Manaka/Tm_nlpp_pub_m0021.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_m0021",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        377,
+        395
+      ],
+      "rotation": 0,
+      "similarity": 0.9606
+    },
+    "Special/Manaka/Tm_nlpp_pub_m0022.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_m0022",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        377,
+        395
+      ],
+      "rotation": 0,
+      "similarity": 0.9608
+    },
+    "Special/Manaka/Tm_nlpp_pub_m0023.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_m0023",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        377,
+        395
+      ],
+      "rotation": 0,
+      "similarity": 0.9645
+    },
+    "Special/Manaka/Tm_nlpp_pub_m0024.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_m0024",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        45,
+        13,
+        305,
+        273
+      ],
+      "rotation": 0,
+      "similarity": 0.9707
+    },
+    "Special/Manaka/Tm_nlpp_pub_m0025.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_m0025",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        55,
+        18,
+        300,
+        263
+      ],
+      "rotation": 0,
+      "similarity": 0.9718
+    },
+    "Special/Manaka/Tm_nlpp_pub_m0026.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_m0026",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        107,
+        59,
+        321,
+        273
+      ],
+      "rotation": 0,
+      "similarity": 0.959
+    },
+    "Special/Manaka/Tm_nlpp_pub_m0027.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_m0027",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        30,
+        112,
+        328,
+        410
+      ],
+      "rotation": 0,
+      "similarity": 0.9697
+    },
+    "Special/Common/Tm_nlpp_pub_mrn0000.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_mrn0000",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        67,
+        384,
+        451
+      ],
+      "rotation": 0,
+      "similarity": 0.9227
+    },
+    "Special/Common/Tm_nlpp_pub_mrn0001.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_mrn0001",
+      "width": 512,
+      "height": 384,
+      "crop": [
+        66,
+        0,
+        442,
+        377
+      ],
+      "rotation": 0,
+      "similarity": 0.6271
+    },
+    "Special/Common/Tm_nlpp_pub_mrn0002.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_mrn0002",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        45,
+        127,
+        343,
+        425
+      ],
+      "rotation": 0,
+      "similarity": 0.9478
+    },
+    "Special/Common/Tm_nlpp_pub_mrn0003.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_mrn0003",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        9,
+        362,
+        371
+      ],
+      "rotation": 0,
+      "similarity": 0.9758
+    },
+    "Special/Rinko/Tm_k000_004a.png": {
+      "kind": "cg",
+      "texture": "k000_004a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        72,
+        0,
+        358,
+        287
+      ],
+      "rotation": 0,
+      "similarity": 0.9601
+    },
+    "Special/Rinko/Tm_k000_104a.png": {
+      "kind": "cg",
+      "texture": "k000_104a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        79,
+        0,
+        365,
+        287
+      ],
+      "rotation": 0,
+      "similarity": 0.9738
+    },
+    "Special/Rinko/Tm_k000_204a.png": {
+      "kind": "cg",
+      "texture": "k000_204a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        23,
+        0,
+        327,
+        304
+      ],
+      "rotation": 0,
+      "similarity": 0.9743
+    },
+    "Special/Rinko/Tm_k000_304a.png": {
+      "kind": "cg",
+      "texture": "k000_304a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        28,
+        14,
+        309,
+        295
+      ],
+      "rotation": 0,
+      "similarity": 0.9836
+    },
+    "Special/Rinko/Tm_k010_104a.png": {
+      "kind": "cg",
+      "texture": "k010_104a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        17,
+        94,
+        359,
+        435
+      ],
+      "rotation": 0,
+      "similarity": 0.9731
+    },
+    "Special/Rinko/Tm_k010_104b.png": {
+      "kind": "cg",
+      "texture": "k010_104b",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        17,
+        94,
+        359,
+        435
+      ],
+      "rotation": 0,
+      "similarity": 0.9814
+    },
+    "Special/Rinko/Tm_k010_204a.png": {
+      "kind": "cg",
+      "texture": "k010_204a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        31,
+        85,
+        341,
+        395
+      ],
+      "rotation": 0,
+      "similarity": 0.9449
+    },
+    "Special/Rinko/Tm_k010_204b.png": {
+      "kind": "cg",
+      "texture": "k010_204b",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        31,
+        85,
+        341,
+        395
+      ],
+      "rotation": 0,
+      "similarity": 0.9506
+    },
+    "Special/Rinko/Tm_k010_404a.png": {
+      "kind": "cg",
+      "texture": "k010_404a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        17,
+        35,
+        366,
+        383
+      ],
+      "rotation": 0,
+      "similarity": 0.9791
+    },
+    "Special/Rinko/Tm_k010_404b.png": {
+      "kind": "cg",
+      "texture": "k010_404b",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        17,
+        35,
+        366,
+        383
+      ],
+      "rotation": 0,
+      "similarity": 0.9807
+    },
+    "Special/Rinko/Tm_k010_504a.png": {
+      "kind": "cg",
+      "texture": "k010_504a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        26,
+        111,
+        367,
+        453
+      ],
+      "rotation": 0,
+      "similarity": 0.9715
+    },
+    "Special/Rinko/Tm_k010_504b.png": {
+      "kind": "cg",
+      "texture": "k010_504b",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        26,
+        111,
+        367,
+        453
+      ],
+      "rotation": 0,
+      "similarity": 0.9746
+    },
+    "Special/Rinko/Tm_k010_604a.png": {
+      "kind": "cg",
+      "texture": "k010_604a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        8,
+        0,
+        324,
+        316
+      ],
+      "rotation": 0,
+      "similarity": 0.9823
+    },
+    "Special/Rinko/Tm_k010_604b.png": {
+      "kind": "cg",
+      "texture": "k010_604b",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        8,
+        0,
+        324,
+        316
+      ],
+      "rotation": 0,
+      "similarity": 0.988
+    },
+    "Special/Rinko/Tm_k010_704a.png": {
+      "kind": "cg",
+      "texture": "k010_704a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        17,
+        17,
+        352,
+        352
+      ],
+      "rotation": 0,
+      "similarity": 0.9653
+    },
+    "Special/Rinko/Tm_k010_714a.png": {
+      "kind": "cg",
+      "texture": "k010_714a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        53,
+        0,
+        357,
+        304
+      ],
+      "rotation": 0,
+      "similarity": 0.9667
+    },
+    "Special/Rinko/Tm_k010_724a.png": {
+      "kind": "cg",
+      "texture": "k010_724a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        32,
+        95,
+        347,
+        411
+      ],
+      "rotation": 0,
+      "similarity": 0.9727
+    },
+    "Special/Rinko/Tm_k010_734a.png": {
+      "kind": "cg",
+      "texture": "k010_734a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        30,
+        15,
+        334,
+        319
+      ],
+      "rotation": 0,
+      "similarity": 0.9788
+    },
+    "Special/Rinko/Tm_k010_804a.png": {
+      "kind": "cg",
+      "texture": "k010_804a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        24,
+        81,
+        346,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9801
+    },
+    "Special/Rinko/Tm_k010_804b.png": {
+      "kind": "cg",
+      "texture": "k010_804b",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        24,
+        81,
+        346,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9796
+    },
+    "Special/Rinko/Tm_k011_004a.png": {
+      "kind": "cg",
+      "texture": "k011_004a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        17,
+        104,
+        366,
+        453
+      ],
+      "rotation": 0,
+      "similarity": 0.9531
+    },
+    "Special/Rinko/Tm_k011_004b.png": {
+      "kind": "cg",
+      "texture": "k011_004b",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        26,
+        104,
+        374,
+        453
+      ],
+      "rotation": 0,
+      "similarity": 0.9583
+    },
+    "Special/Rinko/Tm_k011_104a.png": {
+      "kind": "cg",
+      "texture": "k011_104a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        15,
+        38,
+        319,
+        342
+      ],
+      "rotation": 0,
+      "similarity": 0.9877
+    },
+    "Special/Rinko/Tm_k011_104b.png": {
+      "kind": "cg",
+      "texture": "k011_104b",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        15,
+        38,
+        319,
+        342
+      ],
+      "rotation": 0,
+      "similarity": 0.9849
+    },
+    "Special/Rinko/Tm_k011_204a.png": {
+      "kind": "cg",
+      "texture": "k011_204a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        15,
+        23,
+        325,
+        333
+      ],
+      "rotation": 0,
+      "similarity": 0.9803
+    },
+    "Special/Rinko/Tm_k011_204b.png": {
+      "kind": "cg",
+      "texture": "k011_204b",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        15,
+        23,
+        325,
+        333
+      ],
+      "rotation": 0,
+      "similarity": 0.9907
+    },
+    "Special/Rinko/Tm_k501_216a.png": {
+      "kind": "cg",
+      "texture": "k501_216a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        56,
+        0,
+        378,
+        322
+      ],
+      "rotation": 0,
+      "similarity": 0.9838
+    },
+    "Special/Rinko/Tm_k501_216b.png": {
+      "kind": "cg",
+      "texture": "k501_216b",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        56,
+        0,
+        378,
+        322
+      ],
+      "rotation": 0,
+      "similarity": 0.9759
+    },
+    "Special/Rinko/Tm_k501_317a.png": {
+      "kind": "cg",
+      "texture": "k501_317a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        29,
+        0,
+        315,
+        287
+      ],
+      "rotation": 0,
+      "similarity": 0.9444
+    },
+    "Special/Rinko/Tm_k501_317b.png": {
+      "kind": "cg",
+      "texture": "k501_317b",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        29,
+        0,
+        315,
+        287
+      ],
+      "rotation": 0,
+      "similarity": 0.9902
+    },
+    "Special/Rinko/Tm_k999_001a.png": {
+      "kind": "cg",
+      "texture": "k999_001a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        64,
+        97,
+        384,
+        419
+      ],
+      "rotation": 0,
+      "similarity": 0.9846
+    },
+    "Special/Rinko/Tm_k999_001b.png": {
+      "kind": "cg",
+      "texture": "k999_001b",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        64,
+        97,
+        384,
+        419
+      ],
+      "rotation": 0,
+      "similarity": 0.9866
+    },
+    "Special/Rinko/Tm_k999_002a.png": {
+      "kind": "cg",
+      "texture": "k999_002a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        58,
+        384,
+        442
+      ],
+      "rotation": 0,
+      "similarity": 0.989
+    },
+    "Special/Rinko/Tm_k611_320_10.png": {
+      "kind": "cg",
+      "texture": "k611_320_10",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        23,
+        106,
+        327,
+        410
+      ],
+      "rotation": 0,
+      "similarity": 0.9689
+    },
+    "Special/Rinko/Tm_k611_320_11.png": {
+      "kind": "cg",
+      "texture": "k611_320_11",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        23,
+        106,
+        327,
+        410
+      ],
+      "rotation": 0,
+      "similarity": 0.9739
+    },
+    "Special/Rinko/Tm_k611_320_12.png": {
+      "kind": "cg",
+      "texture": "k611_320_12",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        23,
+        106,
+        327,
+        410
+      ],
+      "rotation": 0,
+      "similarity": 0.9793
+    },
+    "Special/Rinko/Tm_k611_320_30.png": {
+      "kind": "cg",
+      "texture": "k611_320_30",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        23,
+        106,
+        327,
+        410
+      ],
+      "rotation": 0,
+      "similarity": 0.9697
+    },
+    "Special/Rinko/Tm_k611_320_31.png": {
+      "kind": "cg",
+      "texture": "k611_320_31",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        23,
+        106,
+        327,
+        410
+      ],
+      "rotation": 0,
+      "similarity": 0.9734
+    },
+    "Special/Rinko/Tm_k611_320_32.png": {
+      "kind": "cg",
+      "texture": "k611_320_32",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        23,
+        106,
+        327,
+        410
+      ],
+      "rotation": 0,
+      "similarity": 0.9806
+    },
+    "Special/Rinko/Tm_k611_400_10.png": {
+      "kind": "cg",
+      "texture": "k611_400_10",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        37,
+        0,
+        329,
+        292
+      ],
+      "rotation": 0,
+      "similarity": 0.9776
+    },
+    "Special/Rinko/Tm_k611_400_11.png": {
+      "kind": "cg",
+      "texture": "k611_400_11",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        37,
+        0,
+        329,
+        292
+      ],
+      "rotation": 0,
+      "similarity": 0.9756
+    },
+    "Special/Rinko/Tm_k611_400_12.png": {
+      "kind": "cg",
+      "texture": "k611_400_12",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        37,
+        0,
+        329,
+        292
+      ],
+      "rotation": 0,
+      "similarity": 0.9781
+    },
+    "Special/Rinko/Tm_k611_400_30.png": {
+      "kind": "cg",
+      "texture": "k611_400_30",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        37,
+        0,
+        329,
+        292
+      ],
+      "rotation": 0,
+      "similarity": 0.9704
+    },
+    "Special/Rinko/Tm_k611_400_31.png": {
+      "kind": "cg",
+      "texture": "k611_400_31",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        37,
+        0,
+        329,
+        292
+      ],
+      "rotation": 0,
+      "similarity": 0.9737
+    },
+    "Special/Rinko/Tm_k611_400_32.png": {
+      "kind": "cg",
+      "texture": "k611_400_32",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        37,
+        0,
+        329,
+        292
+      ],
+      "rotation": 0,
+      "similarity": 0.9765
+    },
+    "Special/Rinko/Tm_k611_610_90.png": {
+      "kind": "cg",
+      "texture": "k611_610_90",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        91,
+        28,
+        372,
+        309
+      ],
+      "rotation": 0,
+      "similarity": 0.9734
+    },
+    "Special/Rinko/Tm_k611_610_91.png": {
+      "kind": "cg",
+      "texture": "k611_610_91",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        91,
+        28,
+        372,
+        309
+      ],
+      "rotation": 0,
+      "similarity": 0.9756
+    },
+    "Special/Rinko/Tm_k611_610_92.png": {
+      "kind": "cg",
+      "texture": "k611_610_92",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        91,
+        28,
+        372,
+        309
+      ],
+      "rotation": 0,
+      "similarity": 0.9739
+    },
+    "Special/Rinko/Tm_k611_720_90.png": {
+      "kind": "cg",
+      "texture": "k611_720_90",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        348,
+        348
+      ],
+      "rotation": 0,
+      "similarity": 0.9905
+    },
+    "Special/Rinko/Tm_k611_720_91.png": {
+      "kind": "cg",
+      "texture": "k611_720_91",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        348,
+        348
+      ],
+      "rotation": 0,
+      "similarity": 0.9908
+    },
+    "Special/Rinko/Tm_k611_720_92.png": {
+      "kind": "cg",
+      "texture": "k611_720_92",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        348,
+        348
+      ],
+      "rotation": 0,
+      "similarity": 0.992
+    },
+    "Special/Rinko/Tm_k612_110_90.png": {
+      "kind": "cg",
+      "texture": "k612_110_90",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        35,
+        0,
+        383,
+        348
+      ],
+      "rotation": 0,
+      "similarity": 0.9888
+    },
+    "Special/Rinko/Tm_k612_110_91.png": {
+      "kind": "cg",
+      "texture": "k612_110_91",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        35,
+        0,
+        383,
+        348
+      ],
+      "rotation": 0,
+      "similarity": 0.987
+    },
+    "Special/Rinko/Tm_k612_110_92.png": {
+      "kind": "cg",
+      "texture": "k612_110_92",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        35,
+        0,
+        383,
+        348
+      ],
+      "rotation": 0,
+      "similarity": 0.9884
+    },
+    "Special/Rinko/Tm_k612_120_90.png": {
+      "kind": "cg",
+      "texture": "k612_120_90",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        35,
+        0,
+        383,
+        348
+      ],
+      "rotation": 0,
+      "similarity": 0.989
+    },
+    "Special/Rinko/Tm_k612_120_91.png": {
+      "kind": "cg",
+      "texture": "k612_120_91",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        35,
+        0,
+        383,
+        348
+      ],
+      "rotation": 0,
+      "similarity": 0.9879
+    },
+    "Special/Rinko/Tm_k612_120_92.png": {
+      "kind": "cg",
+      "texture": "k612_120_92",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        35,
+        0,
+        383,
+        348
+      ],
+      "rotation": 0,
+      "similarity": 0.9889
+    },
+    "Special/Rinko/Tm_k612_300_10.png": {
+      "kind": "cg",
+      "texture": "k612_300_10",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        348,
+        348
+      ],
+      "rotation": 0,
+      "similarity": 0.9803
+    },
+    "Special/Rinko/Tm_k612_300_11.png": {
+      "kind": "cg",
+      "texture": "k612_300_11",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        348,
+        348
+      ],
+      "rotation": 0,
+      "similarity": 0.9815
+    },
+    "Special/Rinko/Tm_k612_300_12.png": {
+      "kind": "cg",
+      "texture": "k612_300_12",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        348,
+        348
+      ],
+      "rotation": 0,
+      "similarity": 0.9831
+    },
+    "Special/Rinko/Tm_k612_300_30.png": {
+      "kind": "cg",
+      "texture": "k612_300_30",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        348,
+        348
+      ],
+      "rotation": 0,
+      "similarity": 0.9802
+    },
+    "Special/Rinko/Tm_k612_300_31.png": {
+      "kind": "cg",
+      "texture": "k612_300_31",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        348,
+        348
+      ],
+      "rotation": 0,
+      "similarity": 0.9816
+    },
+    "Special/Rinko/Tm_k612_300_32.png": {
+      "kind": "cg",
+      "texture": "k612_300_32",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        348,
+        348
+      ],
+      "rotation": 0,
+      "similarity": 0.9833
+    },
+    "Special/Rinko/Tm_nlp_ev_k01_19.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_k01_19",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9901
+    },
+    "Special/Rinko/Tm_nlp_ev_k01_39.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_k01_39",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        348,
+        348
+      ],
+      "rotation": 0,
+      "similarity": 0.9897
+    },
+    "Special/Rinko/Tm_nlp_ev_k02_19.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_k02_19",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9894
+    },
+    "Special/Rinko/Tm_nlp_ev_k02_39.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_k02_39",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        322,
+        322
+      ],
+      "rotation": 0,
+      "similarity": 0.9872
+    },
+    "Special/Rinko/Tm_nlp_ev_k03_10.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_k03_10",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9725
+    },
+    "Special/Rinko/Tm_nlp_ev_k03_11.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_k03_11",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9697
+    },
+    "Special/Rinko/Tm_nlp_ev_k03_12.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_k03_12",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9704
+    },
+    "Special/Rinko/Tm_nlp_ev_k03_31.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_k03_31",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9803
+    },
+    "Special/Rinko/Tm_nlp_ev_k03_32.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_k03_32",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9803
+    },
+    "Special/Rinko/Tm_nlp_ev_k03_33.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_k03_33",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9812
+    },
+    "Special/Rinko/Tm_nlp_ev_k04_39.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_k04_39",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9826
+    },
+    "Special/Rinko/Tm_nlp_ev_k05_99.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_k05_99",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        32,
+        0,
+        347,
+        316
+      ],
+      "rotation": 0,
+      "similarity": 0.9487
+    },
+    "Special/Rinko/Tm_nlp_ev_k06_99.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_k06_99",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        88,
+        0,
+        380,
+        292
+      ],
+      "rotation": 0,
+      "similarity": 0.9771
+    },
+    "Special/Rinko/Tm_k777_001a.png": {
+      "kind": "cg",
+      "texture": "k777_001a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        16,
+        322,
+        338
+      ],
+      "rotation": 0,
+      "similarity": 0.9658
+    },
+    "Special/Rinko/Tm_k777_002a.png": {
+      "kind": "cg",
+      "texture": "k777_002a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        48,
+        0,
+        370,
+        322
+      ],
+      "rotation": 0,
+      "similarity": 0.9842
+    },
+    "Special/Rinko/Tm_k777_003a.png": {
+      "kind": "cg",
+      "texture": "k777_003a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        35,
+        139,
+        383,
+        488
+      ],
+      "rotation": 0,
+      "similarity": 0.9746
+    },
+    "Special/Rinko/Tm_k777_004a.png": {
+      "kind": "cg",
+      "texture": "k777_004a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        32,
+        24,
+        354,
+        346
+      ],
+      "rotation": 0,
+      "similarity": 0.9712
+    },
+    "Special/Rinko/Tm_k777_005a.png": {
+      "kind": "cg",
+      "texture": "k777_005a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        15,
+        0,
+        307,
+        292
+      ],
+      "rotation": 0,
+      "similarity": 0.9824
+    },
+    "Special/Rinko/Tm_k777_006a.png": {
+      "kind": "cg",
+      "texture": "k777_006a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9845
+    },
+    "Special/Rinko/Tm_k777_007a.png": {
+      "kind": "cg",
+      "texture": "k777_007a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        56,
+        0,
+        378,
+        322
+      ],
+      "rotation": 0,
+      "similarity": 0.9853
+    },
+    "Special/Rinko/Tm_k777_008a.png": {
+      "kind": "cg",
+      "texture": "k777_008a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        322,
+        322
+      ],
+      "rotation": 0,
+      "similarity": 0.9758
+    },
+    "Special/Rinko/Tm_k777_009a.png": {
+      "kind": "cg",
+      "texture": "k777_009a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        88,
+        0,
+        380,
+        292
+      ],
+      "rotation": 0,
+      "similarity": 0.9417
+    },
+    "Special/Rinko/Tm_k777_010a.png": {
+      "kind": "cg",
+      "texture": "k777_010a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        24,
+        322,
+        346
+      ],
+      "rotation": 0,
+      "similarity": 0.9859
+    },
+    "Special/Rinko/Tm_k777_011a.png": {
+      "kind": "cg",
+      "texture": "k777_011a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        39,
+        8,
+        355,
+        324
+      ],
+      "rotation": 0,
+      "similarity": 0.9823
+    },
+    "Special/Rinko/Tm_k777_012a.png": {
+      "kind": "cg",
+      "texture": "k777_012a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        35,
+        0,
+        383,
+        348
+      ],
+      "rotation": 0,
+      "similarity": 0.9873
+    },
+    "Special/Rinko/Tm_pub_r001.png": {
+      "kind": "cg",
+      "texture": "pub_r001",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        58,
+        0,
+        351,
+        292
+      ],
+      "rotation": 0,
+      "similarity": 0.9778
+    },
+    "Special/Rinko/Tm_pub_r002.png": {
+      "kind": "cg",
+      "texture": "pub_r002",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        74,
+        298,
+        372
+      ],
+      "rotation": 0,
+      "similarity": 0.9796
+    },
+    "Special/Rinko/Tm_pub_r003.png": {
+      "kind": "cg",
+      "texture": "pub_r003",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        35,
+        0,
+        383,
+        348
+      ],
+      "rotation": 0,
+      "similarity": 0.989
+    },
+    "Special/Rinko/Tm_pub_r004.png": {
+      "kind": "cg",
+      "texture": "pub_r004",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9647
+    },
+    "Special/Rinko/Tm_pub_r005.png": {
+      "kind": "cg",
+      "texture": "pub_r005",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        348,
+        348
+      ],
+      "rotation": 0,
+      "similarity": 0.9766
+    },
+    "Special/Rinko/Tm_pub_r006.png": {
+      "kind": "cg",
+      "texture": "pub_r006",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        348,
+        348
+      ],
+      "rotation": 0,
+      "similarity": 0.9862
+    },
+    "Special/Rinko/Tm_pub_r007.png": {
+      "kind": "cg",
+      "texture": "pub_r007",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        348,
+        348
+      ],
+      "rotation": 0,
+      "similarity": 0.9892
+    },
+    "Special/Rinko/Tm_pub_r008.png": {
+      "kind": "cg",
+      "texture": "pub_r008",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        9,
+        28,
+        384,
+        405
+      ],
+      "rotation": 0,
+      "similarity": 0.9572
+    },
+    "Special/Rinko/Tm_pub_r009.png": {
+      "kind": "cg",
+      "texture": "pub_r009",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        10,
+        384,
+        394
+      ],
+      "rotation": 0,
+      "similarity": 0.992
+    },
+    "Special/Rinko/Tm_pub_r010.png": {
+      "kind": "cg",
+      "texture": "pub_r010",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        35,
+        348,
+        383
+      ],
+      "rotation": 0,
+      "similarity": 0.9852
+    },
+    "Special/Rinko/Tm_pub_r011.png": {
+      "kind": "cg",
+      "texture": "pub_r011",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        18,
+        63,
+        380,
+        426
+      ],
+      "rotation": 0,
+      "similarity": 0.9691
+    },
+    "Special/Rinko/Tm_pub_r012.png": {
+      "kind": "cg",
+      "texture": "pub_r012",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        17,
+        0,
+        366,
+        348
+      ],
+      "rotation": 0,
+      "similarity": 0.9635
+    },
+    "Special/Rinko/Tm_nlp_pub_r001.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_r001",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        24,
+        8,
+        346,
+        330
+      ],
+      "rotation": 0,
+      "similarity": 0.9684
+    },
+    "Special/Rinko/Tm_nlp_pub_r002.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_r002",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        35,
+        61,
+        383,
+        409
+      ],
+      "rotation": 0,
+      "similarity": 0.9705
+    },
+    "Special/Rinko/Tm_nlp_pub_r003.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_r003",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        35,
+        0,
+        383,
+        348
+      ],
+      "rotation": 0,
+      "similarity": 0.9855
+    },
+    "Special/Rinko/Tm_nlp_pub_r004.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_r004",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        88,
+        0,
+        380,
+        292
+      ],
+      "rotation": 0,
+      "similarity": 0.974
+    },
+    "Special/Rinko/Tm_nlp_pub_r005.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_r005",
+      "width": 512,
+      "height": 384,
+      "crop": [
+        41,
+        0,
+        317,
+        276
+      ],
+      "rotation": 0,
+      "similarity": 0.9667
+    },
+    "Special/Rinko/Tm_nlp_pub_r006.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_r006",
+      "width": 512,
+      "height": 384,
+      "crop": [
+        52,
+        0,
+        401,
+        348
+      ],
+      "rotation": 0,
+      "similarity": 0.9793
+    },
+    "Special/Rinko/Tm_nlp_pub_r007.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_r007",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        89,
+        15,
+        384,
+        313
+      ],
+      "rotation": 0,
+      "similarity": 0.9777
+    },
+    "Special/Rinko/Tm_nlp_pub_r008.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_r008",
+      "width": 512,
+      "height": 384,
+      "crop": [
+        112,
+        49,
+        393,
+        330
+      ],
+      "rotation": 0,
+      "similarity": 0.9634
+    },
+    "Special/Rinko/Tm_nlpp_pub_r0000.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_r0000",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        45,
+        45,
+        305,
+        305
+      ],
+      "rotation": 0,
+      "similarity": 0.9813
+    },
+    "Special/Rinko/Tm_nlpp_pub_r0001.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_r0001",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        35,
+        148,
+        383,
+        496
+      ],
+      "rotation": 0,
+      "similarity": 0.9655
+    },
+    "Special/Rinko/Tm_nlpp_pub_r0002.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_r0002",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        9,
+        0,
+        384,
+        377
+      ],
+      "rotation": 0,
+      "similarity": 0.9669
+    },
+    "Special/Rinko/Tm_nlpp_pub_r0003.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_r0003",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        9,
+        65,
+        379,
+        434
+      ],
+      "rotation": 0,
+      "similarity": 0.9721
+    },
+    "Special/Rinko/Tm_nlpp_pub_r0004.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_r0004",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        43,
+        93,
+        329,
+        380
+      ],
+      "rotation": 0,
+      "similarity": 0.9884
+    },
+    "Special/Rinko/Tm_nlpp_pub_r0005.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_r0005",
+      "width": 512,
+      "height": 384,
+      "crop": [
+        145,
+        18,
+        507,
+        380
+      ],
+      "rotation": 0,
+      "similarity": 0.9658
+    },
+    "Special/Rinko/Tm_nlpp_pub_r0006.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_r0006",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        104,
+        45,
+        364,
+        305
+      ],
+      "rotation": 0,
+      "similarity": 0.9706
+    },
+    "Special/Rinko/Tm_nlpp_pub_r0007.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_r0007",
+      "width": 384,
+      "height": 468,
+      "crop": [
+        89,
+        42,
+        275,
+        228
+      ],
+      "rotation": 0,
+      "similarity": 0.9716
+    },
+    "Special/Rinko/Tm_nlpp_pub_r0008.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_r0008",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        42,
+        25,
+        377,
+        360
+      ],
+      "rotation": 0,
+      "similarity": 0.9662
+    },
+    "Special/Rinko/Tm_nlpp_pub_r0009.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_r0009",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        24,
+        0,
+        346,
+        322
+      ],
+      "rotation": 0,
+      "similarity": 0.9227
+    },
+    "Special/Rinko/Tm_nlpp_pub_r0010.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_r0010",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        26,
+        60,
+        367,
+        401
+      ],
+      "rotation": 0,
+      "similarity": 0.9677
+    },
+    "Special/Rinko/Tm_nlpp_pub_r0011.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_r0011",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        10,
+        384,
+        394
+      ],
+      "rotation": 0,
+      "similarity": 0.9441
+    },
+    "Special/Rinko/Tm_nlpp_pub_r0012.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_r0012",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        377,
+        395
+      ],
+      "rotation": 0,
+      "similarity": 0.9444
+    },
+    "Special/Rinko/Tm_nlpp_pub_r0013.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_r0013",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        377,
+        395
+      ],
+      "rotation": 0,
+      "similarity": 0.9481
+    },
+    "Special/Rinko/Tm_nlpp_pub_r0014.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_r0014",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        10,
+        384,
+        394
+      ],
+      "rotation": 0,
+      "similarity": 0.9499
+    },
+    "Special/Rinko/Tm_nlpp_pub_r0015.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_r0015",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        377,
+        395
+      ],
+      "rotation": 0,
+      "similarity": 0.9486
+    },
+    "Special/Rinko/Tm_nlpp_pub_r0016.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_r0016",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        377,
+        395
+      ],
+      "rotation": 0,
+      "similarity": 0.952
+    },
+    "Special/Rinko/Tm_nlpp_pub_r0017.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_r0017",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        10,
+        384,
+        394
+      ],
+      "rotation": 0,
+      "similarity": 0.9572
+    },
+    "Special/Rinko/Tm_nlpp_pub_r0018.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_r0018",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        377,
+        395
+      ],
+      "rotation": 0,
+      "similarity": 0.9569
+    },
+    "Special/Rinko/Tm_nlpp_pub_r0019.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_r0019",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        10,
+        384,
+        394
+      ],
+      "rotation": 0,
+      "similarity": 0.9576
+    },
+    "Special/Rinko/Tm_nlpp_pub_r0020.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_r0020",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        10,
+        384,
+        394
+      ],
+      "rotation": 0,
+      "similarity": 0.9623
+    },
+    "Special/Rinko/Tm_nlpp_pub_r0021.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_r0021",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9827
+    },
+    "Special/Rinko/Tm_nlpp_pub_r0022.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_r0022",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        377,
+        395
+      ],
+      "rotation": 0,
+      "similarity": 0.9641
+    },
+    "Special/Rinko/Tm_nlpp_pub_r0023.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_r0023",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        9,
+        18,
+        364,
+        373
+      ],
+      "rotation": 0,
+      "similarity": 0.9636
+    },
+    "Special/Rinko/Tm_nlpp_pub_r0024.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_r0024",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        17,
+        57,
+        244,
+        283
+      ],
+      "rotation": 0,
+      "similarity": 0.9371
+    },
+    "Special/Rinko/Tm_nlpp_pub_r0025.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_r0025",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        54,
+        7,
+        324,
+        277
+      ],
+      "rotation": 0,
+      "similarity": 0.9712
+    },
+    "Special/Rinko/Tm_nlpp_pub_r0026.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_r0026",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        22,
+        30,
+        320,
+        328
+      ],
+      "rotation": 0,
+      "similarity": 0.9851
+    },
+    "Special/Nene/Tm_a000_004a.png": {
+      "kind": "cg",
+      "texture": "a000_004a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        18,
+        18,
+        384,
+        388
+      ],
+      "rotation": 0,
+      "similarity": 0.9598
+    },
+    "Special/Nene/Tm_a000_104a.png": {
+      "kind": "cg",
+      "texture": "a000_104a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        35,
+        17,
+        383,
+        366
+      ],
+      "rotation": 0,
+      "similarity": 0.973
+    },
+    "Special/Nene/Tm_a000_204a.png": {
+      "kind": "cg",
+      "texture": "a000_204a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        77,
+        384,
+        461
+      ],
+      "rotation": 0,
+      "similarity": 0.9727
+    },
+    "Special/Nene/Tm_a000_304a.png": {
+      "kind": "cg",
+      "texture": "a000_304a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9721
+    },
+    "Special/Nene/Tm_a010_004a.png": {
+      "kind": "cg",
+      "texture": "a010_004a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9868
+    },
+    "Special/Nene/Tm_a010_104a.png": {
+      "kind": "cg",
+      "texture": "a010_104a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9693
+    },
+    "Special/Nene/Tm_a010_204a.png": {
+      "kind": "cg",
+      "texture": "a010_204a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        10,
+        384,
+        394
+      ],
+      "rotation": 0,
+      "similarity": 0.9941
+    },
+    "Special/Nene/Tm_a010_404a.png": {
+      "kind": "cg",
+      "texture": "a010_404a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.9847
+    },
+    "Special/Nene/Tm_a010_404b.png": {
+      "kind": "cg",
+      "texture": "a010_404b",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.9764
+    },
+    "Special/Nene/Tm_a010_504a.png": {
+      "kind": "cg",
+      "texture": "a010_504a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.986
+    },
+    "Special/Nene/Tm_a010_504b.png": {
+      "kind": "cg",
+      "texture": "a010_504b",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9849
+    },
+    "Special/Nene/Tm_a010_704a.png": {
+      "kind": "cg",
+      "texture": "a010_704a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.9902
+    },
+    "Special/Nene/Tm_a010_714a.png": {
+      "kind": "cg",
+      "texture": "a010_714a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.9922
+    },
+    "Special/Nene/Tm_a010_724a.png": {
+      "kind": "cg",
+      "texture": "a010_724a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9864
+    },
+    "Special/Nene/Tm_a010_734a.png": {
+      "kind": "cg",
+      "texture": "a010_734a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        10,
+        384,
+        394
+      ],
+      "rotation": 0,
+      "similarity": 0.983
+    },
+    "Special/Nene/Tm_a011_004a.png": {
+      "kind": "cg",
+      "texture": "a011_004a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9831
+    },
+    "Special/Nene/Tm_a011_104a.png": {
+      "kind": "cg",
+      "texture": "a011_104a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        10,
+        384,
+        394
+      ],
+      "rotation": 0,
+      "similarity": 0.9896
+    },
+    "Special/Nene/Tm_a011_104b.png": {
+      "kind": "cg",
+      "texture": "a011_104b",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        10,
+        384,
+        394
+      ],
+      "rotation": 0,
+      "similarity": 0.9914
+    },
+    "Special/Nene/Tm_a011_204a.png": {
+      "kind": "cg",
+      "texture": "a011_204a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        10,
+        384,
+        394
+      ],
+      "rotation": 0,
+      "similarity": 0.9711
+    },
+    "Special/Nene/Tm_a011_414a.png": {
+      "kind": "cg",
+      "texture": "a011_414a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        67,
+        384,
+        451
+      ],
+      "rotation": 0,
+      "similarity": 0.9735
+    },
+    "Special/Nene/Tm_a501_105a.png": {
+      "kind": "cg",
+      "texture": "a501_105a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        48,
+        384,
+        432
+      ],
+      "rotation": 0,
+      "similarity": 0.9857
+    },
+    "Special/Nene/Tm_a501_105b.png": {
+      "kind": "cg",
+      "texture": "a501_105b",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        38,
+        384,
+        422
+      ],
+      "rotation": 0,
+      "similarity": 0.9895
+    },
+    "Special/Nene/Tm_a501_307a.png": {
+      "kind": "cg",
+      "texture": "a501_307a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        48,
+        384,
+        432
+      ],
+      "rotation": 0,
+      "similarity": 0.9942
+    },
+    "Special/Nene/Tm_a501_307b.png": {
+      "kind": "cg",
+      "texture": "a501_307b",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        48,
+        384,
+        432
+      ],
+      "rotation": 0,
+      "similarity": 0.994
+    },
+    "Special/Nene/Tm_a501_317a.png": {
+      "kind": "cg",
+      "texture": "a501_317a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9815
+    },
+    "Special/Nene/Tm_a501_317b.png": {
+      "kind": "cg",
+      "texture": "a501_317b",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9863
+    },
+    "Special/Nene/Tm_a999_001a.png": {
+      "kind": "cg",
+      "texture": "a999_001a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9933
+    },
+    "Special/Nene/Tm_a999_001b.png": {
+      "kind": "cg",
+      "texture": "a999_001b",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9952
+    },
+    "Special/Nene/Tm_a999_002a.png": {
+      "kind": "cg",
+      "texture": "a999_002a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        48,
+        384,
+        432
+      ],
+      "rotation": 0,
+      "similarity": 0.9917
+    },
+    "Special/Nene/Tm_a611_210_10.png": {
+      "kind": "cg",
+      "texture": "a611_210_10",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.9649
+    },
+    "Special/Nene/Tm_a611_210_11.png": {
+      "kind": "cg",
+      "texture": "a611_210_11",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.9668
+    },
+    "Special/Nene/Tm_a611_210_12.png": {
+      "kind": "cg",
+      "texture": "a611_210_12",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.9656
+    },
+    "Special/Nene/Tm_a611_210_30.png": {
+      "kind": "cg",
+      "texture": "a611_210_30",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.9696
+    },
+    "Special/Nene/Tm_a611_210_31.png": {
+      "kind": "cg",
+      "texture": "a611_210_31",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.971
+    },
+    "Special/Nene/Tm_a611_210_32.png": {
+      "kind": "cg",
+      "texture": "a611_210_32",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.9697
+    },
+    "Special/Nene/Tm_a611_400_10.png": {
+      "kind": "cg",
+      "texture": "a611_400_10",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9814
+    },
+    "Special/Nene/Tm_a611_400_11.png": {
+      "kind": "cg",
+      "texture": "a611_400_11",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9813
+    },
+    "Special/Nene/Tm_a611_400_12.png": {
+      "kind": "cg",
+      "texture": "a611_400_12",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9799
+    },
+    "Special/Nene/Tm_a611_400_30.png": {
+      "kind": "cg",
+      "texture": "a611_400_30",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9802
+    },
+    "Special/Nene/Tm_a611_400_31.png": {
+      "kind": "cg",
+      "texture": "a611_400_31",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.98
+    },
+    "Special/Nene/Tm_a611_400_32.png": {
+      "kind": "cg",
+      "texture": "a611_400_32",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9779
+    },
+    "Special/Nene/Tm_a611_610_90.png": {
+      "kind": "cg",
+      "texture": "a611_610_90",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        35,
+        21,
+        316,
+        302
+      ],
+      "rotation": 0,
+      "similarity": 0.9665
+    },
+    "Special/Nene/Tm_a611_610_91.png": {
+      "kind": "cg",
+      "texture": "a611_610_91",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        35,
+        21,
+        316,
+        302
+      ],
+      "rotation": 0,
+      "similarity": 0.964
+    },
+    "Special/Nene/Tm_a611_610_92.png": {
+      "kind": "cg",
+      "texture": "a611_610_92",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        35,
+        21,
+        316,
+        302
+      ],
+      "rotation": 0,
+      "similarity": 0.9659
+    },
+    "Special/Nene/Tm_a611_720_90.png": {
+      "kind": "cg",
+      "texture": "a611_720_90",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        48,
+        384,
+        432
+      ],
+      "rotation": 0,
+      "similarity": 0.9938
+    },
+    "Special/Nene/Tm_a611_720_91.png": {
+      "kind": "cg",
+      "texture": "a611_720_91",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        48,
+        384,
+        432
+      ],
+      "rotation": 0,
+      "similarity": 0.9938
+    },
+    "Special/Nene/Tm_a611_720_92.png": {
+      "kind": "cg",
+      "texture": "a611_720_92",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        48,
+        384,
+        432
+      ],
+      "rotation": 0,
+      "similarity": 0.9915
+    },
+    "Special/Nene/Tm_a612_110_90.png": {
+      "kind": "cg",
+      "texture": "a612_110_90",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        67,
+        384,
+        451
+      ],
+      "rotation": 0,
+      "similarity": 0.9663
+    },
+    "Special/Nene/Tm_a612_110_91.png": {
+      "kind": "cg",
+      "texture": "a612_110_91",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        67,
+        384,
+        451
+      ],
+      "rotation": 0,
+      "similarity": 0.9661
+    },
+    "Special/Nene/Tm_a612_110_92.png": {
+      "kind": "cg",
+      "texture": "a612_110_92",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        67,
+        384,
+        451
+      ],
+      "rotation": 0,
+      "similarity": 0.9656
+    },
+    "Special/Nene/Tm_a612_120_90.png": {
+      "kind": "cg",
+      "texture": "a612_120_90",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        67,
+        384,
+        451
+      ],
+      "rotation": 0,
+      "similarity": 0.9666
+    },
+    "Special/Nene/Tm_a612_120_91.png": {
+      "kind": "cg",
+      "texture": "a612_120_91",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        67,
+        384,
+        451
+      ],
+      "rotation": 0,
+      "similarity": 0.9663
+    },
+    "Special/Nene/Tm_a612_120_92.png": {
+      "kind": "cg",
+      "texture": "a612_120_92",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        67,
+        384,
+        451
+      ],
+      "rotation": 0,
+      "similarity": 0.9663
+    },
+    "Special/Nene/Tm_a612_510_10.png": {
+      "kind": "cg",
+      "texture": "a612_510_10",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        67,
+        384,
+        451
+      ],
+      "rotation": 0,
+      "similarity": 0.9626
+    },
+    "Special/Nene/Tm_a612_510_11.png": {
+      "kind": "cg",
+      "texture": "a612_510_11",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        67,
+        384,
+        451
+      ],
+      "rotation": 0,
+      "similarity": 0.9555
+    },
+    "Special/Nene/Tm_a612_510_12.png": {
+      "kind": "cg",
+      "texture": "a612_510_12",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        67,
+        384,
+        451
+      ],
+      "rotation": 0,
+      "similarity": 0.9556
+    },
+    "Special/Nene/Tm_a612_510_30.png": {
+      "kind": "cg",
+      "texture": "a612_510_30",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        67,
+        384,
+        451
+      ],
+      "rotation": 0,
+      "similarity": 0.9638
+    },
+    "Special/Nene/Tm_a612_510_31.png": {
+      "kind": "cg",
+      "texture": "a612_510_31",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        67,
+        384,
+        451
+      ],
+      "rotation": 0,
+      "similarity": 0.9584
+    },
+    "Special/Nene/Tm_a612_510_32.png": {
+      "kind": "cg",
+      "texture": "a612_510_32",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        67,
+        384,
+        451
+      ],
+      "rotation": 0,
+      "similarity": 0.9575
+    },
+    "Special/Nene/Tm_nlp_ev_a01_99.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_a01_99",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        77,
+        384,
+        461
+      ],
+      "rotation": 0,
+      "similarity": 0.9863
+    },
+    "Special/Nene/Tm_nlp_ev_a02_99.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_a02_99",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        43,
+        0,
+        384,
+        342
+      ],
+      "rotation": 0,
+      "similarity": 0.9768
+    },
+    "Special/Nene/Tm_nlp_ev_a03_99.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_a03_99",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        8,
+        316,
+        324
+      ],
+      "rotation": 0,
+      "similarity": 0.7589
+    },
+    "Special/Nene/Tm_nlp_ev_a04_10.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_a04_10",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9723
+    },
+    "Special/Nene/Tm_nlp_ev_a04_11.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_a04_11",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9743
+    },
+    "Special/Nene/Tm_nlp_ev_a04_12.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_a04_12",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9731
+    },
+    "Special/Nene/Tm_nlp_ev_a04_30.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_a04_30",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.974
+    },
+    "Special/Nene/Tm_nlp_ev_a04_31.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_a04_31",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9755
+    },
+    "Special/Nene/Tm_nlp_ev_a04_32.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_a04_32",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.975
+    },
+    "Special/Nene/Tm_nlp_ev_a05_90.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_a05_90",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        377,
+        377
+      ],
+      "rotation": 0,
+      "similarity": 0.9471
+    },
+    "Special/Nene/Tm_nlp_ev_a05_91.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_a05_91",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        377,
+        377
+      ],
+      "rotation": 0,
+      "similarity": 0.9479
+    },
+    "Special/Nene/Tm_nlp_ev_a05_92.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_a05_92",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        377,
+        377
+      ],
+      "rotation": 0,
+      "similarity": 0.9476
+    },
+    "Special/Nene/Tm_nlp_ev_a06_99.png": {
+      "kind": "cg",
+      "texture": "nlp_ev_a06_99",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        9,
+        342,
+        350
+      ],
+      "rotation": 0,
+      "similarity": 0.9695
+    },
+    "Special/Nene/Tm_a777_001a.png": {
+      "kind": "cg",
+      "texture": "a777_001a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9875
+    },
+    "Special/Nene/Tm_a777_002a.png": {
+      "kind": "cg",
+      "texture": "a777_002a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        48,
+        384,
+        432
+      ],
+      "rotation": 0,
+      "similarity": 0.9899
+    },
+    "Special/Nene/Tm_a777_003a.png": {
+      "kind": "cg",
+      "texture": "a777_003a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.9849
+    },
+    "Special/Nene/Tm_a777_004a.png": {
+      "kind": "cg",
+      "texture": "a777_004a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9724
+    },
+    "Special/Nene/Tm_a777_005a.png": {
+      "kind": "cg",
+      "texture": "a777_005a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9744
+    },
+    "Special/Nene/Tm_a777_006a.png": {
+      "kind": "cg",
+      "texture": "a777_006a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        38,
+        384,
+        422
+      ],
+      "rotation": 0,
+      "similarity": 0.9867
+    },
+    "Special/Nene/Tm_a777_007a.png": {
+      "kind": "cg",
+      "texture": "a777_007a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.9787
+    },
+    "Special/Nene/Tm_a777_008a.png": {
+      "kind": "cg",
+      "texture": "a777_008a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.9887
+    },
+    "Special/Nene/Tm_a777_009a.png": {
+      "kind": "cg",
+      "texture": "a777_009a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9907
+    },
+    "Special/Nene/Tm_a777_010a.png": {
+      "kind": "cg",
+      "texture": "a777_010a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.9837
+    },
+    "Special/Nene/Tm_a777_011a.png": {
+      "kind": "cg",
+      "texture": "a777_011a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.9581
+    },
+    "Special/Nene/Tm_a777_012a.png": {
+      "kind": "cg",
+      "texture": "a777_012a",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9874
+    },
+    "Special/Nene/Tm_pub_n001.png": {
+      "kind": "cg",
+      "texture": "pub_n001",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9886
+    },
+    "Special/Nene/Tm_pub_n002.png": {
+      "kind": "cg",
+      "texture": "pub_n002",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        67,
+        384,
+        451
+      ],
+      "rotation": 0,
+      "similarity": 0.9846
+    },
+    "Special/Nene/Tm_pub_n003.png": {
+      "kind": "cg",
+      "texture": "pub_n003",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.9784
+    },
+    "Special/Nene/Tm_pub_n004.png": {
+      "kind": "cg",
+      "texture": "pub_n004",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.9825
+    },
+    "Special/Nene/Tm_pub_n005.png": {
+      "kind": "cg",
+      "texture": "pub_n005",
+      "width": 512,
+      "height": 384,
+      "crop": [
+        115,
+        0,
+        499,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9811
+    },
+    "Special/Nene/Tm_pub_n006.png": {
+      "kind": "cg",
+      "texture": "pub_n006",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9759
+    },
+    "Special/Nene/Tm_pub_n007.png": {
+      "kind": "cg",
+      "texture": "pub_n007",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.984
+    },
+    "Special/Nene/Tm_pub_n008.png": {
+      "kind": "cg",
+      "texture": "pub_n008",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        377,
+        395
+      ],
+      "rotation": 0,
+      "similarity": 0.96
+    },
+    "Special/Nene/Tm_pub_n009.png": {
+      "kind": "cg",
+      "texture": "pub_n009",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        48,
+        384,
+        432
+      ],
+      "rotation": 0,
+      "similarity": 0.9899
+    },
+    "Special/Nene/Tm_pub_n010.png": {
+      "kind": "cg",
+      "texture": "pub_n010",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        29,
+        384,
+        413
+      ],
+      "rotation": 0,
+      "similarity": 0.9761
+    },
+    "Special/Nene/Tm_pub_n011.png": {
+      "kind": "cg",
+      "texture": "pub_n011",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        77,
+        384,
+        461
+      ],
+      "rotation": 0,
+      "similarity": 0.9856
+    },
+    "Special/Nene/Tm_pub_n012.png": {
+      "kind": "cg",
+      "texture": "pub_n012",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        0,
+        384,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9872
+    },
+    "Special/Nene/Tm_nlp_pub_n001.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_n001",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        119,
+        19,
+        248,
+        148
+      ],
+      "rotation": 0,
+      "similarity": 0.9853
+    },
+    "Special/Nene/Tm_nlp_pub_n002.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_n002",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        68,
+        0,
+        338,
+        270
+      ],
+      "rotation": 0,
+      "similarity": 0.9837
+    },
+    "Special/Nene/Tm_nlp_pub_n003.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_n003",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        24,
+        40,
+        346,
+        362
+      ],
+      "rotation": 0,
+      "similarity": 0.9641
+    },
+    "Special/Nene/Tm_nlp_pub_n004.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_n004",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        35,
+        0,
+        383,
+        348
+      ],
+      "rotation": 0,
+      "similarity": 0.9928
+    },
+    "Special/Nene/Tm_nlp_pub_n005.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_n005",
+      "width": 512,
+      "height": 384,
+      "crop": [
+        96,
+        0,
+        480,
+        384
+      ],
+      "rotation": 0,
+      "similarity": 0.9812
+    },
+    "Special/Nene/Tm_nlp_pub_n006.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_n006",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        24,
+        0,
+        346,
+        322
+      ],
+      "rotation": 0,
+      "similarity": 0.9826
+    },
+    "Special/Nene/Tm_nlp_pub_n007.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_n007",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        66,
+        22,
+        358,
+        314
+      ],
+      "rotation": 0,
+      "similarity": 0.9899
+    },
+    "Special/Nene/Tm_nlp_pub_n008.png": {
+      "kind": "cg",
+      "texture": "nlp_pub_n008",
+      "width": 512,
+      "height": 384,
+      "crop": [
+        207,
+        48,
+        482,
+        324
+      ],
+      "rotation": 0,
+      "similarity": 0.9713
+    },
+    "Special/Nene/Tm_nlpp_pub_n0000.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_n0000",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        37,
+        31,
+        287,
+        281
+      ],
+      "rotation": 0,
+      "similarity": 0.9752
+    },
+    "Special/Nene/Tm_nlpp_pub_n0001.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_n0001",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        63,
+        118,
+        379,
+        434
+      ],
+      "rotation": 0,
+      "similarity": 0.9331
+    },
+    "Special/Nene/Tm_nlpp_pub_n0002.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_n0002",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        26,
+        77,
+        367,
+        418
+      ],
+      "rotation": 0,
+      "similarity": 0.97
+    },
+    "Special/Nene/Tm_nlpp_pub_n0003.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_n0003",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        18,
+        71,
+        373,
+        426
+      ],
+      "rotation": 0,
+      "similarity": 0.9836
+    },
+    "Special/Nene/Tm_nlpp_pub_n0004.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_n0004",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        68,
+        115,
+        338,
+        385
+      ],
+      "rotation": 0,
+      "similarity": 0.9768
+    },
+    "Special/Nene/Tm_nlpp_pub_n0005.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_n0005",
+      "width": 512,
+      "height": 384,
+      "crop": [
+        102,
+        0,
+        471,
+        369
+      ],
+      "rotation": 0,
+      "similarity": 0.9822
+    },
+    "Special/Nene/Tm_nlpp_pub_n0006.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_n0006",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        86,
+        46,
+        351,
+        311
+      ],
+      "rotation": 0,
+      "similarity": 0.9881
+    },
+    "Special/Nene/Tm_nlpp_pub_n0007.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_n0007",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        108,
+        30,
+        280,
+        203
+      ],
+      "rotation": 0,
+      "similarity": 0.9717
+    },
+    "Special/Nene/Tm_nlpp_pub_n0008.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_n0008",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        9,
+        96,
+        357,
+        444
+      ],
+      "rotation": 0,
+      "similarity": 0.9632
+    },
+    "Special/Nene/Tm_nlpp_pub_n0009.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_n0009",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        17,
+        9,
+        366,
+        357
+      ],
+      "rotation": 0,
+      "similarity": 0.9622
+    },
+    "Special/Nene/Tm_nlpp_pub_n0010.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_n0010",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9506
+    },
+    "Special/Nene/Tm_nlpp_pub_n0011.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_n0011",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9524
+    },
+    "Special/Nene/Tm_nlpp_pub_n0012.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_n0012",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9517
+    },
+    "Special/Nene/Tm_nlpp_pub_n0013.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_n0013",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        10,
+        384,
+        394
+      ],
+      "rotation": 0,
+      "similarity": 0.9527
+    },
+    "Special/Nene/Tm_nlpp_pub_n0014.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_n0014",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        10,
+        384,
+        394
+      ],
+      "rotation": 0,
+      "similarity": 0.9543
+    },
+    "Special/Nene/Tm_nlpp_pub_n0015.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_n0015",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        10,
+        384,
+        394
+      ],
+      "rotation": 0,
+      "similarity": 0.9545
+    },
+    "Special/Nene/Tm_nlpp_pub_n0016.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_n0016",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        10,
+        384,
+        394
+      ],
+      "rotation": 0,
+      "similarity": 0.9585
+    },
+    "Special/Nene/Tm_nlpp_pub_n0017.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_n0017",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9602
+    },
+    "Special/Nene/Tm_nlpp_pub_n0018.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_n0018",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        19,
+        384,
+        403
+      ],
+      "rotation": 0,
+      "similarity": 0.9587
+    },
+    "Special/Nene/Tm_nlpp_pub_n0019.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_n0019",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        10,
+        384,
+        394
+      ],
+      "rotation": 0,
+      "similarity": 0.9619
+    },
+    "Special/Nene/Tm_nlpp_pub_n0020.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_n0020",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        10,
+        384,
+        394
+      ],
+      "rotation": 0,
+      "similarity": 0.9626
+    },
+    "Special/Nene/Tm_nlpp_pub_n0021.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_n0021",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        0,
+        10,
+        384,
+        394
+      ],
+      "rotation": 0,
+      "similarity": 0.9625
+    },
+    "Special/Nene/Tm_nlpp_pub_n0022.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_n0022",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        32,
+        13,
+        292,
+        273
+      ],
+      "rotation": 0,
+      "similarity": 0.9718
+    },
+    "Special/Nene/Tm_nlpp_pub_n0023.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_n0023",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        84,
+        131,
+        293,
+        341
+      ],
+      "rotation": 0,
+      "similarity": 0.9334
+    },
+    "Special/Nene/Tm_nlpp_pub_n0024.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_n0024",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        51,
+        29,
+        343,
+        321
+      ],
+      "rotation": 0,
+      "similarity": 0.9707
+    },
+    "Special/Nene/Tm_nlpp_pub_n0025.png": {
+      "kind": "cg",
+      "texture": "nlpp_pub_n0025",
+      "width": 384,
+      "height": 512,
+      "crop": [
+        88,
+        136,
+        324,
+        371
+      ],
+      "rotation": 0,
+      "similarity": 0.9637
+    },
+    "Dream/Manaka/LP2_Tm_Dream_00.png": {
+      "kind": "dream",
+      "package": 13,
+      "crop": [
+        725,
+        604,
+        1047,
+        926
+      ],
+      "rotation": 0,
+      "similarity": 0.9488
+    },
+    "Dream/Manaka/LP2_Tm_Dream_01.png": {
+      "kind": "dream",
+      "package": 14,
+      "crop": [
+        765,
+        604,
+        1087,
+        926
+      ],
+      "rotation": 0,
+      "similarity": 0.9467
+    },
+    "Dream/Manaka/LP2_Tm_Dream_02.png": {
+      "kind": "dream",
+      "package": 15,
+      "crop": [
+        757,
+        604,
+        1079,
+        926
+      ],
+      "rotation": 0,
+      "similarity": 0.9336
+    },
+    "Dream/Manaka/LP2_Tm_Dream_03.png": {
+      "kind": "dream",
+      "package": 16,
+      "crop": [
+        612,
+        457,
+        922,
+        767
+      ],
+      "rotation": 270,
+      "similarity": 0.9861
+    },
+    "Dream/Manaka/LP2_Tm_Dream_04.png": {
+      "kind": "dream",
+      "package": 17,
+      "crop": [
+        475,
+        604,
+        797,
+        926
+      ],
+      "rotation": 0,
+      "similarity": 0.9574
+    },
+    "Dream/Manaka/LP2_Tm_Dream_05.png": {
+      "kind": "dream",
+      "package": 18,
+      "crop": [
+        795,
+        654,
+        989,
+        848
+      ],
+      "rotation": 0,
+      "similarity": 0.861
+    },
+    "Dream/Manaka/LP2_Tm_Dream_06.png": {
+      "kind": "dream",
+      "package": 19,
+      "crop": [
+        467,
+        604,
+        789,
+        926
+      ],
+      "rotation": 0,
+      "similarity": 0.9559
+    },
+    "Dream/Manaka/LP2_Tm_Dream_07.png": {
+      "kind": "dream",
+      "package": 20,
+      "crop": [
+        443,
+        604,
+        765,
+        926
+      ],
+      "rotation": 0,
+      "similarity": 0.6957
+    },
+    "Dream/Manaka/LP2_Tm_Dream_08.png": {
+      "kind": "dream",
+      "package": 21,
+      "crop": [
+        725,
+        604,
+        1047,
+        926
+      ],
+      "rotation": 0,
+      "similarity": 0.934
+    },
+    "Dream/Manaka/LP2_Tm_Dream_09.png": {
+      "kind": "dream",
+      "package": 22,
+      "crop": [
+        693,
+        604,
+        1015,
+        926
+      ],
+      "rotation": 0,
+      "similarity": 0.9424
+    },
+    "Dream/Manaka/LP2_Tm_Dream_10.png": {
+      "kind": "dream",
+      "package": 23,
+      "crop": [
+        604,
+        483,
+        926,
+        805
+      ],
+      "rotation": 90,
+      "similarity": 0.9674
+    },
+    "Dream/Manaka/LP2_Tm_Dream_11.png": {
+      "kind": "dream",
+      "package": 24,
+      "crop": [
+        475,
+        604,
+        797,
+        926
+      ],
+      "rotation": 0,
+      "similarity": 0.9405
+    },
+    "Dream/Manaka/LP2_Tm_Dream_12.png": {
+      "kind": "dream",
+      "package": 25,
+      "crop": [
+        749,
+        604,
+        1071,
+        926
+      ],
+      "rotation": 0,
+      "similarity": 0.9342
+    },
+    "Dream/Manaka/LP2_Tm_Dream_13.png": {
+      "kind": "dream",
+      "package": 26,
+      "crop": [
+        441,
+        612,
+        751,
+        922
+      ],
+      "rotation": 0,
+      "similarity": 0.9592
+    },
+    "Dream/Manaka/LP2_Tm_Dream_14.png": {
+      "kind": "dream",
+      "package": 27,
+      "crop": [
+        773,
+        604,
+        1095,
+        926
+      ],
+      "rotation": 0,
+      "similarity": 0.9795
+    },
+    "Dream/Manaka/LP2_Tm_Dream_15.png": {
+      "kind": "dream",
+      "package": 28,
+      "crop": [
+        459,
+        604,
+        781,
+        926
+      ],
+      "rotation": 0,
+      "similarity": 0.9594
+    },
+    "Dream/Manaka/LP2_Tm_Dream_16.png": {
+      "kind": "dream",
+      "package": 29,
+      "crop": [
+        757,
+        604,
+        1079,
+        926
+      ],
+      "rotation": 0,
+      "similarity": 0.9674
+    },
+    "Dream/Manaka/LP2_Tm_Dream_17.png": {
+      "kind": "dream",
+      "package": 30,
+      "crop": [
+        733,
+        604,
+        1055,
+        926
+      ],
+      "rotation": 0,
+      "similarity": 0.9412
+    },
+    "Dream/Manaka/LP2_Tm_Dream_18.png": {
+      "kind": "dream",
+      "package": 31,
+      "crop": [
+        717,
+        604,
+        1039,
+        926
+      ],
+      "rotation": 0,
+      "similarity": 0.9492
+    },
+    "Dream/Manaka/LP2_Tm_Dream_19.png": {
+      "kind": "dream",
+      "package": 32,
+      "crop": [
+        725,
+        604,
+        1047,
+        926
+      ],
+      "rotation": 0,
+      "similarity": 0.9267
+    },
+    "Dream/Rinko/LP2_Tm_Dream_00.png": {
+      "kind": "dream",
+      "package": 53,
+      "crop": [
+        774,
+        612,
+        1084,
+        922
+      ],
+      "rotation": 0,
+      "similarity": 0.9715
+    },
+    "Dream/Rinko/LP2_Tm_Dream_01.png": {
+      "kind": "dream",
+      "package": 54,
+      "crop": [
+        749,
+        604,
+        1071,
+        926
+      ],
+      "rotation": 0,
+      "similarity": 0.9497
+    },
+    "Dream/Rinko/LP2_Tm_Dream_02.png": {
+      "kind": "dream",
+      "package": 55,
+      "crop": [
+        736,
+        612,
+        1046,
+        922
+      ],
+      "rotation": 0,
+      "similarity": 0.952
+    },
+    "Dream/Rinko/LP2_Tm_Dream_03.png": {
+      "kind": "dream",
+      "package": 56,
+      "crop": [
+        741,
+        604,
+        1063,
+        926
+      ],
+      "rotation": 0,
+      "similarity": 0.9077
+    },
+    "Dream/Rinko/LP2_Tm_Dream_04.png": {
+      "kind": "dream",
+      "package": 57,
+      "crop": [
+        604,
+        443,
+        926,
+        765
+      ],
+      "rotation": 90,
+      "similarity": 0.9376
+    },
+    "Dream/Rinko/LP2_Tm_Dream_05.png": {
+      "kind": "dream",
+      "package": 58,
+      "crop": [
+        612,
+        457,
+        922,
+        767
+      ],
+      "rotation": 90,
+      "similarity": 0.9322
+    },
+    "Dream/Rinko/LP2_Tm_Dream_06.png": {
+      "kind": "dream",
+      "package": 59,
+      "crop": [
+        795,
+        609,
+        1082,
+        895
+      ],
+      "rotation": 0,
+      "similarity": 0.9308
+    },
+    "Dream/Rinko/LP2_Tm_Dream_07.png": {
+      "kind": "dream",
+      "package": 60,
+      "crop": [
+        765,
+        604,
+        1087,
+        926
+      ],
+      "rotation": 0,
+      "similarity": 0.9823
+    },
+    "Dream/Rinko/LP2_Tm_Dream_08.png": {
+      "kind": "dream",
+      "package": 61,
+      "crop": [
+        609,
+        451,
+        895,
+        738
+      ],
+      "rotation": 90,
+      "similarity": 0.9837
+    },
+    "Dream/Rinko/LP2_Tm_Dream_09.png": {
+      "kind": "dream",
+      "package": 62,
+      "crop": [
+        725,
+        604,
+        1047,
+        926
+      ],
+      "rotation": 0,
+      "similarity": 0.917
+    },
+    "Dream/Rinko/LP2_Tm_Dream_10.png": {
+      "kind": "dream",
+      "package": 63,
+      "crop": [
+        483,
+        604,
+        805,
+        926
+      ],
+      "rotation": 0,
+      "similarity": 0.952
+    },
+    "Dream/Rinko/LP2_Tm_Dream_11.png": {
+      "kind": "dream",
+      "package": 64,
+      "crop": [
+        813,
+        689,
+        1049,
+        925
+      ],
+      "rotation": 0,
+      "similarity": 0.9503
+    },
+    "Dream/Rinko/LP2_Tm_Dream_12.png": {
+      "kind": "dream",
+      "package": 65,
+      "crop": [
+        483,
+        604,
+        805,
+        926
+      ],
+      "rotation": 0,
+      "similarity": 0.9377
+    },
+    "Dream/Rinko/LP2_Tm_Dream_13.png": {
+      "kind": "dream",
+      "package": 66,
+      "crop": [
+        777,
+        612,
+        1032,
+        866
+      ],
+      "rotation": 0,
+      "similarity": 0.9344
+    },
+    "Dream/Rinko/LP2_Tm_Dream_14.png": {
+      "kind": "dream",
+      "package": 67,
+      "crop": [
+        441,
+        612,
+        751,
+        922
+      ],
+      "rotation": 0,
+      "similarity": 0.9761
+    },
+    "Dream/Rinko/LP2_Tm_Dream_15.png": {
+      "kind": "dream",
+      "package": 68,
+      "crop": [
+        733,
+        604,
+        1055,
+        926
+      ],
+      "rotation": 0,
+      "similarity": 0.5326
+    },
+    "Dream/Rinko/LP2_Tm_Dream_16.png": {
+      "kind": "dream",
+      "package": 69,
+      "crop": [
+        604,
+        459,
+        926,
+        781
+      ],
+      "rotation": 270,
+      "similarity": 0.947
+    },
+    "Dream/Rinko/LP2_Tm_Dream_17.png": {
+      "kind": "dream",
+      "package": 70,
+      "crop": [
+        442,
+        629,
+        669,
+        856
+      ],
+      "rotation": 0,
+      "similarity": 0.9549
+    },
+    "Dream/Rinko/LP2_Tm_Dream_18.png": {
+      "kind": "dream",
+      "package": 71,
+      "crop": [
+        806,
+        606,
+        1081,
+        882
+      ],
+      "rotation": 0,
+      "similarity": 0.9651
+    },
+    "Dream/Rinko/LP2_Tm_Dream_19.png": {
+      "kind": "dream",
+      "package": 72,
+      "crop": [
+        529,
+        679,
+        683,
+        832
+      ],
+      "rotation": 0,
+      "similarity": 0.9552
+    },
+    "Dream/Nene/LP2_Tm_Dream_00.png": {
+      "kind": "dream",
+      "package": 33,
+      "crop": [
+        612,
+        449,
+        922,
+        759
+      ],
+      "rotation": 270,
+      "similarity": 0.9312
+    },
+    "Dream/Nene/LP2_Tm_Dream_01.png": {
+      "kind": "dream",
+      "package": 34,
+      "crop": [
+        604,
+        451,
+        926,
+        773
+      ],
+      "rotation": 90,
+      "similarity": 0.8214
+    },
+    "Dream/Nene/LP2_Tm_Dream_02.png": {
+      "kind": "dream",
+      "package": 35,
+      "crop": [
+        604,
+        459,
+        926,
+        781
+      ],
+      "rotation": 90,
+      "similarity": 0.9271
+    },
+    "Dream/Nene/LP2_Tm_Dream_03.png": {
+      "kind": "dream",
+      "package": 36,
+      "crop": [
+        765,
+        604,
+        1087,
+        926
+      ],
+      "rotation": 0,
+      "similarity": 0.9728
+    },
+    "Dream/Nene/LP2_Tm_Dream_04.png": {
+      "kind": "dream",
+      "package": 37,
+      "crop": [
+        612,
+        503,
+        922,
+        813
+      ],
+      "rotation": 270,
+      "similarity": 0.9349
+    },
+    "Dream/Nene/LP2_Tm_Dream_05.png": {
+      "kind": "dream",
+      "package": 38,
+      "crop": [
+        751,
+        612,
+        1061,
+        922
+      ],
+      "rotation": 0,
+      "similarity": 0.9356
+    },
+    "Dream/Nene/LP2_Tm_Dream_06.png": {
+      "kind": "dream",
+      "package": 39,
+      "crop": [
+        612,
+        480,
+        922,
+        790
+      ],
+      "rotation": 90,
+      "similarity": 0.9248
+    },
+    "Dream/Nene/LP2_Tm_Dream_07.png": {
+      "kind": "dream",
+      "package": 40,
+      "crop": [
+        612,
+        465,
+        922,
+        774
+      ],
+      "rotation": 270,
+      "similarity": 0.9317
+    },
+    "Dream/Nene/LP2_Tm_Dream_08.png": {
+      "kind": "dream",
+      "package": 41,
+      "crop": [
+        765,
+        604,
+        1087,
+        926
+      ],
+      "rotation": 0,
+      "similarity": 0.9808
+    },
+    "Dream/Nene/LP2_Tm_Dream_09.png": {
+      "kind": "dream",
+      "package": 42,
+      "crop": [
+        749,
+        604,
+        1071,
+        926
+      ],
+      "rotation": 0,
+      "similarity": 0.9573
+    },
+    "Dream/Nene/LP2_Tm_Dream_10.png": {
+      "kind": "dream",
+      "package": 43,
+      "crop": [
+        519,
+        612,
+        829,
+        922
+      ],
+      "rotation": 0,
+      "similarity": 0.9454
+    },
+    "Dream/Nene/LP2_Tm_Dream_11.png": {
+      "kind": "dream",
+      "package": 44,
+      "crop": [
+        604,
+        459,
+        926,
+        781
+      ],
+      "rotation": 90,
+      "similarity": 0.9593
+    },
+    "Dream/Nene/LP2_Tm_Dream_12.png": {
+      "kind": "dream",
+      "package": 45,
+      "crop": [
+        749,
+        604,
+        1071,
+        926
+      ],
+      "rotation": 0,
+      "similarity": 0.9477
+    },
+    "Dream/Nene/LP2_Tm_Dream_13.png": {
+      "kind": "dream",
+      "package": 46,
+      "crop": [
+        757,
+        604,
+        1079,
+        926
+      ],
+      "rotation": 0,
+      "similarity": 0.9317
+    },
+    "Dream/Nene/LP2_Tm_Dream_14.png": {
+      "kind": "dream",
+      "package": 47,
+      "crop": [
+        725,
+        604,
+        1047,
+        926
+      ],
+      "rotation": 0,
+      "similarity": 0.9465
+    },
+    "Dream/Nene/LP2_Tm_Dream_15.png": {
+      "kind": "dream",
+      "package": 48,
+      "crop": [
+        765,
+        604,
+        1087,
+        926
+      ],
+      "rotation": 0,
+      "similarity": 0.9674
+    },
+    "Dream/Nene/LP2_Tm_Dream_16.png": {
+      "kind": "dream",
+      "package": 49,
+      "crop": [
+        459,
+        604,
+        781,
+        926
+      ],
+      "rotation": 0,
+      "similarity": 0.9444
+    },
+    "Dream/Nene/LP2_Tm_Dream_17.png": {
+      "kind": "dream",
+      "package": 50,
+      "crop": [
+        612,
+        534,
+        922,
+        844
+      ],
+      "rotation": 90,
+      "similarity": 0.9557
+    },
+    "Dream/Nene/LP2_Tm_Dream_18.png": {
+      "kind": "dream",
+      "package": 51,
+      "crop": [
+        717,
+        604,
+        1039,
+        926
+      ],
+      "rotation": 0,
+      "similarity": 0.9208
+    },
+    "Dream/Nene/LP2_Tm_Dream_19.png": {
+      "kind": "dream",
+      "package": 52,
+      "crop": [
+        604,
+        515,
+        926,
+        838
+      ],
+      "rotation": 90,
+      "similarity": 0.9403
+    }
+  }
+}
