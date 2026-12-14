@@ -1673,6 +1673,23 @@ namespace LovePlus.Demo
                 saveRoot = Path.GetFullPath(editorSaveRoot);
             }
 #endif
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (LovePlusLocalBackup.Pending(saveRoot))
+            {
+                using var picker = new AndroidJavaClass("dev.loveplus.content.LocalSavePicker");
+                try
+                {
+                    LovePlusLocalBackup.Activate(saveRoot);
+                    picker.CallStatic("notice", "本地存档导入完成。");
+                }
+                catch (Exception error)
+                {
+                    Debug.LogWarning("Local backup activation: " + error.GetType().Name);
+                    picker.CallStatic("notice", "存档导入未完成，请检查可用空间和本地存档。");
+                    if (!Directory.Exists(saveRoot) && LovePlusLocalBackup.Pending(saveRoot)) throw;
+                }
+            }
+#endif
             gallerySaveRoot = saveRoot;
             ObserveCapsuleBootSource(saveRoot);
             saveStore = new LovePlusJsonSaveStore(saveRoot);

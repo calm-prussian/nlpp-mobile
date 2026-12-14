@@ -424,6 +424,7 @@ namespace LovePlus.Scenario
         public const int StorySlotCount = 6;
         private const string SummaryCacheFileName = "save-select-cache.json";
         private readonly string rootDirectory;
+        public string LocalRoot => rootDirectory;
         private readonly object summaryCacheLock = new object();
         private Dictionary<string, LovePlusFileSelectSlotSummary> memorySummaryCache;
 

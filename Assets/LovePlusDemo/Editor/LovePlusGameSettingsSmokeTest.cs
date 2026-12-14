@@ -28,6 +28,7 @@ namespace LovePlus.Demo.Editor
                     while (!request.isDone) await System.Threading.Tasks.Task.Yield();
                     Require(request.asset != null, "Failed to load " + girl);
                 }
+                LovePlusLocalBackupSmoke.Run();
                 RunSettingsTypographyFromCommandLine();
                 EditorApplication.Exit(0);
             }

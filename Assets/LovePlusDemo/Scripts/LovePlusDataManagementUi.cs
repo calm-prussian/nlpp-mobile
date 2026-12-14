@@ -365,7 +365,7 @@ namespace LovePlus.Demo
             // The outer transition never overwrites the safe-area fit scale.
             motion = FullScreen("Data Management Motion", bodyArea);
             layout = Rect("Data Management Layout", motion, Vector2.zero,
-                new Vector2(220, importPage ? ImportPanelHeight : slotList ? 406 : 210));
+                new Vector2(220, importPage ? ImportPanelHeight : slotList ? 406 : LocalMenuHeight));
             if (importPage) RenderImport(); else if (slotList) RenderSlots(); else RenderHome();
             var back = LovePlusTexturedButton.CreateArced(safeArea, font, "返回", "返回",
                 Vector2.zero, true, Back);
@@ -382,9 +382,26 @@ namespace LovePlus.Demo
             FitBody();
         }
 
+#if UNITY_ANDROID || UNITY_EDITOR
+        private const float LocalMenuHeight = 278;
+        private const float LocalMenuOffset = -32;
+#else
+        private const float LocalMenuHeight = 210;
+        private const float LocalMenuOffset = 0;
+#endif
         private void RenderHome()
         {
-            var game = Card("Game Data Delete", layout, new Vector2(0, 51), new Vector2(218, 94), true);
+#if UNITY_ANDROID || UNITY_EDITOR
+            var local = LovePlusTexturedButton.Create(layout, font, "Local Save Transfer", "本地存档导入 / 导出  ›",
+                new Vector2(0,102), new Vector2(218,44), () =>
+                {
+#if UNITY_ANDROID && !UNITY_EDITOR
+                    OpenLocalBackup();
+#endif
+                }, fontSize: 13);
+            local.interactable = importStore != null;
+#endif
+            var game = Card("Game Data Delete", layout, new Vector2(0, 51 + LocalMenuOffset), new Vector2(218, 94), true);
             Icon(game, LovePlusDataManagementIcon.Kind.GameDelete, new Vector2(0, 14), new Vector2(64, 48));
             Label(game, "Label", "游戏数据删除", new Vector2(0, -30), new Vector2(202, 24), 14);
             var gameButton = game.gameObject.AddComponent<Button>();
@@ -393,7 +410,7 @@ namespace LovePlus.Demo
             {
                 if (!slotsBusy && !importBusy) PlaySoundEffect?.Invoke(0x01000319u);
             });
-            var import = Card("3DS Save Import", layout, new Vector2(0, -51), new Vector2(218, 94), importStore != null);
+            var import = Card("3DS Save Import", layout, new Vector2(0, -51 + LocalMenuOffset), new Vector2(218, 94), importStore != null);
             Icon(import, LovePlusDataManagementIcon.Kind.Import3ds, new Vector2(0, 14), new Vector2(80, 48));
             Label(import, "Label", "3DS 存档导入", new Vector2(0, -30), new Vector2(202, 24), 14);
             var button = import.gameObject.AddComponent<Button>();
