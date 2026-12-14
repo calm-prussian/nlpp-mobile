@@ -47,6 +47,7 @@
 - **维护 Unity `.meta` 一致性**：新增、移动或重命名 Unity 脚本与资源时同步维护 `.meta`，确保每个资源仅有一个导入路径，避免 GUID 冲突；严禁通过删除 `.meta` 修引用。
 - **严格区分验证级别**：代码实现、Editor 冒烟测试、Python 单元测试与真机实测必须分别如实记录，不得互相替代；缺少本地素材导致的测试跳过不等于验证通过。
 - **Android 交付构建默认 Release**：用于真机验收的 APK 默认使用 `release`（`OptimizeSpeed` + Release C++），除非明确要求才构建开发/快速包。
+- **Android 画质与存档迁移**：构建后检查生成的启动 Activity 为 `dev.loveplus.content.GraphicsActivity`，并核对包名、版本和签名。修改本地 ZIP 迁移时运行 `LovePlusLocalBackupSmoke.Run`，用临时存档验证整目录替换和回滚。此流程独立于 3DS 的空槽导入。
 - **存档与 3DS 导入边界**：Unity 故事档位统一使用 `LovePlusJsonSaveStore.StorySlotCount`（当前 6 槽 `save01..save06`）；原版 3DS Save/ExtData 全程只读，仅导入至空闲槽位并按槽隔离个人媒体目录（`<slot>.3ds`）。
 - **构建与临时目录唯一规范（强制）**：
   1. **只允许使用 `Builds/`，严禁在仓库根目录新建或写入 `build/`**（包括脚本、冒烟测试、日志与临时缓存）。
