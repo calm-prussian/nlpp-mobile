@@ -4,6 +4,7 @@ Shader "LovePlus/Character Unlit Face Overlay"
     {
         [HideInInspector] _NativeCharacterClipRange ("Native Character Clip Range", Vector) = (0,0,0,0)
         [HideInInspector] _NativeCharacterClipPlane ("Native Character Clip Plane", Vector) = (0,0,0,0)
+        [HideInInspector] _LovePlusFastTev ("Matched TEV formula", Float) = 0
         [HideInInspector] _NativeTevCount ("Original COMB Stage Count", Int) = 0
         [HideInInspector] _NativeTex0 ("Original TEXU Unit 0", 2D) = "white" {}
         [HideInInspector] _NativeTex1 ("Original TEXU Unit 1", 2D) = "black" {}
@@ -78,6 +79,7 @@ Shader "LovePlus/Character Unlit Face Overlay"
             #pragma multi_compile_fog
             #include "UnityCG.cginc"
             #include "NativeRenderState.cginc"
+            #define LOVEPLUS_DIAGNOSTICS 1
             #include "NativeLighting.cginc"
             #include "NativeVertexSkin.cginc"
             #include "NativeTev.cginc"
@@ -132,6 +134,9 @@ Shader "LovePlus/Character Unlit Face Overlay"
             float4 frag(Varyings input) : SV_Target
             {
                 NativeCharacterClip(input.worldPosition);
+                UNITY_BRANCH
+                if (_LovePlusDiagnostic == 2)
+                discard;
                 float4 primary = _FaceFragmentPrimary, secondary = _FaceFragmentSecondary;
                 NativeSkinLighting(input.nativeQuaternion, input.worldNormal, input.worldPosition, primary, secondary);
                 if (_NativeTevCount > 0)

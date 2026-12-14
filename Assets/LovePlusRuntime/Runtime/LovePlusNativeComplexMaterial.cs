@@ -44,12 +44,85 @@ namespace LovePlus.Models
         private static Vector4 NativeColor(int[] bytes) =>
             new Vector4(bytes[0], bytes[1], bytes[2], bytes[3]) / 255f;
 
+        // Full stage descriptors, including source swizzles, scales and buffer flags.
+        // 1/2 are common character formulas, 3/4 are common environment formulas.
+        // The shader keeps the original path unless every field and the sampler count match.
+        private static readonly int[][][] FastTevPrograms =
+        {
+            new[]
+            {
+                new[] { 8, 0, 0, 1, 3, 2, 0, 0, 2, 0, 0, 0, 3, 3, 14, 0, 0, 0, 0 },
+            },
+            new[]
+            {
+                new[] { 1, 0, 0, 3, 1, 1, 0, 0, 2, 0, 0, 0, 14, 14, 14, 0, 0, 0, 0 },
+                new[] { 1, 0, 0, 15, 14, 14, 0, 0, 0, 0, 0, 0, 15, 1, 14, 0, 0, 0, 0 },
+                new[] { 2, 0, 0, 15, 2, 1, 0, 2, 0, 0, 0, 0, 15, 1, 14, 0, 0, 0, 0 },
+            },
+            new[]
+            {
+                new[] { 1, 0, 0, 1, 3, 14, 0, 0, 0, 1, 0, 0, 0, 3, 14, 0, 0, 0, 0 },
+                new[] { 1, 0, 0, 15, 14, 14, 0, 0, 0, 0, 0, 0, 15, 1, 14, 0, 0, 0, 0 },
+            },
+            new[]
+            {
+                new[] { 1, 0, 0, 1, 3, 14, 0, 0, 0, 1, 0, 0, 0, 3, 14, 0, 0, 0, 0 },
+            },
+        };
+
+        // Only this two-texture program uses constant 1 as the tint and TEX0 as coverage.
+        // ColorKind, accessories and other stage layouts must retain the original evaluator.
+        private static readonly int[][] HairStages =
+        {
+            new[] { 0, 2, 0, 3, 1, 14, 0, 0, 0, 0, 0, 0, 3, 3, 14, 0, 0, 0, 1 },
+            new[] { 1, 1, 0, 15, 14, 14, 0, 0, 0, 0, 0, 0, 15, 1, 14, 0, 0, 0, 1 },
+            new[] { 1, 0, 0, 15, 1, 14, 0, 0, 0, 0, 0, 0, 15, 1, 14, 0, 0, 0, 1 },
+            new[] { 8, 0, 0, 4, 2, 15, 0, 0, 0, 0, 0, 0, 15, 1, 14, 0, 0, 0, 0 },
+            new[] { 2, 0, 0, 15, 2, 14, 0, 2, 0, 0, 0, 0, 15, 1, 14, 0, 0, 0, 0 },
+        };
+
+        private static bool MatchesHair(ComplexProgram program)
+        {
+            if (program.textures.Length != 2 || program.stages.Length != HairStages.Length) return false;
+            for (int i = 0; i < HairStages.Length; i++)
+                if (!program.stages[i].SequenceEqual(HairStages[i])) return false;
+            return true;
+        }
+
+        private static int MatchFastTev(ComplexProgram program, bool environment)
+        {
+            if (!environment && MatchesHair(program)) return 5;
+            if (program.textures.Length != 1) return 0;
+            int first = environment ? 2 : 0;
+            for (int i = first; i < first + 2; i++)
+            {
+                var rule = FastTevPrograms[i];
+                if (rule.Length != program.stages.Length) continue;
+                int j = 0;
+                while (j < rule.Length && rule[j].SequenceEqual(program.stages[j])) j++;
+                if (j == rule.Length) return i + 1;
+            }
+            return 0;
+        }
+
         public static void ConfigureComplexProgram(Material material, string model, int slot)
         {
             var slotKey = slot.ToString(CultureInfo.InvariantCulture);
             if (!Database.complex_programs.TryGetValue(model, out var slots) ||
                 !slots.TryGetValue(slotKey, out var program)) return;
             ConfigureComplexProgram(material, program);
+            if (material.HasProperty("_DiagnosticRole"))
+            {
+                string texture = program.textures.Length == 0 ? "" : program.textures[0].name ?? "";
+                int role = material.name.StartsWith("hair::", StringComparison.Ordinal) ? 3 :
+                    texture.EndsWith("_eye", StringComparison.Ordinal) ? 1 :
+                    texture.EndsWith("_face_col", StringComparison.Ordinal) ||
+                    texture.EndsWith("_face_col_2", StringComparison.Ordinal) ? 2 : 0;
+                material.SetFloat("_DiagnosticRole", role);
+            }
+            if (material.HasProperty("_LovePlusFastTev"))
+                material.SetFloat("_LovePlusFastTev", MatchFastTev(program,
+                    model.IndexOf("/bg", StringComparison.Ordinal) >= 0));
             material.SetOverrideTag("LovePlusComplexModel", model);
             material.SetOverrideTag("LovePlusComplexSlot", slotKey);
         }
@@ -95,6 +168,7 @@ namespace LovePlus.Models
             var model = material.GetTag("LovePlusComplexModel", false, "");
             if (model.Length == 0) throw new InvalidDataException("Embedded material has no native source: " + material.name);
             var program = Database.complex_programs[model][material.GetTag("LovePlusComplexSlot", false)];
+
             for (var unit = 0; unit < program.textures.Length; unit++)
             {
                 var source = program.textures[unit];
@@ -134,6 +208,7 @@ namespace LovePlus.Models
             var unit = property == "_MainTex" || property == "_NativeTex0" ? 0 :
                 property == "_NativeTex1" ? 1 : property == "_NativeTex2" ? 2 : -1;
             var program = Database.complex_programs[model][material.GetTag("LovePlusComplexSlot", false)];
+
             if (unit < 0 || unit >= program.textures.Length) return;
             var source = program.textures[unit];
             // ARM 0x68fbe0 -> 0x11e520. A replacement swaps TEXI, not TEXU:
@@ -200,6 +275,7 @@ namespace LovePlus.Models
                 var model = material.GetTag("LovePlusComplexModel", false, "");
                 if (model.Length == 0) continue;
                 var program = Database.complex_programs[model][material.GetTag("LovePlusComplexSlot", false)];
+
                 bindings.Add((material, program));
                 foreach (var source in program.textures)
                 {

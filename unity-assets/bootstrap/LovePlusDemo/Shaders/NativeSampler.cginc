@@ -16,12 +16,14 @@ float4 NativeSampleLevel(sampler2D_float source, float2 uv, float2 size, float l
     return lerp(lerp(a, b, weight.x), lerp(c, d, weight.x), weight.y);
 }
 
+// Optional nearest mip level; keep each texture's within-level filtering.
+float _LovePlusNearestMip;
 float4 NativeSampleLod(sampler2D_float source, float2 uv, float2 size, float4 state, float lod)
 {
     bool useLinear = lod <= 0 ? state.y != 0 : state.x >= 3;
     float level = clamp(lod, state.z, state.w);
     bool mipLinear = state.x == 2 || state.x == 5;
-    if (!mipLinear) return NativeSampleLevel(source, uv, size, floor(level + .5), useLinear);
+    if (!mipLinear || _LovePlusNearestMip > 0) return NativeSampleLevel(source, uv, size, floor(level + .5), useLinear);
     float first = floor(level);
     return lerp(NativeSampleLevel(source, uv, size, first, useLinear),
         NativeSampleLevel(source, uv, size, min(first + 1, state.w), useLinear), frac(level));

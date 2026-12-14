@@ -1,6 +1,10 @@
 #ifndef LOVEPLUS_NATIVE_LIGHTING
 #define LOVEPLUS_NATIVE_LIGHTING
 float _NativeLighting;
+float _LovePlusSkipSpecular;
+#ifdef LOVEPLUS_DIAGNOSTICS
+float _LovePlusDiagnostic;
+#endif
 // The native table has 12-bit bases and signed 11-bit differences. A default
 // low-precision sampler discards bits even when its Texture2D is RGBAFloat.
 sampler2D_float _NativeLightingLut;
@@ -64,14 +68,23 @@ void NativeViewLighting(float3 viewNormal, float3 viewVector, inout float4 prima
         float3 light = normalize(_NativeLightDirection[lightIndex].xyz);
         float incidence = max(0, dot(normal, light));
         primary.rgb += _NativeLightAmbient[lightIndex].rgb + _NativeLightDiffuse[lightIndex].rgb * incidence;
-        float d0 = NativeLightingLookup(0, normal, view, light);
-        float d1 = NativeLightingLookup(1, normal, view, light);
-        float red = NativeLightingLookup(6, normal, view, light);
-        float green = _NativeLightingLutParameters[5].x != 0 ? NativeLightingLookup(5, normal, view, light) : red;
-        float blue = _NativeLightingLutParameters[4].x != 0 ? NativeLightingLookup(4, normal, view, light) : red;
-        float highlight = _NativeLightingFlags.z != 0 && incidence <= 0 ? 0 : 1;
-        secondary.rgb += highlight * (_NativeLightSpecular0[lightIndex].rgb * d0 +
-            _NativeLightSpecular1[lightIndex].rgb * d1 * float3(red, green, blue));
+        // Retain diffuse and Fresnel alpha, which some materials use for coverage.
+        bool computeSpecular = _LovePlusSkipSpecular == 0;
+#ifdef LOVEPLUS_DIAGNOSTICS
+        if (_LovePlusDiagnostic == 4) computeSpecular = !computeSpecular;
+#endif
+        UNITY_BRANCH
+        if (computeSpecular)
+        {
+            float d0 = NativeLightingLookup(0, normal, view, light);
+            float d1 = NativeLightingLookup(1, normal, view, light);
+            float red = NativeLightingLookup(6, normal, view, light);
+            float green = _NativeLightingLutParameters[5].x != 0 ? NativeLightingLookup(5, normal, view, light) : red;
+            float blue = _NativeLightingLutParameters[4].x != 0 ? NativeLightingLookup(4, normal, view, light) : red;
+            float highlight = _NativeLightingFlags.z != 0 && incidence <= 0 ? 0 : 1;
+            secondary.rgb += highlight * (_NativeLightSpecular0[lightIndex].rgb * d0 +
+                _NativeLightSpecular1[lightIndex].rgb * d1 * float3(red, green, blue));
+        }
         if (lightIndex == 1 && _NativeLightingLutParameters[3].x != 0)
         {
             float fresnel = NativeLightingLookup(3, normal, view, light);

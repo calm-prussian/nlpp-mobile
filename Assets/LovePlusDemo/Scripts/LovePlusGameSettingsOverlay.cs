@@ -11,7 +11,7 @@ namespace LovePlus.Demo
         {
             get
             {
-                if (currentSubpage == null) return new[] { soundPanelArea };
+                if (currentSubpage == null) return new[] { graphicsPage.activeSelf ? graphicsArea : soundPanelArea };
                 if (currentSubpage == fontSettingsRoot) return new[] { fontPanelArea };
                 if (currentSubpage == tutorialBrowserRoot) return new[] { tutorialPanelArea };
                 if (currentSubpage == aboutPageRoot) return new[] { aboutPanelArea };
@@ -55,6 +55,9 @@ namespace LovePlus.Demo
 
         private void OnDisable()
         {
+#if UNITY_ANDROID || UNITY_EDITOR
+            StopLab();
+#endif
             LovePlusFonts.Changed -= RefreshFontControls;
             Canvas.preWillRenderCanvases -= FitSettingsPanels;
         }
@@ -66,6 +69,11 @@ namespace LovePlus.Demo
             if (componentMenuPanel != null && componentMenuArea != null) FitSettingsPanel(componentMenuPanel, componentMenuArea);
             if (componentDetailPanel != null && componentDetailArea != null) FitSettingsPanel(componentDetailPanel, componentDetailArea);
             FitSettingsPanel(soundPanel, soundPanelArea);
+            FitSettingsPanel(graphicsPanel, graphicsArea);
+#if UNITY_ANDROID || UNITY_EDITOR
+            FitSettingsPanel(optimizationPanel, optimizationArea);
+            FitSettingsPanel(diagnosticPanel, diagnosticArea);
+#endif
             FitSettingsPanel(fontPanel, fontPanelArea);
             FitSettingsPanel(tutorialPanel, tutorialPanelArea);
             if (aboutPanel != null && aboutPanelArea != null) FitSettingsPanel(aboutPanel, aboutPanelArea);
@@ -106,6 +114,9 @@ namespace LovePlus.Demo
             foreach (var (child, _) in subpageSiblings) child.SetActive(false);
             currentSubpage = page;
             page.SetActive(true);
+#if UNITY_ANDROID || UNITY_EDITOR
+            if (page == labPage) StartLab();
+#endif
             page.transform.SetAsLastSibling();
             Play(cursorSound);
         }
@@ -220,6 +231,9 @@ namespace LovePlus.Demo
             {
                 DismissAboutDialogImmediately();
             }
+#if UNITY_ANDROID || UNITY_EDITOR
+            if (currentSubpage == labPage) StopLab();
+#endif
             currentSubpage.SetActive(false);
             currentSubpage = null;
             foreach (var (child, visible) in subpageSiblings)
