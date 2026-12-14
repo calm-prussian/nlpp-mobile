@@ -4,9 +4,9 @@
 [![Unity](https://img.shields.io/badge/Unity-2022.3.62f3c1-black.svg)](ProjectSettings/ProjectVersion.txt)
 [![Platform](https://img.shields.io/badge/Platform-Android%20ARM64%20%7C%20iOS%20(WIP)-green.svg)](docs/guide/player-guide.md)
 
-任天堂 3DS《New Love Plus+》的移动端开源重实现，面向现代手机竖屏单屏体验，搭配跨平台离线资源构建与高清重绘工具链。
+任天堂 3DS《New Love Plus+》的移动端开源重实现，面向现代手机竖屏单屏体验，搭配跨平台本地离线资源构建工具。
 
-[免责与商标声明](#免责与商标声明) · [关于项目](#关于项目) · [上手游玩](#上手游玩) · [自制高清与扩展](#自制高清与扩展) · [参与开发](#参与开发) · [已知问题](#已知问题) · [赞助支持](#赞助-token)
+[免责与商标声明](#免责与商标声明) · [关于项目](#关于项目) · [上手游玩](#上手游玩) · [扩展与自定义](#扩展与自定义) · [参与开发](#参与开发) · [已知问题](#已知问题) · [赞助支持](#赞助-token)
 
 ---
 
@@ -15,7 +15,7 @@
 > - **商标与知识产权归属**：「**LOVEPLUS（ラブプラス）**」「**NEW LOVEPLUS+（NEWラブプラス+）**」「**KONAMI**」以及原作相关的作品名称、角色名称、设定与标识，均为**株式会社科乐美数字娱乐（Konami Digital Entertainment Co., Ltd.）**的商标、注册商标或受著作权保护的知识产权；「**Nintendo 3DS（ニンテンドー3DS）**」及相关标识为**任天堂株式会社（Nintendo Co., Ltd.）**的商标或注册商标。其余提及的第三方产品与公司名称亦归其各自权利人所有。
 > - **非官方与无关联声明**：本项目（**nlpp-mobile**，客户端显示名称 **NLPP**）为独立发起的**非官方、非商业开源引擎重实现与跨平台互操作技术研究项目**，与 KONAMI、Nintendo 或任何相关权利人**不存在任何隶属、合作、授权、赞助或背书关系**。仓库与文档中提及上述商标及产品名称，仅用于客观指明技术兼容对象（指示性合理使用 / Nominative Fair Use），绝无冒充官方产品或侵害权利人商标权与著作权之意。
 > - **零版权素材分发**：**本代码仓库、构建工具及所有公开发行的客户端安装包均不包含、不内置、不分发任何受版权保护的原版游戏文件**（不含 ROM、镜像、`code.bin`、原版贴图、3D 模型、角色 CG、语音、音乐、剧情文本或商业字体）。
-> - **合法自备镜像与个人自用边界**：游玩前您必须**自行合法拥有原版 3DS《New Love Plus+》（`CTR-P-BLPJ`）正版卡带**并自备已解密转储镜像，在本地电脑通过离线资源构建器（`NLPPResourceBuilder`）生成 `LovePlus-resources-{version}.lpk` 后导入个人手机。本地提取与生成的 `rom/`、`extra.lpk` 及 `.lpk` 资源包**仅限个人本地备份与离线自用，严禁上传网盘、公开传播、捆绑分发或用于任何商业用途**。
+> - **合法自备镜像与个人自用边界**：游玩前您必须**自行合法拥有原版 3DS《New Love Plus+》（`CTR-P-BLPJ`）正版卡带**并自备已解密转储镜像，在本地电脑通过离线资源构建器（`NLPPResourceBuilder`）生成 `.lpk` 资源包后导入个人手机。本地提取与生成的各类资源文件**仅限个人本地备份与离线自用，严禁上传网盘、公开传播、捆绑分发或用于任何商业用途**。
 > - **社区红线与权利人联络**：**严禁在 Issues、PR 或社区讨论中索要、上传或分享盗版镜像、解密密钥、成品资源包及商业版权素材。** 我们高度尊重知识产权，若相关权利人对本仓库内容有任何关切或异议，请随时联系维护者处理。
 > - **开源许可与免责条款**：本项目原创源码基于 **[MIT License](LICENSE)** 按「现状（AS IS）」免费开源发布，不附带任何明示或暗示担保，作者不对使用本项目产生的任何直接或间接损失（包括存档异常、设备兼容性或第三方签名风险）承担责任；第三方开源库与字体（SIL OFL 1.1）许可详见 [`licenses/README.md`](licenses/README.md) 与 [`licenses/THIRD_PARTY_LICENSES.txt`](licenses/THIRD_PARTY_LICENSES.txt)。
 
@@ -32,7 +32,7 @@
 - **全本地离线打包**：提供 macOS / Windows 免环境桌面构建器，无需安装 Unity 或 Python，本地将 3DS 镜像（及可选汉化补丁）打包为 `.lpk`，Android 与 iOS 通用。
 - **Android 画质与本地备份**：可独立调整 3D 分辨率、帧率、抗锯齿和头发画质，也可在「数据管理」导出或恢复全部存档。导入会覆盖全部槽位，详见[玩家指南第 4.1 节](docs/guide/player-guide.md#41-android-手机安装-apk-与导入-lpk)。
 - **原版 3DS 存档导入**：支持将 3DS（Checkpoint / JKSM）或 Azahar 模拟器导出的 Save + ExtData（ZIP）只读导入至 6 槽位存档，保留进度、邮件、房型与个人相册。
-- **可加载高清重绘资源**：重绘的资源，未提供重绘的部分自动回退原版画面，并可在设置中自由开关高清背景、高清 CG、背景虚化与字体。
+- **支持高清重绘资源**：支持按需加载自制的高清重绘资源，未替换部分自动回退原版画面，并可在设置中自由开关高清画面、背景虚化与字体。
 
 项目的未来：
 还希望大家 fork，我希望本项目未来能支持自定义剧情，能完善对齐原版游戏，支持更精细的模型，能加入 AI 互动，能利用手机的诸多能力。这个项目，目前只是一个很小的开始，本人估计也不能一直陪着项目走下去，感谢社区各位大佬的努力了。
@@ -45,9 +45,9 @@
 
 普通玩家不需要配置任何开发环境，三步即可离线开玩：
 
-1. **在电脑上生成资源包**：从 Releases 下载 **NLPP Resource Builder**（macOS / Windows），按界面五步向导选择自备已解密 3DS 镜像（以及可选汉化补丁、高清扩展包 `extra.lpk`），生成 `LovePlus-resources-{version}.lpk`。
+1. **在电脑上生成资源包**：从 Releases 下载 **NLPP Resource Builder**（macOS / Windows），按界面五步向导选择自备已解密 3DS 镜像及可选汉化补丁（目前仅在 [YuriYuriLove/NLPPCHN](https://github.com/YuriYuriLove/NLPPCHN) 补丁下测试过），生成 `.lpk` 资源包。
 2. **安装客户端并导入 `.lpk`**：
-   - **Android（8.0+ / ARM64）**：安装 `NLPP-*.apk`，把 `.lpk` 传到手机（如 `Download/` 目录），打开游戏点 **「选择资源包」** 选中即可，无需手动解压。
+   - **Android（8.0+ / ARM64）**：安装 `NLPP.apk`，把 `.lpk` 传到手机（如 `Download/` 目录），打开游戏点 **「选择资源包」** 选中即可，无需手动解压。
    - **iOS（持续适配中）**：暂未上架 App Store，需自行搜索 `.ipa` 签名安装方法（或使用 Mac + Xcode 编译安装），安装后将 `.lpk` 放进系统「文件」App 并在游戏内选择导入。
 3. **日常升级与存档导入**：常规版本更新直接覆盖安装新版即可，无需重打 `.lpk`，原有存档与资源全部保留；已有 3DS 存档可在游戏内「数据管理」直接只读导入。
 4. **App 图标问题**：如果觉得图标太丑（版权问题，AI自己画的），请自行绘制更换图标，Android 端甚至不需要重新编译，一些手机可以自定义App 图标。
@@ -56,10 +56,10 @@
 
 ---
 
-## 自制高清与扩展
+## 扩展与自定义
 
-- **高清重绘包（`extra.lpk`）**：无需改代码或重新编译客户端。项目内置开源工具 **LovePlus Redraw Studio**，提供 2,649 项官方规格清单，支持 AI 批量生成 + 网页端滑动对比审阅，也支持纯 Photoshop 手绘替换，完成后在 Resource Builder 中一键打包成 `extra.lpk` 或直接合并使用。详见 **[Redraw Studio 使用指南](docs/guide/redraw-studio-guide.md)**。
-- **文本与汉化补丁**：原生支持标准 LayeredFS 补丁（`.zip` 或文件夹），在资源构建器第 2 步选择即可无侵入覆盖。
+- **高清重绘资源**：游戏支持加载高清重绘资源，仓库内置了配套的 Studio 工具，可在本地配合 AI 或手绘自行重绘素材（详见 [Studio 说明](docs/guide/redraw-studio-guide.md)）。
+- **文本与汉化补丁**：支持标准 LayeredFS 补丁（`.zip` 或文件夹），在资源构建器中选择即可覆盖（目前仅测试过 [YuriYuriLove/NLPPCHN](https://github.com/YuriYuriLove/NLPPCHN) 汉化补丁）。
 - **自定义界面与字体**：支持在设置中自由切换界面/剧情字体（遵循 SIL OFL 1.1 开源字体规范）；扩展界面请统一复用 **[公共 UI 组件库](docs/guide/ui-components.md)**。
 
 ---
@@ -72,7 +72,7 @@
 
 | 文档 | 内容速览 |
 | --- | --- |
-| **[开发者指南](docs/guide/developer-guide.md)** | macOS / Windows 环境配置、本地资源准备、原生插件编译、资源重建与 Resource Builder 发版、重绘清单更新、Release 打包签名、调试模式与 PR 规范 |
+| **[开发者指南](docs/guide/developer-guide.md)** | macOS / Windows 环境配置、本地资源准备、原生插件编译、资源重建与 Resource Builder 发版、Release 打包签名、调试模式与 PR 规范 |
 | **[公共 UI 组件库](docs/guide/ui-components.md)** | 按钮、菜单行、编号选择框、11 种窗口面板、对话框与转场过渡规范（新建或修改 UI 必读） |
 | **[`tools/` 工具与脚本说明](docs/guide/tools-reference.md)** | 资源构建、离线同步、音频、3D 模型/动画与校验脚本全览 |
 | **[系统架构总览](docs/architecture/overview.md)** | 运行时分层、SBIN2 脚本虚拟机、资源加载与存档体系 |
@@ -126,5 +126,5 @@
 ## 致谢与协议
 
 - 感谢 `yseternal`、`codex`、`antigravity` 、`deepseek harness` 以及所有在 Issues 和 PR 中协助反馈的社区伙伴。
-- 感谢 YuriYuriLove/NLPPCHN 汉化项目
+- 感谢 [YuriYuriLove/NLPPCHN](https://github.com/YuriYuriLove/NLPPCHN) 汉化项目。
 - 原创代码遵循 **[MIT License](LICENSE)** 开源；第三方库与字体许可详见 [`licenses/README.md`](licenses/README.md) 与 [`licenses/THIRD_PARTY_LICENSES.txt`](licenses/THIRD_PARTY_LICENSES.txt)。
