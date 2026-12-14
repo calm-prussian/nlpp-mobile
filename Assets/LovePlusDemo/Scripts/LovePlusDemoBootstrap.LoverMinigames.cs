@@ -17,7 +17,7 @@ namespace LovePlus.Demo
             {
                 var kind = games[index];
                 var gameName = names[kind];
-                var position = LovePlusOptionMenuItem.PatternedRowPosition(index, games.Count);
+                var position = LovePlusOptionMenuItem.PatternedRowPosition(index, games.Count + 1);
                 var button = LovePlusOptionMenuItem.CreatePatterned(loverInventoryRoot.transform, uiFont,
                     "Minigame " + kind, gameName, position, () =>
                     {
@@ -29,6 +29,14 @@ namespace LovePlus.Demo
                 if (persistentSession.ScenarioState.ReadBitFlag(LovePlusLoverMiniGameMenu.NewFlag(kind)) != 0)
                     AddText("New", button.transform, "NEW", 10, new Color(.9f, .3f, .45f), new Vector2(92, 16), new Vector2(36, 16), TextAnchor.MiddleCenter);
             }
+            var more = LovePlusOptionMenuItem.CreatePatterned(loverInventoryRoot.transform, uiFont,
+                "More Games", "更多游戏", LovePlusOptionMenuItem.PatternedRowPosition(games.Count, games.Count + 1),
+                () =>
+                {
+                    if (loverInventoryRoot != null && !LovePlusMenuSlide.IsPlaying(loverInventoryRoot.transform))
+                        OpenCasualRoom();
+                });
+            BindRoomSubmenuPressSound(more);
             // Original32f378 clears all three NEW flags upon presenting the list.
             var clearedAny = false;
             for (var kind = 0; kind < 3; kind++)

@@ -111,6 +111,7 @@ namespace LovePlus.Scenario
         public string profile_native_date;
         public uint? profile_girl;
         public LovePlusFriendScheduleHistorySnapshot friend_schedule_history;
+        public LovePlusGameJournal[] casual_games;
         public LovePlusRetrospectSnapshot retrospect;
     }
 
@@ -907,6 +908,14 @@ namespace LovePlus.Scenario
         }
         public bool IsRetrospectActive => Retrospect?.active == true;
         public LovePlusCalendarState Calendar { get; }
+        private LovePlusGameJournal[] journals = new LovePlusGameJournal[3];
+
+        public LovePlusGameJournal GameJournal(int girl)
+        {
+            if ((uint)girl >= 3) throw new ArgumentOutOfRangeException(nameof(girl));
+            return journals[girl] ??= new LovePlusGameJournal();
+        }
+
         public LovePlusFriendScheduleHistoryState FriendScheduleHistory { get; private set; } =
             LovePlusFriendScheduleHistoryState.CreateNew();
         public LovePlusOpeningProfileState OpeningProfile { get; }
@@ -1028,6 +1037,7 @@ namespace LovePlus.Scenario
             {
                 retrospect = LovePlusRetrospectState.Copy(Retrospect),
                 calendar = Calendar.CaptureSnapshot(),
+                casual_games = journals.Select(j => j?.Copy()).ToArray(),
                 friend_schedule_history = FriendScheduleHistory.CaptureSnapshot(),
                 opening_profile = OpeningProfile.CaptureSnapshot(),
                 friend_mode = FriendMode.CaptureSnapshot(),
@@ -1131,6 +1141,8 @@ namespace LovePlus.Scenario
                 ProfileGirl = snapshot.profile_girl,
                 ProfileNativeDate = nativeDate,
                 PlayerActive = LovePlusPlayerActiveState.Restore(snapshot.player_active),
+                journals = Enumerable.Range(0,3).Select(i => snapshot.casual_games != null &&
+                    i < snapshot.casual_games.Length ? snapshot.casual_games[i]?.Copy() : null).ToArray(),
                 FriendScheduleHistory = LovePlusFriendScheduleHistoryState.FromSnapshot(snapshot.friend_schedule_history)
             };
         }

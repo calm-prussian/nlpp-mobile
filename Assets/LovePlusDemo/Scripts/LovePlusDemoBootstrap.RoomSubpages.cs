@@ -78,6 +78,9 @@ namespace LovePlus.Demo
                 case "WEB": icon = "web"; break;
                 case "地图": icon = "map"; break;
                 case "城市语音设置": icon = "map"; break;
+                case "棋力与教练": case "成长记录": case "教练设置": case "玩法说明": case "重置成长数据":
+                case "更多游戏": case "五子棋": case "共同战绩": case "游玩设置":
+                case "游玩记录设置": case "清除棋谱":
                 case "游戏": case "小游戏": icon = "game"; break;
                 case "相册": icon = "album"; break;
                 case "我的数据": case "物品列表": break;
