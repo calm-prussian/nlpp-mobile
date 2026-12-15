@@ -7,34 +7,47 @@ namespace LovePlus.Scenario
     [Serializable]
     public sealed class LovePlusGomokuBrain
     {
+        public LovePlusGomokuHabits habits=new LovePlusGomokuHabits();
         public bool natural, coach, imitate=true, showHelp=true;
         public int frequency=1, strength=1, limit=3, rate=1;
         public int games, requests, accepted;
         public int tier=1;
         public int trainingGames, trainingWins, trainingDraws;
-        public float[] credit=new float[5];
-        public int[] lastGain=new int[5];
+        public const int SkillCount=11, WeightCount=40;
+        // Preserve the old five experience slots and four preference slots.
+        // New slots track fours, fork defense, focus, coverage, balance and judgement.
+        internal void EnsureCapacity()
+        {
+            if(experience?.Length!=SkillCount) Array.Resize(ref experience,SkillCount);
+            if(lastGain?.Length!=SkillCount) Array.Resize(ref lastGain,SkillCount);
+            if(credit?.Length!=SkillCount) Array.Resize(ref credit,SkillCount);
+            if(weights?.Length!=WeightCount) Array.Resize(ref weights,WeightCount);
+        }
+
+        public float[] credit=new float[SkillCount];
+        public int[] lastGain=new int[SkillCount];
         // Counts of decisions with an attacking opportunity, defense, open three,
         // fork or opening. Undo restores the snapshot before a decision.
-        public int[] experience=new int[5];
-        public float[] weights=new float[4];
+        public int[] experience=new int[SkillCount];
+        public float[] weights=new float[WeightCount];
 
         public LovePlusGomokuBrain Copy()
         {
             var copy=(LovePlusGomokuBrain)MemberwiseClone();
+            copy.habits=habits?.Copy() ?? new LovePlusGomokuHabits();
             if ((uint)tier>4) copy.tier=1;
-            copy.experience=new int[5];
-            for(int i=0; experience!=null && i<Math.Min(5,experience.Length);i++)
+            copy.experience=new int[SkillCount];
+            for(int i=0; experience!=null && i<Math.Min(SkillCount,experience.Length);i++)
                 copy.experience[i]=Math.Max(0,experience[i]);
-            copy.credit=new float[5];
-            copy.lastGain=new int[5];
-            for(int i=0;i<5;i++)
+            copy.credit=new float[SkillCount];
+            copy.lastGain=new int[SkillCount];
+            for(int i=0;i<SkillCount;i++)
             {
                 if(credit!=null && i<credit.Length && credit[i]>=0 && credit[i]<1) copy.credit[i]=credit[i];
                 if(lastGain!=null && i<lastGain.Length) copy.lastGain[i]=Math.Max(0,lastGain[i]);
             }
-            copy.weights=new float[4];
-            for(int i=0; weights!=null && i<Math.Min(4,weights.Length);i++)
+            copy.weights=new float[WeightCount];
+            for(int i=0; weights!=null && i<Math.Min(WeightCount,weights.Length);i++)
                 copy.weights[i]=float.IsNaN(weights[i])?0:Math.Max(-1f,Math.Min(1f,weights[i]));
             if((uint)frequency>2) copy.frequency=1;
             if((uint)strength>2) copy.strength=1;
@@ -45,10 +58,11 @@ namespace LovePlus.Scenario
 
         public void ResetLearning()
         {
+            habits?.Clear();
             games=requests=accepted=trainingGames=trainingWins=trainingDraws=0;
-            credit=new float[5]; lastGain=new int[5];
-            experience=new int[5];
-            weights=new float[4];
+            credit=new float[SkillCount]; lastGain=new int[SkillCount];
+            experience=new int[SkillCount];
+            weights=new float[WeightCount];
         }
     }
 
@@ -57,14 +71,25 @@ namespace LovePlus.Scenario
         private struct Features
         {
             public float attack, guard, center, fork;
+            public ulong flags;
+            private const float Signal=.25f;
 
-            public float Value(float[] w) =>
-                attack*w[0]+guard*w[1]+center*w[2]+fork*w[3];
+            public float Value(float[] w)
+            {
+                float total=attack*w[0]+guard*w[1]+center*w[2]+fork*w[3];
+                ulong bits=flags;
+                for(int i=4;bits!=0;i++,bits>>=1)
+                    if((bits&1)!=0) total+=Signal*w[i];
+                return total;
+            }
 
             public void Add(float[] w,float scale)
             {
                 w[0]+=attack*scale; w[1]+=guard*scale;
                 w[2]+=center*scale; w[3]+=fork*scale;
+                ulong bits=flags;
+                for(int i=4;bits!=0;i++,bits>>=1)
+                    if((bits&1)!=0) w[i]+=Signal*scale;
             }
         }
 
@@ -76,7 +101,7 @@ namespace LovePlus.Scenario
         }
 
         private readonly List<Features> trace=new List<Features>();
-        private readonly List<Features> lessons=new List<Features>();
+        private readonly List<(Features advice,Features original)> lessons=new List<(Features,Features)>();
         private readonly List<Choice> candidates=new List<Choice>(225);
         public int Requests { get; private set; }
         public int Accepted { get; private set; }
@@ -88,6 +113,7 @@ namespace LovePlus.Scenario
 
         private void RollbackDecision()
         {
+            LastDecision="刚才的落子已撤回，等她再下一手。";
             while(checkpoints.Count>0 && checkpoints.Peek().ply>=Count)
             {
                 var previous=checkpoints.Pop();
@@ -141,14 +167,19 @@ namespace LovePlus.Scenario
             finally { cells[choice.index]=0; }
         }
 
-        private static int Rank(Choice a,Choice b) => b.value.CompareTo(a.value);
+        private static int Rank(Choice a,Choice b)
+        {
+            int order=b.value.CompareTo(a.value);
+            return order!=0?order:a.index.CompareTo(b.index);
+        }
 
-        private readonly int[] observed=new int[5];
+        private readonly int[] observed=new int[LovePlusGomokuBrain.SkillCount];
         private static readonly float[] Accuracy={0f,.28f,.55f,.83f,1f};
         private static readonly float[] Scatter={7f,5.2f,2.9f,1f,.35f};
 
         public static float Skill(LovePlusGomokuBrain brain,int skill)
         {
+            brain.EnsureCapacity();
             float initial=Accuracy[brain.tier];
             float count=brain.experience[skill];
             float pace=brain.rate==0?160:brain.rate==1?80:40;
@@ -161,60 +192,135 @@ namespace LovePlus.Scenario
             if (score==Win) return attackOrGuard?Win:35;
             if (threats>=2 && !fork) return 130;
             if (score>=5500 && !attackOrGuard) return 130;
-            if (score>=2400 && score<5500 && !three) return 130;
+            if (score>=1500 && score<5500 && !three) return 130;
             return score;
         }
 
-        public int Reply(Random rng,int level,int style,LovePlusGomokuBrain brain,float adjustment=0)
+        public int Reply(Random rng,int level,int style,LovePlusGomokuBrain brain,float adjustment=0,bool allowHabits=true)
         {
             Asked=Followed=false;
             if(Result!=0 || Turn!=2) return -1;
             // A deliberately relaxed move is not a training example.
             if(adjustment<0 && rng.NextDouble() < -adjustment*(style==0?.82:style==1?.60:.72))
+            {
+                LastDecision="自动调节难度让她放松了一手。";
                 return RequestedReply(rng,false);
-            if(!brain.natural) return Choose(rng,adjustment>0 && rng.NextDouble()<adjustment ? 3 : level,style);
+            }
+            if(!brain.natural)
+            {
+                LastDecision="经典模式按棋盘和难度选点，不参考玩家习惯。";
+                return Choose(rng,adjustment>0 && rng.NextDouble()<adjustment ? 3 : level,style);
+            }
+            bool profiling=allowHabits && brain.habits?.enabled==true &&
+                brain.habits.Games>=LovePlusGomokuHabits.Minimum;
+            if(profiling)
+            {
+                habitBias??=new float[8];
+                brain.habits.ReadBias(habitBias);
+            }
+            int realWins=0,noticedWins=0,realThrees=0,seenThrees=0;
             checkpoints.Push((Count,trace.Count,lessons.Count,Requests,Accepted,(int[])observed.Clone()));
             candidates.Clear();
             int block=-1, risk=0, win=-1;
             bool expert=brain.tier==4 || (adjustment>0 && rng.NextDouble()<adjustment);
-            bool seeAttack=expert || rng.NextDouble()<Skill(brain,0);
-            bool seeGuard=expert || rng.NextDouble()<Skill(brain,1);
-            bool seeThree=expert || rng.NextDouble()<Skill(brain,2);
-            bool seeFork=expert || rng.NextDouble()<Skill(brain,3);
-            float opening=Skill(brain,4);
-            float scatter=.35f+(Scatter[brain.tier]-.35f)*(1-Skill(brain,0))/(1.001f-Accuracy[brain.tier]);
+            float offense=Skill(brain,0),guard=Skill(brain,1),three=Skill(brain,2);
+            float fork=Skill(brain,3),opening=Skill(brain,4),four=Skill(brain,5);
+            float forkDefense=Skill(brain,6),focus=Skill(brain,7),coverage=Skill(brain,8);
+            float balance=Skill(brain,9),judgement=Skill(brain,10);
+            Plan plan=Intent(style,judgement);
+            float distraction=plan==Plan.Attack ? .23f*(1-balance) : 0;
+            float caution=plan==Plan.Defend ? .10f : 0;
+            // One attention roll per turn. Multiple equivalent blocking points
+            // must not give her repeated chances to notice the same threat.
+            double attention=rng.NextDouble();
+            bool seeThree=expert || rng.NextDouble()<three;
+            bool seeFork=expert || rng.NextDouble()<fork;
+            bool seeEnemyFork=expert || rng.NextDouble()<(.5f*fork+.5f*forkDefense);
+            bool seeAttack=expert || rng.NextDouble()<offense-caution*(1-balance);
+            bool seeFinish=expert || rng.NextDouble()<.18f+.5f*offense+.32f*four;
+            float scatter=.35f+(Scatter[brain.tier]-.35f)*(1-offense)/(1.001f-Accuracy[brain.tier]);
             int seen=Count<=7?16:0;
+            bool attacking=false,defending=false;
             for(int i=0;i<225;i++)
             {
                 if(cells[i]!=0) continue;
-                int attack=Score(i,2,out int forks), defense=Score(i,1,out int enemyForks);
-                if(attack>=5500) seen|=1;
-                if(defense>=5500) seen|=2;
-                if((attack>=2400 && attack<5500) || (defense>=2400 && defense<5500)) seen|=4;
-                if(forks>=2 || enemyForks>=2) seen|=8;
-                if(!expert)
-                {
-                    attack=Perceive(attack,forks,seeAttack,seeThree,seeFork);
-                    defense=Perceive(defense,enemyForks,seeGuard,seeThree,seeFork);
-                }
+                var own=Inspect(i,2);
+                var enemy=Inspect(i,1);
+                bool near=Distance(i,Last)<=2;
+                bool recent=Count>=3 && Distance(i,moves[Count-3])<=2;
+                bool local=near || (Distance(i,Last)<=4 && Aligned(i,Last));
+                float attentionBonus=local ? .10f+.12f*focus : .15f*coverage-.11f;
+                if(recent) attentionBonus+=.04f;
+                // Extra focus has diminishing returns as her base defense improves.
+                float boost=(attentionBonus+caution)*(1-.8f*guard)-distraction;
+                float notice=guard+boost;
+                bool seeGuard=expert || attention<notice;
+                bool seeDanger=expert || attention<Math.Min(.985f,.12f+.50f*guard+.38f*four+boost);
+                if(own.score>=5500) seen|=1;
+                if(enemy.score>=5500) seen|=2;
+                if((own.score>=1500 && own.score<5500) || (enemy.score>=1500 && enemy.score<5500)) seen|=4;
+                if(own.threats>=2 || enemy.threats>=2) seen|=8;
+                if(own.score==Win || enemy.score==Win) seen|=1<<5;
+                if(enemy.threats>=2) seen|=1<<6;
+                if(enemy.score>=220) seen|=1<<(local?7:8);
+                attacking|=own.score>=1500;
+                defending|=enemy.score>=1500;
+
+                int attack=Perceive(own.score,own.threats,own.score==Win?seeFinish:seeAttack,seeThree,seeFork);
+                int defense=Perceive(enemy.score,enemy.threats,enemy.score==Win?seeDanger:seeGuard,
+                    seeThree && (seeGuard || local),seeEnemyFork && seeGuard);
                 if(attack==Win && win<0) win=i;
-                if(defense==Win) block=i;
+                if(enemy.score==Win) realWins++;
+                if(defense==Win) {block=i;noticedWins++;}
+                if((enemy.shape&Shape.OpenThree)!=0)
+                {
+                    realThrees++;
+                    if(defense==enemy.score) seenThrees++;
+                }
                 risk=Math.Max(risk,defense);
+                ulong flags=Context(i,attack,defense,plan,near,recent);
+                if(attack==own.score) flags|=(ulong)own.shape;
+                if(defense==enemy.score) flags|=(ulong)enemy.shape<<11;
                 var f=new Features {
                     attack=(float)Math.Log(1+attack)/10f, guard=(float)Math.Log(1+defense)/10f,
                     center=1-(Math.Abs(i%15-7)+Math.Abs(i/15-7))/14f,
-                    fork=seeFork && (forks>=2 || enemyForks>=2)?1:0
+                    fork=(own.threats>=2 && attack==own.score) || (enemy.threats>=2 && defense==enemy.score)?1:0,
+                    flags=flags
                 };
-                float baseValue=(float)Math.Log(1+attack*(style==1?1.3:1)+defense*(style==0?1.2:.9));
+                float push=plan==Plan.Attack?1.25f:1;
+                float defend=plan==Plan.Defend?1.25f:1;
+                float baseValue=(float)Math.Log(1+attack*push*(style==1?1.3:1)+defense*defend*(style==0?1.2:.9));
                 float noise=(float)rng.NextDouble()*(expert?(level==1?1.1f:level==2?.35f:.08f):scatter);
-                if(brain.tier==0) baseValue*=Math.Max(Skill(brain,0),opening);
+                if(brain.tier==0) baseValue*=Math.Max(offense,opening);
+                float interest=near?(.10f+.18f*focus)*(1-distraction):0;
                 candidates.Add(new Choice {index=i,features=f,tactical=baseValue+f.fork,
-                    value=baseValue+.25f*opening*f.center+.6f*f.fork+noise+f.Value(brain.weights)});
+                    value=baseValue+.25f*opening*f.center+.6f*f.fork+interest+noise+f.Value(brain.weights)});
             }
-            for(int k=0;k<5;k++) if((seen & (1<<k))!=0) observed[k]++;
-            if(win>=0) return win;
-            if(block>=0) return block;
+            if(attacking && defending) seen|=1<<9;
+            if(plan!=Plan.Balanced) seen|=1<<10;
+            for(int k=0;k<observed.Length;k++) if((seen & (1<<k))!=0) observed[k]++;
+            if(win>=0 || block>=0)
+            {
+                int forced=win>=0?win:block;
+                ExplainDecision(plan,forced,realWins,noticedWins,realThrees,seenThrees,false,false,
+                    win>=0?"先连五获胜":"封堵你的连五点");
+                return forced;
+            }
             if(candidates.Count==0) return -1;
+            int baseline=-1;
+            if(profiling)
+            {
+                // Keep the unmodified winner for an exact counterfactual with the
+                // same random draws. A preference can only break close decisions.
+                float highest=float.NegativeInfinity;
+                for(int k=0;k<candidates.Count;k++)
+                {
+                    var c=candidates[k];
+                    if(c.value>highest) {highest=c.value;baseline=c.index;}
+                    c.value+=Preference(c.index,c.features.attack,c.features.guard,Distance(c.index,Last)<=2);
+                    candidates[k]=c;
+                }
+            }
             candidates.Sort(Rank);
             Choice original=candidates[0], pick=original;
             bool uncertain=candidates.Count>1 && original.value-candidates[1].value<.35f;
@@ -242,12 +348,12 @@ namespace LovePlus.Scenario
                     else
                     {
                         // Hint: favor the suggested direction, without revealing a square.
-                        bool guard=advice.features.guard>advice.features.attack;
+                        bool suggestGuard=advice.features.guard>advice.features.attack;
                         float high=float.NegativeInfinity;
                         for(int k=0;k<Math.Min(8,candidates.Count);k++)
                         {
                             var c=candidates[k];
-                            float score=c.value+(guard?c.features.guard:c.features.attack);
+                            float score=c.value+(suggestGuard?c.features.guard:c.features.attack);
                             if(score>high) { high=score; pick=c; }
                         }
                     }
@@ -255,12 +361,15 @@ namespace LovePlus.Scenario
                     if(Followed) Accepted++;
                     if(brain.imitate && advice.index!=original.index)
                     {
-                        var a=advice.features; var b=original.features;
-                        lessons.Add(new Features { attack=a.attack-b.attack,guard=a.guard-b.guard,
-                            center=a.center-b.center,fork=a.fork-b.fork });
+                        lessons.Add((advice.features,original.features));
                     }
                 }
             }
+            string reason=Asked && Followed?"采用教练落点":
+                pick.features.guard>pick.features.attack?"防守分更高":
+                pick.features.attack>pick.features.guard?"进攻分更高":"攻防分相同";
+            ExplainDecision(plan,pick.index,realWins,noticedWins,realThrees,seenThrees,profiling,
+                original.index!=baseline,reason);
             trace.Add(pick.features);
             return pick.index;
         }
@@ -272,6 +381,9 @@ namespace LovePlus.Scenario
             if(settled) return;
             settled=true;
             if(!brain.natural) return;
+            brain.EnsureCapacity();
+            if(!training && !resigned && Result!=0 && brain.habits?.enabled==true)
+                brain.habits.Record(PlayerSample());
             brain.requests+=Requests; brain.accepted+=Accepted;
             if(resigned) multiplier*=ResignationCredit();
             if(multiplier<=0 || (!resigned && Result==0)) return;
@@ -289,9 +401,13 @@ namespace LovePlus.Scenario
                 target=.95f*prediction;
             }
             if(brain.imitate)
-                foreach(var lesson in lessons) lesson.Add(w,step*.5f);
-            for(int i=0;i<4;i++) w[i]=Math.Max(-1f,Math.Min(1f,w[i]));
-            for(int k=0;k<5;k++)
+                foreach(var lesson in lessons)
+                {
+                    lesson.advice.Add(w,step*.5f);
+                    lesson.original.Add(w,-step*.5f);
+                }
+            for(int i=0;i<w.Length;i++) w[i]=Math.Max(-1f,Math.Min(1f,w[i]));
+            for(int k=0;k<observed.Length;k++)
             {
                 float earned=brain.credit[k]+observed[k]*multiplier;
                 int whole=(int)earned;

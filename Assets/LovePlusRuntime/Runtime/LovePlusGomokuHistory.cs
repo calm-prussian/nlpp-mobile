@@ -4,31 +4,6 @@ using System.Linq;
 
 namespace LovePlus.Scenario
 {
-    public sealed partial class LovePlusGomoku
-    {
-        // Store a short observation even when recording every position is off.
-        internal string MemoryMoment()
-        {
-            var scan=new LovePlusGomoku();
-            string moment="";
-            int best=0;
-            foreach(int move in moves)
-            {
-                int side=scan.Turn;
-                int score=scan.Score(move,side,out int threats);
-                int priority=threats>=2 ? 3 : scan.Score(move,3-side)==Win ? 2 : score>=5500 ? 1 : 0;
-                if(score!=Win && priority>best)
-                {
-                    string action=priority==3?"制造双重威胁":priority==2?"挡住了五连":"形成四子威胁";
-                    moment=$"第 {scan.Count+1} 手，{(side==1?"黑棋":"白棋")}{action}。";
-                    best=priority;
-                }
-                scan.Play(move);
-            }
-            return moment;
-        }
-    }
-
     public sealed partial class LovePlusGameJournal
     {
         public sealed class Entry

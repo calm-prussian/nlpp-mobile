@@ -11,6 +11,51 @@ namespace LovePlus.Demo
 {
     public sealed partial class LovePlusDemoBootstrap
     {
+        private static string GameHelp(string key) => key switch
+        {
+            "难度" => "想让她一直保持同一水平，选轻松、普通或认真，并关闭自动调节难度。越认真，越少随意落子。\n\n选「按局数升级」，她从轻松开始，累计战绩满 10 局升到普通，满 20 局升到认真。输赢都算，关闭基本战绩后局数不再增加。",
+            "起始水平" => "想陪她从头学，选零基础或初学者。想一开始就有来有回，可以选入门或普通。\n\n调高后，她会立刻更容易发现机会和危险。调低也会立刻生效，之前攒的经验仍然保留。熟练档的能力条一开始就会满。",
+            "棋力模式" => "经典模式像普通单机五子棋。她看棋盘决定下哪儿，不从输赢中学习。想自己选难度，去「对局设置」。\n\n成长模式让她从你选的水平起步。她会从实战和陪练中积累经验，逐渐学会进攻和防守。切回经典模式会暂停学习，再切回来能接着学。",
+            "学习教练的下法" => "教练和她想下的位置不一样时，她可以在局后学习两种下法的差别。即使这次没听教练的，以后也可能换种下法。\n\n想让她自己摸索就关闭。她仍能在对局中求助。需要先选成长模式并开启「对局教练」。",
+            "成长速度" => "想慢慢陪她进步，选缓慢。想早点看到变化，选积极。越积极，一局棋对她下棋习惯的影响越大。\n\n同样的经验也会换算出不同的水平，所以切换后能力条可能马上变化。已经攒下的经验不会丢。",
+            "对局教练" => "你和她下棋时，教练帮的是她。几个落点看起来差不多，或你的攻势比较危险时，她可能请教练帮忙选。\n\n想看她独立发挥就关闭。成长模式下仍可去「陪她练棋」，让教练单独跟她对战。",
+            "求助频率" => "遇到难题时，选「极少」让她多靠自己，选「经常」让她更常问教练。\n\n开局前五手她不会求助。之后也要看局面和本局剩余次数，不会每手都问。",
+            "指导方式" => "提示：只提醒她该进攻还是防守，位置由她选。\n\n建议：教练指出具体位置，她可以不听。\n\n最佳：直接下在教练推荐的位置。想保留她自己的判断，推荐「建议」。",
+            "每局求助" => "限制教练一盘棋里能帮她几次。问了就算一次，即使最后没照着下。用完后她要自己下完这局。\n\n下一局次数重新计算。选「不限」也要看局面和求助频率。",
+            "显示求助结果" => "想知道她刚才那步好棋有没有人指点，就打开。落子和教练推荐的位置相同，会记作采纳。\n\n关闭只隐藏提示，她仍能求助，棋力也不受影响。",
+            "保存基本战绩" => "决定大厅里的胜、负、和是否继续累计。认输算你输一局。关闭后保留原有数字，也会暂停按局数升级。\n\n成长模式仍可学习。回忆和棋谱是否保存，各有独立开关。",
+            "保存共同经历" => "想回顾哪天和她下了多久、谁赢了、悔了几次棋，就打开。共同回忆保留最近 100 局摘要，仅存在本地。\n\n这些记录可供以后的 AI 陪伴功能使用。想逐步重看落子，还要打开「保存棋谱」。",
+            "五子棋 · 保存棋谱" => "想回看关键一步，或从输掉前的某一步重新练习，就在开局前打开。只记录悔棋后保留的走法。\n\n棋谱会占用存档空间。关闭后旧棋谱还在，没录的棋局无法补录。换手机请用完整备份。",
+            "沉浸邀请（课时与夜间）" => "想配合她的作息就打开。上学日 8 点到 16 点，以及每天 23 点到次日 7 点，她不会接局。\n\n实时模式看当前作息，SKIP 看游戏里的日期和时间。想随时开局就关闭。",
+            "性格差异" => "开启后，爱花会更看重防守，凛子更喜欢主动进攻。她们的求助习惯和部分台词也会不同。\n\n关闭后使用相同的基础偏好，各自学到的经验和棋风仍然保留。",
+            "互动台词" => "开启后，她会在思考和落子时说话，有时还会主动请求悔棋。\n\n想安静下棋就关闭。轮到谁、对局结果等提示仍会显示，你也可以主动找她聊天。",
+            "角色显示" => "想看她思考和输赢时的动作，选二头身。手机发热或画面卡顿时，可以试试静态头像。\n\n隐藏后可以专心看棋盘，她照常下棋和学习。想让她少说话，请调整「互动台词」。",
+            "允许悔棋" => "想换个下法时，一次撤回她刚下的棋和你之前的那一步，轮到你重新选。撤回的走法不留在最终棋谱里。\n\n开了自动调节难度后，你频繁主动悔棋，她之后可能会放松一些。",
+            "结算消耗 1 行动点" => "想把下棋当作当天的一项活动就打开。实时模式每局结算扣 1 点，认输也扣。行动点不够时不能开局。\n\nSKIP 模式、教练陪练和复盘练习都不扣。只想随时玩几局就关闭。",
+            "影响恋爱关系" => "开启后，每天第一次正常下完一局，亲密度未满时加 1 点。赢、输、和都可以，认输不加，输棋也不扣。\n\n按手机日期计算，实时和 SKIP 共用这一次机会。陪练和复盘练习不计入。",
+            "训练局数" => "她执白，教练执黑。选 5 局，她就和教练连下 5 盘。每下完一盘就学一次，下一盘能用上刚学到的经验。\n\n想看她怎么下，先选 1 局。想多练几盘，可以选 5 局以上。中途停止只保留下完的棋局。",
+            "教练水平" => "这里选的是陪她练棋的对手有多强。轻松的教练更容易失误，认真的教练下得更稳，她可能得花更多心思防守。\n\n调高不会直接多给经验，也不改变你和她下棋时的教练提示。",
+            "训练经验倍率" => "遇到同样的棋形，实战能攒 1 点经验，选 0.25× 的陪练就攒四分之一点。小数会留着，凑满 1 点才显示。\n\n想让实战占大头，选 0.25×。想让训练更快改变她的下法，选 1×。倍率不影响播放速度。",
+            "棋盘坐标" => "打开后棋盘边上会显示行列号。她提示你下在第几列、第几行时，顺着编号就能找到那个交叉点。",
+            "辅助线" => "点一下棋盘，先看亮起的横线和竖线在哪里相交，确认没有点偏再落子。辅助线不会替你选位置，也不影响她学习。",
+            "对局音量" => "只调落子、悔棋和胜负音效。想让棋子声小一点又不影响音乐，可以把这里调低。\n\n100% 跟随游戏音效音量。游戏音效已经静音时，这里调到最大也听不到。",
+            "成长记录" => "进攻和防守看她能否发现机会、及时堵住你。活三是两头都留有空间的三连，双威胁是一步同时制造两处危险。开局看前几手的布局。翻页可查看全部 11 项能力，包括连四、组合防守、注意力、全局观察、攻防兼顾和局势判断。\n\n百分比反映她判断这类局面的能力，不代表胜率。加号后是最近一次增加的整点经验。只要遇到能学的局面，输了也能有收获。",
+            "落子诊断" => "在快捷聊天里打开「开发者诊断」，可以看她刚才想进攻还是防守，有没有发现你的危险棋形。只解释白棋已下完的一手，不会保存诊断。\n\n习惯可能改变首选位置，教练仍有可能让她改下别处。经典模式和主动让棋会单独说明。",
+            "记录玩家习惯" => "默认关闭。在成长模式开启后，只统计你和她自然下完的正式对局。用过对局辅助、认输、教练训练和复盘练习都不计。只在本机保留最近 20 局的统计。满 4 局后，从下一局起，她会根据这些习惯轻微调整下法。关闭后暂停统计和调整。\n\n首手看你是否落在中央 5×5。从第二颗黑棋起，横、竖和两个斜向各看落点是否紧挨自己的棋子，一手可计多个方向。跟进看落点是否在你上一步两格内。\n\n主动造四按全部黑棋落子计算。堵白棋必胜点只看白棋下一手就能赢的黑棋回合。每项的分母是遇到这种判断机会的次数。",
+            "重置成长数据" => "会清掉她学到的棋风、各项经验、实战学习局数、求助统计、玩家习惯样本和训练成绩，回到所选起始水平。\n\n你们的胜负记录、共同回忆、棋谱和自动调节难度的近期记录都会保留。确认后无法撤销。",
+            "自动调节难度" => "百分比是希望你赢的比例。想轻松玩选 70%，想有来有回选 50%，想挑战自己选 35%。不保证十局恰好赢几局。\n\n先观察 3 局，再参考最近最多 20 局。你常输、认输或悔棋，她可能放松些。常赢或要求认真，她可能更认真。关闭后保留记录，不减少她的经验。",
+            "下棋习惯" => "翻页可查看 11 项累计经验。下面的数字表示她挑选落点时，会给哪些走法额外加分或减分。\n\n例如中心为负，表示她不那么偏爱靠近棋盘中央的落点。负数不代表退步，零也不代表不会下。",
+            "后台训练" => "你可以离开观战画面，在游戏里做别的事。切到其他应用或锁屏后，训练会暂停。\n\n回五子棋大厅可查看进度或继续观战。换存档前请先停止并保存。陪练不扣行动点，不影响亲密度和你们的战绩。",
+            "训练报告" => "胜负从她的角度统计。翻页可查看 11 项经验，箭头前后是训练开始和结束时的经验。即使一局没赢，她也可能练到了防守。\n\n没遇到某类局面，或经验还没凑够 1 点，数字就可能不变。中途停止时，没下完的那盘不计入。",
+            "辅助与认输" => "向她要提示、请她点评、放水或认真下，本局会标为「辅助」。胜负照算，她会跳过这局的棋力学习。\n\n普通对局中你认输算负。双方合计不足 8 手时她不拿经验，之后按局面折算。开启自动调节难度时，认输和求助也会影响她之后的发挥。",
+            _ => null
+        };
+
+        private static readonly string[] GrowthSkills =
+        {
+            "进攻", "防守", "活三", "双威胁", "开局", "连四", "组合防守", "注意力", "全局观察", "攻防兼顾", "局势判断"
+        };
+
         private sealed class PracticeRun
         {
             public LovePlusGameJournal Owner;
@@ -82,26 +127,32 @@ namespace LovePlus.Demo
                 text.supportRichText=false;
                 return text;
             }
+            void HelpIcon(string key,float y,float x=96)
+            {
+                var parent=panel;
+                var help=Box(parent,"说明 "+key,x,y,29,29,new Color32(57,129,133,255));
+                help.raycastTarget=true;
+                AddText("问号",help.transform,"?",15,Color.white,Vector2.zero,new Vector2(26,26),TextAnchor.MiddleCenter).raycastTarget=false;
+                var info=help.gameObject.AddComponent<Button>();
+                info.targetGraphic=help;
+                info.onClick.AddListener(()=>
+                {
+                    if (!parent || !parent.gameObject.activeInHierarchy || !Valid()) return;
+                    var shade=Box(parent,"帮助背景",0,0,240,388,new Color32(13,45,55,165));
+                    shade.raycastTarget=true;
+                    var dialog=LovePlusInformationDialog.Create(shade.transform,uiFont,"设置说明",Vector2.zero,key+" · "+name);
+                    dialog.ShowAcknowledgement(GameHelp(key),()=>Destroy(shade.gameObject),"知道了");
+                });
+            }
             LovePlusOptionMenuItem ButtonRow(string label,float y,Action action,float x=0,float width=222)
             {
                 var parent=panel;
                 var key=label.Split(new[]{"    "},StringSplitOptions.None)[0];
-                string explanation=GameHelp(key);
-                if (explanation!=null)
+                if (GameHelp(key)!=null)
                 {
-                    width-=34; x-=17;
-                    var help=Box(panel,"说明 "+key,96,y,29,29,new Color32(57,129,133,255));
-                    help.raycastTarget=true;
-                    AddText("问号",help.transform,"?",15,Color.white,Vector2.zero,new Vector2(26,26),TextAnchor.MiddleCenter).raycastTarget=false;
-                    var info=help.gameObject.AddComponent<Button>();
-                    info.targetGraphic=help;
-                    info.onClick.AddListener(()=>
-                    {
-                        var shade=Box(parent,"帮助背景",0,0,240,388,new Color32(13,45,55,165));
-                        shade.raycastTarget=true;
-                        var dialog=LovePlusInformationDialog.Create(shade.transform,uiFont,"设置说明",Vector2.zero);
-                        dialog.ShowAcknowledgement(key+"\n"+explanation+"\n仅当前存档的"+name+"生效。",()=>Destroy(shade.gameObject));
-                    });
+                    HelpIcon(key,y,x+width/2-15);
+                    width-=34;
+                    x-=17;
                 }
                 var button=LovePlusOptionMenuItem.Create(panel,uiFont,label,label,new Vector2(x,y),
                     ()=>{ if (parent && parent.gameObject.activeInHierarchy && Valid()) action(); },
@@ -111,36 +162,6 @@ namespace LovePlus.Demo
                 button.Label.rectTransform.offsetMax=new Vector2(-4,-1);
                 return button;
             }
-            string GameHelp(string key) => key switch
-            {
-                "难度"=>"默认自动成长，按累计战绩调整固定评分棋力。",
-                "初始棋力"=>"默认初学者。切换起点保留已学经验。",
-                "棋力模式"=>"默认固定评分。自然成长会在正常完局后学习。",
-                "从教练建议中学习"=>"默认开。采纳建议后向教练的选点偏好学习。",
-                "学习速度"=>"默认标准。调整每局学习的幅度。",
-                "对局教练"=>"默认关。自然成长模式遇到难题可求助。",
-                "求助频率"=>"默认偶尔。调整遇到难题时求助的概率。",
-                "提示强度"=>"默认建议。越高越倾向教练的最佳落点。",
-                "每局求助"=>"默认最多三次。不限时仍受频率限制。",
-                "显示求助结果"=>"默认开。显示是否求助和采纳，不改变棋力。",
-                "保存基本战绩"=>"默认开。统计胜负平，关闭后不再累计。",
-                "保存共同经历"=>"默认开。保留最近100局摘要，供未来AI使用。",
-                "五子棋 · 保存棋谱"=>"默认关。逐手保存在本机，可单独清除。",
-                "沉浸邀请（课时与夜间）"=>"默认关。开启后上课及23点至次日7点不能邀约。",
-                "性格差异"=>"默认开。影响下棋偏好和对局台词。",
-                "互动台词"=>"默认开。关闭后仅保留必要提示及主动聊天回复。",
-                "角色显示"=>"默认二头身。也可切换静态头像或隐藏。",
-                "允许悔棋"=>"默认开。撤回双方各一手，仅保留有效落子的学习。",
-                "结算消耗 1 行动点"=>"默认关。实时模式含认输扣一点，SKIP不扣。",
-                "影响恋爱关系"=>"默认关。正常完局每天最多加一点亲密度。",
-                "训练局数"=>"默认一局。点击切换一、五、十或二十局。",
-                "教练水平"=>"默认标准。只改变训练中黑棋的选点能力。",
-                "经验倍率"=>"默认四分之一。小数会累计，同时影响权重更新幅度。",
-                "棋盘坐标"=>"默认关。显示与落子提示一致的行列编号。",
-                "辅助线"=>"默认开。选点时高亮该点所在行和列。",
-                "对局音量"=>"默认100%。按游戏音效音量的比例播放，0%静音。",
-                _=>null
-            };
             Image Box(Transform parent,string title,float x,float y,float w,float h,Color color)
             {
                 var obj=CreateRectObject(title,parent);
@@ -191,7 +212,7 @@ namespace LovePlus.Demo
                     AddText("游戏",tile.transform,title,14,Ink,new Vector2(0,-29),new Vector2(100,22),TextAnchor.MiddleCenter).raycastTarget=false;
                     AddText("模式",tile.transform,subtitle,10,Ink,new Vector2(0,-49),new Vector2(100,18),TextAnchor.MiddleCenter).raycastTarget=false;
                 }
-                Card("五子棋",log.brain.natural?"自然成长":"固定评分",Home);
+                Card("五子棋",log.brain.natural?"成长模式":"经典模式",Home);
                 ButtonRow("共同回忆",-51,()=>Memories(0));
                 ButtonRow("通用设置",-96,()=>Options(false,true));
                 ButtonRow("返回小游戏",-154,ShowLoverMinigames);
@@ -226,7 +247,7 @@ namespace LovePlus.Demo
                     PartnerAvatar(0,148,new System.Random());
                 }
                 else Label("与"+name+"一起玩",145,16);
-                Label(log.chat ? name+"：「今天也来一局吗？」" : "15 × 15  ·  自由规则",96,12);
+                Label(log.chat ? name+"：「"+log.Welcome(log.personality?girl:-1)+"」" : "15 × 15  ·  自由规则",96,11);
                 Label($"你赢 {log.wins}    {name}赢 {log.losses}    和棋 {log.draws}",68,11);
                 var startGame=ButtonRow("开始对局",24,Invite);
                 startGame.interactable=!Training();
@@ -243,13 +264,35 @@ namespace LovePlus.Demo
                 ButtonRow("共同战绩",-39,()=>History(0),57,110);
                 ButtonRow("棋力与教练",-82,()=>BrainSettings(),-57,110);
                 ButtonRow("对局设置",-82,()=>Options(false),57,110);
-                ButtonRow("返回更多游戏",-154,Games);
+                ButtonRow("她的棋风",-124,ShowForm);
+                ButtonRow("返回更多游戏",-165,Games);
+            }
+            void ShowForm()
+            {
+                Page("她的棋风");
+                var form=log.RecentForm();
+                if(!log.memories)
+                {
+                    Label("共同经历已关闭",55,15);
+                    Label("在通用设置开启「保存共同经历」后\n就能根据对局记录观察她的棋风。",0,11,50);
+                }
+                else
+                {
+                    Label(name+"  ·  "+form.Title,135,16);
+                    Label($"最近 {form.Games} 局有效对局（最多 20 局）",104,11);
+                    Label($"主动进攻    {form.Attacks} 次",64,14);
+                    Label($"主动防守    {form.Guards} 次",35,14);
+                    Label($"一手攻防    {form.Both} 次",6,14);
+                    Label("白棋造活三或四算进攻，阻止你\n这样下算防守。两者同时做到，\n只记一次「一手攻防」。",-47,11,55);
+                    Label("直接获胜、挡五和普通落子不计。\n满 3 局且有 6 次选择后给出评价。",-104,11,42);
+                }
+                ButtonRow("返回",-161,Home);
             }
             void InitialTierButton(float y,Action refresh)
             {
                 var brain=log.brain;
                 var tiers=new[]{"零基础","初学者","入门","普通","熟练"};
-                ButtonRow("初始棋力    "+tiers[brain.tier],y,()=>
+                ButtonRow("起始水平    "+tiers[brain.tier],y,()=>
                 {
                     brain.tier=(brain.tier+1)%tiers.Length;
                     refresh();
@@ -259,34 +302,65 @@ namespace LovePlus.Demo
             {
                 Page("棋力与教练");
                 var brain=log.brain;
-                ButtonRow("棋力模式    "+(brain.natural?"自然成长":"固定评分"),152,()=>
+                ButtonRow("棋力模式    "+(brain.natural?"成长模式":"经典模式"),152,()=>
                 {
                     if(Training()) {PracticeScreen(false);return;}
                     brain.natural=!brain.natural;
                     BrainSettings();
                 });
                 if (brain.natural) InitialTierButton(115,()=>BrainSettings());
-                ButtonRow("从教练建议中学习    "+(brain.imitate?"开启":"关闭"),brain.natural?78:110,()=>
+                ButtonRow("学习教练的下法    "+(brain.imitate?"开启":"关闭"),brain.natural?78:110,()=>
                 {
                     brain.imitate=!brain.imitate;
                     BrainSettings();
                 }).interactable=brain.natural && brain.coach;
-                ButtonRow("学习速度    "+new[]{"缓慢","标准","积极"}[brain.rate],brain.natural?41:68,()=>
+                ButtonRow("成长速度    "+new[]{"缓慢","标准","积极"}[brain.rate],brain.natural?41:68,()=>
                 {
                     brain.rate=(brain.rate+1)%3;
                     BrainSettings();
                 }).interactable=brain.natural;
-                ButtonRow("教练设置",brain.natural?4:26,CoachSettings);
+                if (brain.natural)
+                {
+                    ButtonRow("教练设置",4,CoachSettings,-57,110);
+                    ButtonRow("玩家习惯",4,()=>PlayerHabits(),57,110);
+                }
+                else ButtonRow("教练设置",26,CoachSettings);
                 ButtonRow("成长记录",brain.natural?-33:-16,()=>BrainHistory());
                 ButtonRow("玩法说明",brain.natural?-70:-58,BrainHelp,-57,110);
-                ButtonRow("动态陪玩",brain.natural?-70:-58,AdaptiveSettings,57,110);
-                Label(status.Length>0?status:brain.natural?"成长与教练按当前设置生效。":"固定评分下暂停学习和教练。",-107,10,32);
+                ButtonRow("自动调节难度",brain.natural?-70:-58,AdaptiveSettings,57,110);
+                Label(status.Length>0?status:brain.natural?"她可以从实战和陪练中学习。":"经典模式下暂停学习和教练。",-107,10,32);
                 ButtonRow(status.Length==0?"保存并返回":"重试保存",-161,()=>
                 {
                     if (Persist()) Home();
                     else BrainSettings("本次设置尚未写盘，请返回房间手动保存。");
                 },status.Length==0?0:-39,status.Length==0?222:142);
                 if (status.Length>0) ButtonRow("返回",-161,Home,78,72);
+            }
+            void PlayerHabits(string notice="")
+            {
+                Page("玩家习惯");
+                var habits=log.brain.habits;
+                ButtonRow("记录玩家习惯    "+(habits.enabled?"开启":"关闭"),151,()=>
+                {
+                    habits.enabled=!habits.enabled;
+                    PlayerHabits();
+                });
+                Label($"已记录 {habits.Games}/20 局 · "+(!habits.enabled?"已关闭":habits.Games<4?"观察中":"轻微调整已启用"),112,11);
+                for(int i=0;i<8;i++) Label(habits.Describe(i),83-21*i,11,20);
+                Label(notice,-96,10,22);
+                ButtonRow("清除习惯统计",-124,ConfirmHabitReset).interactable=habits.Games>0;
+                ButtonRow("返回",-161,()=>BrainSettings());
+            }
+            void ConfirmHabitReset()
+            {
+                Page("清除习惯统计");
+                Label("要清除所有已记录的玩家习惯吗？\n清除后将从零重新累计。",65,12,54);
+                ButtonRow("取消",0,()=>PlayerHabits());
+                ButtonRow("确认清除",-44,()=>
+                {
+                    log.brain.habits.Clear();
+                    PlayerHabits("已清除，选「保存并返回」写入存档。");
+                });
             }
             void CoachSettings()
             {
@@ -303,7 +377,7 @@ namespace LovePlus.Demo
                     brain.frequency=(brain.frequency+1)%3;
                     CoachSettings();
                 }).interactable=editable;
-                ButtonRow("提示强度    "+new[]{"提示","建议","最佳"}[brain.strength],64,()=>
+                ButtonRow("指导方式    "+new[]{"提示","建议","最佳"}[brain.strength],64,()=>
                 {
                     brain.strength=(brain.strength+1)%3;
                     CoachSettings();
@@ -318,23 +392,24 @@ namespace LovePlus.Demo
                     brain.showHelp=!brain.showHelp;
                     CoachSettings();
                 }).interactable=editable;
-                Label(brain.natural?"局面接近或受到威胁时，角色可能求助。":"切回自然成长后，恢复这里保留的设置。",-90,10);
+                Label(brain.natural?"局面接近或受到威胁时，角色可能求助。":"切回成长模式后，恢复这里保留的设置。",-90,10);
                 ButtonRow("返回",-161,()=>BrainSettings());
             }
             void BrainHelp()
             {
                 Page("玩法说明");
-                Label("自然成长",148,14);
-                Label("悔棋撤销对应经验，认输按局势折算。\n不要求保存棋谱。可额外学习教练建议。\n初始棋力可选，累计经验会影响落子。",99,10,68);
-                Label("固定评分",38,14);
-                Label("棋手按固定评分落子，暂停学习和教练。\n切回自然成长后可以继续使用原设置。",-10,11,52);
-                Label("对局教练",-64,14);
-                Label("提示只指方向，建议可拒绝。最佳模式\n采用教练在候选点中选出的落子。\n落点与推荐一致即计为采纳。",-111,10,56);
+                Label("想自己选对手有多强？",151,13);
+                Label("选经典模式，再去「对局设置」挑难度。\n她会看棋盘选位置，不从输赢中学习。",110,11,52);
+                Label("想陪她从新手慢慢进步？",57,13);
+                Label("选成长模式，给她挑个起始水平。\n她可以跟你下，也能跟教练练习。\n切回经典模式，学过的东西会保留。",8,11,64);
+                Label("她什么时候能学到东西？",-55,13);
+                Label("正常下完一局，输了也可能有收获。\n悔棋撤回的走法不算，不用保存棋谱。\n认输和使用帮助的规则请点问号。",-104,10,58);
+                HelpIcon("辅助与认输",-55);
                 ButtonRow("返回",-161,()=>BrainSettings());
             }
             void AdaptiveSettings()
             {
-                Page("动态陪玩");
+                Page("自动调节难度");
                 var a=log.adaptation;
                 var options=new[]{"关闭","温柔陪伴 · 70%","势均力敌 · 50%","挑战自我 · 35%"};
                 Label("希望自己赢多少局？",149,14);
@@ -348,26 +423,72 @@ namespace LovePlus.Demo
                 ButtonRow("返回",-155,()=>BrainSettings());
             }
 
-            void BrainHistory(string status="")
+            const int GrowthPageSize=4;
+            // Keep both touch targets alive between taps. Only the rows change.
+            void GrowthPageControls(int page,float y,Action<int> draw,Action<int> changed=null)
+            {
+                int pages=(GrowthSkills.Length+GrowthPageSize-1)/GrowthPageSize;
+                var parent=panel;
+                var groups=new GameObject[pages];
+                for(int i=0;i<pages;i++)
+                {
+                    var rows=CreateRectObject("成长项目 "+i,parent);
+                    groups[i]=rows;
+                    panel=(RectTransform)rows.transform;
+                    SetRect((RectTransform)panel,Vector2.zero,new Vector2(240,388));
+                    draw(i);
+                    panel=parent;
+                }
+                var indicator=Label("",y,11);
+                indicator.raycastTarget=false;
+                indicator.rectTransform.sizeDelta=new Vector2(56,24);
+                LovePlusOptionMenuItem previous=null, next=null;
+                previous=ButtonRow("上一页",y,()=>Show(page-1),-75,78);
+                next=ButtonRow("下一页",y,()=>Show(page+1),75,78);
+                void Show(int index)
+                {
+                    page=Mathf.Clamp(index,0,pages-1);
+                    for(int i=0;i<pages;i++) groups[i].SetActive(i==page);
+                    previous.interactable=page>0;
+                    next.interactable=page<pages-1;
+                    indicator.text=$"{page+1} / {pages}";
+                    changed?.Invoke(page);
+                }
+                Show(page);
+            }
+            void GrowthValues(int page,float top,Func<int,string> value)
+            {
+                int start=page*GrowthPageSize;
+                for(int i=start;i<Math.Min(start+GrowthPageSize,GrowthSkills.Length);i++)
+                {
+                    float y=top-21*(i-start);
+                    AddText("项目",panel,GrowthSkills[i],12,Ink,new Vector2(-59,y),new Vector2(76,20),TextAnchor.MiddleCenter);
+                    AddText("数值",panel,value(i),12,Ink,new Vector2(37,y),new Vector2(112,20),TextAnchor.MiddleCenter);
+                }
+            }
+            void BrainHistory(string status="",int page=0)
             {
                 Page("成长记录");
-                string[] skills={"进攻","防守","活三","双威胁","开局"};
                 var b=log.brain;
                 Label($"{name} · 实战学习 {b.games} 局 · 训练 {b.trainingGames} 局",161,12);
-                Label("识别能力系数（非胜率）  /  最近一次经验",135,10);
-                for(int i=0;i<5;i++)
+                Label("判断水平（非胜率）  /  上次获得的经验",135,10);
+                GrowthPageControls(page,-5,index=>
                 {
-                    float y=106-i*29;
-                    float value=LovePlusGomoku.Skill(b,i);
-                    AddText("能力",panel,skills[i],11,Ink,new Vector2(-92,y),new Vector2(42,20),TextAnchor.MiddleCenter);
-                    Box(panel,"经验底", -15,y,105,8,new Color32(206,225,224,255));
-                    if(value>0) Box(panel,"经验",-67.5f+52.5f*value,y,105*value,8,new Color32(55,151,145,255));
-                    AddText("数值",panel,$"{value:P0}  +{b.lastGain[i]}",10,Ink,new Vector2(78,y),new Vector2(76,22),TextAnchor.MiddleCenter);
-                }
+                    int start=index*GrowthPageSize;
+                    for(int i=start;i<Math.Min(start+GrowthPageSize,GrowthSkills.Length);i++)
+                    {
+                        float y=106-27*(i-start);
+                        float value=LovePlusGomoku.Skill(b,i);
+                        AddText("能力",panel,GrowthSkills[i],11,Ink,new Vector2(-85,y),new Vector2(62,20),TextAnchor.MiddleCenter);
+                        Box(panel,"经验底",-7,y,85,8,new Color32(206,225,224,255));
+                        if(value>0) Box(panel,"经验",-49.5f+42.5f*value,y,85*value,8,new Color32(55,151,145,255));
+                        AddText("数值",panel,$"{value:P0}  +{b.lastGain[i]}",10,Ink,new Vector2(78,y),new Vector2(76,22),TextAnchor.MiddleCenter);
+                    }
+                },index=>page=index);
                 Label(status.Length>0?status:$"训练战绩  {b.trainingWins}胜  {b.trainingGames-b.trainingWins-b.trainingDraws}负  {b.trainingDraws}和",-40,10,28);
-                ButtonRow("成长详情",-77,BrainDetails,-57,110);
+                ButtonRow("成长详情",-77,()=>BrainDetails(page,page),-57,110);
                 ButtonRow("陪她练棋",-77,TrainingMenu,57,110);
-                ButtonRow("重置成长数据",-116,ConfirmLearningReset).interactable=!Training();
+                ButtonRow("重置成长数据",-116,()=>ConfirmLearningReset(page)).interactable=!Training();
                 ButtonRow("返回",-158,()=>BrainSettings());
             }
             void TrainingMenu()
@@ -380,7 +501,7 @@ namespace LovePlus.Demo
                 Page("陪她练棋");
                 if(!log.brain.natural)
                 {
-                    Label("固定评分已暂停学习。\n切换为自然成长后可以与教练对练。",60,12,60);
+                    Label("经典模式下，她不会从对局中学习。\n切换为成长模式后可以与教练对练。",60,12,60);
                     ButtonRow("棋力与教练",0,()=>BrainSettings());
                     ButtonRow("返回",-156,Home);
                     return;
@@ -390,7 +511,7 @@ namespace LovePlus.Demo
                 float[] rates={.25f,.5f,1f};
                 ButtonRow($"训练局数    {count} 局",121,()=>PracticeSetup(counts[(Array.IndexOf(counts,count)+1)%4],level,rate));
                 ButtonRow("教练水平    "+new[]{"轻松","标准","认真"}[level-1],80,()=>PracticeSetup(count,level%3+1,rate));
-                ButtonRow($"经验倍率    {rates[rate]:0.##}×",39,()=>PracticeSetup(count,level,(rate+1)%3));
+                ButtonRow($"训练经验倍率    {rates[rate]:0.##}×",39,()=>PracticeSetup(count,level,(rate+1)%3));
                 Label("训练独立结算，不消耗行动点，不影响亲密度。\n后台训练仅在应用前台、当前存档内进行。\n中途停止只保留已完成的棋局。",-22,10,58);
                 void Begin(bool watch)
                 {
@@ -434,7 +555,7 @@ namespace LovePlus.Demo
                     wait=run.Watching?(run.Match.Game.Result!=0?2f:1.15f)/Speed(run):0;
                 }
             }
-            void PracticeScreen(bool watch)
+            void PracticeScreen(bool watch,int page=0)
             {
                 var run=CurrentRun();
                 if(run==null) {Home();return;}
@@ -442,10 +563,10 @@ namespace LovePlus.Demo
                 if(!Training())
                 {
                     Page("训练报告");
+                    HelpIcon("训练报告",151);
                     Label(name+" · "+(run.Stopped?"提前停止":"训练完成"),151,15);
-                    Label($"完成 {match.Completed}/{run.Rounds} 局\n{match.Wins} 胜    {match.Losses} 负    {match.Draws} 和",103,13,56);
-                    var names=new[]{"进攻","防守","活三","双威胁","开局"};
-                    Label(string.Join("\n",names.Select((key,k)=>$"{key}    {run.Start[k]} → {run.End[k]}")),18,12,108);
+                    Label($"完成 {match.Completed}/{run.Rounds} 局\n{match.Wins} 胜    {match.Losses} 负    {match.Draws} 和",109,13,42);
+                    GrowthPageControls(page,-29,p=>GrowthValues(p,63,i=>$"{run.Start[i]} → {run.End[i]}"));
                     Label(run.Saved?"成长已保存":match.Completed==0?"没有完成的棋局":"未写盘，请回房间保存。",-61,11);
                     ButtonRow("继续训练",-109,()=>{practice=null;PracticeSetup();});
                     ButtonRow("返回",-156,()=>{practice=null;Home();});
@@ -495,29 +616,30 @@ namespace LovePlus.Demo
                 };
                 run.Refresh();
             }
-            void BrainDetails()
+            void BrainDetails(int page,int historyPage)
             {
                 Page("成长详情");
                 var brain=log.brain;
                 Label(name+"  /  累计经验",150,15);
-                Label($"学习对局 {brain.games}\n求助 {brain.requests} 次 · 采纳 {brain.accepted} 次",101,12,54);
-                Label($"进攻 {brain.experience[0]}    防守 {brain.experience[1]}    活三 {brain.experience[2]}\n双威胁 {brain.experience[3]}    开局 {brain.experience[4]}",34,12,60);
-                Label($"权重  进攻 {brain.weights[0]:0.00}  防守 {brain.weights[1]:0.00}\n中心 {brain.weights[2]:0.00}  双威胁 {brain.weights[3]:0.00}",-20,10,40);
-                Label("经验按实战和陪练中遇到的局面累计。",-61,10,35);
+                Label($"学习对局 {brain.games}\n求助 {brain.requests} 次 · 采纳 {brain.accepted} 次",109,12,38);
+                GrowthPageControls(page,-23,p=>GrowthValues(p,70,i=>brain.experience[i].ToString()));
+                Label($"下棋习惯  进攻 {brain.weights[0]:0.00}  防守 {brain.weights[1]:0.00}\n中心 {brain.weights[2]:0.00}  双威胁 {brain.weights[3]:0.00}",-70,10,40);
+                Label("这些数字会影响她偏爱哪些走法。",-105,10,24);
+                HelpIcon("下棋习惯",-105);
 
-                ButtonRow("返回",-161,()=>BrainHistory());
+                ButtonRow("返回",-161,()=>BrainHistory(page:historyPage));
             }
-            void ConfirmLearningReset()
+            void ConfirmLearningReset(int page)
             {
                 Page("重置成长数据");
                 Label("要重置"+name+"的棋风和成长记录吗？\n此操作无法撤销。",70,12,60);
-                ButtonRow("取消",0,()=>BrainHistory());
+                ButtonRow("取消",0,()=>BrainHistory(page:page));
                 ButtonRow("确认重置",-48,()=>
                 {
                     if(Training()) return;
                     if(CurrentRun()!=null) practice=null;
                     log.brain.ResetLearning();
-                    BrainHistory(Persist()?"成长数据已重置。":"重置尚未写盘，请保存设置或手动存档。");
+                    BrainHistory(Persist()?"成长数据已重置。":"重置尚未写盘，请保存设置或手动存档。",page);
                 });
             }
             void Memories(int index,string notice="")
@@ -545,6 +667,7 @@ namespace LovePlus.Demo
             void History(int index,int filter=0,bool sheetsOnly=false,string notice="")
             {
                 Page("共同战绩");
+                HelpIcon("辅助与认输",165);
                 var filters=new[]{"全部","胜","负","和","认输","辅助"};
                 var rows=log.History().Where(e=>(!sheetsOnly || e.HasSheet) &&
                     (filter==0 || (filter==5 ? e.Outcome.Contains("辅助") : e.Outcome.StartsWith(filters[filter])))).ToList();
@@ -711,17 +834,47 @@ namespace LovePlus.Demo
                         ButtonRow("取消",0,()=>Options(true));
                         ButtonRow("确认清除",-45,()=>{log.scoresheets.Clear();Options(true);});
                     }).interactable=log.scoresheets.Count>0;
-                    Label("记录保存在当前存档中，不会自动上传。\n共同经历保留最近 100 局，棋谱可单独清除。\n为以后的 AI 陪伴功能做准备。",-81,10,72);
+                    ButtonRow("清空共同战绩",-49,()=>
+                    {
+                        Page("清空共同战绩");
+                        Label($"清空你和{name}的五子棋战绩？",132,14);
+                        Label($"你赢 {log.wins}    她赢 {log.losses}    和棋 {log.draws}\n共同经历 {log.recent.Count} 条 · 棋谱 {log.scoresheets.Count} 局",87,11,44);
+                        Label("胜负和局数、共同经历将清零。\n成长与习惯保留，其他角色不受影响。\n清除后无法撤销。",26,11,62);
+                        bool eraseSheets=false;
+                        if(log.scoresheets.Count>0)
+                        {
+                            LovePlusOptionMenuItem toggle=null;
+                            toggle=ButtonRow("同时删除棋谱    关闭",-37,()=>
+                            {
+                                eraseSheets=!eraseSheets;
+                                toggle.Label.text="同时删除棋谱    "+(eraseSheets?"开启":"关闭");
+                            });
+                            Label("保留的棋谱仍会在共同战绩中显示。",-70,10);
+                        }
+                        ButtonRow("确认清空",-111,()=>
+                        {
+                            log.wins=log.losses=log.draws=0;
+                            log.recent.Clear();
+                            if(eraseSheets) log.scoresheets.Clear();
+                            bool saved=Persist();
+                            Options(true);
+                            if(!saved) Label("未写盘，请点保存并返回重试。",-130,10);
+                        });
+                        ButtonRow("取消",-157,()=>Options(true));
+                    }).interactable=log.wins!=0 || log.losses!=0 || log.draws!=0 || log.recent.Count>0;
+                    Label("详细记录只含棋谱。清空共同战绩可重置\n胜负和局数、共同经历及近期棋风评价。",-95,10,42);
                 }
                 else
                 {
                     if (log.brain.natural) InitialTierButton(y,()=>Options(false));
-                    else ButtonRow("难度    "+new[]{"自动成长","轻松","普通","认真"}[log.difficulty],y,
+                    else ButtonRow("难度    "+new[]{"按局数升级","轻松","普通","认真"}[log.difficulty],y,
                         ()=>{log.difficulty=(log.difficulty+1)%4;Options(false);});
                     y-=34;
                     Toggle("允许悔棋",log.undo,()=>log.undo=!log.undo);
                     ButtonRow("棋盘辅助",38,BoardOptions);
                     ButtonRow("游玩记录设置",-6,()=>Options(true));
+                    y=-50;
+                    Toggle("落子诊断",log.showDecision,()=>log.showDecision=!log.showDecision);
                 }
                 ButtonRow("保存并返回",-161,()=>{bool saved=Persist(); if(common) Games(); else if(records) Options(false); else Home(); if(!saved) Label("尚未写盘，请返回房间手动保存。",-182,10,20);});
             }
@@ -736,7 +889,7 @@ namespace LovePlus.Demo
             {
                 if(Training()) {PracticeScreen(false);return;}
                 Page("五子棋");
-                Label(log.brain.natural?(log.brain.coach?"自然成长 · 教练可用":"自然成长"):"固定评分",96,10);
+                Label(log.brain.natural?(log.brain.coach?"成长模式 · 教练可用":"成长模式"):"经典模式",96,10);
                 Label("邀请"+name+"对局",127,16);
                 Label("15 × 15  ·  自由规则\n你执黑先行，连成五子或以上获胜。\n轻触选点，再点同一处或按「落子」。",61,11,76);
                 Label((skip!=null?"SKIP · 不消耗行动点":log.cost?"结算消耗 1 行动点":"不消耗行动点")+"  /  "+(log.recordMoves?"保存棋谱":"不保存棋谱"),3,10);
@@ -776,6 +929,7 @@ namespace LovePlus.Demo
                 bool undoOffer=false;
                 float adjustment=log.adaptation.Adjustment;
                 bool chatting=false, requestedUndo=false;
+                bool canInspectDecision=log.showDecision;
                 var effectsRandom = new System.Random();
                 var sounds = panel.gameObject.AddComponent<LovePlusGomokuAudio>();
                 void Sound(Cue cue, float delay=0) => sounds.Play(cue, (gameSettings?.SoundEffectVolume ?? 1f)*(4-log.quietSteps)/4f, delay);
@@ -823,15 +977,17 @@ namespace LovePlus.Demo
                 chatTap.onClick.AddListener(Chat);
                 void Chat()
                 {
-                    if (!Valid() || thinking || confirming || chatting || ended) return;
+                    if (!Valid() || thinking || chatting || (ended ? !canInspectDecision : confirming)) return;
                     chatting=true;
                     var overlay=Box(panel,"快捷聊天",0,0,240,388,new Color32(13,45,55,170));
                     overlay.raycastTarget=true;
                     var oldPanel=panel;
                     panel=overlay.transform;
-                    Box(panel,"聊天卡片",0,0,229,274,new Color32(240,250,249,255));
-                    Label("和"+name+"说句话",114,14);
-                    Label(exercise?"练习不会改动原棋谱和学习记录。":"提示、点评或调整棋力会标为辅助局，不学习。",91,9);
+                    float height=ended?140:canInspectDecision?345:274;
+                    Box(panel,"聊天卡片",0,0,229,height,new Color32(240,250,249,255));
+                    Label(ended?"对局已结束":"和"+name+"说句话",ended?45:114,14);
+                    if (!ended)
+                        Label(exercise?"练习不会改动原棋谱和学习记录。":"提示、点评或调整棋力会标为辅助局，不学习。",91,9);
                     void Say(string title,float y,Action action)
                     {
                         ButtonRow(title,y,()=>
@@ -841,6 +997,13 @@ namespace LovePlus.Demo
                             Destroy(overlay.gameObject);
                             action();
                         });
+                    }
+                    if (ended)
+                    {
+                        Say("开发者诊断",4,ShowDecision);
+                        Say("关闭",-34,()=>{});
+                        panel=oldPanel;
+                        return;
                     }
                     Say("手下留情啊！",64,()=>{nextStyle=-1;easy++;assisted=true;speech.text="好吧，下一手让让你～";});
                     Say("下一手认真点！",28,()=>{nextStyle=1;serious++;assisted=true;speech.text="那我就不客气啦！";});
@@ -860,8 +1023,22 @@ namespace LovePlus.Demo
                         speech.text=game.Comment(cursor);
                     });
                     Say("请让我悔一步",-80,()=>{if(CanUndo()) Undo();else speech.text="现在还不能悔棋哦。";});
-                    Say("关闭",-116,()=>{});
+                    if (canInspectDecision) Say("开发者诊断",-116,ShowDecision);
+                    Say("关闭",canInspectDecision?-152:-116,()=>{});
                     panel=oldPanel;
+                }
+                void ShowDecision()
+                {
+                    chatting=true;
+                    var shade=Box(panel,"诊断背景",0,0,240,388,new Color32(13,45,55,165));
+                    shade.raycastTarget=true;
+                    var dialog=LovePlusInformationDialog.Create(shade.transform,uiFont,"开发者诊断",Vector2.zero,"白棋最近一次落子");
+                    dialog.ShowAcknowledgement(string.IsNullOrEmpty(game.LastDecision)?"白棋还没有落子。":game.LastDecision,()=>
+                    {
+                        shade.gameObject.SetActive(false);
+                        Destroy(shade.gameObject);
+                        chatting=false;
+                    },"关闭");
                 }
                 board.Selected=i=>
                 {
@@ -898,8 +1075,15 @@ namespace LovePlus.Demo
                     place.interactable=undo.interactable=leave.interactable=false;
                     MoodForTurn(Mood.Thinking);
                     status.text=name+"正在思考…";
-                    int move=nextStyle==0 ? game.Reply(random,level,style,log.brain,adjustment)
-                        : game.RequestedReply(effectsRandom,nextStyle>0);
+                    int move;
+                    if (nextStyle==0)
+                        move=game.Reply(random,level,style,log.brain,adjustment,allowHabits:!exercise);
+                    else
+                    {
+                        bool playSeriously=nextStyle>0;
+                        move=game.RequestedReply(effectsRandom,playSeriously);
+                        game.MarkRequested(playSeriously);
+                    }
                     nextStyle=0;
                     float delay=game.ReplySeconds(move,effectsRandom.NextDouble());
                     bool hint=game.Asked && log.brain.showHelp;
@@ -989,7 +1173,7 @@ namespace LovePlus.Demo
                 {
                     if(ended || !Valid()) return;
                     ended=true;
-                    chatButton.gameObject.SetActive(false);
+                    chatButton.gameObject.SetActive(canInspectDecision);
                     bool lost=resigned || game.Result==2;
                     Sound(lost ? Cue.Loss : game.Result==1 ? Cue.Win : Cue.Draw, resigned ? 0f : .1f);
                     MoodForTurn(lost ? Mood.Won : game.Result==1 ? Mood.Lost : Mood.Draw);
@@ -1010,7 +1194,7 @@ namespace LovePlus.Demo
                     if(serious>0) events.Add($"认真请求 {serious} 次");
                     if(hints>0) events.Add($"提示或点评 {hints} 次");
                     if(requestedUndo) events.Add(partnerUndos>0?"同意她悔棋":"她请求过悔棋");
-                    log.Finish(game,resigned,deviceTime,(int)(Time.realtimeSinceStartup-started),takebacks,assisted,now,skip!=null,string.Join(" · ",events));
+                    var review=log.Finish(game,resigned,deviceTime,(int)(Time.realtimeSinceStartup-started),takebacks,assisted,now,skip!=null,string.Join(" · ",events),style);
                     if(log.adaptation.mode!=0)
                         log.adaptation.Record(resigned?2:game.Result,resigned,takebacks-partnerUndos,hints,easy,serious);
                     string effects=assisted?" · 辅助局":"";
@@ -1029,7 +1213,31 @@ namespace LovePlus.Demo
                     }
                     bool saved=Persist();
                     partnerText.text=resigned?"你已认输":game.Result==1?"你赢了":game.Result==2?name+"赢了":"和棋";
-                    speech.text=log.chat?(girl==1?"再来！这次我可要赢！":girl==2?"还想再陪我下一局吗？":"再一起下一局，好吗？"):"对局结束";
+                    speech.text=log.chat?review.Reply:"对局结束";
+                    if(canInspectDecision)
+                    {
+                        chatButton.rectTransform.anchoredPosition=new Vector2(captionX-40,129);
+                        chatButton.rectTransform.sizeDelta=new Vector2(74,18);
+                    }
+                    var recap=Box(panel,"赛后复盘",captionX+(canInspectDecision?40:0),129,74,18,teal);
+                    recap.raycastTarget=true;
+                    AddText("复盘标题",recap.transform,"赛后复盘",11,Color.white,Vector2.zero,new Vector2(72,18),TextAnchor.MiddleCenter).raycastTarget=false;
+                    var tap=recap.gameObject.AddComponent<Button>();
+                    tap.targetGraphic=recap;
+                    tap.onClick.AddListener(()=>
+                    {
+                        if(!Valid() || chatting) return;
+                        chatting=true;
+                        var shade=Box(panel,"复盘背景",0,0,240,388,new Color32(13,45,55,165));
+                        shade.raycastTarget=true;
+                        var dialog=LovePlusInformationDialog.Create(shade.transform,uiFont,"复盘说明",Vector2.zero,"赛后复盘");
+                        dialog.ShowAcknowledgement(review.Note+(review.Moment==""?"":"\n\n"+review.Moment),()=>
+                        {
+                            shade.gameObject.SetActive(false);
+                            Destroy(shade.gameObject);
+                            chatting=false;
+                        },"关闭");
+                    });
                     status.text=(saved?"已保存":"未写盘，请手动保存")+effects;
                     undo.Label.text="战绩"; place.Label.text="再来一局"; leave.Label.text="返回";
                     undo.interactable=place.interactable=true;

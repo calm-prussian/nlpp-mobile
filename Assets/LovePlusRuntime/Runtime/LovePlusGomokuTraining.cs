@@ -46,7 +46,7 @@ namespace LovePlus.Scenario
             if(Game.Result!=0) StartRound();
 
             int color=Game.Turn;
-            int move=color==1 ? Game.Choose(random,level,-1) : Game.Reply(random,3,style,player);
+            int move=color==1 ? Game.Choose(random,level,-1) : Game.Reply(random,3,style,player,allowHabits:false);
             Explanation=Game.DescribeTrainingMove(move);
             if(!Game.Play(move)) throw new InvalidOperationException("The training move was invalid.");
             if(Game.Result==0) return;

@@ -140,7 +140,7 @@ namespace LovePlus.Scenario
         public LovePlusGomokuBrain brain=new LovePlusGomokuBrain();
         public LovePlusGomokuAdaptation adaptation=new LovePlusGomokuAdaptation();
         public int difficulty;
-        public bool coordinates, noGuides;
+        public bool coordinates, noGuides, showDecision;
         public int quietSteps;
         public int wins, losses, draws;
         public string rewardDate;
@@ -159,9 +159,10 @@ namespace LovePlus.Scenario
             return copy;
         }
 
-        public void Finish(LovePlusGomoku board, bool resigned, DateTime now, int seconds, int takebacks, bool assisted=false, DateTime? gameTime=null, bool skip=false, string interactions=null)
+        public LovePlusGomoku.Review Finish(LovePlusGomoku board, bool resigned, DateTime now, int seconds, int takebacks, bool assisted=false, DateTime? gameTime=null, bool skip=false, string interactions=null,int style=-1)
         {
             if (!resigned && board.Result==0) throw new InvalidOperationException("Unfinished match");
+            var review=board.ReviewGame(resigned,style);
             if (!assisted) board.Learn(brain,resigned,takebacks);
             int result=resigned?2:board.Result;
             if (stats)
@@ -177,12 +178,14 @@ namespace LovePlus.Scenario
             string id=Guid.NewGuid().ToString("N");
             if (memories)
             {
-                var moment=board.MemoryMoment();
+                var moment=review.Moment;
+                var form=resigned || assisted ? "" : "|"+review.Summary(result);
                 var notes=(interactions??"").Replace("|"," ");
-                recent.Insert(0,$"{time}  五子棋 · {outcome}  {board.Count}手  {seconds}秒  悔棋{takebacks}次|{id}|{moment}|{notes}");
+                recent.Insert(0,$"{time}  五子棋 · {outcome}  {board.Count}手  {seconds}秒  悔棋{takebacks}次|{id}|{moment}|{notes}{form}");
                 if (recent.Count>100) recent.RemoveRange(100,recent.Count-100);
             }
             if (recordMoves) scoresheets.Add(time+"|"+outcome+"|"+board.Encode()+"|"+id);
+            return review;
         }
     }
 }
