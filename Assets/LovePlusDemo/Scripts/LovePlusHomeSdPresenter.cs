@@ -64,16 +64,30 @@ namespace LovePlus.Demo
         internal Action<bool> BoardReady;
         private bool boardMode;
         private bool boardHidden;
+        // SD clips are sparse. For example, the loss clip rotates bone_1
+        // while the idle clip has no track for it. Retain the imported pose
+        // once per board model, before the first clip is sampled.
+        private (Transform bone, Vector3 position, Quaternion rotation, Vector3 scale)[] boardPose;
 
         // Disabling the presenter cancels imports and clears the render target.
         // Hide only its output and pause the offscreen stage on non-board pages.
         internal void SetBoardVisible(bool visible)
         {
+            if(visible) boardMood=BoardMood.Idle;
+            if(boardHidden == !visible) return;
             boardHidden=!visible;
             if(!IsReady) return;
-            if(stage!=null && stage.activeSelf!=visible) stage.SetActive(visible);
-            if(image!=null) image.enabled=visible;
-            if(visible) lastRenderedFrame=int.MinValue;
+            image.enabled=false;
+            stage.SetActive(visible);
+            if(!visible) return;
+
+            // Deactivating the stage stops the legacy Animation, even though
+            // MotionState still says Idle. Restart the clip before showing the
+            // texture, otherwise Sample() keeps rendering the unposed model.
+            ResizeTarget();
+            Frame();
+            PlayState(BoardState);
+            image.enabled=true;
         }
 
         private BoardMood boardMood;
@@ -239,6 +253,9 @@ namespace LovePlus.Demo
                 foreach (var transform in model.GetComponentsInChildren<Transform>(true)) transform.gameObject.layer = Layer;
                 ApplyMaterials(); animation = model.GetComponentInChildren<Animation>(true);
                 if (animation == null) throw new InvalidDataException("Home SD model has no original motion clips.");
+                if(boardMode)
+                    boardPose=Array.ConvertAll(animation.GetComponentsInChildren<Transform>(true),
+                        bone=>(bone,bone.localPosition,bone.localRotation,bone.localScale));
                 loadedModelSelector = selection.Model;
                 ActivateSelection();
                 Debug.Log($"LOVEPLUS_HOME_SD_READY: girl={girl}, selector={selection.Model}, entry={selection.EntryState}");
@@ -254,7 +271,7 @@ namespace LovePlus.Demo
         private void ActivateSelection()
         {
             model.SetActive(true);
-            stage.SetActive(isActiveAndEnabled && !boardHidden);
+            stage.SetActive(isActiveAndEnabled);
             // Reset the entry/idle choice using current rules without importing
             // an unchanged model again on every submenu return.
             if (!hasFramingBounds)
@@ -269,6 +286,9 @@ namespace LovePlus.Demo
             lastFaceDetailTexture = null;
             ClearTarget();
             phase = 0; PlayState(boardMode ? BoardState : selection.EntryState);
+            // An in-flight import can finish on a hidden submenu. Capture
+            // bounds and sample the initial pose while the stage is active.
+            if(boardHidden) stage.SetActive(false);
             image.enabled = !boardHidden;
             BoardReady?.Invoke(true);
             LoadError = null;
@@ -296,6 +316,13 @@ namespace LovePlus.Demo
             state = document.states.Single(row => row.heroine == girl && row.state == value);
             if (animation[state.motion] == null) throw new InvalidDataException("Home SD clip is missing: " + state.motion);
             animation.Stop();
+            if(boardPose!=null)
+                foreach(var pose in boardPose)
+                {
+                    pose.bone.localPosition=pose.position;
+                    pose.bone.localRotation=pose.rotation;
+                    pose.bone.localScale=pose.scale;
+                }
             foreach (AnimationState clip in animation) { clip.speed = 0; clip.wrapMode = WrapMode.ClampForever; }
             animation.Play(state.motion); elapsed = 0; nextFace = nextSound = 0; face = null;
             lastRenderedFrame = int.MinValue;
@@ -521,6 +548,7 @@ namespace LovePlus.Demo
                     foreach (var material in renderer.materials) Destroy(material);
                 Destroy(model);
             }
+            boardPose=null;
             model = null; animation = null; loadedModelSelector = -1; importer?.Dispose(); importer = null; faces.Clear(); hasFramingBounds = false;
         }
         private void OnDestroy()

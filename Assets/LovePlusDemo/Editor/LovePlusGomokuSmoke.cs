@@ -587,11 +587,28 @@ namespace LovePlus.Demo.Editor
                     if(found.Length!=1 || !found[0].isActiveAndEnabled) throw new Exception("Expected one active partner");
                     return found[0];
                 }
+                var boardHidden=typeof(LovePlusHomeSdPresenter).GetField("boardHidden",flags);
+                void CheckAvatar(LovePlusHomeSdPresenter expected,bool hidden,string page)
+                {
+                    var avatar=Avatar();
+                    if(avatar!=expected) throw new Exception(page+" recreated partner");
+                    if((bool)boardHidden.GetValue(avatar)!=hidden)
+                        throw new Exception(page+" did not set partner hidden state to "+hidden);
+                    if(hidden) return;
+
+                    var avatarBase=avatar.transform.parent.Find("头像底");
+                    if(!avatarBase || avatar.transform.GetSiblingIndex()<=avatarBase.GetSiblingIndex())
+                        throw new Exception(page+" did not layer the partner above the avatar background");
+                }
                 Click("五子棋"); Shot("lobby");
                 var lobbyAvatar=Avatar();
-                Click("共同战绩"); Click("返回");
-                if(Avatar()!=lobbyAvatar) throw new Exception("History recreated partner");
+                CheckAvatar(lobbyAvatar,false,"Lobby");
+                Click("共同战绩");
+                CheckAvatar(lobbyAvatar,true,"History");
+                Click("返回");
+                CheckAvatar(lobbyAvatar,false,"Return from history");
                 Click("棋力与教练");
+                CheckAvatar(lobbyAvatar,true,"Brain and coach settings");
                 CheckHelp("棋力模式","切回经典模式");
                 Click("棋力模式    经典模式");
                 Click("起始水平    初学者");
@@ -600,10 +617,13 @@ namespace LovePlus.Demo.Editor
                 Click("玩家习惯"); Click("记录玩家习惯    关闭"); Shot("habits"); Click("返回");
                 Click("教练设置"); Click("对局教练    关闭"); Shot("coach");
                 Click("返回"); Shot("brain"); Click("保存并返回");
+                CheckAvatar(lobbyAvatar,false,"Return from brain and coach settings");
                 Click("陪她练棋");
+                CheckAvatar(lobbyAvatar,true,"Practice");
                 CheckHelp("训练局数","下一盘");
                 CheckHelp("训练经验倍率","四分之一点");
                 Click("返回");
+                CheckAvatar(lobbyAvatar,false,"Return from practice");
                 Click("返回更多游戏");
                 if(lobbyAvatar) throw new Exception("Partner survived leaving Gomoku");
                 Click("通用设置"); Shot("settings");
@@ -615,9 +635,13 @@ namespace LovePlus.Demo.Editor
                 Click("角色显示    静态头像"); Click("角色显示    关闭"); Click("保存并返回");
                 Click("五子棋");
                 var gameAvatar=Avatar();
-                Click("对局设置"); Click("落子诊断    关闭"); Click("游玩记录设置"); Shot("records");
+                Click("对局设置");
+                CheckAvatar(gameAvatar,true,"Game settings");
+                Click("落子诊断    关闭"); Click("游玩记录设置"); Shot("records");
                 Click("五子棋 · 保存棋谱    关闭"); Click("保存并返回");
-                Click("保存并返回"); Click("开始对局");
+                Click("保存并返回");
+                CheckAvatar(gameAvatar,false,"Return from game settings");
+                Click("开始对局");
                 if(Avatar()!=gameAvatar) throw new Exception("Invitation recreated partner");
                 Click("确认邀请");
                 if(Avatar()!=gameAvatar) throw new Exception("Board recreated partner");

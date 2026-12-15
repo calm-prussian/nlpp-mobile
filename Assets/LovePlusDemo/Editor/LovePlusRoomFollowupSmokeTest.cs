@@ -64,7 +64,70 @@ namespace LovePlus.Demo.Editor
         private const BindingFlags Private = BindingFlags.NonPublic | BindingFlags.Instance;
         private static GameObject sdHostRoot;
         private static LovePlusHomeSdPresenter sdPresenter;
+        private static bool boardCheck;
+        private static int boardStep, boardFrame;
+        private static Quaternion[] idleRotations;
         private static double sdDeadline;
+
+        public static void RunBoardReturnFromCommandLine()
+        {
+            boardCheck=true;
+            boardStep=boardFrame=0;
+            idleRotations=null;
+            RunHomeSdAntiAliasingFromCommandLine();
+        }
+
+        private static void CheckBoardReturn(RenderTexture rt)
+        {
+            if(Time.frameCount<boardFrame) return;
+            var type=typeof(LovePlusHomeSdPresenter);
+            var image=sdPresenter.GetComponent<RawImage>();
+            var host=sdHostRoot.transform;
+            bool visible=boardStep%2==0;
+            var page=sdPresenter.transform.parent;
+            var dir=Path.GetFullPath("build/board-return");
+            Directory.CreateDirectory(dir);
+            Require(sdPresenter.ModelImportCount==1,"Reimported board avatar");
+            if(visible)
+            {
+                Require(image.enabled && image.texture==rt,"Avatar image detached");
+                int pixels=SaveComposite(rt,Path.Combine(dir,"step-"+boardStep+".png"),rt.width,rt.height);
+                Debug.Log($"BOARD_RETURN step={boardStep} visiblePixels={pixels} imports={sdPresenter.ModelImportCount}");
+                Require(pixels>200,"Blank board avatar on step "+boardStep);
+                if(boardStep==14) {FinishSd();return;}
+                if(boardStep>=8)
+                {
+                    var mood=type.GetMethod("SetBoardMood",Private);
+                    var result=new[]{"Won","Lost","Draw"}[(boardStep-8)/2];
+                    mood.Invoke(sdPresenter,new[]{Enum.Parse(mood.GetParameters()[0].ParameterType,result)});
+                    Require(sdPresenter.MotionState!=11,"Result pose not started");
+                }
+            }
+            else Require(!image.enabled,"Hidden page still showing avatar");
+            type.GetMethod("SetBoardVisible",Private).Invoke(sdPresenter,new object[]{false});
+            sdPresenter.transform.SetParent(host,false);
+            if(page!=host) {page.gameObject.SetActive(false); UnityEngine.Object.Destroy(page.gameObject);}
+            var next=new GameObject("Game Surface",typeof(RectTransform));
+            next.transform.SetParent(host,false);
+            sdPresenter.transform.SetParent(next.transform,false);
+            if(!visible)
+            {
+                type.GetMethod("SetBoardVisible",Private).Invoke(sdPresenter,new object[]{true});
+                Require(sdPresenter.MotionState==11,"Result pose leaked into rematch");
+                // Compare the same first idle frame, including the root and all
+                // bones. A sideways model can pass an opaque pixel check.
+                var model=(GameObject)type.GetField("model",Private).GetValue(sdPresenter);
+                var bones=model.GetComponentsInChildren<Transform>(true);
+                if(idleRotations==null) idleRotations=Array.ConvertAll(bones,b=>b.localRotation);
+                Require(bones.Length==idleRotations.Length,"Board rig changed");
+                for(int i=0;i<bones.Length;i++)
+                    Require(Quaternion.Angle(idleRotations[i],bones[i].localRotation)<.25f,
+                        "Rematch rotation changed on "+bones[i].name);
+            }
+            boardStep++;
+            boardFrame=Time.frameCount+5;
+        }
+
         private static string sdFailure;
         private static bool sdStopping, sdOldOptionsEnabled;
         private static EnterPlayModeOptions sdOldOptions;
@@ -121,12 +184,18 @@ namespace LovePlus.Demo.Editor
                     var go = new GameObject("Original Home SD", typeof(RectTransform), typeof(CanvasRenderer), typeof(RawImage));
                     var rect = (RectTransform)go.transform;
                     rect.SetParent(sdHostRoot.transform, false);
-                    rect.sizeDelta = new Vector2(240f, 110f);
+                    rect.sizeDelta = boardCheck ? new Vector2(56,60) : new Vector2(240f, 110f);
                     sdPresenter = go.AddComponent<LovePlusHomeSdPresenter>();
                     var now = new DateTime(2026, 12, 6, 14, 0, 0);
+                    int heroine=boardCheck?0:2;
+                    if(boardCheck)
+                    {
+                        var mood=typeof(LovePlusHomeSdPresenter).GetMethod("SetBoardMood",Private);
+                        mood.Invoke(sdPresenter,new[]{Enum.ToObject(mood.GetParameters()[0].ParameterType,0)});
+                    }
                     sdPresenter.Configure(
-                        2,
-                        () => LovePlusHomeSdRules.Select(2, now, 0, false, false, false, max => 0),
+                        heroine,
+                        () => LovePlusHomeSdRules.Select(heroine, now, 0, false, false, false, max => 0),
                         () => now,
                         () => false,
                         () => 0.5f,
@@ -140,6 +209,7 @@ namespace LovePlus.Demo.Editor
                 var cam = (Camera)typeof(LovePlusHomeSdPresenter).GetField("camera", Private).GetValue(sdPresenter);
                 var sel = (LovePlusHomeSdRules.Selection)typeof(LovePlusHomeSdPresenter).GetField("selection", Private).GetValue(sdPresenter);
                 Require(target != null && cam != null, "Home SD RenderTexture/Camera missing.");
+                if(boardCheck) { CheckBoardReturn(target); return; }
                 Require(target.antiAliasing >= 2, $"Expected MSAA >= 2, got {target.antiAliasing}");
                 Require(target.width >= 512, $"Expected high-res width >= 512, got {target.width}x{target.height}");
                 var uiAspect = 240f / 110f;
