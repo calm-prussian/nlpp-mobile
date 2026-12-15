@@ -60,6 +60,27 @@ namespace LovePlus.Demo
         public int MotionState => state?.state ?? -1;
         public string LoadError { get; private set; }
 
+        internal enum BoardMood { Idle, Thinking, Placed, Won, Lost, Draw }
+        internal Action<bool> BoardReady;
+        private bool boardMode;
+        private BoardMood boardMood;
+        private int BoardState => boardMood switch
+        {
+            BoardMood.Thinking => 12,
+            BoardMood.Placed => 10,
+            BoardMood.Won => 14,
+            BoardMood.Lost => 15,
+            BoardMood.Draw => 13,
+            _ => 11
+        };
+
+        internal void SetBoardMood(BoardMood mood)
+        {
+            boardMode = true;
+            boardMood = mood;
+            if (IsReady && MotionState != BoardState) PlayState(BoardState);
+        }
+
         public void Configure(int heroine, Func<LovePlusHomeSdRules.Selection> selectionProvider,
             Func<DateTime> clockProvider, Func<bool> hasAppointmentToday, Func<float> random,
             Action<uint> sound, Func<bool> shouldDeferActivation = null)
@@ -213,7 +234,7 @@ namespace LovePlus.Demo
             catch (Exception exception)
             {
                 if (!token.IsCancellationRequested)
-                { LoadError = exception.Message; Debug.LogWarning("LOVEPLUS_HOME_SD_FAILED: " + exception); }
+                { BoardReady?.Invoke(false); LoadError = exception.Message; Debug.LogWarning("LOVEPLUS_HOME_SD_FAILED: " + exception); }
             }
             finally { if (container != null) Destroy(container); pending?.Dispose(); }
         }
@@ -225,7 +246,7 @@ namespace LovePlus.Demo
             // an unchanged model again on every submenu return.
             if (!hasFramingBounds)
             {
-                var idle = document.states.Single(row => row.heroine == girl && row.state == selection.IdleState);
+                var idle = document.states.Single(row => row.heroine == girl && row.state == (boardMode ? 11 : selection.IdleState));
                 animation.GetClip(idle.motion).SampleAnimation(animation.gameObject, 0);
                 CaptureFramingBounds();
             }
@@ -234,8 +255,9 @@ namespace LovePlus.Demo
             lastFaceBaseTexture = null;
             lastFaceDetailTexture = null;
             ClearTarget();
-            phase = 0; PlayState(selection.EntryState);
+            phase = 0; PlayState(boardMode ? BoardState : selection.EntryState);
             image.enabled = true;
+            BoardReady?.Invoke(true);
             LoadError = null;
         }
 
@@ -263,6 +285,7 @@ namespace LovePlus.Demo
             animation.Stop();
             foreach (AnimationState clip in animation) { clip.speed = 0; clip.wrapMode = WrapMode.ClampForever; }
             animation.Play(state.motion); elapsed = 0; nextFace = nextSound = 0; face = null;
+            lastRenderedFrame = int.MinValue;
             Sample();
         }
         private void Update()
@@ -276,6 +299,14 @@ namespace LovePlus.Demo
             }
             if (phase == 4) return;
             Sample();
+            if (boardMode)
+            {
+                // Stay on stationary loops. The room entry, exit and hide timer
+                // belong to the room presenter only.
+                if (boardMood == BoardMood.Placed && elapsed >= .85f)
+                    SetBoardMood(BoardMood.Idle);
+                return;
+            }
             if (phase == 0 && (state.loop || elapsed * LovePlusHomeSdTiming.FramesPerSecond >= state.durationFrames))
             {
                 phase = 1; hold = appointmentToday() ? 15 : 30;
@@ -316,7 +347,10 @@ namespace LovePlus.Demo
                 }
             }
             while (nextSound < state.sounds.Length && state.sounds[nextSound].frame <= frame)
-                playSound?.Invoke(state.sounds[nextSound++].selector);
+            {
+                var sound = state.sounds[nextSound++];
+                playSound?.Invoke(sound.selector);
+            }
             if (!frameAdvanced && !faceChanged) return;
             lastRenderedFrame = quantizedFrame;
             var clip = animation[state.motion];

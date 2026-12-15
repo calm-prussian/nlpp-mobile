@@ -32,6 +32,7 @@ namespace LovePlus.Scenario
         {
             if (Result != 0 || Count < 2) return false;
             for (int n=0;n<2;n++) { cells[Last]=0; moves.RemoveAt(Count-1); }
+            RollbackDecision();
             return true;
         }
 
@@ -65,6 +66,54 @@ namespace LovePlus.Scenario
             return score;
         }
 
+        // Presentation only. Never draw from the move generator for timing.
+        public float ReplySeconds(int move, double variation)
+        {
+            if (Result != 0 || Turn != 2 || (uint)move >= 225 || cells[move] != 0)
+                throw new ArgumentOutOfRangeException(nameof(move));
+            float t = (float)Math.Max(0, Math.Min(1, variation));
+            int attack = Score(move, 2, out int forks);
+            if (attack == Win) return .4f + .4f * t;
+            if (Asked) return 3f + 2f * t;
+            if (Count <= 5) return .6f + .6f * t;
+            int block = Score(move, 1, out int enemyForks);
+            if (attack >= 5500 || block >= 5500 || forks + enemyForks >= 2)
+                return 2f + 2f * t;
+            return 1f + t;
+        }
+
+        public string Comment(int cell)
+        {
+            if ((uint)cell>=225 || cells[cell]!=0 || Turn!=1) return "先选一个空位吧。";
+            int attack=Score(cell,1,out int forks);
+            int guard=Score(cell,2);
+            if (attack==Win) return "这手能直接连五！";
+            if (guard==Win) return "堵住我的五连了呢。";
+            for(int i=0;i<225;i++)
+                if(cells[i]==0 && Score(i,2)==Win) return "小心，我下一手能连五。";
+            if (forks>=2) return "一下子造出两个威胁！";
+            if (attack>=5500) return "这手能连成四子。";
+            if (attack>=2400) return "活三！我得小心了。";
+            if (guard>=2400) return "会挡住我的进攻呢。";
+            return attack>=130 ? "能和旁边的黑子连起来。" : "暂时没有直接威胁。";
+        }
+
+        public int RequestedReply(Random rng,bool serious)
+        {
+            Asked=Followed=false;
+            if (Result!=0 || Turn!=2) return -1;
+            if (serious) return Choose(rng,3,-1);
+            // Prefer a quiet nearby square instead of a forced win or block.
+            int pick=-1, count=0;
+            for(int i=0;i<225;i++)
+            {
+                if(cells[i]!=0 || Score(i,1)>=2400 || Score(i,2)>=2400) continue;
+                if(Math.Abs(i%Side-Last%Side)>2 || Math.Abs(i/Side-Last/Side)>2) continue;
+                if(rng.Next(++count)==0) pick=i;
+            }
+            return pick<0 ? Choose(rng,1,-1) : pick;
+        }
+
         public int Choose(Random random,int level,int style)
         {
             if (Result!=0) return -1;
@@ -84,12 +133,15 @@ namespace LovePlus.Scenario
     }
 
     [Serializable]
-    public sealed class LovePlusGameJournal
+    public sealed partial class LovePlusGameJournal
     {
         public bool stats=true, memories=true, recordMoves, chat=true, undo=true, personality=true;
         public bool friendship, cost, hideModel, immersive, portrait;
         public LovePlusGomokuBrain brain=new LovePlusGomokuBrain();
+        public LovePlusGomokuAdaptation adaptation=new LovePlusGomokuAdaptation();
         public int difficulty;
+        public bool coordinates, noGuides;
+        public int quietSteps;
         public int wins, losses, draws;
         public string rewardDate;
         public List<string> recent = new List<string>();
@@ -98,17 +150,19 @@ namespace LovePlus.Scenario
         public LovePlusGameJournal Copy()
         {
             var copy=(LovePlusGameJournal)MemberwiseClone();
+            copy.adaptation=adaptation?.Copy() ?? new LovePlusGomokuAdaptation();
             copy.brain=brain?.Copy() ?? new LovePlusGomokuBrain();
             copy.recent=recent==null?new List<string>():new List<string>(recent);
             copy.scoresheets=scoresheets==null?new List<string>():new List<string>(scoresheets);
             if (copy.difficulty<0 || copy.difficulty>3) copy.difficulty=0;
+            if ((uint)copy.quietSteps>4) copy.quietSteps=0;
             return copy;
         }
 
-        public void Finish(LovePlusGomoku board, bool resigned, DateTime now, int seconds, int takebacks)
+        public void Finish(LovePlusGomoku board, bool resigned, DateTime now, int seconds, int takebacks, bool assisted=false, DateTime? gameTime=null, bool skip=false, string interactions=null)
         {
             if (!resigned && board.Result==0) throw new InvalidOperationException("Unfinished match");
-            board.Learn(brain,resigned,takebacks);
+            if (!assisted) board.Learn(brain,resigned,takebacks);
             int result=resigned?2:board.Result;
             if (stats)
             {
@@ -118,12 +172,17 @@ namespace LovePlus.Scenario
             }
             string time=now.ToString("yyyy-MM-dd HH:mm",System.Globalization.CultureInfo.InvariantCulture);
             string outcome=resigned?"认输":result==1?"胜":result==2?"负":"和";
+            if (assisted) outcome+="（辅助）";
+            if (gameTime.HasValue) time+=(skip?" SKIP ":" RT ")+gameTime.Value.ToString("MM/dd HH:mm",System.Globalization.CultureInfo.InvariantCulture);
+            string id=Guid.NewGuid().ToString("N");
             if (memories)
             {
-                recent.Insert(0,$"{time}  五子棋 · {outcome}  {board.Count}手  {seconds}秒  悔棋{takebacks}次");
+                var moment=board.MemoryMoment();
+                var notes=(interactions??"").Replace("|"," ");
+                recent.Insert(0,$"{time}  五子棋 · {outcome}  {board.Count}手  {seconds}秒  悔棋{takebacks}次|{id}|{moment}|{notes}");
                 if (recent.Count>100) recent.RemoveRange(100,recent.Count-100);
             }
-            if (recordMoves) scoresheets.Add(time+"|"+outcome+"|"+board.Encode());
+            if (recordMoves) scoresheets.Add(time+"|"+outcome+"|"+board.Encode()+"|"+id);
         }
     }
 }

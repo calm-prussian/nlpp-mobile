@@ -11,8 +11,11 @@ namespace LovePlus.Scenario
         public int frequency=1, strength=1, limit=3, rate=1;
         public int games, requests, accepted;
         public int tier=1;
+        public int trainingGames, trainingWins, trainingDraws;
+        public float[] credit=new float[5];
+        public int[] lastGain=new int[5];
         // Counts of decisions with an attacking opportunity, defense, open three,
-        // fork or opening. Only retained after a clean finish.
+        // fork or opening. Undo restores the snapshot before a decision.
         public int[] experience=new int[5];
         public float[] weights=new float[4];
 
@@ -23,6 +26,13 @@ namespace LovePlus.Scenario
             copy.experience=new int[5];
             for(int i=0; experience!=null && i<Math.Min(5,experience.Length);i++)
                 copy.experience[i]=Math.Max(0,experience[i]);
+            copy.credit=new float[5];
+            copy.lastGain=new int[5];
+            for(int i=0;i<5;i++)
+            {
+                if(credit!=null && i<credit.Length && credit[i]>=0 && credit[i]<1) copy.credit[i]=credit[i];
+                if(lastGain!=null && i<lastGain.Length) copy.lastGain[i]=Math.Max(0,lastGain[i]);
+            }
             copy.weights=new float[4];
             for(int i=0; weights!=null && i<Math.Min(4,weights.Length);i++)
                 copy.weights[i]=float.IsNaN(weights[i])?0:Math.Max(-1f,Math.Min(1f,weights[i]));
@@ -35,7 +45,8 @@ namespace LovePlus.Scenario
 
         public void ResetLearning()
         {
-            games=requests=accepted=0;
+            games=requests=accepted=trainingGames=trainingWins=trainingDraws=0;
+            credit=new float[5]; lastGain=new int[5];
             experience=new int[5];
             weights=new float[4];
         }
@@ -72,6 +83,40 @@ namespace LovePlus.Scenario
         public bool Asked { get; private set; }
         public bool Followed { get; private set; }
         private bool settled;
+        private readonly Stack<(int ply,int traceCount,int lessonCount,int requests,int accepted,int[] seen)> checkpoints
+            = new Stack<(int,int,int,int,int,int[])>();
+
+        private void RollbackDecision()
+        {
+            while(checkpoints.Count>0 && checkpoints.Peek().ply>=Count)
+            {
+                var previous=checkpoints.Pop();
+                trace.RemoveRange(previous.traceCount,trace.Count-previous.traceCount);
+                lessons.RemoveRange(previous.lessonCount,lessons.Count-previous.lessonCount);
+                Requests=previous.requests;
+                Accepted=previous.accepted;
+                previous.seen.CopyTo(observed,0);
+            }
+            Asked=Followed=false;
+        }
+
+        private float ResignationCredit()
+        {
+            if(Count<8) return 0;
+            int white=0,black=0,finishes=0;
+            for(int i=0;i<cells.Length;i++)
+            {
+                if(cells[i]!=0) continue;
+                int a=Score(i,2);
+                if(a==Win) finishes++;
+                white=Math.Max(white,a);
+                black=Math.Max(black,Score(i,1));
+            }
+            if(black==Win) return 0;
+            if(finishes>=2) return 1;
+            if(white>=5500 && white>black) return .5f;
+            return black>=5500 ? 0 : .1f;
+        }
 
         // Evaluate the most dangerous black reply after each shortlisted white move.
         // Do not push simulated stones onto the real move or learning history.
@@ -102,7 +147,7 @@ namespace LovePlus.Scenario
         private static readonly float[] Accuracy={0f,.28f,.55f,.83f,1f};
         private static readonly float[] Scatter={7f,5.2f,2.9f,1f,.35f};
 
-        private static float Skill(LovePlusGomokuBrain brain,int skill)
+        public static float Skill(LovePlusGomokuBrain brain,int skill)
         {
             float initial=Accuracy[brain.tier];
             float count=brain.experience[skill];
@@ -120,14 +165,18 @@ namespace LovePlus.Scenario
             return score;
         }
 
-        public int Reply(Random rng,int level,int style,LovePlusGomokuBrain brain)
+        public int Reply(Random rng,int level,int style,LovePlusGomokuBrain brain,float adjustment=0)
         {
             Asked=Followed=false;
             if(Result!=0 || Turn!=2) return -1;
-            if(!brain.natural) return Choose(rng,level,style);
+            // A deliberately relaxed move is not a training example.
+            if(adjustment<0 && rng.NextDouble() < -adjustment*(style==0?.82:style==1?.60:.72))
+                return RequestedReply(rng,false);
+            if(!brain.natural) return Choose(rng,adjustment>0 && rng.NextDouble()<adjustment ? 3 : level,style);
+            checkpoints.Push((Count,trace.Count,lessons.Count,Requests,Accepted,(int[])observed.Clone()));
             candidates.Clear();
             int block=-1, risk=0, win=-1;
-            bool expert=brain.tier==4;
+            bool expert=brain.tier==4 || (adjustment>0 && rng.NextDouble()<adjustment);
             bool seeAttack=expert || rng.NextDouble()<Skill(brain,0);
             bool seeGuard=expert || rng.NextDouble()<Skill(brain,1);
             bool seeThree=expert || rng.NextDouble()<Skill(brain,2);
@@ -218,15 +267,18 @@ namespace LovePlus.Scenario
 
         // Backward sweep over this game's decision states, with a TD(0) target.
         // Forced moves are omitted. The terminal reward is always from white's view.
-        internal void Learn(LovePlusGomokuBrain brain,bool resigned,int takebacks)
+        internal void Learn(LovePlusGomokuBrain brain,bool resigned,int takebacks,float multiplier=1f,bool training=false)
         {
             if(settled) return;
             settled=true;
             if(!brain.natural) return;
             brain.requests+=Requests; brain.accepted+=Accepted;
-            if(resigned || takebacks!=0 || Result==0 || trace.Count==0) return;
+            if(resigned) multiplier*=ResignationCredit();
+            if(multiplier<=0 || (!resigned && Result==0)) return;
+            if(!training && trace.Count==0) return;
             float step=brain.rate==0?.008f:brain.rate==1?.024f:.05f;
-            float target=Result==2?1f:Result==1?-1f:0f;
+            step*=multiplier;
+            float target=resigned || Result==2?1f:Result==1?-1f:0f;
             var w=brain.weights;
             for(int i=trace.Count-1;i>=0;i--)
             {
@@ -240,8 +292,20 @@ namespace LovePlus.Scenario
                 foreach(var lesson in lessons) lesson.Add(w,step*.5f);
             for(int i=0;i<4;i++) w[i]=Math.Max(-1f,Math.Min(1f,w[i]));
             for(int k=0;k<5;k++)
-                brain.experience[k]=(int)Math.Min(int.MaxValue,(long)brain.experience[k]+observed[k]);
-            brain.games++;
+            {
+                float earned=brain.credit[k]+observed[k]*multiplier;
+                int whole=(int)earned;
+                brain.credit[k]=earned-whole;
+                brain.lastGain[k]=Math.Min(int.MaxValue-brain.experience[k],whole);
+                brain.experience[k]+=brain.lastGain[k];
+            }
+            if(training)
+            {
+                brain.trainingGames++;
+                if(Result==2) brain.trainingWins++;
+                if(Result==3) brain.trainingDraws++;
+            }
+            else brain.games++;
         }
     }
 }

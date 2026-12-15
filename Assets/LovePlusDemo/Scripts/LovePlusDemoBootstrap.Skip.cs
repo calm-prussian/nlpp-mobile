@@ -289,8 +289,11 @@ namespace LovePlus.Demo
             var owner = skipSession;
             try
             {
-                owner.AdoptHomeState(persistentSession.Progression, persistentSession.ScenarioState, persistentSession.StoryMode);
-                if (!owner.ReturnCompleted) owner.ReturnToRealTime();
+                if (!owner.ReturnCompleted)
+                {
+                    owner.AdoptHomeState(persistentSession.Progression, persistentSession.ScenarioState, persistentSession.StoryMode);
+                    owner.ReturnToRealTime();
+                }
                 skipReturnSession.PublishCompletedSkip(owner, skipBaseline);
                 StopSkipSession();
                 ResetPortableScreenBoundary("skip-return-home");
