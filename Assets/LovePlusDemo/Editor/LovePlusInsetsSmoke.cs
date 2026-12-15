@@ -53,6 +53,10 @@ namespace LovePlus.Demo.Editor
                 safe.gameObject.AddComponent<LovePlusSafeArea>();
                 using var panel = new LovePlusLplusHomePanel(safe,font,(c,i)=>"",()=>{},tools:()=>{},titleParent:bounds);
                 var title = panel.TitleBar;
+                var gallery = new LovePlusGalleryMenuStyle(font);
+                var heading = gallery.Header(bounds, "图集", screen: true);
+                var galleryBar = heading.GetComponent<LovePlusTitleBar>();
+                heading.gameObject.SetActive(false);
                 title.Label.text = "班会";
                 title.transform.Find("Lplus Date").GetComponent<Text>().text = "12/14（一） PM 02:58";
                 var apply = typeof(LovePlusTitleBar).GetMethod("ApplyScreenInsets", BindingFlags.Instance|BindingFlags.NonPublic);
@@ -91,6 +95,10 @@ namespace LovePlus.Demo.Editor
                     safe.anchorMin=min; safe.anchorMax=max;
                     safe.offsetMin=safe.offsetMax=Vector2.zero;
                     apply.Invoke(title, new object[] { screen,w,h });
+                    apply.Invoke(galleryBar, new object[] { screen,w,h });
+                    if (Mathf.Abs((heading.anchoredPosition.y + 13)*4.5f + top) > .1f ||
+                        (heading.Find("Title Safe Extension")?.gameObject.activeSelf == true) != (top > 0))
+                        throw new Exception("Gallery title inset mismatch");
                     foreach (var tr in root.GetComponentsInChildren<Transform>(true)) tr.gameObject.layer=30;
                     Canvas.ForceUpdateCanvases();
                     var r = (RectTransform)title.transform;
