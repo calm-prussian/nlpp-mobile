@@ -43,15 +43,22 @@ namespace LovePlus.Demo
                 picker.CallStatic("menu", Directory.Exists(LovePlusLocalBackup.Previous(root)));
                 var choice = await Answer(picker);
                 if (choice == "cancel") return;
-                status.text = "正在读取存档，请稍候…";
                 if (choice == "export")
                 {
+                    picker.CallStatic("exportOptions");
+                    var exportChoice = await Answer(picker);
+                    if (exportChoice == "cancel") return;
+                    if (exportChoice != "full" && exportChoice != "standard")
+                        throw new IOException("Unexpected backup type selected.");
+                    bool includeExtensions = exportChoice == "full";
+                    status.text = "正在读取存档，请稍候…";
                     LovePlusPhotoAlbum.WaitPendingSaves();
-                    var slots = await Task.Run(() => LovePlusLocalBackup.Export(root,file));
-                    picker.CallStatic("pick", file, "NLPP-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".zip");
+                    var slots = await Task.Run(() => LovePlusLocalBackup.Export(root, file, includeExtensions));
+                    picker.CallStatic("pick", file, (includeExtensions ? "NLPP-Full-" : "NLPP-Standard-") + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".zip");
                     if (await Answer(picker) == "ok") picker.CallStatic("notice", "已导出本地存档  " + slots);
                     return;
                 }
+                status.text = "正在读取存档，请稍候…";
                 if (choice == "rollback")
                     await Task.Run(() => LovePlusLocalBackup.Export(LovePlusLocalBackup.Previous(root), file));
                 else
@@ -60,7 +67,7 @@ namespace LovePlus.Demo
                     if (await Answer(picker) != "ok") return;
                 }
                 status.text = "正在校验本地备份…";
-                string summary = await Task.Run(() => LovePlusLocalBackup.Prepare(root,file));
+                string summary = await Task.Run(() => LovePlusLocalBackup.Prepare(root,file,showContents: true));
                 picker.CallStatic("confirm", summary);
                 if (await Answer(picker) != "yes") return;
                 LovePlusLocalBackup.Confirm(root);

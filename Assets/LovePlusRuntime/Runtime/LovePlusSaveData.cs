@@ -31,6 +31,24 @@ namespace LovePlus.Scenario
         // Optional restart boundary for a Friend scheduled script. The nested
         // document never contains another checkpoint; older v3 saves omit it.
         public LovePlusSaveDocument scheduled_event_checkpoint;
+
+        // Even identical main-game revisions can have different journals.
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public string extension_generation;
+
+        internal LovePlusSaveDocument WithoutGames(bool newGeneration = false)
+        {
+            var copy = (LovePlusSaveDocument)MemberwiseClone();
+            copy.extension_generation = newGeneration &&
+                (progression?.casual_games?.Any(g => g != null) == true ||
+                 scheduled_event_checkpoint?.progression?.casual_games?.Any(g => g != null) == true)
+                ? Guid.NewGuid().ToString("N") : null;
+            copy.progression = progression?.WithoutGames();
+            if (scheduled_event_checkpoint?.scheduled_event_checkpoint != null)
+                throw new FormatException("Scheduled event checkpoints cannot be nested.");
+            copy.scheduled_event_checkpoint = scheduled_event_checkpoint?.WithoutGames();
+            return copy;
+        }
     }
 
     public sealed class LovePlusLoadedSave
@@ -443,7 +461,7 @@ namespace LovePlus.Scenario
         private void SaveCore(string slot, LovePlusSaveDocument document, bool updateTitleSelection, bool rotateBackup)
         {
             ValidateSlot(slot);
-            var json = LovePlusSaveCodec.Serialize(document);
+            var json = LovePlusSaveCodec.Serialize(document?.WithoutGames(true));
             Directory.CreateDirectory(rootDirectory);
 
             var primary = PathFor(slot, ".json");
@@ -469,19 +487,28 @@ namespace LovePlus.Scenario
                     stream.Flush(flushToDisk: true);
                 }
 
+                LovePlusSaveExtensions.Publish(rootDirectory, slot, json, document);
                 if (File.Exists(primary))
                 {
                     // Only rotate a primary that still validates. A corrupt primary must not
                     // overwrite the last recoverable backup.
-                    if (rotateBackup && TryRead(primary, out _))
+                    if (rotateBackup && TryRead(primary, out var previous))
                     {
-                        File.Copy(primary, backup, overwrite: true);
+                        var source = File.ReadAllText(primary, Encoding.UTF8);
+                        if (source.Contains("\"casual_games\""))
+                        {
+                            var clean = LovePlusSaveCodec.Serialize(previous.WithoutGames(true));
+                            LovePlusSaveExtensions.Publish(rootDirectory, slot, clean, previous);
+                            File.WriteAllText(backup, clean, new UTF8Encoding(false));
+                        }
+                        else File.Copy(primary, backup, overwrite: true);
                     }
                 }
                 if (File.Exists(primary)) File.Replace(temporary, primary, null);
                 else File.Move(temporary, primary);
                 if (rememberTitle) WriteTitleSelection(slot);
                 TryUpdateFileSelectSummaryAfterWrite(slot, document);
+                LovePlusSaveExtensions.Prune(rootDirectory, slot, json);
             }
             catch
             {
@@ -522,7 +549,7 @@ namespace LovePlus.Scenario
         internal bool TryImportEmptySlot(string slot, LovePlusSaveDocument document, Action<string> stagePersonalData)
         {
             if (SlotHasFiles(slot)) return false;
-            var json = LovePlusSaveCodec.Serialize(document);
+            var json = LovePlusSaveCodec.Serialize(document?.WithoutGames(true));
             Directory.CreateDirectory(rootDirectory);
             var primary = PathFor(slot, ".json");
             var staging = Path.Combine(rootDirectory, ".import-" + Guid.NewGuid().ToString("N"));
@@ -545,6 +572,7 @@ namespace LovePlus.Scenario
                     stream.Flush(flushToDisk: true);
                 }
                 if (SlotHasFiles(slot)) return false;
+                LovePlusSaveExtensions.Publish(rootDirectory, slot, json, document);
                 if (stagePersonalData != null)
                 {
                     // A process interrupted between the two publication renames
@@ -558,6 +586,7 @@ namespace LovePlus.Scenario
                 catch (IOException) when (SaveFilesOccupied(slot)) { return false; }
                 published = true;
                 TryUpdateFileSelectSummaryAfterWrite(slot, document);
+                LovePlusSaveExtensions.Prune(rootDirectory, slot, json);
                 return true;
             }
             finally
@@ -613,6 +642,8 @@ namespace LovePlus.Scenario
                     File.Delete(path);
                 }
             }
+            var games = Path.Combine(rootDirectory, LovePlusSaveExtensions.Folder, slot);
+            if (Directory.Exists(games)) Directory.Delete(games, true);
             var imported = Original3dsImportDirectory(slot);
             if (Directory.Exists(imported)) Directory.Delete(imported, true);
             var slotPhotos = SlotPhotoDirectory(slot);
@@ -833,7 +864,14 @@ namespace LovePlus.Scenario
             }
             try
             {
-                document = LovePlusSaveCodec.Deserialize(File.ReadAllText(path, Encoding.UTF8));
+                var json = File.ReadAllText(path, Encoding.UTF8);
+                document = LovePlusSaveCodec.Deserialize(json);
+                try { LovePlusSaveExtensions.Attach(rootDirectory, Path.GetFileNameWithoutExtension(path), json, document); }
+                catch (Exception e) when (e is InvalidDataException || e is IOException || e is UnauthorizedAccessException)
+                {
+                    // A broken optional journal must not roll back the story.
+                    System.Diagnostics.Trace.TraceWarning("小游戏扩展读取失败: "+e.Message);
+                }
                 return true;
             }
             catch (Exception exception) when (

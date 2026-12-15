@@ -111,7 +111,15 @@ namespace LovePlus.Scenario
         public string profile_native_date;
         public uint? profile_girl;
         public LovePlusFriendScheduleHistorySnapshot friend_schedule_history;
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public LovePlusGameJournal[] casual_games;
+
+        internal LovePlusProgressionSnapshot WithoutGames()
+        {
+            var copy = (LovePlusProgressionSnapshot)MemberwiseClone();
+            copy.casual_games = null;
+            return copy;
+        }
         public LovePlusRetrospectSnapshot retrospect;
     }
 

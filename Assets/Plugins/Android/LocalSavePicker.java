@@ -34,12 +34,23 @@ public final class LocalSavePicker extends Fragment {
             .setOnCancelListener(d -> reply.set("cancel")).show());
     }
 
+    public static void exportOptions() {
+        reply.set(null);
+        Activity a = UnityPlayer.currentActivity;
+        a.runOnUiThread(() -> new AlertDialog.Builder(a)
+            .setTitle("选择本地备份类型")
+            .setItems(new String[]{"完整备份（含小游戏和成长数据）", "标准备份（不含小游戏和成长数据）"},
+                (d, i) -> reply.set(i == 0 ? "full" : "standard"))
+            .setNegativeButton("取消", (d,i) -> reply.set("cancel"))
+            .setOnCancelListener(d -> reply.set("cancel")).show());
+    }
+
     public static void confirm(String slots) {
         reply.set(null);
         Activity a = UnityPlayer.currentActivity;
         a.runOnUiThread(() -> new AlertDialog.Builder(a)
             .setTitle("替换本机全部存档？")
-            .setMessage("已校验的槽位  " + slots + "\n\n将替换全部六个槽位、相册和共用数据。备份中没有的槽位会清空。保留最近一次导入前的副本。\n\n确认后游戏将退出，下次启动时生效。")
+            .setMessage("已校验的槽位  " + slots + "\n\n将整体替换全部六个槽位、相册和共用数据，不会自动合并。备份中没有的槽位会清空。保留最近一次导入前的副本。\n\n确认后游戏将退出，下次启动时生效。")
             .setNegativeButton("取消", (d,i) -> reply.set("cancel"))
             .setPositiveButton("替换并退出", (d,i) -> reply.set("yes"))
             .setOnCancelListener(d -> reply.set("cancel")).show());

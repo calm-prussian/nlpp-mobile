@@ -70,8 +70,9 @@ namespace LovePlus.Scenario
             return Convert.ToBase64String(sha.Hash);
         }
 
-        private static string Validate(string root)
+        private static string Validate(string root, out bool hasGames)
         {
+            hasGames = false;
             var slots = new List<string>();
             for (int i=1; i<=LovePlusJsonSaveStore.StorySlotCount; i++)
             {
@@ -80,7 +81,18 @@ namespace LovePlus.Scenario
                 string path = File.Exists(stem + ".json") ? stem + ".json" : stem + ".bak";
                 if (!File.Exists(path)) continue;
                 Check(new FileInfo(path).Length <= 64 * 1024 * 1024);
-                LovePlusSaveCodec.Deserialize(File.ReadAllText(path));
+                var json = File.ReadAllText(path);
+                var doc = LovePlusSaveCodec.Deserialize(json);
+                hasGames |= doc.progression?.casual_games?.Any(g=>g!=null)==true ||
+                    doc.scheduled_event_checkpoint?.progression?.casual_games?.Any(g=>g!=null)==true ||
+                    File.Exists(Path.Combine(root,LovePlusSaveExtensions.Key("save"+slot,LovePlusSaveExtensions.Digest(json))));
+                if (!hasGames && path != stem + ".bak" && File.Exists(stem + ".bak"))
+                {
+                    Check(new FileInfo(stem + ".bak").Length <= 64L*1024*1024);
+                    string previous = File.ReadAllText(stem + ".bak");
+                    hasGames = previous.Contains("\"casual_games\"") ||
+                        File.Exists(Path.Combine(root,LovePlusSaveExtensions.Key("save"+slot,LovePlusSaveExtensions.Digest(previous))));
+                }
                 slots.Add(slot);
             }
             if (slots.Count == 0) throw new InvalidDataException("没有可用的游戏存档。");
@@ -92,21 +104,70 @@ namespace LovePlus.Scenario
             return string.Join("、", slots);
         }
 
-        public static string Export(string root, string destination)
+        public static string Export(string root, string destination, bool includeExtensions = true)
         {
             if (!Directory.Exists(root)) throw new InvalidDataException("没有可用的游戏存档。");
-            string slots = Validate(root);
+            string slots = Validate(root, out _);
             using var file = new FileStream(destination, FileMode.CreateNew, FileAccess.Write);
             using var zip = new ZipArchive(file, ZipArchiveMode.Create);
             var index = new StringBuilder();
             long remaining = MaxBytes;
             int count = 0;
-            foreach (string key in Files(root))
+            var emitted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            void Add(string key, Stream input)
             {
-                using var input = File.OpenRead(Path.Combine(root, key));
+                Check(emitted.Add(key));
                 Check(++count <= MaxFiles && (remaining -= input.Length) >= 0);
                 using var output = zip.CreateEntry("saves/" + key, CompressionLevel.Fastest).Open();
                 index.Append(Copy(input, output, input.Length)).Append(' ').Append(key).Append('\n');
+            }
+            void AddText(string key, string text)
+            {
+                using var input = new MemoryStream(Encoding.UTF8.GetBytes(text));
+                Add(key, input);
+            }
+            // Only include journals that belong to an exported primary or backup.
+            // A legacy inline document can be exported before its first new save.
+            var files = new HashSet<string>(Files(root), StringComparer.Ordinal);
+            foreach (string key in files)
+            {
+                if (key.StartsWith(LovePlusSaveExtensions.Folder+"/",StringComparison.OrdinalIgnoreCase)) continue;
+                if (!includeExtensions && key.StartsWith("extensions/",StringComparison.OrdinalIgnoreCase)) continue;
+                string path = Path.Combine(root,key);
+                if (!key.Contains("/") && (key.EndsWith(".json") || key.EndsWith(".bak")))
+                {
+                    Check(new FileInfo(path).Length <= 64L*1024*1024);
+                    string slot = Path.GetFileNameWithoutExtension(key);
+                    string json = File.ReadAllText(path,Encoding.UTF8);
+                    if (json.Contains("\"casual_games\"") || (!includeExtensions && json.Contains("\"extension_generation\"")))
+                    {
+                        var document = LovePlusSaveCodec.Deserialize(json);
+                        json = LovePlusSaveCodec.Serialize(document.WithoutGames(includeExtensions));
+                        AddText(key,json);
+                        if (includeExtensions)
+                        {
+                            string hash = LovePlusSaveExtensions.Digest(json);
+                            string companion = LovePlusSaveExtensions.Key(slot,hash);
+                            var payload = LovePlusSaveExtensions.Encode(slot,hash,document);
+                            if (payload!=null && !emitted.Contains(companion)) AddText(companion,payload);
+                        }
+                        continue;
+                    }
+                    if (includeExtensions)
+                    {
+                        string hash = LovePlusSaveExtensions.Digest(json);
+                        string companion = LovePlusSaveExtensions.Key(slot,hash);
+                        if (files.Contains(companion) && !emitted.Contains(companion))
+                        {
+                            var source = Path.Combine(root,companion);
+                            LovePlusSaveExtensions.Validate(source,slot,hash);
+                            using var extra = File.OpenRead(source);
+                            Add(companion,extra);
+                        }
+                    }
+                }
+                using var input = File.OpenRead(path);
+                Add(key,input);
             }
             using var writer = new StreamWriter(zip.CreateEntry(Index).Open(), new UTF8Encoding(false));
             writer.Write(index.ToString());
@@ -118,7 +179,7 @@ namespace LovePlus.Scenario
             if (Directory.Exists(Work(root))) Directory.Delete(Work(root), true);
         }
 
-        public static string Prepare(string root, string source)
+        public static string Prepare(string root, string source, bool showContents = false)
         {
             Check(!Pending(root));
             Cancel(root);
@@ -150,12 +211,12 @@ namespace LovePlus.Scenario
                     using var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write);
                     Copy(input, output, e.Length);
                 }
-                return Verify(work);
+                return Verify(work,showContents);
             }
             catch { Cancel(root); throw; }
         }
 
-        private static string Verify(string work)
+        private static string Verify(string work, bool showContents = false)
         {
             string data = Path.Combine(work, "data");
             var expected = new Dictionary<string,string>(StringComparer.Ordinal);
@@ -171,7 +232,24 @@ namespace LovePlus.Scenario
                 expected.Remove(key);
             }
             Check(expected.Count == 0);
-            return Validate(data);
+            foreach (string key in Files(data).Where(k=>k.StartsWith(LovePlusSaveExtensions.Folder+"/",StringComparison.OrdinalIgnoreCase)))
+            {
+                var parts = key.Split('/');
+                Check(parts.Length==4);
+                string slot = parts[2], hash = Path.GetFileNameWithoutExtension(parts[3]);
+                Check(slot.Length<=32 && slot.All(c=>char.IsLetterOrDigit(c) || c=='-' || c=='_') &&
+                    key==LovePlusSaveExtensions.Key(slot,hash) && hash.Length==64);
+                Check(new[] { ".json", ".bak" }.Any(suffix =>
+                {
+                    var main = Path.Combine(data,slot+suffix);
+                    return File.Exists(main) && new FileInfo(main).Length <= 64L*1024*1024 &&
+                        LovePlusSaveExtensions.Digest(File.ReadAllText(main)) == hash;
+                }));
+                LovePlusSaveExtensions.Validate(Path.Combine(data,key),slot,hash);
+            }
+            var slots = Validate(data,out bool hasGames);
+            if (!showContents) return slots;
+            return slots + (hasGames ? "\n含小游戏扩展数据。" : "\n未检测到小游戏数据，现有棋谱和成长记录将被替换。");
         }
 
         // Confirm only stages the new tree. Swap on cold boot before constructing any live sessions.
