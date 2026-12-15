@@ -204,6 +204,12 @@ namespace LovePlus.Demo
 
         public void Back()
         {
+            if (currentSubpage == null) { BackFromCategory(); return; }
+#if UNITY_ANDROID || UNITY_EDITOR
+            if (currentSubpage == labPage) { ExitLab(); return; }
+            if (currentSubpage == diagnosticPage) { OpenTools(); return; }
+            if (currentSubpage == optimizationPage || currentSubpage == toolsPage) { CloseSubpage(); return; }
+#endif
             if (currentSubpage == fontSettingsRoot) BackFromFontSettings();
             else if (currentSubpage == componentPreviewRoot)
             {

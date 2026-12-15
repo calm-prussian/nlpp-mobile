@@ -30,6 +30,27 @@ namespace LovePlus.Demo
         public bool UseHighDefinitionBackgrounds = true;
         public bool UseHighDefinitionCg = true;
         public bool BlurSceneBackgrounds;
+        public int ResolutionPercent = 100;
+        public int WorldSamples = 1;
+        public int HairQuality = 1; // 0 original, 1 exact specialization, 2 diffuse only
+        public static bool ValidScale(int value) => value >= 50 && value <= 100 && value % 5 == 0;
+        [Flags]
+        public enum Optimization
+        {
+            None = 0, Character = 1, Background = 2, NearestMip = 4, SkipSpecular = 8,
+            All = Character | Background | NearestMip | SkipSpecular
+        }
+        public Optimization Optimizations;
+        public const int DefaultTargetFps = 60;
+        private static readonly int[] FrameRates = { 30, 45, 48, 60, 72, 90, 120, 144 };
+        public int TargetFps = DefaultTargetFps;
+
+        public int StepFrameRate(int direction)
+        {
+            var index = Array.IndexOf(FrameRates, TargetFps);
+            if (index < 0) return DefaultTargetFps;
+            return FrameRates[(index + Math.Sign(direction) + FrameRates.Length) % FrameRates.Length];
+        }
         public bool? DebugModeOverride;
         public bool ShowDebugFps = true;
         public bool DebugUnlockAllGallery;
@@ -60,6 +81,12 @@ namespace LovePlus.Demo
 
         public void Clamp()
         {
+            if ((Optimizations & ~Optimization.All) != 0) Optimizations = Optimization.None;
+            if (Array.IndexOf(FrameRates, TargetFps) < 0) TargetFps = DefaultTargetFps;
+            if (HairQuality < 0 || HairQuality > 2) HairQuality = 0;
+            if (WorldSamples != 2 && WorldSamples != 4) WorldSamples = 1;
+            if (!ValidScale(ResolutionPercent))
+                ResolutionPercent = 100;
             if (string.IsNullOrWhiteSpace(InterfaceFontId)) InterfaceFontId = LovePlusFonts.DefaultInterface;
             if (string.IsNullOrWhiteSpace(StoryFontId)) StoryFontId = LovePlusFonts.DefaultStory;
             TextSpeed = Mathf.Clamp(
@@ -85,12 +112,22 @@ namespace LovePlus.Demo
             SoundEffectVolume = 1f;
             VoiceVolume = 1f;
             MicrophoneSensitivity = 2;
-            UseHighDefinitionBackgrounds = true;
-            UseHighDefinitionCg = true;
-            BlurSceneBackgrounds = false;
+            ResetGraphics();
             DebugModeOverride = null;
             ShowDebugFps = true;
             DebugUnlockAllGallery = false;
+        }
+
+        public void ResetGraphics()
+        {
+            UseHighDefinitionBackgrounds = true;
+            UseHighDefinitionCg = true;
+            Optimizations = Optimization.None;
+            TargetFps = DefaultTargetFps;
+            BlurSceneBackgrounds = false;
+            HairQuality = 1;
+            WorldSamples = 1;
+            ResolutionPercent = 100;
         }
     }
 
@@ -132,6 +169,11 @@ namespace LovePlus.Demo
                 UseHighDefinitionCg = readInt(
                     Prefix + "HighDefinitionCg",
                     legacyHighDefinitionAssets) != 0,
+                Optimizations = (LovePlusGameSettingsState.Optimization)readInt(Prefix + "Optimizations", 0),
+                TargetFps = readInt(Prefix + "TargetFps", LovePlusGameSettingsState.DefaultTargetFps),
+                HairQuality = readInt(Prefix + "HairQuality", 1),
+                WorldSamples = readInt(Prefix + "WorldSamples", readInt(Prefix + "WorldAA", 0) == 1 ? 4 : 1),
+                ResolutionPercent = readInt(Prefix + "ResolutionPercent", 100),
                 BlurSceneBackgrounds = readInt(Prefix + "BlurSceneBackgrounds", 0) != 0,
                 DebugModeOverride = hasKey(DebugModeOverrideKey)
                     ? readInt(DebugModeOverrideKey, 0) != 0
@@ -173,6 +215,11 @@ namespace LovePlus.Demo
             writeInt(
                 Prefix + "HighDefinitionCg",
                 settings.UseHighDefinitionCg ? 1 : 0);
+            writeInt(Prefix + "Optimizations", (int)settings.Optimizations);
+            writeInt(Prefix + "TargetFps", settings.TargetFps);
+            writeInt(Prefix + "HairQuality", settings.HairQuality);
+            writeInt(Prefix + "WorldSamples", settings.WorldSamples);
+            writeInt(Prefix + "ResolutionPercent", settings.ResolutionPercent);
             writeInt(Prefix + "BlurSceneBackgrounds", settings.BlurSceneBackgrounds ? 1 : 0);
             if (settings.DebugModeOverride.HasValue)
                 writeInt(DebugModeOverrideKey, settings.DebugModeOverride.Value ? 1 : 0);
@@ -276,6 +323,8 @@ namespace LovePlus.Demo
                 throw new InvalidOperationException("Settings overlay is not initialized.");
             }
             CloseSubpageImmediately();
+            fromCategoryMenu = false;
+            SelectCategory(soundPage);
             navigationHost = host;
             debugMenuFromHost = false;
             aboutFromHost = false;
@@ -325,6 +374,9 @@ namespace LovePlus.Demo
 
         private void Update()
         {
+#if UNITY_ANDROID || UNITY_EDITOR
+            if (labRunning) { TickLab(); return; }
+#endif
             if (!IsVisible || textSpeedPreview == null)
             {
                 return;
@@ -354,6 +406,10 @@ namespace LovePlus.Demo
             blocker = overlayRoot.AddComponent<Image>();
             blocker.color = Color.clear;
             BuildSoundDisplay();
+            BuildGraphics();
+#if UNITY_ANDROID || UNITY_EDITOR
+            BuildOptimizationPage();
+#endif
             BuildFontSettings();
             BuildComponentPreview();
             BuildTutorialBrowser();

@@ -27,6 +27,7 @@ Shader "LovePlus/Character Unlit Eye"
         [MainTexture] _MainTex ("Original Eye", 2D) = "white" {}
         _EyeWetTex ("Original Eye Wetness Channels", 2D) = "black" {}
         _EyeLightTex ("Original Eye Highlight Channels", 2D) = "black" {}
+        [HideInInspector] _LovePlusFastTev ("Matched TEV formula", Float) = 0
         [HideInInspector] _NativeTevCount ("Native TEV Stages", Float) = 0
         [HideInInspector] _NativeTex1 ("Native Texture 1", 2D) = "black" {}
         [HideInInspector] _NativeTex0 ("Native Texture 0", 2D) = "white" {}
@@ -69,6 +70,7 @@ Shader "LovePlus/Character Unlit Eye"
             #pragma multi_compile_fog
             #include "UnityCG.cginc"
             #include "NativeRenderState.cginc"
+            #define LOVEPLUS_DIAGNOSTICS 1
             #include "NativeLighting.cginc"
             #include "NativeVertexSkin.cginc"
             #include "NativeTev.cginc"
@@ -118,6 +120,13 @@ Shader "LovePlus/Character Unlit Eye"
             float4 frag(Varyings input) : SV_Target
             {
                 NativeCharacterClip(input.worldPosition);
+                UNITY_BRANCH
+                if (_LovePlusDiagnostic == 1)
+                {
+                    float4 plain = tex2D(_MainTex, input.uv);
+                    NativeAlphaTest(plain.a, 0);
+                    return plain;
+                }
                 float4 primary = _FragmentPrimary, secondary = _FragmentSecondary;
                 NativeSkinLighting(input.nativeQuaternion, input.worldNormal, input.worldPosition, primary, secondary);
                 float4 color = tex2D(_MainTex, input.uv) * _Color;

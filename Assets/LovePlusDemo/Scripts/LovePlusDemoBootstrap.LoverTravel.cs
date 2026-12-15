@@ -374,7 +374,7 @@ namespace LovePlus.Demo
                 () =>
                 {
                     settingsOverlay.Show(LovePlusGameSettingsHost.Myroom, ResumeMenuClock, page);
-                    settingsOverlay.SetDirectAboutEntryVisible(true);
+                    settingsOverlay.ShowCategories();
                 });
             CreateTravelRoomIcon(page, grid.transform, "Travel Album", "album", 6, () => OpenTravelPhotoAlbum(page));
             CreateTravelRoomIcon(page, grid.transform, "Travel Save", "save", 7, () => save.Show());

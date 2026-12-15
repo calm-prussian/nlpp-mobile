@@ -265,7 +265,7 @@ namespace LovePlus.Demo
         private const int ScenarioDebugInstructionLimit = 1024;
         private const int ScenarioDebugResourceLimit = 256;
         private const double PortableAppearanceWaitBudgetSeconds = 12.0;
-        private static readonly string[] OpeningCharacterResources =
+        internal static readonly string[] OpeningCharacterResources =
         {
             "LovePlusDemo/Characters/manaka_opening_presentation_animated",
             "LovePlusDemo/Characters/rinko_opening_presentation_animated",
@@ -736,8 +736,20 @@ namespace LovePlus.Demo
             BeginGame();
         }
 
+#if UNITY_ANDROID && !UNITY_EDITOR
+        private void ConfirmGraphicsStartup()
+        {
+            using var unity = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+            using var activity = unity.GetStatic<AndroidJavaObject>("currentActivity");
+            activity.Call("graphicsReady");
+        }
+#endif
+
         private void Awake()
         {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            Invoke(nameof(ConfirmGraphicsStartup), 3f);
+#endif
             EnableStartupTiming();
 #if (UNITY_ANDROID || UNITY_IOS || UNITY_STANDALONE_WIN) && !UNITY_EDITOR
             CreateCanvas();
@@ -771,7 +783,7 @@ namespace LovePlus.Demo
             // macOS application; keeping the player active also matches mobile pause
             // handling, which is explicit in OnApplicationPause.
             Application.runInBackground = true;
-            Application.targetFrameRate = 60;
+            Application.targetFrameRate = LovePlusGameSettingsState.DefaultTargetFps;
             importBudget = gameObject.AddComponent<LovePlusWorkBudgetDeferAgent>();
             importBudget.BindBudgetResolver(ResolveGltfFrameWorkBudgetSeconds);
             GLTFast.GltfImport.SetDefaultDeferAgent(importBudget);
@@ -1659,6 +1671,23 @@ namespace LovePlus.Demo
             if (!string.IsNullOrWhiteSpace(editorSaveRoot))
             {
                 saveRoot = Path.GetFullPath(editorSaveRoot);
+            }
+#endif
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (LovePlusLocalBackup.Pending(saveRoot))
+            {
+                using var picker = new AndroidJavaClass("dev.loveplus.content.LocalSavePicker");
+                try
+                {
+                    LovePlusLocalBackup.Activate(saveRoot);
+                    picker.CallStatic("notice", "本地存档导入完成。");
+                }
+                catch (Exception error)
+                {
+                    Debug.LogWarning("Local backup activation: " + error.GetType().Name);
+                    picker.CallStatic("notice", "存档导入未完成，请检查可用空间和本地存档。");
+                    if (!Directory.Exists(saveRoot) && LovePlusLocalBackup.Pending(saveRoot)) throw;
+                }
             }
 #endif
             gallerySaveRoot = saveRoot;
@@ -3685,7 +3714,7 @@ namespace LovePlus.Demo
                 roomTopBar,
                 roomStatusBar,
                 roomContent);
-            settingsOverlay.SetDirectAboutEntryVisible(true);
+            settingsOverlay.ShowCategories();
             Debug.Log("LOVEPLUS_GAME_SETTINGS_OPENED: host=Myroom");
         }
 
@@ -9710,7 +9739,7 @@ namespace LovePlus.Demo
             return '\0';
         }
 
-        private static Color DefaultOriginalHairColor(char prefix)
+        internal static Color DefaultOriginalHairColor(char prefix)
         {
             switch (prefix)
             {
@@ -9905,6 +9934,16 @@ namespace LovePlus.Demo
             Stretch(safeAreaRoot);
             safeArea.AddComponent<LovePlusSafeArea>();
             debugFrameRate = LovePlusDebugFrameRate.Attach(safeAreaRoot, IsFpsOverlayEnabled);
+#if UNITY_ANDROID || UNITY_EDITOR
+            debugFrameRate.RequestedSamples = () => gameSettings.WorldSamples;
+            debugFrameRate.WorldSamples = () => worldResolution == null ? 1 : worldResolution.ActiveSamples;
+            debugFrameRate.WorldSize = () =>
+            {
+                if (worldCamera == null || !worldCamera.isActiveAndEnabled) return Vector2Int.zero;
+                var size = worldResolution == null ? Vector2Int.zero : worldResolution.ActiveSize;
+                return size != Vector2Int.zero ? size : new Vector2Int(worldCamera.pixelWidth, worldCamera.pixelHeight);
+            };
+#endif
         }
 
         private void CreateTitleScreen()
@@ -11913,6 +11952,9 @@ namespace LovePlus.Demo
                 uiFont,
                 gameSettings,
                 OnGameSettingsChanged, PlayUiSoundEffect);
+#if UNITY_ANDROID || UNITY_EDITOR
+            settingsOverlay.LabDatabase = presentationDatabase;
+#endif
             settingsOverlay.GuideProvider = () => persistentSession?.Guide;
             settingsOverlay.FriendRoomContextProvider = () =>
                 persistentSession?.Progression?.FriendMode?.IsActive == true &&
@@ -11944,6 +11986,23 @@ namespace LovePlus.Demo
                 $"hdCg={gameSettings.UseHighDefinitionCg}");
         }
 
+#if UNITY_ANDROID || UNITY_EDITOR
+        private LovePlusWorldResolution worldResolution;
+
+        private void ApplyWorldResolution()
+        {
+            if (worldCamera == null) return;
+            if (worldResolution == null && (gameSettings.ResolutionPercent < 100 || gameSettings.WorldSamples > 1))
+            {
+                var output = new GameObject("World Resolution Output", typeof(Camera));
+                output.transform.SetParent(worldCamera.transform, false);
+                worldResolution = output.AddComponent<LovePlusWorldResolution>();
+                worldResolution.Initialize(worldCamera);
+            }
+            if (worldResolution != null) worldResolution.Configure(gameSettings.ResolutionPercent, gameSettings.WorldSamples);
+        }
+#endif
+
         private void ApplyGameSettings()
         {
             if (gameSettings == null)
@@ -11951,6 +12010,18 @@ namespace LovePlus.Demo
                 return;
             }
             gameSettings.Clamp();
+#if UNITY_ANDROID || UNITY_EDITOR
+            if (Application.targetFrameRate != gameSettings.TargetFps)
+                Application.targetFrameRate = gameSettings.TargetFps;
+            ApplyWorldResolution();
+            Shader.SetGlobalFloat("_LovePlusHairQuality", gameSettings.HairQuality);
+            void SetOption(string name, LovePlusGameSettingsState.Optimization option) =>
+                Shader.SetGlobalFloat(name, (gameSettings.Optimizations & option) != 0 ? 1f : 0f);
+            SetOption("_LovePlusFastCharacters", LovePlusGameSettingsState.Optimization.Character);
+            SetOption("_LovePlusFastBackgrounds", LovePlusGameSettingsState.Optimization.Background);
+            SetOption("_LovePlusNearestMip", LovePlusGameSettingsState.Optimization.NearestMip);
+            SetOption("_LovePlusSkipSpecular", LovePlusGameSettingsState.Optimization.SkipSpecular);
+#endif
             LovePlusFonts.Configure(gameSettings);
             uiFont = LovePlusFonts.Current(LovePlusFontRole.Interface) ?? uiFont;
             titlePresentation?.SetMusicVolume(gameSettings.BgmVolume);

@@ -119,18 +119,87 @@ float4 EvaluateNativeTevSamples(float4 tex0, float4 tex1, float4 tex2, float4 ve
     return previous;
 }
 
+float _LovePlusFastTev;
+float _LovePlusHairQuality;
+
+bool UseFastHair()
+{
+    return _LovePlusFastTev == 5 && _NativeTevCount == 5 && _NativeSamplerCount == 2 &&
+        _LovePlusHairQuality > 0;
+}
+
+float _LovePlusFastCharacters;
+float _LovePlusFastBackgrounds;
+
+float4 LovePlusRoundStage(float4 value)
+{
+    return floor(saturate(value) * 255 + 0.5) / 255;
+}
+
 float4 EvaluateNativeTevCoordinates(float2 sourceUv0, float2 sourceUv1, float2 sourceUv2,
     float4 tex0, float4 vertex, float4 primary, float4 secondary,
     float4 constant0, float4 constant1)
 {
-    float2 uv0 = NativeManmUv(sourceUv0, 0), uv1 = NativeManmUv(sourceUv1, 1),
-        uv2 = NativeManmUv(sourceUv2, 2);
-    float4 tex1 = tex2D(_NativeTex1, uv1);
-    float4 tex2 = tex2D(_NativeTex2, uv2);
-    if (_NativeSamplerCount > 0) tex0 = NativeSample(_NativeTex0, uv0, _NativeTextureSize0.xy, _NativeSampler0, _NativeSamplerBias0);
-    if (_NativeSamplerCount > 1) tex1 = NativeSample(_NativeTex1, uv1, _NativeTextureSize1.xy, _NativeSampler1, _NativeSamplerBias1);
-    if (_NativeSamplerCount > 2) tex2 = NativeSample(_NativeTex2, uv2, _NativeTextureSize2.xy, _NativeSampler2, _NativeSamplerBias2);
-    return EvaluateNativeTevSamples(tex0, tex1, tex2, vertex, primary, secondary, constant0, constant1);
+#ifdef LOVEPLUS_DIAGNOSTICS
+    UNITY_BRANCH
+    if (_LovePlusDiagnostic == 5) return tex0 * primary;
+#endif
+    // Match the byte rounding after EACH stage. Constants may change with clothing.
+    bool character = _LovePlusFastTev == 1 || _LovePlusFastTev == 2;
+    bool environment = _LovePlusFastTev == 3 || _LovePlusFastTev == 4;
+    float4 result = 0;
+    UNITY_BRANCH
+    if (UseFastHair())
+    {
+        float4 baseHair = NativeSample(_NativeTex0, NativeManmUv(sourceUv0, 0),
+            _NativeTextureSize0.xy, _NativeSampler0, _NativeSamplerBias0);
+        float4 c = LovePlusRoundStage(baseHair);
+        c.rgb = saturate(c.rgb * 4);
+        c = LovePlusRoundStage(float4(c.rgb * constant1.rgb, c.a));
+        c.rgb = saturate(c.rgb * 2);
+        c = LovePlusRoundStage(float4(c.rgb * primary.rgb, c.a));
+        UNITY_BRANCH
+        if (_LovePlusHairQuality == 1)
+        {
+            float3 mask = NativeSample(_NativeTex1, NativeManmUv(sourceUv1, 1),
+                _NativeTextureSize1.xy, _NativeSampler1, _NativeSamplerBias1).rgb;
+            c = LovePlusRoundStage(float4(mask * secondary.rgb + c.rgb, c.a));
+            c = LovePlusRoundStage(float4(c.rgb + secondary.aaa, c.a));
+        }
+        result = c;
+    }
+    else if (_NativeSamplerCount == 1 && ((character && _LovePlusFastCharacters > 0) ||
+        (environment && _LovePlusFastBackgrounds > 0)))
+    {
+        float4 t = NativeSample(_NativeTex0, NativeManmUv(sourceUv0, 0),
+            _NativeTextureSize0.xy, _NativeSampler0, _NativeSamplerBias0);
+        if (_LovePlusFastTev == 1)
+            result = LovePlusRoundStage(float4(primary.rgb * t.rgb + secondary.aaa, t.a));
+        else if (_LovePlusFastTev == 2)
+        {
+            float4 c = LovePlusRoundStage(float4(t.rgb * primary.rgb, constant0.a));
+            c = LovePlusRoundStage(float4(c.rgb * constant0.rgb, c.a));
+            result = LovePlusRoundStage(float4(c.rgb + secondary.aaa, c.a));
+        }
+        else
+        {
+            result = LovePlusRoundStage(float4(primary.rgb * t.rgb, vertex.a * t.a));
+            if (_LovePlusFastTev == 3)
+                result = LovePlusRoundStage(float4(result.rgb * constant0.rgb, result.a));
+        }
+    }
+    else
+    {
+        float2 uv0 = NativeManmUv(sourceUv0, 0), uv1 = NativeManmUv(sourceUv1, 1),
+            uv2 = NativeManmUv(sourceUv2, 2);
+        float4 tex1 = tex2D(_NativeTex1, uv1);
+        float4 tex2 = tex2D(_NativeTex2, uv2);
+        if (_NativeSamplerCount > 0) tex0 = NativeSample(_NativeTex0, uv0, _NativeTextureSize0.xy, _NativeSampler0, _NativeSamplerBias0);
+        if (_NativeSamplerCount > 1) tex1 = NativeSample(_NativeTex1, uv1, _NativeTextureSize1.xy, _NativeSampler1, _NativeSamplerBias1);
+        if (_NativeSamplerCount > 2) tex2 = NativeSample(_NativeTex2, uv2, _NativeTextureSize2.xy, _NativeSampler2, _NativeSamplerBias2);
+        result = EvaluateNativeTevSamples(tex0, tex1, tex2, vertex, primary, secondary, constant0, constant1);
+    }
+    return result;
 }
 
 float4 EvaluateNativeTevConstants(float2 uv, float4 tex0, float4 vertex, float4 primary, float4 secondary,

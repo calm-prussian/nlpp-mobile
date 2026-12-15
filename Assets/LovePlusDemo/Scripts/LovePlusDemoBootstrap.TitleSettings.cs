@@ -13,7 +13,7 @@ namespace LovePlus.Demo
         private GameObject titleOptionsRoot;
         private GameObject titleOptionsMenu;
         private LovePlusPasswordPage titlePasswordPage;
-        private LovePlusOptionMenuItem titleSoundDisplayOption;
+        private LovePlusOptionMenuItem titleSoundDisplayOption, titleGraphicsOption;
         private LovePlusOptionMenuItem titlePasswordOption;
         private LovePlusOptionMenuItem titleDebugMenuOption;
         private LovePlusOptionMenuItem titleAboutOption;
@@ -27,9 +27,13 @@ namespace LovePlus.Demo
             safeArea.AddComponent<LovePlusSafeArea>();
             var content = safeArea.transform;
             LovePlusTitleBar.Create(titleOptionsMenu.transform, uiFont, "Title Options Heading", "选项");
-            titleSoundDisplayOption = LovePlusOptionMenuItem.Create(content, uiFont, "Title Sound Display", "声音显示",
+            titleSoundDisplayOption = LovePlusOptionMenuItem.Create(content, uiFont, "Title Sound Display", "声音与文字",
                 new Vector2(0, 56), () =>
                     NavigateTitleSettings(() => settingsOverlay.Show(LovePlusGameSettingsHost.Title, null, titleOptionsRoot)),
+                alignment: TextAnchor.MiddleCenter);
+            titleGraphicsOption = LovePlusOptionMenuItem.Create(content, uiFont, "Title Graphics", "画质设置",
+                new Vector2(0, 0), () =>
+                    NavigateTitleSettings(() => settingsOverlay.ShowGraphics(LovePlusGameSettingsHost.Title, null, titleOptionsRoot)),
                 alignment: TextAnchor.MiddleCenter);
             titlePasswordOption = LovePlusOptionMenuItem.Create(content, uiFont, "Title Password Input", "密码输入",
                 Vector2.zero, () =>
@@ -77,15 +81,15 @@ namespace LovePlus.Demo
 
         private void RefreshTitleOptionsLayout()
         {
-            if (titleSoundDisplayOption == null || titlePasswordOption == null ||
+            if (titleSoundDisplayOption == null || titleGraphicsOption == null || titlePasswordOption == null ||
                 titleDebugMenuOption == null || titleAboutOption == null)
                 return;
 
             var showDebug = IsDebugModeEnabled;
             titleDebugMenuOption.gameObject.SetActive(showDebug);
             var visible = showDebug
-                ? new[] { titleSoundDisplayOption, titlePasswordOption, titleDebugMenuOption, titleAboutOption }
-                : new[] { titleSoundDisplayOption, titlePasswordOption, titleAboutOption };
+                ? new[] { titleSoundDisplayOption, titleGraphicsOption, titlePasswordOption, titleDebugMenuOption, titleAboutOption }
+                : new[] { titleSoundDisplayOption, titleGraphicsOption, titlePasswordOption, titleAboutOption };
             var spacing = showDebug ? 52f : 56f;
             for (var i = 0; i < visible.Length; i++)
             {

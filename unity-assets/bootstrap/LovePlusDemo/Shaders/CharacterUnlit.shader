@@ -2,6 +2,7 @@ Shader "LovePlus/Character Unlit Cutout"
 {
     Properties
     {
+        [HideInInspector] _DiagnosticRole ("Diagnostic Role", Float) = 0
         [HideInInspector] _NativeCharacterClipRange ("Native Character Clip Range", Vector) = (0,0,0,0)
         [HideInInspector] _NativeCharacterClipPlane ("Native Character Clip Plane", Vector) = (0,0,0,0)
         [HideInInspector] _NativeLighting ("Native Fragment Lighting", Float) = 0
@@ -32,6 +33,7 @@ Shader "LovePlus/Character Unlit Cutout"
         _FragmentPrimary ("PICA Fragment Primary Input", Color) = (1, 1, 1, 1)
         _FragmentSecondary ("PICA Fragment Secondary Input", Color) = (0, 0, 0, 0)
         [HideInInspector] _NativeSunbeamsReceiver ("Original Scene Projection", Float) = 0
+        [HideInInspector] _LovePlusFastTev ("Matched TEV formula", Float) = 0
         [HideInInspector] _NativeTevCount ("Original COMB Stage Count", Int) = 0
         [HideInInspector] _NativeTex1 ("Original TEXU Unit 1", 2D) = "black" {}
         [HideInInspector] _NativeTex0 ("Original TEXU Unit 0", 2D) = "white" {}
@@ -85,6 +87,7 @@ Shader "LovePlus/Character Unlit Cutout"
             #pragma multi_compile_fog
             #include "UnityCG.cginc"
             #include "NativeRenderState.cginc"
+            #define LOVEPLUS_DIAGNOSTICS 1
             #include "NativeLighting.cginc"
             #include "NativeVertexSkin.cginc"
             #include "NativeTev.cginc"
@@ -123,6 +126,7 @@ Shader "LovePlus/Character Unlit Cutout"
             float4 _BackgroundPixelOffset;
             sampler2D _BlurredBackground;
             half _BackgroundBlurBlend;
+            float _DiagnosticRole;
             float _Cutoff;
             int _NativeUvSetCount;
             float4 _SceneWeatherHsv;
@@ -185,8 +189,25 @@ Shader "LovePlus/Character Unlit Cutout"
                     return float4(input.color.rgb, input.color.a * edge * tail * (1 - saturate(_FadeAmount)));
                 }
                 NativeCharacterClip(input.worldPosition);
+                UNITY_BRANCH
+                if (_DiagnosticRole > 0 && _LovePlusDiagnostic == _DiagnosticRole)
+                {
+                    if (_DiagnosticRole == 2) discard;
+                    float4 plain = tex2D(_MainTex, input.uv);
+                    NativeAlphaTest(plain.a, _Cutoff);
+                    return plain;
+                }
                 float4 primary = _FragmentPrimary, secondary = _FragmentSecondary;
-                NativeSkinLighting(input.nativeQuaternion, input.worldNormal, input.worldPosition, primary, secondary);
+                UNITY_BRANCH
+                if (UseFastHair() && _LovePlusHairQuality == 2 && _LovePlusDiagnostic != 5)
+                {
+                    // Single diffuse response. Retain the original UVs, alpha test, fog and fade.
+                    float3 n = mul((float3x3)UNITY_MATRIX_V, input.worldNormal);
+                    primary = float4((0.68 + 0.32 * saturate(n.y * 0.7 + abs(n.z))).xxx, 1);
+                    secondary = 0;
+                }
+                else
+                    NativeSkinLighting(input.nativeQuaternion, input.worldNormal, input.worldPosition, primary, secondary);
                 if (_NativeLighting != 0 && _PerioralShadowMask.w > 0)
                 {
                     float uWrapped = frac(input.uv.x);

@@ -27,6 +27,79 @@ public static class HighDefinitionSettingsHarness
     {
         var fresh = new Preferences(); var defaults = fresh.Load();
         CheckBits(defaults, 3);
+        Need(defaults.ResolutionPercent == 100, "Existing users must retain native resolution.");
+        var hair = new Preferences();
+        Need(hair.Load().HairQuality == 1, "Missing preference should use optimized hair.");
+        foreach (var quality in new[] { 1, 2, 0 })
+        {
+            var choice = hair.Load();
+            choice.HairQuality = quality;
+            hair.Save(choice);
+            Need(hair.Load().HairQuality == quality, "Hair mode did not persist.");
+            choice.ResetToDefaults();
+            Need(choice.HairQuality == 1, "Hair mode did not reset.");
+        }
+        hair.Ints[Prefix + "HairQuality"] = 5;
+        Need(hair.Load().HairQuality == 0, "Bad hair mode must use original.");
+        var opt = new Preferences();
+        Need(opt.Load().Optimizations == LovePlusGameSettingsState.Optimization.None, "Opt-in only.");
+        for (int mask = 0; mask < 16; mask++)
+        {
+            var selected = opt.Load();
+            selected.Optimizations = (LovePlusGameSettingsState.Optimization)mask;
+            selected.ResolutionPercent = 75;
+            selected.TargetFps = 144;
+            opt.Save(selected);
+            var loaded = opt.Load();
+            Need((int)loaded.Optimizations == mask && loaded.ResolutionPercent == 75 &&
+                loaded.TargetFps == 144, "Experimental settings did not round trip.");
+        }
+        opt.Ints[Prefix + "Optimizations"] = -1;
+        Need((int)opt.Load().Optimizations == 0, "Corrupt values must disable all experiments.");
+        var rates = new Preferences();
+        var fps = rates.Load();
+        Need(fps.TargetFps == 60, "Default frame rate changed.");
+        fps.ResolutionPercent = 75;
+        foreach (var expected in new[] { 72, 90, 120, 144, 30, 45, 48, 60 })
+        {
+            int previous = fps.TargetFps;
+            fps.TargetFps = fps.StepFrameRate(1);
+            rates.Save(fps);
+            fps = rates.Load();
+            Need(fps.TargetFps == expected && fps.StepFrameRate(-1) == previous &&
+                fps.ResolutionPercent == 75, "Frame rate round trip failed.");
+        }
+        rates.Ints[Prefix + "TargetFps"] = 0;
+        Need(rates.Load().TargetFps == 60, "Invalid frame rate should restore 60 FPS.");
+        fps.TargetFps = 144;
+        fps.ResetToDefaults();
+        Need(fps.TargetFps == 60, "Reset must restore default frame rate.");
+        var display = new Preferences();
+        Need(display.Load().WorldSamples == 1, "Default AA must be off.");
+        display.Ints[Prefix + "WorldAA"] = 1;
+        Need(display.Load().WorldSamples == 4, "Legacy AA should migrate to 4x.");
+        foreach (var samples in new[] { 4, 1, 2 })
+        {
+            var state = display.Load();
+            state.WorldSamples = samples;
+            display.Save(state);
+            Need(display.Load().WorldSamples == samples, "AA round trip failed.");
+        }
+        display.Ints[Prefix + "WorldSamples"] = 3;
+        Need(display.Load().WorldSamples == 1, "Invalid sample count.");
+        foreach (var percent in new[] { 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 50 })
+        {
+            var current = display.Load();
+            current.ResolutionPercent = percent;
+            current.WorldSamples = 2;
+            display.Save(current);
+            Need(display.Load().WorldSamples == 2 && display.Load().ResolutionPercent == percent, "Resolution failed to persist.");
+        }
+        var reset = display.Load();
+        reset.ResetToDefaults();
+        Need(reset.WorldSamples == 1 && reset.ResolutionPercent == 100, "Reset did not restore native resolution.");
+        display.Ints[Prefix + "ResolutionPercent"] = -1;
+        Need(display.Load().WorldSamples == 2 && display.Load().ResolutionPercent == 100, "Malformed resolution must fall back to native.");
         Need(fresh.Ints.Count == 0 && fresh.Commits == 0, "First launch wrote preferences during read.");
         fresh.Ints[Prefix + "HighDefinitionAssets"] = 0;
         CheckBits(fresh.Load(), 0);

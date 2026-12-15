@@ -22,11 +22,14 @@ namespace LovePlus.Demo
             var entries = new System.Collections.Generic.List<(string Name, string Label, Action Handler, bool UseRoomSound)>
             {
                 ("Wallpaper Settings", "壁纸设置", ShowLoverWallpaperMenu, true),
-                ("Sound Display Settings", "声音显示", () =>
+                ("Sound Display Settings", "声音与文字", () =>
                 {
                     settingsOverlay?.Show(LovePlusGameSettingsHost.Myroom, () => { RestoreLoverRoomMenuAfterOverlay(); },
                         loverInventoryRoot, loverRoomPageHeader);
                 }, true),
+                ("Graphics Settings", "画质设置", () =>
+                    settingsOverlay?.ShowGraphics(LovePlusGameSettingsHost.Myroom, () => RestoreLoverRoomMenuAfterOverlay(),
+                        loverInventoryRoot, loverRoomPageHeader), true),
                 ("Lover Mode Switch", fromSkip ? "实时模式" : "跳过模式", ConfirmLoverModeSwitch, true)
             };
             if (!fromSkip)

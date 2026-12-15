@@ -12,12 +12,44 @@ namespace LovePlus.Demo.Editor
 {
     public static class LovePlusGameSettingsSmokeTest
     {
+        public static async void RunLabFromCommandLine()
+        {
+            try
+            {
+                var content = System.Environment.GetEnvironmentVariable("LOVEPLUS_EXTERNAL_CONTENT_ROOT");
+                if (System.IO.File.Exists(System.IO.Path.Combine(content, "rom-index.json")))
+                    content = System.IO.Directory.GetParent(content).FullName;
+                var mount = LovePlus.Content.LovePlusResources.Mount(content);
+                while (mount.MoveNext()) await System.Threading.Tasks.Task.Yield();
+                foreach (var girl in new[] { "rinko", "manaka", "nene" })
+                {
+                    var request = LovePlus.Content.LovePlusResources.LoadAsync<GameObject>(
+                        "LovePlusDemo/Characters/" + girl + "_opening_presentation_animated");
+                    while (!request.isDone) await System.Threading.Tasks.Task.Yield();
+                    Require(request.asset != null, "Failed to load " + girl);
+                }
+                LovePlusLocalBackupSmoke.Run();
+                RunSettingsTypographyFromCommandLine();
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex) { Debug.LogException(ex); EditorApplication.Exit(1); }
+        }
+
         // Real compact font-settings controls, including fonts whose line metrics exceed the old inset.
         public static void RunSettingsTypographyFromCommandLine()
         {
             var output = System.IO.Path.GetFullPath(Environment.GetEnvironmentVariable("LOVEPLUS_SETTINGS_UI_OUTPUT") ??
                 "build/settings-chrome-20261118");
             System.IO.Directory.CreateDirectory(output);
+            var content = Environment.GetEnvironmentVariable("LOVEPLUS_EXTERNAL_CONTENT_ROOT");
+            if (!string.IsNullOrEmpty(content) && LovePlus.Content.LovePlusResources.MountedRoot == null)
+            {
+                if (System.IO.File.Exists(System.IO.Path.Combine(content, "rom-index.json")))
+                    content = System.IO.Directory.GetParent(content).FullName;
+                var mount = LovePlus.Content.LovePlusResources.Mount(content);
+                while (mount.MoveNext())
+                    if (mount.Current != null) throw new InvalidOperationException("Use a ROM-only test resource directory.");
+            }
             var previous = new LovePlusGameSettingsState {
                 InterfaceFontId = LovePlusFonts.SelectedId(LovePlusFontRole.Interface),
                 StoryFontId = LovePlusFonts.SelectedId(LovePlusFontRole.Story) };
@@ -71,7 +103,179 @@ namespace LovePlus.Demo.Editor
                         UnityEngine.Object.DestroyImmediate(pixels);
                     }
                 }
+                Require(!RequireTransform(root, "Graphics Page").gameObject.activeInHierarchy,
+                    "Graphics must not overlap sound.");
+                overlay.Close();
+                overlay.ShowGraphics(LovePlusGameSettingsHost.Title, null);
+                Require(!RequireTransform(root, "Sound Display Page").gameObject.activeInHierarchy &&
+                    RequireTransform(root, "Resolution Up").gameObject.activeInHierarchy, "Graphics routing failed.");
+                Canvas.ForceUpdateCanvases();
+                camera.Render();
+                var graphicsShot = new Texture2D(720,1600,TextureFormat.RGB24,false);
+                RenderTexture.active = target;
+                graphicsShot.ReadPixels(new Rect(0,0,720,1600),0,0); graphicsShot.Apply();
+                System.IO.File.WriteAllBytes(System.IO.Path.Combine(output,"graphics.png"),graphicsShot.EncodeToPNG());
+                UnityEngine.Object.DestroyImmediate(graphicsShot);
+                if (System.Environment.GetEnvironmentVariable("LOVEPLUS_LAB_TEST") == "1")
+                {
+                    ClickTest("Developer Tools");
+                    RequireTransform(root, "Graphics Lab").GetComponent<Button>().onClick.Invoke();
+                    Require(RequireTransform(root, "Live Lab").gameObject.activeInHierarchy, "Lab shortcut failed.");
+                    overlay.Back();
+                    ClickTest("Tools Back");
+                    Require(RequireTransform(root, "Graphics Page").gameObject.activeInHierarchy, "Lab did not return to graphics.");
+                }
+                foreach (int quality in new[] {2,0,1,2,0})
+                {
+                    RequireTransform(root, "Hair Quality").GetComponent<Button>().onClick.Invoke();
+                    Require(state.HairQuality == quality, "Hair quality did not change.");
+                }
+                var entryButton = RequireTransform(root, "Experimental Optimizations").GetComponent<Button>();
+                entryButton.onClick.Invoke();
+                var page = RequireTransform(root, "Experimental Optimization Page").gameObject;
+                Require(page.activeInHierarchy, "Optimization panel did not open.");
+                foreach (var flag in new[] { LovePlusGameSettingsState.Optimization.Character,
+                    LovePlusGameSettingsState.Optimization.Background, LovePlusGameSettingsState.Optimization.NearestMip,
+                    LovePlusGameSettingsState.Optimization.SkipSpecular })
+                {
+                    var toggle = RequireTransform(root, "Optimization " + flag).GetComponent<LovePlusTexturedButton>();
+                    var beforeOptions = state.Optimizations;
+                    toggle.onClick.Invoke();
+                    Require(toggle.Selected && state.Optimizations == (beforeOptions | flag), "Toggle failed: " + flag);
+                    toggle.onClick.Invoke();
+                    Require(!toggle.Selected && state.Optimizations == beforeOptions, "Disable failed: " + flag);
+                    toggle.onClick.Invoke();
+                }
+                Canvas.ForceUpdateCanvases();
+                camera.Render();
+                Require(RequireTransform(root, "Optimization Title").GetComponent<Text>().cachedTextGenerator.vertexCount > 4,
+                    "Optimization heading lost its glyphs.");
+                var preview = new Texture2D(720, 1600, TextureFormat.RGB24, false);
+                RenderTexture.active = target;
+                preview.ReadPixels(new Rect(0, 0, 720, 1600), 0, 0); preview.Apply();
+                System.IO.File.WriteAllBytes(System.IO.Path.Combine(output, "experimental.png"), preview.EncodeToPNG());
+                UnityEngine.Object.DestroyImmediate(preview);
+                void ClickTest(string key) => RequireTransform(root, key).GetComponent<Button>().onClick.Invoke();
+                ClickTest("Close Optimizations");
+                ClickTest("Developer Tools");
+                ClickTest("Open Diagnostics");
+                Require(RequireTransform(root, "Developer Diagnostics").gameObject.activeInHierarchy, "Test page hidden.");
+                for (int id = 1; id <= 5; id++)
+                {
+                    ClickTest("Diagnostic " + id);
+                    Require(Shader.GetGlobalFloat("_LovePlusDiagnostic") == id, "Wrong diagnostic.");
+                }
+                Canvas.ForceUpdateCanvases();
+                camera.Render();
+                var shot = new Texture2D(720, 1600, TextureFormat.RGB24, false);
+                RenderTexture.active = target;
+                shot.ReadPixels(new Rect(0, 0, 720, 1600), 0, 0); shot.Apply();
+                System.IO.File.WriteAllBytes(System.IO.Path.Combine(output, "diagnostics.png"), shot.EncodeToPNG());
+                UnityEngine.Object.DestroyImmediate(shot);
+                ClickTest("Back Diagnostics");
+                Require(RequireTransform(root,"Developer Page").gameObject.activeInHierarchy && Shader.GetGlobalFloat("_LovePlusDiagnostic") == 5, "Test lost on return.");
+                if (System.Environment.GetEnvironmentVariable("LOVEPLUS_LAB_TEST") == "1")
+                {
+                    ClickTest("Graphics Lab");
+                    foreach (var node in root.GetComponentsInChildren<Transform>(true)) node.gameObject.layer = 30;
+                    void LabShot(string name)
+                    {
+                        var image = RequireTransform(root, "Live Portrait").GetComponent<RawImage>();
+                        var cam = GameObject.Find("Live Preview Stage").GetComponent<Camera>();
+                        Require(cam.targetTexture != null && image.texture == cam.targetTexture && GameObject.Find("Live Actor") != null,"No actor");
+                        cam.Render();
+                        Canvas.ForceUpdateCanvases();
+                        camera.Render();
+                        var pic = new Texture2D(720,1600,TextureFormat.RGB24,false);
+                        RenderTexture.active = target;
+                        pic.ReadPixels(new Rect(0,0,720,1600),0,0); pic.Apply();
+                        System.IO.File.WriteAllBytes(System.IO.Path.Combine(output,name+".png"),pic.EncodeToPNG());
+                        UnityEngine.Object.DestroyImmediate(pic);
+                    }
+                    void VerifyProbes(string girl)
+                    {
+                        ClickTest("Lab Test 0");
+                        for (int dye=0; dye<5; dye++)
+                        {
+                            for (int quality=0; quality<3; quality++)
+                            {
+                                Require(Shader.GetGlobalFloat("_LovePlusHairQuality") == quality && state.HairQuality == 0,
+                                    "Hair preview leaked into settings.");
+                                LabShot(girl + "-d" + dye + "-q" + quality);
+                                ClickTest("Lab Hair");
+                            }
+                            ClickTest("Lab Dye");
+                        }
+                        LabShot(girl + "-restored");
+                        ClickTest("Lab Angle");
+                        LabShot(girl + "-side0");
+                        ClickTest("Lab Hair");
+                        LabShot(girl + "-side1");
+                        ClickTest("Lab Hair");
+                        ClickTest("Lab Hair");
+                        for (int id = 1; id <= 9; id++)
+                        {
+                            ClickTest("Lab Test " + id);
+                            var status = RequireTransform(root, "Lab Status").GetComponent<Text>().text;
+                            Debug.Log("LAB_MATCH " + girl + " " + status);
+                            LabShot(girl + id);
+                        }
+                        ClickTest("Lab Test 0");
+                    }
+                    LabShot("lab");
+                    VerifyProbes("rinko");
+                    ClickTest("Lab Angle");
+                    ClickTest("Lab Down");
+                    ClickTest("Lab AA");
+                    ClickTest("Lab Test 3");
+                    ClickTest("Lab Option 0");
+                    LabShot("angle");
+                    ClickTest("Lab Girl 0");
+                    ClickTest("Lab Zoom");
+                    LabShot("manaka");
+                    VerifyProbes("manaka");
+                    ClickTest("Lab Girl 2");
+                    LabShot("nene");
+                    VerifyProbes("nene");
+                    ClickTest("Lab Hair");
+                    ClickTest("Lab Dye");
+                    ClickTest("Lab Exit");
+                    Require(Shader.GetGlobalFloat("_LovePlusHairQuality") == 0 && state.HairQuality == 0, "Hair override not restored.");
+                    Require(Shader.GetGlobalFloat("_LovePlusDiagnostic")==5 && GameObject.Find("Live Preview Stage")==null, "Lab leak");
+                }
+                ClickTest("Open Diagnostics");
+                ClickTest("Reset Diagnostics");
+                Require(Shader.GetGlobalFloat("_LovePlusDiagnostic") == 0 &&
+                    state.Optimizations == LovePlusGameSettingsState.Optimization.All, "Test reset changed settings.");
+                ClickTest("Back Diagnostics");
+                ClickTest("Tools Back");
+                entryButton.onClick.Invoke();
+                RequireTransform(root, "Reset Optimizations").GetComponent<Button>().onClick.Invoke();
+                Require((int)state.Optimizations == 0 && state.TargetFps == 60 && state.ResolutionPercent == 100,
+                    "Reset must only clear experiments.");
+                RequireTransform(root, "Close Optimizations").GetComponent<Button>().onClick.Invoke();
+                Require(entryButton.gameObject.activeInHierarchy && !page.activeSelf, "Failed to return to settings.");
+                VerifyResolutionControls(root, state);
                 VerifyBackgroundBlurControls(root, state);
+                state.BgmVolume = .25f;
+                state.ResolutionPercent = 60;
+                state.WorldSamples = 4;
+                state.Optimizations = LovePlusGameSettingsState.Optimization.All;
+                ClickTest("Reset Graphics");
+                Require(state.BgmVolume == .25f && state.HairQuality == 1 && state.WorldSamples == 1 &&
+                    state.ResolutionPercent == 100 && (int)state.Optimizations == 0, "Graphics reset failed.");
+                overlay.Close();
+                overlay.Show(LovePlusGameSettingsHost.Myroom, null);
+                overlay.ShowCategories();
+                ClickTest("Room Graphics");
+                Require(RequireTransform(root, "Graphics Page").gameObject.activeInHierarchy, "Room graphics missing.");
+                overlay.Back();
+                ClickTest("Room Sound");
+                Require(RequireTransform(root, "Sound Display Page").gameObject.activeInHierarchy, "Room sound missing.");
+                overlay.Back();
+                overlay.Back();
+                Require(!overlay.IsVisible, "Room category back failed.");
+                overlay.Show(() => { });
                 if (FindTransform(root, "Offline Content Setup") != null) failures.Add("Resource management remains in sound/display");
                 var heading = RequireTransform(root, "Sound Display Title Bar");
                 if (heading.parent.GetComponent<LovePlusSafeArea>() != null)
@@ -111,6 +315,26 @@ namespace LovePlus.Demo.Editor
             }
         }
 
+        private static void VerifyResolutionControls(GameObject root, LovePlusGameSettingsState settings)
+        {
+            LovePlusTexturedButton Button(string id) =>
+                RequireTransform(root, "Resolution " + id).GetComponent<LovePlusTexturedButton>();
+            var aa = RequireTransform(root, "World AA").GetComponent<LovePlusTexturedButton>();
+            aa.onClick.Invoke();
+            for (int i = 0; i <= 20; ++i)
+            {
+                int percent = 50 + System.Math.Abs(10 - i) * 5;
+                Require(settings.ResolutionPercent == percent && aa.Selected && settings.WorldSamples == 2 &&
+                    Button("Down").interactable == (percent > 50) &&
+                    Button("Up").interactable == (percent < 100), "Incorrect scale: " + percent);
+                if (i < 20) Button(i < 10 ? "Down" : "Up").onClick.Invoke();
+            }
+            aa.onClick.Invoke();
+            Require(settings.WorldSamples == 4 && aa.Selected && aa.Label.text.Contains("4×"), "4x AA failed.");
+            aa.onClick.Invoke();
+            Require(settings.WorldSamples == 1 && !aa.Selected, "AA toggle failed.");
+        }
+
         private static void VerifyBackgroundBlurControls(GameObject root, LovePlusGameSettingsState settings)
         {
             var blurOn = RequireTransform(root, "Background Blur On").GetComponent<LovePlusTexturedButton>();
@@ -127,7 +351,7 @@ namespace LovePlus.Demo.Editor
             var panel = Rect("Settings Panel");
             var help = Rect("Help View Label");
             var topGap = panel.rect.yMax - help.anchoredPosition.y - help.rect.yMax;
-            Require(topGap >= 6f && topGap <= 16f && on.anchoredPosition.y + on.rect.yMin >= panel.rect.yMin + 10f,
+            Require(topGap >= 6f && topGap <= 16f && on.anchoredPosition.y + on.rect.yMin >= Rect("Graphics Panel").rect.yMin + 10f,
                 "Help and blur controls must fit inside the panel with padding at each edge.");
             Require(!settings.BlurSceneBackgrounds && blurOff.Selected && !blurOn.Selected,
                 "Background blur must default to off.");
@@ -844,7 +1068,7 @@ namespace LovePlus.Demo.Editor
                 var panel = RequireTransform(canvasObject, "Settings Panel").GetComponent<LovePlusWindowFrame>();
                 var panelStyle = typeof(LovePlusWindowFrame).GetField("style",
                     BindingFlags.Instance | BindingFlags.NonPublic);
-                Require(heading.Label.text == "声音显示" &&
+                Require(heading.Label.text == "声音与文字" &&
                         (LovePlusWindowStyle)panelStyle.GetValue(panel) == LovePlusWindowStyle.TelephonePlus,
                     "Sound/display must use its shared title bar and TelephonePlus dialog.");
                 Require(RequireTransform(canvasObject, "Help View Label").GetComponent<Text>().text == "帮助视图" &&
