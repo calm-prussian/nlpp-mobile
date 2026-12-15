@@ -12,6 +12,7 @@ namespace LovePlus.Scenario
         public int Count => moves.Length;
         public int Result { get; }
         public int Highlight { get; }
+        public LovePlusGomoku.Review FinishReview { get; private set; }
 
         private LovePlusGomokuReplay(byte[] moves, string[] explanations, int result, int highlight)
         {
@@ -54,7 +55,15 @@ namespace LovePlus.Scenario
                 highlight = ply;
             }
 
-            replay = new LovePlusGomokuReplay(moves, explanations, board.Result, highlight);
+            LovePlusGomoku.Review finish=null;
+            if(board.Result==1 || board.Result==2)
+            {
+                finish=new LovePlusGomoku.Review();
+                board.AnalyzeFinish(finish);
+                highlight=finish.KeyPly;
+                explanations[highlight]=finish.Moment+"\n"+finish.KeyExplanation;
+            }
+            replay = new LovePlusGomokuReplay(moves, explanations, board.Result, highlight) {FinishReview=finish};
             return true;
         }
 

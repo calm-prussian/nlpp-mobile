@@ -98,6 +98,7 @@ namespace LovePlus.Scenario
             public int index;
             public Features features;
             public float value, tactical;
+            public float baseValue, position, noise, learning, preference;
         }
 
         private readonly List<Features> trace=new List<Features>();
@@ -113,7 +114,8 @@ namespace LovePlus.Scenario
 
         private void RollbackDecision()
         {
-            LastDecision="刚才的落子已撤回，等她再下一手。";
+            relaxedMove=false;
+            ClearDecision("刚才的落子已撤回，等她再下一手。");
             while(checkpoints.Count>0 && checkpoints.Peek().ply>=Count)
             {
                 var previous=checkpoints.Pop();
@@ -196,20 +198,22 @@ namespace LovePlus.Scenario
             return score;
         }
 
-        public int Reply(Random rng,int level,int style,LovePlusGomokuBrain brain,float adjustment=0,bool allowHabits=true)
+        public int Reply(Random rng,int level,int style,LovePlusGomokuBrain brain,float adjustment=0,bool allowHabits=true,bool diagnose=true)
         {
             Asked=Followed=false;
             if(Result!=0 || Turn!=2) return -1;
+            relaxedMove=false;
             // A deliberately relaxed move is not a training example.
             if(adjustment<0 && rng.NextDouble() < -adjustment*(style==0?.82:style==1?.60:.72))
             {
-                LastDecision="自动调节难度让她放松了一手。";
-                return RequestedReply(rng,false);
+                int move=RequestedReply(rng,false,diagnose);
+                if(diagnose) LastDecision+="\n自动调节难度触发了放松模式。";
+                return move;
             }
             if(!brain.natural)
             {
-                LastDecision="经典模式按棋盘和难度选点，不参考玩家习惯。";
-                return Choose(rng,adjustment>0 && rng.NextDouble()<adjustment ? 3 : level,style);
+                int move=Choose(rng,adjustment>0 && rng.NextDouble()<adjustment ? 3 : level,style,diagnose);
+                return move;
             }
             bool profiling=allowHabits && brain.habits?.enabled==true &&
                 brain.habits.Games>=LovePlusGomokuHabits.Minimum;
@@ -218,7 +222,7 @@ namespace LovePlus.Scenario
                 habitBias??=new float[8];
                 brain.habits.ReadBias(habitBias);
             }
-            int realWins=0,noticedWins=0,realThrees=0,seenThrees=0;
+            var threats=diagnose?new List<DecisionThreat>():null;
             checkpoints.Push((Count,trace.Count,lessons.Count,Requests,Accepted,(int[])observed.Clone()));
             candidates.Clear();
             int block=-1, risk=0, win=-1;
@@ -270,13 +274,10 @@ namespace LovePlus.Scenario
                 int defense=Perceive(enemy.score,enemy.threats,enemy.score==Win?seeDanger:seeGuard,
                     seeThree && (seeGuard || local),seeEnemyFork && seeGuard);
                 if(attack==Win && win<0) win=i;
-                if(enemy.score==Win) realWins++;
-                if(defense==Win) {block=i;noticedWins++;}
-                if((enemy.shape&Shape.OpenThree)!=0)
-                {
-                    realThrees++;
-                    if(defense==enemy.score) seenThrees++;
-                }
+                if(defense==Win) block=i;
+                if(diagnose && (enemy.score==Win || enemy.threats>=2 ||
+                    (enemy.shape&(Shape.OpenThree|Shape.BrokenThree|Shape.OpenFour|Shape.HalfFour|Shape.BrokenFour))!=0))
+                    threats.Add(new DecisionThreat(i,enemy,defense==enemy.score));
                 risk=Math.Max(risk,defense);
                 ulong flags=Context(i,attack,defense,plan,near,recent);
                 if(attack==own.score) flags|=(ulong)own.shape;
@@ -293,8 +294,12 @@ namespace LovePlus.Scenario
                 float noise=(float)rng.NextDouble()*(expert?(level==1?1.1f:level==2?.35f:.08f):scatter);
                 if(brain.tier==0) baseValue*=Math.Max(offense,opening);
                 float interest=near?(.10f+.18f*focus)*(1-distraction):0;
+                float center=.25f*opening*f.center;
+                float forkBonus=.6f*f.fork;
+                float learning=f.Value(brain.weights);
                 candidates.Add(new Choice {index=i,features=f,tactical=baseValue+f.fork,
-                    value=baseValue+.25f*opening*f.center+.6f*f.fork+interest+noise+f.Value(brain.weights)});
+                    value=baseValue+center+forkBonus+interest+noise+learning,
+                    baseValue=baseValue,position=center+interest,noise=noise,learning=learning});
             }
             if(attacking && defending) seen|=1<<9;
             if(plan!=Plan.Balanced) seen|=1<<10;
@@ -302,8 +307,13 @@ namespace LovePlus.Scenario
             if(win>=0 || block>=0)
             {
                 int forced=win>=0?win:block;
-                ExplainDecision(plan,forced,realWins,noticedWins,realThrees,seenThrees,false,false,
-                    win>=0?"先连五获胜":"封堵你的连五点");
+                if(diagnose)
+                {
+                    candidates.Sort(Rank);
+                    Choice forcedPick=candidates.Find(candidate=>candidate.index==forced);
+                    ExplainDecision(plan,forcedPick,forcedPick,threats,false,false,-1,false,
+                        win>=0?"她看到这里能直接连成五子，先赢下这局。":"她看到你的连五点，所以下在这里封堵。",true);
+                }
                 return forced;
             }
             if(candidates.Count==0) return -1;
@@ -317,12 +327,15 @@ namespace LovePlus.Scenario
                 {
                     var c=candidates[k];
                     if(c.value>highest) {highest=c.value;baseline=c.index;}
-                    c.value+=Preference(c.index,c.features.attack,c.features.guard,Distance(c.index,Last)<=2);
+                    c.preference=Preference(c.index,c.features.attack,c.features.guard,Distance(c.index,Last)<=2);
+                    c.value+=c.preference;
                     candidates[k]=c;
                 }
             }
             candidates.Sort(Rank);
             Choice original=candidates[0], pick=original;
+            int adviceIndex=-1;
+            bool polledAdvice=false;
             bool uncertain=candidates.Count>1 && original.value-candidates[1].value<.35f;
             if(brain.coach && Count>=5 && candidates.Count>=2 && (uncertain || risk>=2400) &&
                 (brain.limit==0 || Requests<brain.limit))
@@ -340,6 +353,7 @@ namespace LovePlus.Scenario
                         float score=LookAhead(c);
                         if(score>best) { best=score; advice=c; }
                     }
+                    adviceIndex=advice.index;
                     if(brain.strength==2) pick=advice;
                     else if(brain.strength==1)
                     {
@@ -347,6 +361,7 @@ namespace LovePlus.Scenario
                     }
                     else
                     {
+                        polledAdvice=true;
                         // Hint: favor the suggested direction, without revealing a square.
                         bool suggestGuard=advice.features.guard>advice.features.attack;
                         float high=float.NegativeInfinity;
@@ -365,11 +380,21 @@ namespace LovePlus.Scenario
                     }
                 }
             }
-            string reason=Asked && Followed?"采用教练落点":
-                pick.features.guard>pick.features.attack?"防守分更高":
-                pick.features.attack>pick.features.guard?"进攻分更高":"攻防分相同";
-            ExplainDecision(plan,pick.index,realWins,noticedWins,realThrees,seenThrees,profiling,
-                original.index!=baseline,reason);
+            if(diagnose)
+            {
+                string purpose=Purpose(pick);
+                string reason;
+                if(polledAdvice) reason="教练提示了方向，她选择"+purpose+"。";
+                else if(Asked && pick.index!=original.index) reason="她听了教练的建议，改为"+purpose+"。";
+                else if(profiling && original.index!=baseline) reason="参考你的习惯后，她改为"+purpose+"。";
+                else
+                {
+                    bool noiseChanged=candidates.Exists(c=>c.value-c.noise>pick.value-pick.noise);
+                    reason="她选择"+purpose+"。"+(noiseChanged?"随机变化让这一手排到了第一。":"");
+                }
+                ExplainDecision(plan,pick,original,threats,profiling,original.index!=baseline,adviceIndex,
+                    polledAdvice,reason,false);
+            }
             trace.Add(pick.features);
             return pick.index;
         }

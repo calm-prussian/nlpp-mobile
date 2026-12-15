@@ -98,11 +98,16 @@ namespace LovePlus.Scenario
             return attack>=130 ? "能和旁边的黑子连起来。" : "暂时没有直接威胁。";
         }
 
-        public int RequestedReply(Random rng,bool serious)
+        public int RequestedReply(Random rng,bool serious,bool diagnose=true)
         {
             Asked=Followed=false;
             if (Result!=0 || Turn!=2) return -1;
-            if (serious) return Choose(rng,3,-1);
+            relaxedMove=!serious;
+            if (serious)
+            {
+                int move=Choose(rng,3,-1,diagnose);
+                return move;
+            }
             // Prefer a quiet nearby square instead of a forced win or block.
             int pick=-1, count=0;
             for(int i=0;i<225;i++)
@@ -111,23 +116,39 @@ namespace LovePlus.Scenario
                 if(Math.Abs(i%Side-Last%Side)>2 || Math.Abs(i/Side-Last/Side)>2) continue;
                 if(rng.Next(++count)==0) pick=i;
             }
-            return pick<0 ? Choose(rng,1,-1) : pick;
+            if(pick<0)
+            {
+                pick=Choose(rng,1,-1,diagnose);
+                if(diagnose)
+                {
+                    LastDecision+="\n附近没有符合放松模式条件的空位，改用经典模式的简单档。";
+                }
+            }
+            else if(diagnose)
+                ClearDecision($"她在你上一手附近随机挑了个威胁较小的位置。\n第 {Count+1} 手 · {DecisionCell(pick)}",Count+1);
+            return pick;
         }
 
-        public int Choose(Random random,int level,int style)
+        public int Choose(Random random,int level,int style) => Choose(random,level,style,false);
+
+        private int Choose(Random random,int level,int style,bool diagnose)
         {
+            var ranking=diagnose?new List<(int cell,int score,int attack,int guard,int center,int noise)>():null;
             if (Result!=0) return -1;
             int best=-1, value=-1;
             for (int i=0;i<225;i++)
             {
                 if (cells[i]!=0) continue;
                 int attack=Score(i,Turn), block=Score(i,3-Turn);
-                if (attack==Win) return i;
+                if (attack==Win) { if(diagnose) ExplainClassic(i,null); return i; }
                 int center=14-Math.Abs(i%15-7)-Math.Abs(i/15-7);
-                int v=block==Win ? Win : attack*(style==1?13:10)/10 + block*(style==0?12:9)/10
-                    + center*3 + random.Next(level>=3?12:level==2?90:420);
+                int push=attack*(style==1?13:10)/10, defense=block*(style==0?12:9)/10;
+                int noise=block==Win?0:random.Next(level>=3?12:level==2?90:420);
+                int v=block==Win ? Win : push+defense+center*3+noise;
+                ranking?.Add((i,v,push,defense,center*3,noise));
                 if (v>value) { best=i; value=v; }
             }
+            if(diagnose && best>=0) ExplainClassic(best,value==Win?null:ranking);
             return best;
         }
     }
@@ -164,6 +185,7 @@ namespace LovePlus.Scenario
             if (!resigned && board.Result==0) throw new InvalidOperationException("Unfinished match");
             var review=board.ReviewGame(resigned,style);
             if (!assisted) board.Learn(brain,resigned,takebacks);
+            board.Study(review,brain,assisted,resigned);
             int result=resigned?2:board.Result;
             if (stats)
             {

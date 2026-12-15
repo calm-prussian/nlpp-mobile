@@ -96,6 +96,18 @@ namespace LovePlus.Demo.Editor
                 throw new Exception("review tactics");
             var log=new LovePlusGameJournal {memories=true,recordMoves=false};
             var white=Game(0,106,1,107,2,108,20,109,30,110);
+            void CheckKeyPly(LovePlusGomoku game,int expected)
+            {
+                if(game.ReviewGame(false,0).KeyPly!=expected ||
+                   !LovePlusGomokuReplay.TryOpen(game.Encode(),out var replay) || replay.Highlight!=expected)
+                    throw new Exception($"Expected review and replay key ply {expected} for {game.Encode()}");
+            }
+            CheckKeyPly(Game(106,0,107,1,108,2,109,50,110),7);
+            CheckKeyPly(win,8);
+            CheckKeyPly(Game(106,0,107,1,108,2,180,3,109,50,110),10);
+            CheckKeyPly(white,8);
+            // 108 forces 109, then 123 creates an open four vertically.
+            CheckKeyPly(Game(105,0,106,2,107,4,93,6,78,8,108,109,123,10,138),11);
             for(int i=0;i<3;i++) log.Finish(white,false,DateTime.Now,10,0);
             if(log.RecentForm().Title=="还在观察" || !log.Welcome(0).Contains("连赢")) throw new Exception("review streak");
             log.recent.RemoveAt(0);
@@ -105,6 +117,126 @@ namespace LovePlus.Demo.Editor
             if(log.RecentForm().Games!=2 || log.Welcome(0).Contains("连赢")) throw new Exception("review exclusion");
             log.memories=false;
             if(log.RecentForm().Games!=0) throw new Exception("review disabled");
+        }
+
+        public static void VerifyTeaching()
+        {
+            LovePlusGomoku FinishFixture(bool resigned=false)
+            {
+                var game=new LovePlusGomoku();
+                foreach(int move in new[]{105,0,106,1,107,2,108,50})
+                    if(!game.Play(move)) throw new Exception("Teaching fixture");
+                if(!resigned && !game.Play(109)) throw new Exception("Teaching fixture win");
+                return game;
+            }
+
+            var log=new LovePlusGameJournal();
+            log.brain.natural=true;
+            var game=FinishFixture();
+            var review=log.Finish(game,false,DateTime.Now,20,0);
+            if(!review.CanTeach || review.TeachingPly!=8 || string.IsNullOrWhiteSpace(review.Lesson) ||
+               log.brain.experience[1]<=0)
+                throw new Exception("Growth review should learn from a missed block and offer to teach it");
+
+            string history=game.Encode();
+            int result=game.Result, turn=game.Turn;
+            var cells=new int[LovePlusGomoku.Side*LovePlusGomoku.Side];
+            for(int i=0;i<cells.Length;i++) cells[i]=game[i];
+            var settled=log.Copy();
+            bool SameWeights(LovePlusGameJournal before)
+            {
+                for(int i=0;i<before.brain.weights.Length;i++)
+                    if(log.brain.weights[i]!=before.brain.weights[i]) return false;
+                return true;
+            }
+
+            if(game.Teach(review,7,109,out _) || game.Teach(review,8,51,out _) ||
+               game.Teach(review,8,108,out _) || !SameWeights(settled))
+                throw new Exception("Teaching accepted a wrong ply, wrong cell or occupied cell");
+            if(!game.Teach(review,8,109,out var feedback) || string.IsNullOrWhiteSpace(feedback) || SameWeights(settled))
+                throw new Exception("Teaching should update weights for a valid block");
+            var taught=log.Copy();
+            if(game.Teach(review,8,109,out _) || !SameWeights(taught))
+                throw new Exception("Teaching accepted the same position twice");
+            if(game.Encode()!=history || game.Result!=result || game.Turn!=turn ||
+               log.wins!=settled.wins || log.losses!=settled.losses || log.draws!=settled.draws ||
+               log.recent.Count!=settled.recent.Count || log.scoresheets.Count!=settled.scoresheets.Count ||
+               log.brain.games!=settled.brain.games)
+                throw new Exception("Teaching changed the board or settled game record");
+            for(int i=0;i<cells.Length;i++)
+                if(game[i]!=cells[i]) throw new Exception("Teaching changed a stone");
+
+            void CheckExcluded(bool growth,bool resigned,bool assisted)
+            {
+                var excludedLog=new LovePlusGameJournal();
+                excludedLog.brain.natural=growth;
+                var excludedGame=FinishFixture(resigned);
+                var excludedReview=excludedLog.Finish(excludedGame,resigned,DateTime.Now,20,0,assisted);
+                if(excludedReview.CanTeach || excludedGame.Teach(excludedReview,8,109,out _))
+                    throw new Exception("Classic, assisted or resigned game allowed teaching");
+            }
+            CheckExcluded(false,false,false);
+            CheckExcluded(true,false,true);
+            CheckExcluded(true,true,false);
+        }
+
+        public static void VerifyRegret()
+        {
+            LovePlusGomoku Game(params int[] moves)
+            {
+                var game=new LovePlusGomoku();
+                foreach(int move in moves)
+                    if(!game.Play(move)) throw new Exception("Regret fixture");
+                if(game.Count<7 || game.Turn!=2 || game.Result!=0)
+                    throw new Exception("Regret fixture must precede a white move");
+                return game;
+            }
+
+            var beginner=new LovePlusGomokuBrain {natural=true,tier=1};
+            var trained=beginner.Copy();
+            for(int i=0;i<trained.experience.Length;i++) trained.experience[i]=160;
+            var expert=beginner.Copy();
+            expert.tier=4;
+
+            var defense=Game(105,52,106,100,107,201,108);
+            var attack=Game(20,106,52,107,201,108,180);
+            var gap=Game(106,52,108,201,109,20,180);
+            if(attack.AssessRegret(60,beginner,2,0).Chance<=0 ||
+               attack.AssessRegret(109,beginner,2,0).Chance!=0 ||
+               gap.AssessRegret(60,beginner,2,0).Chance<=0 ||
+               gap.AssessRegret(107,beginner,2,0).Chance!=0)
+                throw new Exception("Regret double winning points");
+            var easy=Game(105,52,106,100,107,201,108);
+            int relaxed=easy.RequestedReply(new System.Random(1),false);
+            if(easy.AssessRegret(relaxed,beginner,2,0).Chance!=0)
+                throw new Exception("Deliberate concession");
+            string history=defense.Encode();
+            var cells=new int[LovePlusGomoku.Side*LovePlusGomoku.Side];
+            for(int i=0;i<cells.Length;i++) cells[i]=defense[i];
+
+            var missedBlock=defense.AssessRegret(180,beginner,2,0);
+            var missedWin=Game(105,0,106,1,107,2,108,3,188).AssessRegret(109,beginner,2,0);
+            if(!(missedBlock.Chance>0 && missedBlock.Chance<=1) || string.IsNullOrWhiteSpace(missedBlock.Reason) ||
+               !(missedWin.Chance>0 && missedWin.Chance<=1) || string.IsNullOrWhiteSpace(missedWin.Reason))
+                throw new Exception("Regret should identify a missed win or a unique block");
+
+            if(defense.AssessRegret(109,beginner,2,0).Chance!=0 ||
+               Game(106,52,107,100,108,201,109).AssessRegret(105,beginner,2,0).Chance!=0 ||
+               Game(112,18,80,44,149,176,211).AssessRegret(180,beginner,2,0).Chance!=0)
+                throw new Exception("Regret should ignore correct, unavoidable and quiet moves");
+
+            if(!(defense.AssessRegret(180,trained,2,0).Chance>missedBlock.Chance) ||
+               !(defense.AssessRegret(180,expert,2,0).Chance>missedBlock.Chance))
+                throw new Exception("Regret should increase with growth and skill");
+            float second=defense.AssessRegret(180,beginner,2,1).Chance;
+            float third=defense.AssessRegret(180,beginner,2,2).Chance;
+            if(second==missedBlock.Chance || third==missedBlock.Chance || second==third)
+                throw new Exception("Regret should vary between partners");
+
+            if(defense.Encode()!=history || defense.Result!=0 || defense.Turn!=2)
+                throw new Exception("Regret changed game state");
+            for(int i=0;i<cells.Length;i++)
+                if(defense[i]!=cells[i]) throw new Exception("Regret changed a stone");
         }
 
         public static void VerifyHabits()
@@ -365,6 +497,8 @@ namespace LovePlus.Demo.Editor
         private static void Verify(string dir)
         {
             VerifyReview();
+            VerifyTeaching();
+            VerifyRegret();
             VerifyHabits();
             VerifyAttention();
             VerifyHistory();
@@ -446,8 +580,17 @@ namespace LovePlus.Demo.Editor
                 Click("More Games");
                 Shot("home");
                 Click("共同回忆"); Click("返回");
+                LovePlusHomeSdPresenter Avatar()
+                {
+                    var found=Array.FindAll(safe.GetComponentsInChildren<LovePlusHomeSdPresenter>(true),
+                        x=>x.name=="Partner");
+                    if(found.Length!=1 || !found[0].isActiveAndEnabled) throw new Exception("Expected one active partner");
+                    return found[0];
+                }
                 Click("五子棋"); Shot("lobby");
+                var lobbyAvatar=Avatar();
                 Click("共同战绩"); Click("返回");
+                if(Avatar()!=lobbyAvatar) throw new Exception("History recreated partner");
                 Click("棋力与教练");
                 CheckHelp("棋力模式","切回经典模式");
                 Click("棋力模式    经典模式");
@@ -461,11 +604,23 @@ namespace LovePlus.Demo.Editor
                 CheckHelp("训练局数","下一盘");
                 CheckHelp("训练经验倍率","四分之一点");
                 Click("返回");
-                Click("返回更多游戏"); Click("通用设置"); Shot("settings");
+                Click("返回更多游戏");
+                if(lobbyAvatar) throw new Exception("Partner survived leaving Gomoku");
+                Click("通用设置"); Shot("settings");
                 Click("角色显示    二头身小人"); Click("保存并返回");
-                Click("五子棋"); Click("对局设置"); Click("落子诊断    关闭"); Click("游玩记录设置"); Shot("records");
+                Click("五子棋");
+                if(Array.Exists(safe.GetComponentsInChildren<LovePlusHomeSdPresenter>(true),x=>x.name=="Partner"))
+                    throw new Exception("Static portrait loaded a model");
+                Click("返回更多游戏"); Click("通用设置");
+                Click("角色显示    静态头像"); Click("角色显示    关闭"); Click("保存并返回");
+                Click("五子棋");
+                var gameAvatar=Avatar();
+                Click("对局设置"); Click("落子诊断    关闭"); Click("游玩记录设置"); Shot("records");
                 Click("五子棋 · 保存棋谱    关闭"); Click("保存并返回");
-                Click("保存并返回"); Click("开始对局"); Click("确认邀请");
+                Click("保存并返回"); Click("开始对局");
+                if(Avatar()!=gameAvatar) throw new Exception("Invitation recreated partner");
+                Click("确认邀请");
+                if(Avatar()!=gameAvatar) throw new Exception("Board recreated partner");
                 var board=safe.GetComponentInChildren<LovePlusGomokuBoard>();
                 var select=(Action<int>)typeof(LovePlusGomokuBoard).GetField("Selected",flags).GetValue(board);
                 Click("聊天"); Click("给我个提示吧"); Shot("hint");
@@ -474,6 +629,9 @@ namespace LovePlus.Demo.Editor
                 Click("聊天"); Click("开发者诊断"); Shot("decision");
                 var diagnosis=safe.GetComponentInChildren<LovePlusInformationDialog>();
                 if(!diagnosis.MessageLabel.text.Contains("第 2 手")) throw new Exception("Last decision missing");
+                diagnosis.CancelButton.onClick.Invoke();
+                Shot("decision-map");
+                Click("返回诊断");
                 diagnosis.ConfirmButton.onClick.Invoke();
                 Click("退出"); Click("落子");
                 Shot("result");
@@ -491,6 +649,11 @@ namespace LovePlus.Demo.Editor
                 var log=restored.Progression.GameJournal(0);
                 if(log.brain.tier!=1 || log.brain.experience[4]!=0 || !log.brain.natural || !log.brain.coach || log.brain.games!=0 || log.losses!=1 || log.recent.Count!=1 || !log.recent[0].Contains("辅助") || log.scoresheets.Count!=1 ||
                     restored.Progression.GameJournal(1).losses!=0) throw new Exception("journal");
+                Click("落子"); // The result screen relabels this button 再来一局.
+                if(Avatar()!=gameAvatar) throw new Exception("Rematch recreated partner");
+                var fresh=safe.GetComponentInChildren<LovePlusGomokuBoard>();
+                if(!fresh || fresh==board || session.Progression.GameJournal(0).recent.Count!=1)
+                    throw new Exception("Rematch should open a new board without settling twice");
                 Click("退出");
                 Click("对局设置"); Click("游玩记录设置"); Click("清除详细记录"); Click("确认清除"); Click("保存并返回");
                 Click("保存并返回"); Click("返回更多游戏");
@@ -515,6 +678,28 @@ namespace LovePlus.Demo.Editor
                     var live=safe.GetComponentInChildren<LovePlusGomokuBoard>();
                     var tap=(Action<int>)typeof(LovePlusGomokuBoard).GetField("Selected",flags).GetValue(live);
                     for(int i=0;i<225;i++) { tap(i); tap(i); }
+                    Click("赛后复盘");
+                    var summary=safe.GetComponentInChildren<LovePlusInformationDialog>();
+                    if(summary.CancelButton.gameObject.activeInHierarchy)
+                    {
+                        Shot("finish-review");
+                        summary.CancelButton.onClick.Invoke();
+                        Shot("key-board");
+                        if(round==0)
+                        {
+                            Click("教她这一手");
+                            Shot("teach");
+                            Click("前一手"); Click("后一手");
+                            var guide=Array.Find(safe.GetComponentsInChildren<LovePlusGomokuBoard>(),v=>v.name=="指导棋盘");
+                            if(!guide) throw new Exception("Missing teaching board");
+                            var choose=(Action<int>)typeof(LovePlusGomokuBoard).GetField("Selected",flags).GetValue(guide);
+                            for(int cell=0;cell<225;cell++) choose(cell);
+                            Click("教她下这"); Shot("teach-response");
+                            Click("结束指导");
+                        }
+                        else Click("关闭关键手");
+                    }
+                    else summary.ConfirmButton.onClick.Invoke();
                     if(points.Current!=initial-round-1 || !affection.HasValue ||
                         progress.LoverMode.Friendship!=affection+1 ||
                         progress.GameJournal(0).recent.Count!=round+2)

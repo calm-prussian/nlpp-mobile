@@ -132,7 +132,7 @@ namespace LovePlus.Demo
             }
         }
 
-        internal void Draw(LovePlusGomoku game, int cursor)
+        internal void Draw(LovePlusGomoku game, int cursor, LovePlusGomoku diagnosis=null,int[] keyPoints=null)
         {
             if (!texture)
             {
@@ -184,8 +184,58 @@ namespace LovePlus.Demo
                 Stone(center, game.Turn, .55f);
             }
             if (game.Result == 1 || game.Result == 2) DrawWin(game);
+            if(keyPoints!=null)
+            {
+                foreach(int point in keyPoints)
+                {
+                    var c=Center(point);
+                    Stroke(c,c,14,new Color32(0,95,101,255));
+                    Stroke(c,c,9,Cream);
+                }
+            }
+            if(diagnosis!=null) DrawDiagnosis(diagnosis,game.Last);
             texture.SetPixels32(pixels);
             texture.Apply(false);
+        }
+
+        private void DrawDiagnosis(LovePlusGomoku source,int played)
+        {
+            var blue=new Color32(16,83,175,255);
+            var green=new Color32(0,113,72,255);
+            for(int i=0;i<Math.Min(3,source.DecisionCandidates.Length);i++)
+            {
+                int cell=source.DecisionCandidates[i];
+                if((uint)cell>=Side*Side) continue;
+                var c=Center(cell);
+                Stroke(c,c,10,Cream);
+                Digit(i+1,(int)c.x-3,(int)c.y+4);
+            }
+            foreach(int cell in source.DecisionMisses)
+            {
+                if((uint)cell>=Side*Side) continue;
+                var c=Center(cell)+new Vector2(10,10);
+                foreach(int sign in new[]{-1,1})
+                {
+                    var v=new Vector2(5,sign*5);
+                    Stroke(c-v,c+v,2,new Color32(188,26,30,255));
+                }
+            }
+            if((uint)source.DecisionAdvice<Side*Side)
+            {
+                var c=Center(source.DecisionAdvice);
+                foreach(int sign in new[]{-1,1})
+                {
+                    Stroke(c+new Vector2(-16,sign*16),c+new Vector2(16,sign*16),1.6f,green);
+                    Stroke(c+new Vector2(sign*16,-16),c+new Vector2(sign*16,16),1.6f,green);
+                }
+            }
+            var center=Center(played);
+            for(int i=0;i<32;i++)
+            {
+                float t=i*Mathf.PI/16;
+                var v=new Vector2(Mathf.Cos(t),Mathf.Sin(t))*12;
+                Stroke(center+v,center+v,1.7f,blue);
+            }
         }
 
         private void OnDestroy()

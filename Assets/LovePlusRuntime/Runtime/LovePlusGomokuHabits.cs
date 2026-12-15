@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 
 namespace LovePlus.Scenario
 {
@@ -95,8 +96,45 @@ namespace LovePlus.Scenario
     {
         private float[] habitBias;
         public string LastDecision { get; private set; }="等她落子后再来看看吧。";
+        public int[] DecisionCandidates { get; private set; }=Array.Empty<int>();
+        public int[] DecisionMisses { get; private set; }=Array.Empty<int>();
+        public int DecisionAdvice { get; private set; }=-1;
+        public int DecisionPly { get; private set; }
+
+        private void ClearDecision(string message,int ply=0)
+        {
+            LastDecision=message;
+            DecisionCandidates=DecisionMisses=Array.Empty<int>();
+            DecisionAdvice=-1;
+            DecisionPly=ply;
+        }
+
         public void MarkRequested(bool serious) =>
-            LastDecision=serious?"你请她认真下。\n这一手按经典模式的认真档选择。":"你请她手下留情。\n她优先找附近威胁较小的位置。";
+            LastDecision+=serious?"\n你请她认真下，她采用了经典模式的认真档。":"\n你请她手下留情。";
+
+        private static string DecisionCell(int index) => $"{index%Side+1}列 {index/Side+1}行";
+
+        private void ExplainClassic(int move,List<(int cell,int score,int attack,int guard,int center,int noise)> ranking)
+        {
+            if(move<0) return;
+            string reason=Score(move,2)==Win?"她可以在这里直接连五。":
+                Score(move,1)==Win?"她要堵住你下一手的五连。":
+                "她选这里来"+ShapePurpose(Inspect(move,2).shape,Inspect(move,1).shape,move)+"。";
+            ClearDecision($"{reason}\n第 {Count+1} 手 · {DecisionCell(move)} · 经典模式",Count+1);
+            if(ranking==null) return;
+            ranking.Sort((a,b)=>a.score==b.score?a.cell.CompareTo(b.cell):b.score.CompareTo(a.score));
+            DecisionCandidates=new int[Math.Min(3,ranking.Count)];
+            var report=new StringBuilder(LastDecision);
+            for(int i=0;i<DecisionCandidates.Length;i++)
+            {
+                var c=ranking[i];
+                DecisionCandidates[i]=c.cell;
+                report.Append($"\n{i+1}. {DecisionCell(c.cell)} · {c.score}");
+            }
+            var best=ranking[0];
+            report.Append($"\n进攻 {best.attack} · 防守 {best.guard}\n中心 {best.center} · 随机 {best.noise}");
+            LastDecision=report.ToString();
+        }
 
         private bool Connects(int cell,int axis)
         {
@@ -159,17 +197,98 @@ namespace LovePlus.Scenario
             return Math.Max(-.32f,Math.Min(.32f,change));
         }
 
-        private void ExplainDecision(Plan plan,int move,int realWins,int noticedWins,int realThrees,
-            int seenThrees,bool profiling,bool changed,string reason)
+        private struct DecisionThreat
         {
+            public readonly int index;
+            public readonly string description;
+            public readonly bool noticed;
+
+            public DecisionThreat(int index,Pattern enemy,bool noticed)
+            {
+                this.index=index;
+                this.noticed=noticed;
+                description=enemy.score==Win?"连五":enemy.threats>=2?"双重威胁":
+                    (enemy.shape&(Shape.OpenFour|Shape.HalfFour|Shape.BrokenFour))!=0?"造四":
+                    (enemy.shape&Shape.OpenThree)!=0?"活三":"跳三";
+            }
+        }
+
+        private string ShapePurpose(Shape own,Shape enemy,int cell)
+        {
+            if((own&(Shape.TwoFours|Shape.FourThree|Shape.TwoThrees))!=0) return "同时制造两处威胁";
+            if((enemy&(Shape.TwoFours|Shape.FourThree|Shape.TwoThrees))!=0) return "阻止你制造双重威胁";
+            if((own&Shape.OpenFour)!=0) return "形成两头都能赢的活四";
+            if((own&Shape.HalfFour)!=0) return "连成四子";
+            if((own&Shape.BrokenFour)!=0) return "造出缺一子的四";
+            if((enemy&(Shape.OpenFour|Shape.HalfFour|Shape.BrokenFour))!=0) return "防止你在这里造四";
+            if((own&Shape.OpenThree)!=0) return "形成两头都空着的活三";
+            if((enemy&Shape.OpenThree)!=0) return "阻止你在这里造活三";
+            if((own&Shape.BrokenThree)!=0) return "形成跳三";
+            if((enemy&Shape.BrokenThree)!=0) return "阻止你造跳三";
+            if((own&Shape.HalfThree)!=0) return "连成三子";
+            if((enemy&Shape.HalfThree)!=0) return "阻止你连成三子";
+            if((own&(Shape.OpenTwo|Shape.HalfTwo))!=0) return "把两颗白子连起来";
+            if((enemy&(Shape.OpenTwo|Shape.HalfTwo))!=0) return "挡住黑子延伸的方向";
+            return Distance(cell,Last)<=2?"在你上一手附近布局":"另找空位布局";
+        }
+
+        private string Purpose(Choice candidate)
+        {
+            if(candidate.features.attack>=WinningSignal) return "连五";
+            if(candidate.features.guard>=WinningSignal) return "封堵连五";
+            ulong flags=candidate.features.flags;
+            return ShapePurpose((Shape)(flags&2047),(Shape)((flags>>11)&2047),candidate.index);
+        }
+
+        private static readonly float WinningSignal=(float)Math.Log(1+Win)/10f;
+
+        private void ExplainDecision(Plan plan,Choice pick,Choice original,List<DecisionThreat> threats,
+            bool profiling,bool changed,int advice,bool directionHint,string reason,bool forced)
+        {
+            DecisionPly=Count+1;
+            DecisionAdvice=advice;
+            DecisionCandidates=new int[Math.Min(3,candidates.Count)];
+            var missed=new List<int>();
+            var report=new StringBuilder();
+            report.AppendLine(reason);
+            report.AppendLine($"第 {DecisionPly} 手 · {DecisionCell(pick.index)}");
             string intent=plan==Plan.Attack?"偏向进攻":plan==Plan.Defend?"偏向防守":"攻守均衡";
-            string threat=realWins==0?"你没有一步连五的机会":
-                $"你的连五点 {realWins} 个，发现 {noticedWins} 个";
-            string threes=realThrees==0?"你没有可造活三的点":$"可造活三 {realThrees} 处，发现 {seenThrees} 处";
-            string advice=!Asked?"未求助":Followed?"落点与教练建议一致":"求助后选择了别处";
-            string memory=!profiling?"未参考习惯":changed?"习惯改变了首选位置":
-                "参考习惯，首选不变";
-            LastDecision=$"第 {Count+1} 手 · {intent}\n{threat}\n{threes}\n{advice}\n{memory}\n{move%15+1}列 {move/15+1}行 · {reason}";
+            report.AppendLine($"本手策略 · {intent}");
+            report.AppendLine(forced?"普通评分前 3（连五或封堵优先）":"普通评分前 3（求助前）");
+            for(int i=0;i<DecisionCandidates.Length;i++)
+            {
+                Choice candidate=candidates[i];
+                DecisionCandidates[i]=candidate.index;
+                report.AppendLine($"{i+1}. {DecisionCell(candidate.index)} · {Purpose(candidate)} · {candidate.value:F2}");
+            }
+            float forkBonus=.6f*pick.features.fork;
+            report.AppendLine($"最终落点 {pick.value:F2} = 攻防 {pick.baseValue:F2}（进攻信号 {pick.features.attack:F2}，防守信号 {pick.features.guard:F2}） + 位置 {pick.position:F2} + 双威胁 {forkBonus:F2} + 学习 {pick.learning:F2} + 习惯 {pick.preference:F2} + 随机 {pick.noise:F2}");
+            if(threats.Count==0) report.AppendLine("没发现你能直接连五、造四或造活三的位置。");
+            else
+            {
+                foreach(var threat in threats)
+                {
+                    report.AppendLine($"{(threat.noticed?"注意到":"遗漏")} · 你的{threat.description}点 · {DecisionCell(threat.index)}");
+                    if(!threat.noticed) missed.Add(threat.index);
+                }
+            }
+            DecisionMisses=missed.ToArray();
+            if(Asked)
+            {
+                string help;
+                if(directionHint)
+                {
+                    Choice suggestion=candidates.Find(candidate=>candidate.index==advice);
+                    bool guard=suggestion.features.guard>suggestion.features.attack;
+                    float bonus=guard?pick.features.guard:pick.features.attack;
+                    help=$"提示{(guard?"防守":"进攻")}，最终落点评分增加 {bonus:F2} 至 {pick.value+bonus:F2}";
+                }
+                else help=Followed && advice!=original.index?"采纳教练落点":Followed?"双方首选相同":"保留原选";
+                report.AppendLine($"教练 · {help} · 原选 {DecisionCell(original.index)} · 建议 {DecisionCell(advice)} · 最终 {DecisionCell(pick.index)}");
+            }
+            else report.AppendLine("未求助");
+            report.Append(!profiling?"未参考习惯":changed?"习惯改变了首选位置":"参考习惯，首选不变");
+            LastDecision=report.ToString();
         }
     }
 }

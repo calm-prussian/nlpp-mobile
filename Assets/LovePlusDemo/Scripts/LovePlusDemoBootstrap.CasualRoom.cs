@@ -30,7 +30,7 @@ namespace LovePlus.Demo
             "性格差异" => "开启后，爱花会更看重防守，凛子更喜欢主动进攻。她们的求助习惯和部分台词也会不同。\n\n关闭后使用相同的基础偏好，各自学到的经验和棋风仍然保留。",
             "互动台词" => "开启后，她会在思考和落子时说话，有时还会主动请求悔棋。\n\n想安静下棋就关闭。轮到谁、对局结果等提示仍会显示，你也可以主动找她聊天。",
             "角色显示" => "想看她思考和输赢时的动作，选二头身。手机发热或画面卡顿时，可以试试静态头像。\n\n隐藏后可以专心看棋盘，她照常下棋和学习。想让她少说话，请调整「互动台词」。",
-            "允许悔棋" => "想换个下法时，一次撤回她刚下的棋和你之前的那一步，轮到你重新选。撤回的走法不留在最终棋谱里。\n\n开了自动调节难度后，你频繁主动悔棋，她之后可能会放松一些。",
+            "允许悔棋" => "一次撤回双方各一手，由你重新选点。开启互动台词后，从第 8 手起，她发现自己漏防或错过胜机时可能请求悔棋，每局最多一次。点「悔棋」同意，继续选点就拒绝。\n\n撤回的走法不留在最终棋谱里。\n\n开了自动调节难度后，你频繁主动悔棋，她之后可能会放松一些。",
             "结算消耗 1 行动点" => "想把下棋当作当天的一项活动就打开。实时模式每局结算扣 1 点，认输也扣。行动点不够时不能开局。\n\nSKIP 模式、教练陪练和复盘练习都不扣。只想随时玩几局就关闭。",
             "影响恋爱关系" => "开启后，每天第一次正常下完一局，亲密度未满时加 1 点。赢、输、和都可以，认输不加，输棋也不扣。\n\n按手机日期计算，实时和 SKIP 共用这一次机会。陪练和复盘练习不计入。",
             "训练局数" => "她执白，教练执黑。选 5 局，她就和教练连下 5 盘。每下完一盘就学一次，下一盘能用上刚学到的经验。\n\n想看她怎么下，先选 1 局。想多练几盘，可以选 5 局以上。中途停止只保留下完的棋局。",
@@ -40,7 +40,7 @@ namespace LovePlus.Demo
             "辅助线" => "点一下棋盘，先看亮起的横线和竖线在哪里相交，确认没有点偏再落子。辅助线不会替你选位置，也不影响她学习。",
             "对局音量" => "只调落子、悔棋和胜负音效。想让棋子声小一点又不影响音乐，可以把这里调低。\n\n100% 跟随游戏音效音量。游戏音效已经静音时，这里调到最大也听不到。",
             "成长记录" => "进攻和防守看她能否发现机会、及时堵住你。活三是两头都留有空间的三连，双威胁是一步同时制造两处危险。开局看前几手的布局。翻页可查看全部 11 项能力，包括连四、组合防守、注意力、全局观察、攻防兼顾和局势判断。\n\n百分比反映她判断这类局面的能力，不代表胜率。加号后是最近一次增加的整点经验。只要遇到能学的局面，输了也能有收获。",
-            "落子诊断" => "在快捷聊天里打开「开发者诊断」，可以看她刚才想进攻还是防守，有没有发现你的危险棋形。只解释白棋已下完的一手，不会保存诊断。\n\n习惯可能改变首选位置，教练仍有可能让她改下别处。经典模式和主动让棋会单独说明。",
+            "落子诊断" => "在快捷聊天里打开「开发者诊断」，先看她为什么这样下，再点「看棋盘」对照候选位置、漏看的威胁和教练建议。评分用来比较同一手的候选点，不是胜率。只解释白棋已下完的一手，不会保存诊断。\n\n习惯可能改变首选位置，教练仍有可能让她改下别处。经典模式和主动让棋会单独说明。",
             "记录玩家习惯" => "默认关闭。在成长模式开启后，只统计你和她自然下完的正式对局。用过对局辅助、认输、教练训练和复盘练习都不计。只在本机保留最近 20 局的统计。满 4 局后，从下一局起，她会根据这些习惯轻微调整下法。关闭后暂停统计和调整。\n\n首手看你是否落在中央 5×5。从第二颗黑棋起，横、竖和两个斜向各看落点是否紧挨自己的棋子，一手可计多个方向。跟进看落点是否在你上一步两格内。\n\n主动造四按全部黑棋落子计算。堵白棋必胜点只看白棋下一手就能赢的黑棋回合。每项的分母是遇到这种判断机会的次数。",
             "重置成长数据" => "会清掉她学到的棋风、各项经验、实战学习局数、求助统计、玩家习惯样本和训练成绩，回到所选起始水平。\n\n你们的胜负记录、共同回忆、棋谱和自动调节难度的近期记录都会保留。确认后无法撤销。",
             "自动调节难度" => "百分比是希望你赢的比例。想轻松玩选 70%，想有来有回选 50%，想挑战自己选 35%。不保证十局恰好赢几局。\n\n先观察 3 局，再参考最近最多 20 局。你常输、认输或悔棋，她可能放松些。常赢或要求认真，她可能更认真。关闭后保留记录，不减少她的经验。",
@@ -107,11 +107,22 @@ namespace LovePlus.Demo
             }
             PracticeRun CurrentRun() => practice?.Owner==log ? practice : null;
             bool Training() => CurrentRun() is PracticeRun run && !run.Stopped && !run.Match.Done;
-            void Page(string title)
+            // A game page is disposable. Keep the live presenter (including any
+            // in-flight import) under an active parent only during the page swap.
+            LovePlusHomeSdPresenter partnerSd=null;
+            void Page(string title,bool leaveGomoku=false)
             {
                 if(CurrentRun() is PracticeRun run) {run.Refresh=null;run.Watching=false;}
+                if(leaveGomoku || log.hideModel || log.portrait) partnerSd=null;
+                if(partnerSd)
+                {
+                    partnerSd.BoardReady=null;
+                    partnerSd.SetBoardVisible(false);
+                    partnerSd.transform.SetParent(safeAreaRoot,false);
+                }
                 StopLoverInventoryUi();
                 loverInventoryRoot=CreateLoverRoomPage("Casual Room",title);
+                if(partnerSd) partnerSd.transform.SetParent(loverInventoryRoot.transform,false);
                 var surface=CreateRectObject("Game Surface",loverInventoryRoot.transform);
                 var rect=(RectTransform)surface.transform;
                 SetRect(rect,new Vector2(0,-10),new Vector2(240,388));
@@ -173,7 +184,7 @@ namespace LovePlus.Demo
             }
             void Games()
             {
-                Page("更多游戏");
+                Page("更多游戏",leaveGomoku:true);
                 Label("与"+name+"一起玩",168,16);
                 Label("本机对战  ·  无需联网",144,10);
                 var window=Box(panel,"游戏列表",0,55,224,146,new Color32(218,239,237,255));
@@ -219,22 +230,41 @@ namespace LovePlus.Demo
             }
             LovePlusHomeSdPresenter PartnerAvatar(float x,float y,System.Random effectsRandom)
             {
-                LovePlusHomeSdPresenter sd=null;
-                if (!log.hideModel)
-                    LovePlusGalleryMenuStyle.Texture(panel,"Portrait",
-                        new[]{"Gal_M_face01","Gal_R_face01","Gal_N_face01"}[girl],new Vector2(x,y),new Vector2(54,54));
-                if (!log.hideModel && !log.portrait && Application.isPlaying)
+                if(log.hideModel) return null;
+                var parent=panel;
+                void Portrait()=>LovePlusGalleryMenuStyle.Texture(parent,"Portrait",
+                    new[]{"Gal_M_face01","Gal_R_face01","Gal_N_face01"}[girl],new Vector2(x,y),new Vector2(54,54));
+                if(log.portrait) {Portrait();return null;}
+                bool create=!partnerSd;
+                if(create)
                 {
-                    var avatar=CreateRectObject("Partner",panel);
+                    var avatar=CreateRectObject("Partner",parent);
                     SetRect((RectTransform)avatar.transform,new Vector2(x,y),new Vector2(56,60));
-                    avatar.AddComponent<RawImage>().raycastTarget=false;
-                    sd=avatar.AddComponent<LovePlusHomeSdPresenter>();
-                    var fallback=panel.Find("Portrait");
-                    sd.BoardReady=ready=>{ if (fallback) fallback.gameObject.SetActive(!ready); };
-                    sd.SetBoardMood(Mood.Idle);
+                    var image=avatar.AddComponent<RawImage>();
+                    image.raycastTarget=false;
+                    image.enabled=false;
+                    partnerSd=avatar.AddComponent<LovePlusHomeSdPresenter>();
+                }
+                var sd=partnerSd;
+                sd.transform.SetParent(parent,false);
+                ((RectTransform)sd.transform).anchoredPosition=new Vector2(x,y);
+                sd.SetBoardVisible(true);
+                sd.SetBoardMood(Mood.Idle);
+                // Edit-mode UI tests exercise the same ownership path without
+                // importing an external model or running play-mode coroutines.
+                if(!Application.isPlaying || sd.LoadError!=null) {Portrait();return sd;}
+                if(sd.IsReady) return sd;
+                var pending=AddText("头像加载中",parent,"…",15,Ink,new Vector2(x,y),new Vector2(50,24),TextAnchor.MiddleCenter);
+                pending.raycastTarget=false;
+                sd.BoardReady=ready=>
+                {
+                    if(!parent || !pending || !parent.gameObject.activeInHierarchy) return;
+                    pending.gameObject.SetActive(false);
+                    if(!ready) Portrait();
+                };
+                if(create)
                     sd.Configure(girl,()=>LovePlusHomeSdRules.Select(girl,GameClock(),0,false,false,false,
                         limit=>(uint)effectsRandom.Next((int)limit)),GameClock,()=>false,()=>(float)effectsRandom.NextDouble(),null);
-                }
                 return sd;
             }
             void Home()
@@ -702,7 +732,7 @@ namespace LovePlus.Demo
                 Label($"{name} · 你的结果 · {entry.Outcome}",164,14);
                 Label(entry.Time.Replace(" SKIP ","\n游戏时间 · SKIP ").Replace(" RT ","\n游戏时间 · RT "),124,11,44);
                 Label(entry.HasSummary?entry.Details:playable?$"独立棋谱 · {replay.Count} 手":"独立棋谱",83,11,30);
-                Label(entry.Moment.Length>0?entry.Moment:"",49,11,32);
+                Label(playable && replay.FinishReview!=null?replay.FinishReview.Moment:entry.Moment,49,11,32);
                 Label(entry.Interaction,8,10,48);
                 Label(entry.Legacy?"旧记录没有编号，摘要和棋谱分开显示。":
                     !entry.HasSheet?"本局未保留棋谱，可在游玩记录设置中开启。":
@@ -767,7 +797,7 @@ namespace LovePlus.Demo
                     elapsed=0;
                     slider.SetValueWithoutNotify(ply);
                     var position=replay.At(ply);
-                    viewer.Draw(position,-1);
+                    viewer.Draw(position,-1,keyPoints:ply==replay.Highlight?replay.FinishReview?.KeyPoints:null);
                     header.text=$"你执黑 · {name}执白    {ply} / {replay.Count} 手";
                     note.text=replay.Explain(ply);
                     previous.interactable=ply>0;
@@ -885,30 +915,34 @@ namespace LovePlus.Demo
                 ButtonRow("辅助线    "+(log.noGuides?"关闭":"开启"),58,()=>{log.noGuides=!log.noGuides;BoardOptions();});
                 ButtonRow("返回",-161,()=>Options(false));
             }
-            void Invite()
+            void Invite()=>OpenMatch(false);
+            void OpenMatch(bool rematch)
             {
                 if(Training()) {PracticeScreen(false);return;}
+                bool enough=skip!=null || !log.cost || (progress.PlayerActive?.Effective??0)>0;
+                string blocked=null;
+                if(log.immersive)
+                {
+                    var now=GameClock();
+                    var calendar=new LovePlusLoverCalendar(session.StoryMode.Profile,
+                        progress.ProfileConfessionDate,girl);
+                    if(now.Hour>=23 || now.Hour<7) blocked="休息时间，明天再邀请吧。";
+                    else if(now.Hour>=8 && now.Hour<16 && !calendar.IsSchoolHoliday(now))
+                        blocked="上课时间，放学后再邀请吧。";
+                }
+                if(rematch && enough && blocked==null) {Play();return;}
                 Page("五子棋");
                 Label(log.brain.natural?(log.brain.coach?"成长模式 · 教练可用":"成长模式"):"经典模式",96,10);
                 Label("邀请"+name+"对局",127,16);
                 Label("15 × 15  ·  自由规则\n你执黑先行，连成五子或以上获胜。\n轻触选点，再点同一处或按「落子」。",61,11,76);
                 Label((skip!=null?"SKIP · 不消耗行动点":log.cost?"结算消耗 1 行动点":"不消耗行动点")+"  /  "+(log.recordMoves?"保存棋谱":"不保存棋谱"),3,10);
-                if (log.immersive)
+                if(blocked!=null)
                 {
-                    var now=GameClock();
-                    var calendar=new LovePlusLoverCalendar(session.StoryMode.Profile,
-                        progress.ProfileConfessionDate, girl);
-                    bool night=now.Hour>=23 || now.Hour<7;
-                    bool school=now.Hour>=8 && now.Hour<16 && !calendar.IsSchoolHoliday(now);
-                    if (night || school)
-                    {
-                        Label(night?"休息时间，明天再邀请吧。":"上课时间，放学后再邀请吧。",-47);
-                        ButtonRow("返回",-99,Home);
-                        return;
-                    }
+                    Label(blocked,-47);
+                    ButtonRow("返回",-99,Home);
+                    return;
                 }
                 Label(log.chat ? name+"：「"+(girl==1?"这次我可不会输！":girl==2?"一起下盘棋吧。":"好呀，请多指教♪")+"」" : "对局准备就绪",-25,10);
-                bool enough=skip!=null || !log.cost || (progress.PlayerActive?.Effective??0)>0;
                 ButtonRow(enough?"确认邀请":"行动点不足",-61,()=>Play()).interactable=enough;
                 ButtonRow("返回",-108,Home);
             }
@@ -927,6 +961,8 @@ namespace LovePlus.Demo
                 bool ended=false, confirming=false, thinking=false, assisted=false;
                 int nextStyle=0,hints=0,easy=0,serious=0,partnerUndos=0;
                 bool undoOffer=false;
+                LovePlusGomoku.Regret regret=default;
+                string undoReason=null;
                 float adjustment=log.adaptation.Adjustment;
                 bool chatting=false, requestedUndo=false;
                 bool canInspectDecision=log.showDecision;
@@ -1033,12 +1069,49 @@ namespace LovePlus.Demo
                     var shade=Box(panel,"诊断背景",0,0,240,388,new Color32(13,45,55,165));
                     shade.raycastTarget=true;
                     var dialog=LovePlusInformationDialog.Create(shade.transform,uiFont,"开发者诊断",Vector2.zero,"白棋最近一次落子");
-                    dialog.ShowAcknowledgement(string.IsNullOrEmpty(game.LastDecision)?"白棋还没有落子。":game.LastDecision,()=>
+                    void Close()
                     {
                         shade.gameObject.SetActive(false);
                         Destroy(shade.gameObject);
                         chatting=false;
-                    },"关闭");
+                    }
+                    if(game.DecisionPly<=0 || game.DecisionPly>game.Count)
+                    {
+                        dialog.ShowAcknowledgement(game.LastDecision,Close,"关闭");
+                        return;
+                    }
+                    var detail=game.LastDecision;
+                    if(regret.Chance>0)
+                        detail+=$"\n\n悔棋判断 · {regret.Reason}。\n本手开口概率 {regret.Chance:P1}（已计入棋力和性格）。";
+                    dialog.ShowConfirmation(detail,Close,ShowMap,"关闭","看棋盘");
+                    void ShowMap()
+                    {
+                        dialog.gameObject.SetActive(false);
+                        var map=Box(shade.transform,"落点图",0,0,240,388,new Color32(241,250,249,255));
+                        void Caption(string text,float y,int size,int height)
+                        {
+                            AddText("标注",map.transform,text,size,Ink,new Vector2(0,y),new Vector2(230,height),TextAnchor.MiddleCenter).raycastTarget=false;
+                        }
+                        Caption(game.LastDecision.Split('\n')[0],154,11,72);
+                        // A later black win must not cover an earlier candidate.
+                        var position=new LovePlusGomoku();
+                        var moves=Convert.FromBase64String(game.Encode());
+                        for(int i=0;i<game.DecisionPly;i++) position.Play(moves[i]);
+                        var view=CreateRectObject("诊断棋盘",map.transform);
+                        SetRect((RectTransform)view.transform,new Vector2(0,7),new Vector2(220,220));
+                        view.AddComponent<RawImage>().raycastTarget=false;
+                        var preview=view.AddComponent<LovePlusGomokuBoard>();
+                        preview.Coordinates=true;
+                        preview.Draw(position,-1,game);
+                        Caption("数字为候选排名，蓝圈是她的落点\n红叉为漏看的威胁，绿框为教练建议",-125,10,40);
+                        var back=LovePlusOptionMenuItem.Create(map.transform,uiFont,"返回诊断","返回诊断",new Vector2(0,-166),()=>
+                        {
+                            map.gameObject.SetActive(false);
+                            Destroy(map.gameObject);
+                            dialog.gameObject.SetActive(true);
+                        },180,TextAnchor.MiddleCenter,34);
+                        back.Label.fontSize=12;
+                    }
                 }
                 board.Selected=i=>
                 {
@@ -1059,7 +1132,7 @@ namespace LovePlus.Demo
                 void Confirm()
                 {
                     if (!Valid() || chatting || thinking) return;
-                    if (ended) {if(exercise) returnToReplay(); else Invite();return;}
+                    if (ended) {if(exercise) returnToReplay(); else OpenMatch(true);return;}
                     if (confirming) {Finish(true);return;}
                     if(cursor<0 || !game.Play(cursor)) return;
                     cursor=-1;
@@ -1077,7 +1150,7 @@ namespace LovePlus.Demo
                     status.text=name+"正在思考…";
                     int move;
                     if (nextStyle==0)
-                        move=game.Reply(random,level,style,log.brain,adjustment,allowHabits:!exercise);
+                        move=game.Reply(random,level,style,log.brain,adjustment,allowHabits:!exercise,diagnose:canInspectDecision);
                     else
                     {
                         bool playSeriously=nextStyle>0;
@@ -1113,6 +1186,8 @@ namespace LovePlus.Demo
                 }
                 void Reply(int move)
                 {
+                    regret=log.chat && log.undo && !requestedUndo && game.Count+1>=floor+2
+                        ? game.AssessRegret(move,log.brain,level,style) : default;
                     if (!game.Play(move)) throw new InvalidOperationException("Invalid white move.");
                     thinking=false;
                     leave.interactable=true;
@@ -1127,10 +1202,13 @@ namespace LovePlus.Demo
                     status.text=$"白棋 {Cell(last)} · 第 {game.Count} 手";
                     if (game.Asked && log.brain.showHelp)
                         status.text+=game.Followed?" · 采纳教练建议":" · 已咨询教练";
-                    if (log.chat && CanUndo() && !requestedUndo && game.Count>=8 && effectsRandom.Next(8)==0)
+                    if (regret.Chance>0 && effectsRandom.NextDouble()<regret.Chance)
                     {
                         requestedUndo=undoOffer=true;
-                        speech.text="这手没想好…能悔棋吗？";
+                        undoReason=regret.Reason;
+                        speech.text=style==0?"啊…能让我重想一下吗？":
+                            style==1?"等下！这步能重来吗？":
+                            style==2?"哎呀，能让我悔一步吗？":"这手没想好…能悔棋吗？";
                         status.text="点悔棋同意，继续选点则拒绝";
                         return;
                     }
@@ -1147,7 +1225,9 @@ namespace LovePlus.Demo
                     if(thinking || chatting || !CanUndo() || confirming || !game.UndoPair()) return;
                     Sound(Cue.Undo);
                     MoodForTurn(Mood.Idle);
-                    if(undoOffer) partnerUndos++;
+                    bool herRequest=undoOffer;
+                    if(herRequest) partnerUndos++;
+                    regret=default;
                     undoOffer=false;
                     takebacks++; cursor=-1;
                     board.Draw(game,cursor);
@@ -1155,7 +1235,7 @@ namespace LovePlus.Demo
                     place.interactable=false;
                     leave.Label.text=exercise?"退出练习":game.Count==0?"退出":"认输";
                     status.text="已撤回双方各一手";
-                    speech.text=log.chat?"那就再想想吧。":"轮到你了";
+                    speech.text=herRequest?"谢谢！我再想想。":log.chat?"那就再想想吧。":"轮到你了";
                 }
                 void Leave()
                 {
@@ -1193,7 +1273,7 @@ namespace LovePlus.Demo
                     if(easy>0) events.Add($"让棋请求 {easy} 次");
                     if(serious>0) events.Add($"认真请求 {serious} 次");
                     if(hints>0) events.Add($"提示或点评 {hints} 次");
-                    if(requestedUndo) events.Add(partnerUndos>0?"同意她悔棋":"她请求过悔棋");
+                    if(requestedUndo) events.Add((partnerUndos>0?"同意她悔棋":"她请求过悔棋")+"（"+undoReason+"）");
                     var review=log.Finish(game,resigned,deviceTime,(int)(Time.realtimeSinceStartup-started),takebacks,assisted,now,skip!=null,string.Join(" · ",events),style);
                     if(log.adaptation.mode!=0)
                         log.adaptation.Record(resigned?2:game.Result,resigned,takebacks-partnerUndos,hints,easy,serious);
@@ -1231,12 +1311,118 @@ namespace LovePlus.Demo
                         var shade=Box(panel,"复盘背景",0,0,240,388,new Color32(13,45,55,165));
                         shade.raycastTarget=true;
                         var dialog=LovePlusInformationDialog.Create(shade.transform,uiFont,"复盘说明",Vector2.zero,"赛后复盘");
-                        dialog.ShowAcknowledgement(review.Note+(review.Moment==""?"":"\n\n"+review.Moment),()=>
+                        void CloseReview()
                         {
                             shade.gameObject.SetActive(false);
                             Destroy(shade.gameObject);
                             chatting=false;
-                        },"关闭");
+                        }
+                        string lesson=review.Lesson.Length==0?"":"\n\n复盘学习 · "+review.Lesson;
+                        if(review.Guidance.Length>0) lesson+="\n\n你的指导 · "+review.Guidance;
+                        if(review.KeyPly==0 && !review.CanTeach)
+                        {
+                            dialog.ShowAcknowledgement(review.Note+(review.Moment==""?"":"\n\n"+review.Moment)+lesson,CloseReview,"关闭");
+                            return;
+                        }
+                        if(review.KeyPly==0)
+                            dialog.ShowConfirmation(review.Note+lesson,CloseReview,ShowTeaching,"关闭","教她下棋");
+                        else dialog.ShowConfirmation(review.Moment+"\n"+review.Note+lesson,CloseReview,ShowKey,"关闭","看关键手");
+                        void ShowTeaching()
+                        {
+                            if(!Valid() || !review.CanTeach) return;
+                            dialog.gameObject.SetActive(false);
+                            var sheet=Box(shade.transform,"指导面板",0,0,240,388,new Color32(241,250,249,255));
+                            Text Note(string title,float y,int h,int size)
+                            {
+                                var text=AddText(title,sheet.transform,"",size,Ink,new Vector2(0,y),new Vector2(228,h),TextAnchor.MiddleCenter);
+                                text.raycastTarget=false;
+                                return text;
+                            }
+                            var title=Note("指导手数",174,26,13);
+                            var hint=Note("指导说明",150,23,10);
+                            var message=Note("指导反馈",-98,48,10);
+                            var view=CreateRectObject("指导棋盘",sheet.transform);
+                            SetRect((RectTransform)view.transform,new Vector2(0,33),new Vector2(208,208));
+                            view.AddComponent<RawImage>().raycastTarget=true;
+                            var preview=view.AddComponent<LovePlusGomokuBoard>();
+                            preview.Coordinates=true;
+                            int ply=review.TeachingPly,selected=-1;
+                            var moves=Convert.FromBase64String(game.Encode());
+                            LovePlusGomoku position=null;
+                            LovePlusOptionMenuItem prev=null,next=null,send=null;
+                            LovePlusOptionMenuItem Control(string label,float x,float y,float width,Action click)
+                            {
+                                var button=LovePlusOptionMenuItem.Create(sheet.transform,uiFont,label,label,new Vector2(x,y),click,width,TextAnchor.MiddleCenter,32);
+                                button.Label.fontSize=11;
+                                button.Label.rectTransform.offsetMin=new Vector2(3,5);
+                                button.Label.rectTransform.offsetMax=new Vector2(-3,-1);
+                                return button;
+                            }
+                            void Refresh(int target)
+                            {
+                                ply=target;
+                                selected=-1;
+                                position=new LovePlusGomoku();
+                                for(int i=0;i<ply-1;i++) position.Play(moves[i]);
+                                title.text=$"教{name}下棋 · 第 {ply} 手";
+                                hint.text="青圈是她原来的落点，点空位示范。";
+                                message.text="每局可采纳一次。未采纳可以再试。";
+                                preview.Draw(position,-1,keyPoints:new[]{(int)moves[ply-1]});
+                                prev.interactable=ply>2;
+                                next.interactable=ply+2<=moves.Length;
+                                send.interactable=false;
+                            }
+                            prev=Control("前一手",-76,-136,72,()=>Refresh(ply-2));
+                            next=Control("后一手",76,-136,72,()=>Refresh(ply+2));
+                            send=Control("教她下这",0,-136,74,()=>
+                            {
+                                if(!Valid() || selected<0 || !review.CanTeach) return;
+                                bool accepted=game.Teach(review,ply,selected,out string feedback);
+                                message.text=feedback;
+                                if(!accepted) return;
+                                prev.interactable=next.interactable=send.interactable=false;
+                                preview.Selected=null;
+                                bool stored=Persist();
+                                hint.text=stored?"已记住这类走法，原棋谱保持不变。":"尚未写盘，请回房间手动保存。";
+                            });
+                            Control("结束指导",0,-174,180,CloseReview);
+                            preview.Selected=i=>
+                            {
+                                if(!review.CanTeach || position[i]!=0) return;
+                                selected=i;
+                                preview.Draw(position,i,keyPoints:new[]{(int)moves[ply-1]});
+                                message.text=$"建议白棋下在 {i%15+1}列 {i/15+1}行";
+                                send.interactable=true;
+                            };
+                            Refresh(ply);
+                        }
+                        void ShowKey()
+                        {
+                            dialog.gameObject.SetActive(false);
+                            var map=Box(shade.transform,"关键局面",0,0,240,388,new Color32(241,250,249,255));
+                            void Caption(string value,float y,int h)
+                            {
+                                AddText("解说",map.transform,value,11,Ink,new Vector2(0,y),new Vector2(228,h),TextAnchor.MiddleCenter).raycastTarget=false;
+                            }
+                            Caption(review.Moment,163,54);
+                            var view=CreateRectObject("胜负手",map.transform);
+                            SetRect((RectTransform)view.transform,new Vector2(0,22),new Vector2(218,218));
+                            view.AddComponent<RawImage>().raycastTarget=false;
+                            var preview=view.AddComponent<LovePlusGomokuBoard>();
+                            preview.Coordinates=true;
+                            var position=new LovePlusGomoku();
+                            var moves=Convert.FromBase64String(game.Encode());
+                            for(int i=0;i<review.KeyPly;i++) position.Play(moves[i]);
+                            preview.Draw(position,-1,keyPoints:review.KeyPoints);
+                            Caption("红点是实战落点，青圈是关键空位。\n"+review.KeyExplanation,-119,62);
+                            if(review.CanTeach)
+                                LovePlusOptionMenuItem.Create(map.transform,uiFont,"教她这一手","教她这一手",new Vector2(-55,-168),()=>
+                                {
+                                    map.gameObject.SetActive(false);
+                                    ShowTeaching();
+                                },118,TextAnchor.MiddleCenter,34).Label.fontSize=11;
+                            LovePlusOptionMenuItem.Create(map.transform,uiFont,"关闭关键手","关闭",new Vector2(review.CanTeach?62:0,-168),CloseReview,review.CanTeach?98:180,TextAnchor.MiddleCenter,34).Label.fontSize=12;
+                        }
                     });
                     status.text=(saved?"已保存":"未写盘，请手动保存")+effects;
                     undo.Label.text="战绩"; place.Label.text="再来一局"; leave.Label.text="返回";
