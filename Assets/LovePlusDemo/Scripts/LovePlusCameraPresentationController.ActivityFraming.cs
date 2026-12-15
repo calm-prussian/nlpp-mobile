@@ -24,6 +24,36 @@ namespace LovePlus.Demo
             LplusLunchBox
         }
 
+        public Func<Vector3?> LplusBedHead { private get; set; }
+        private Vector3 bedShift;
+
+        private bool BedCameraActive => EffectiveActivityFraming == ActivityFramingMode.LplusActivity &&
+            !photographyCoordinatesActive && !IsTransitioning && worldCamera.aspect < 1f &&
+            CurrentSelector is 66u or 149u;
+
+        // Evaluate against the published frame, including the last shift. Keep a
+        // broad dead zone so breathing and small head movements do not pan the room.
+        private bool UpdateBedShift()
+        {
+            var head = BedCameraActive ? LplusBedHead?.Invoke() : null;
+            if (!head.HasValue)
+            {
+                if (bedShift == Vector3.zero) return false;
+                bedShift = Vector3.zero;
+                return true;
+            }
+            var point = worldCamera.WorldToViewportPoint(head.Value);
+            if (point.z <= worldCamera.nearClipPlane ||
+                (point.x >= .23f && point.x <= .77f && point.y >= .42f && point.y <= .82f))
+                return false;
+
+            var height = 2f * point.z * Mathf.Tan(worldCamera.fieldOfView * Mathf.Deg2Rad * .5f);
+            var camera = worldCamera.transform;
+            bedShift += height * ((point.x - .5f) * worldCamera.aspect * camera.right +
+                (point.y - .62f) * camera.up);
+            return true;
+        }
+
         public Func<(Transform Surface, bool SideBook, bool Leaning)> LplusActivityTable { private get; set; }
         private (Transform Surface, bool SideBook, bool Leaning) appliedLplusTable;
         private float lplusLeanWeight;

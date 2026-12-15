@@ -169,7 +169,38 @@ namespace LovePlus.Demo.Editor
                 ExpectFraming(false, "failed acquisition leaves no undisclosed framing lease");
                 Need(camera.transform.position == portablePosition && camera.transform.rotation == portableRotation,
                     "request teardown failed to restore the ordinary portable camera pose");
+                VerifyBedFraming();
                 return checks;
+            }
+
+            private void VerifyBedFraming()
+            {
+                using (Acquire(Lplus))
+                {
+                    var type = controller.GetType();
+                    type.GetProperty("CurrentSelector").SetValue(controller, 66u);
+                    var late = type.GetMethod("LateUpdate", Private);
+                    var original = camera.transform.position;
+                    var rotation = camera.transform.rotation;
+                    var fov = camera.fieldOfView;
+                    var head = camera.ViewportToWorldPoint(new Vector3(.5f, .6f, 2f));
+                    controller.LplusBedHead = () => head;
+                    late.Invoke(controller, null);
+                    Need(camera.transform.position == original, "centered bed pose shifted");
+                    head = camera.ViewportToWorldPoint(new Vector3(-.4f, .25f, 2f));
+                    late.Invoke(controller, null);
+                    var projected = camera.WorldToViewportPoint(head);
+                    Need(Mathf.Abs(projected.x - .5f) < .001f && Mathf.Abs(projected.y - .62f) < .001f,
+                        "bed head remains outside safe framing");
+                    var shifted = camera.transform.position;
+                    head += camera.transform.up * .01f;
+                    late.Invoke(controller, null);
+                    Need(camera.transform.position == shifted && camera.transform.rotation == rotation &&
+                        Mathf.Approximately(fov, camera.fieldOfView), "bed idle changed framing");
+                    controller.LplusBedHead = null;
+                    late.Invoke(controller, null);
+                    Need(camera.transform.position == original, "bed offset survived activity exit");
+                }
             }
 
             private IDisposable Acquire(LovePlusCameraPresentationController.FullActivityFramingSource source)

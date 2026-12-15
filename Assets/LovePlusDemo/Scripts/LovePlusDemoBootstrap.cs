@@ -7046,22 +7046,33 @@ namespace LovePlus.Demo
                 dynamicBackgroundPresentation.ReflectNativeCameraX);
             GameObject streetActor = null;
             Transform streetActorHead = null;
+            Vector3? ActiveHead()
+            {
+                var actor = scenarioFashionSession?.ActiveVisual;
+                if (streetActor != actor)
+                {
+                    streetActor = actor;
+                    streetActorHead = null;
+                    actor?.GetComponent<LovePlusModelIdentity>()?.BoneTransforms().TryGetValue(0x21, out streetActorHead);
+                }
+                return streetActorHead != null ? streetActorHead.position : (Vector3?)null;
+            }
             cameraPresentation.ConfigureStreetFraming(() =>
                 dynamicBackgroundPresentation.IsMovingScene &&
                 !dynamicBackgroundPresentation.IsScene9MovingScene &&
                 dynamicBackgroundPresentation.PresentationVisible &&
                 storyPhotographyDriver == null,
-                () =>
-                {
-                    var actor = scenarioFashionSession?.ActiveVisual;
-                    if (streetActor != actor)
-                    {
-                        streetActor = actor;
-                        streetActorHead = null;
-                        actor?.GetComponent<LovePlusModelIdentity>()?.BoneTransforms().TryGetValue(0x21, out streetActorHead);
-                    }
-                    return streetActorHead != null ? streetActorHead.position : (Vector3?)null;
-                });
+                ActiveHead);
+            cameraPresentation.LplusBedHead = () =>
+            {
+                if (!LplusOwnsChrome || lplusHomeSession.Current.Mode != 0 ||
+                    lplusHomeSession.Current.Activity is not (19 or 26) ||
+                    lplusHomeSession.NativeState is not (9 or 10) ||
+                    scenarioFashionSession == null || scenarioFashionSession.IsAppearanceLoading ||
+                    scenarioFashionSession.IsMotionStartPending || !scenarioFashionSession.HasVisiblePublishedAppearance)
+                    return null;
+                return ActiveHead();
+            };
             cameraPresentation.ConfigureStoryFraming(() => scenarioSessionActive);
             cameraPresentation.LplusActivityTable = LplusActivityTable;
             cameraPresentation.ConfigureTableDialogueFraming(() => false);
