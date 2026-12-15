@@ -1,5 +1,7 @@
 # 文档索引
 
+[移动端开发计划](development-plan.md) · [L+ 镜头调查](architecture/lplus-camera-notes.md)
+
 本目录收录面向玩家、构建者与开源贡献者的常青文档，按读者角色分为三类：
 
 - [`guide/`](guide/)：安装、构建、离线资源重建、高清重绘、UI 组件与开发配置指南
