@@ -405,14 +405,22 @@ LOVEPLUS_RELEASE_DEVELOPMENT="0" \
 完整条款与项目贡献指南见仓库根目录 [`CONTRIBUTING.md`](../../CONTRIBUTING.md)，开发与 AI 协作硬约束见 [`AGENTS.md`](../../AGENTS.md)。
 
 ### 7.1 分支与提交规范
-1. 从最新集成分支（`develop` 或 `main`）拉取独立分支，按类型命名：
-   - `feat/<topic>`：新功能或原版机制还原
-   - `fix/<topic>`：Bug 修复或原版表现对齐
-   - `docs/<topic>`：文档补充与修正
-   - `chore/<topic>`：构建、依赖或仓库合规维护
-2. Commit 信息使用 [Conventional Commits](https://www.conventionalcommits.org/) 风格，例如：
+1. **双分支定位与建分支流程**：
+   - `main` 为受保护的稳定发版分支，仅用于发版与打 tag；`develop` 为日常开发与社区 PR 集成分支。**禁止直接在 `main` 或 `develop` 上提交代码**。
+   - 每次开发前先拉取最新 `origin/develop` 并创建单一职责分支（`git fetch origin && git checkout -b <type>/<topic> origin/develop`），按类型命名：
+     - `feat/<topic>`：新功能或原版机制还原
+     - `fix/<topic>`：Bug 修复或原版表现对齐
+     - `perf/<topic>`：渲染、音频、加载或内存性能优化
+     - `refactor/<topic>`：不改变外部行为的代码重构
+     - `docs/<topic>`：文档补充与修正
+     - `chore/<topic>`：构建、CI、依赖或仓库合规维护
+     - `hotfix/<topic>`：已发布版本的紧急线上修复（基于 `origin/main`，合入 `main` 后须同步回 `develop`）
+   - 多任务并行时可在仓库目录之外使用 `git worktree` 隔离工作区；PR 目标分支统一设为 `develop`，提交前先 `git rebase origin/develop` 同步集成分支，合入后及时清理已合并分支。
+   - 当 `develop` 验证稳定准备发版时，由维护者通过 `develop → main` PR 合入并打版本 tag。
+2. **Commit 规范**：使用 [Conventional Commits](https://www.conventionalcommits.org/) 风格，例如：
    - `fix(camera): offload PNG encoding and album save from shutter frame`
-   - `docs(guide): update developer setup and redraw studio manual`
+   - `perf(audio): prebake bgm gain on mobile and raise dsp buffer to 1024`
+   - `docs(guide): update developer setup and branch workflow`
 
 ### 7.2 必须遵守的 PR 审核规则
 1. **版权与安全零容忍**：

@@ -2961,6 +2961,8 @@ namespace LovePlus.Demo.Editor
             PlayerSettings.defaultScreenWidth = 360;
             PlayerSettings.defaultScreenHeight = 640;
             PlayerSettings.resizableWindow = false;
+            PlayerSettings.runInBackground = false;
+            PlayerSettings.gpuSkinning = true;
         }
 
         internal static void ApplyAndroidDevelopmentSettings()

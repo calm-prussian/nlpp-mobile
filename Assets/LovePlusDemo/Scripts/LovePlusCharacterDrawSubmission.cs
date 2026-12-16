@@ -123,21 +123,68 @@ namespace LovePlus.Demo
             clipMatrices = null;
         }
 
+        private static readonly int[] SingleOwnerOrder = { 0 };
+
         public static int[] ResolveOwnerOrder(IReadOnlyList<LovePlusExternalModelCommandSession.DrawOwner> owners,
             Vector3 cameraPosition)
         {
-            if (owners.Count == 0) return Array.Empty<int>();
-            var inputs = owners.Select(owner => new LovePlusNativeSceneQueue.Owner
+            var count = owners.Count;
+            if (count == 0) return Array.Empty<int>();
+            if (count == 1 && owners[0].Parent < 0) return SingleOwnerOrder;
+            var inputs = new LovePlusNativeSceneQueue.Owner[count];
+            var rootCount = 0;
+            for (var index = 0; index < count; index++)
             {
-                Parent = owner.Parent, CameraPriority = true,
-                WorldPosition = owner.Transform.position
-            }).ToArray();
+                var owner = owners[index];
+                inputs[index] = new LovePlusNativeSceneQueue.Owner
+                {
+                    Parent = owner.Parent, CameraPriority = true,
+                    WorldPosition = owner.Transform.position
+                };
+                if (owner.Parent < 0) rootCount++;
+            }
             // Ordinary character camera (0x741684). An orthographic debug
             // projection does not turn the character into a native UI owner.
-            var roots = Enumerable.Range(0, owners.Count).Where(index => owners[index].Parent < 0)
-                .Select(index => new LovePlusNativeSceneQueue.Visit(0, index)).ToArray();
-            return LovePlusNativeSceneQueue.Evaluate(inputs, roots, cameraPosition, false)
-                .Sorted.Where(index => index >= 0).ToArray();
+            var roots = new LovePlusNativeSceneQueue.Visit[rootCount];
+            var write = 0;
+            for (var index = 0; index < count; index++)
+            {
+                if (owners[index].Parent < 0)
+                    roots[write++] = new LovePlusNativeSceneQueue.Visit(0, index);
+            }
+            var sorted = LovePlusNativeSceneQueue.Evaluate(inputs, roots, cameraPosition, false).Sorted;
+            var validCount = 0;
+            for (var index = 0; index < sorted.Length; index++)
+                if (sorted[index] >= 0) validCount++;
+            var result = new int[validCount];
+            write = 0;
+            for (var index = 0; index < sorted.Length; index++)
+                if (sorted[index] >= 0) result[write++] = sorted[index];
+            return result;
+        }
+
+        private static bool OrderEquals(int[] left, int[] right)
+        {
+            if (ReferenceEquals(left, right)) return true;
+            if (left == null || right == null || left.Length != right.Length) return false;
+            for (var index = 0; index < left.Length; index++)
+                if (left[index] != right[index]) return false;
+            return true;
+        }
+
+        private static bool HasVisibleCharacterDraw(Renderer[][] groups, int cullingMask)
+        {
+            for (var g = 0; g < groups.Length; g++)
+            {
+                var group = groups[g];
+                for (var r = 0; r < group.Length; r++)
+                {
+                    var renderer = group[r];
+                    if (renderer != null && (cullingMask & (1 << renderer.gameObject.layer)) != 0)
+                        return true;
+                }
+            }
+            return false;
         }
 
         private void BeforeCamera(Camera current)
@@ -176,16 +223,26 @@ namespace LovePlus.Demo
                     current.nearClipPlane = Mathf.Min(current.nearClipPlane, clipRange.x / unitsPerMeter);
                     current.farClipPlane = Mathf.Max(current.farClipPlane, clipRange.y / unitsPerMeter);
                 }
-                if (!order.SequenceEqual(lightingOrder))
+                if (!OrderEquals(order, lightingOrder))
                 {
                     var history = new Dictionary<int, int>();
                     var pendingLighting = new List<(Material material, LovePlusNativeLighting.InheritedBinding binding)>();
+                    var seenMaterials = new HashSet<Material>();
                     foreach (var owner in order)
                     foreach (var binding in LovePlusNativeLighting.ResolveInheritedComposite(owners[owner].Models, history))
-                    foreach (var material in draws[owner].Select(renderer => renderer.sharedMaterial).Distinct())
-                        if (material.GetTag("LovePlusSourceModel", false) == binding.Model &&
-                            material.GetTag("LovePlusSourceMaterial", false) == binding.Slot.ToString(CultureInfo.InvariantCulture))
-                            pendingLighting.Add((material, binding));
+                    {
+                        var slotString = binding.Slot.ToString(CultureInfo.InvariantCulture);
+                        seenMaterials.Clear();
+                        var ownerDraws = draws[owner];
+                        for (var r = 0; r < ownerDraws.Length; r++)
+                        {
+                            var material = ownerDraws[r].sharedMaterial;
+                            if (material == null || !seenMaterials.Add(material)) continue;
+                            if (material.GetTag("LovePlusSourceModel", false) == binding.Model &&
+                                material.GetTag("LovePlusSourceMaterial", false) == slotString)
+                                pendingLighting.Add((material, binding));
+                        }
+                    }
                     foreach (var item in pendingLighting) LovePlusNativeLighting.ConfigureInherited(item.material, item.binding);
                     lightingOrder = order;
                 }
@@ -229,8 +286,7 @@ namespace LovePlus.Demo
                 }
                 LastOwnerOrder = order;
                 PreparedDrawCount = sequence - firstCharacterSequence;
-                if (draws.Any(group => group.Any(renderer => renderer != null &&
-                    (current.cullingMask & 1 << renderer.gameObject.layer) != 0)))
+                if (HasVisibleCharacterDraw(draws, current.cullingMask))
                 {
                     //6a70cc scene9 flags+40 ->690938(...,2): retain scene8
                     //color, clear its depth before character/food submissions.

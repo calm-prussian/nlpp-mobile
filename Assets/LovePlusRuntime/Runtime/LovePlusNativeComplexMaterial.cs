@@ -148,6 +148,21 @@ namespace LovePlus.Models
                 alphaOperands[index] = new Vector4(row[15], row[16], row[17], row[11]);
             }
             material.SetInt("_NativeTevCount", program.stages.Length);
+            if (program.stages.Length <= 2)
+            {
+                material.EnableKeyword("_NATIVE_TEV_2");
+                material.DisableKeyword("_NATIVE_TEV_3");
+            }
+            else if (program.stages.Length == 3)
+            {
+                material.DisableKeyword("_NATIVE_TEV_2");
+                material.EnableKeyword("_NATIVE_TEV_3");
+            }
+            else
+            {
+                material.DisableKeyword("_NATIVE_TEV_2");
+                material.DisableKeyword("_NATIVE_TEV_3");
+            }
             material.SetVectorArray("_NativeTevOperations", operations);
             material.SetVectorArray("_NativeTevRgbSources", rgbSources);
             material.SetVectorArray("_NativeTevAlphaSources", alphaSources);
@@ -163,24 +178,42 @@ namespace LovePlus.Models
 
         private static int Scale(int raw) => raw < 3 ? 1 << raw : 1;
 
+        private static bool UseHardwareSampler => Application.isMobilePlatform && !Application.isEditor;
+
+        private static FilterMode ResolveHardwareFilterMode(int minFilter, int magFilter, int mipCount)
+        {
+            if (mipCount > 1 && (minFilter == 2 || minFilter == 5)) return FilterMode.Trilinear;
+            if (magFilter != 0 || minFilter >= 3) return FilterMode.Bilinear;
+            return FilterMode.Point;
+        }
+
         public static void BindComplexTextures(Material material, Func<string, string, string[], Texture2D> load)
         {
             var model = material.GetTag("LovePlusComplexModel", false, "");
             if (model.Length == 0) throw new InvalidDataException("Embedded material has no native source: " + material.name);
             var program = Database.complex_programs[model][material.GetTag("LovePlusComplexSlot", false)];
-
+            var useHardware = UseHardwareSampler;
             for (var unit = 0; unit < program.textures.Length; unit++)
             {
                 var source = program.textures[unit];
                 var texture = load(source.path, source.name, source.mips);
+                var sampler = source.native_sampler;
+                if (useHardware && texture != null)
+                {
+                    texture.filterMode = ResolveHardwareFilterMode(sampler.min_filter, sampler.mag_filter, texture.mipmapCount);
+                    texture.mipMapBias = texture.mipmapCount > 1 ? sampler.lod_bias : 0f;
+                }
                 material.SetTexture(unit == 0 ? "_MainTex" : "_NativeTex" + unit, texture);
                 if (unit == 0) material.SetTexture("_NativeTex0", texture);
-                var sampler = source.native_sampler;
                 material.SetVector("_NativeSampler" + unit, new Vector4(sampler.min_filter, sampler.mag_filter, sampler.min_lod, sampler.max_lod));
                 material.SetFloat("_NativeSamplerBias" + unit, sampler.lod_bias);
                 material.SetVector("_NativeTextureSize" + unit, new Vector4(texture.width, texture.height, 0, 0));
             }
             material.SetInt("_NativeSamplerCount", program.textures.Length);
+            if (useHardware && program.textures.Length > 0)
+                material.EnableKeyword("_NATIVE_HW_SAMPLER");
+            else
+                material.DisableKeyword("_NATIVE_HW_SAMPLER");
         }
 
         public static void ApplyConstant1(Material material, Color color)
@@ -218,13 +251,18 @@ namespace LovePlus.Models
                 // 0x6a3ea8 initializes mip interpolation to linear; TEXU
                 // raw 0/3 leave it intact in 0x68fc0c / 0x68fc38.
                 new[] { 2, 1, 2, 5, 1, 2 }[source.min_filter];
+            var bias = texture.mipmapCount == 1 ? 0f : Math.Min(source.lod_bias_raw, 15f + 255f / 256f);
             material.SetVector("_NativeSampler" + unit,
                 new Vector4(minimum, source.mag_filter, texture.mipmapCount == 1 ? 0 : source.min_lod_raw & 15,
                     texture.mipmapCount - 1));
-            material.SetFloat("_NativeSamplerBias" + unit, texture.mipmapCount == 1 ? 0 :
-                Math.Min(source.lod_bias_raw, 15f + 255f / 256f));
+            material.SetFloat("_NativeSamplerBias" + unit, bias);
             material.SetVector("_NativeTextureSize" + unit,
                 new Vector4(texture.width, texture.height, 0, 0));
+            if (UseHardwareSampler)
+            {
+                texture.filterMode = ResolveHardwareFilterMode(minimum, source.mag_filter, texture.mipmapCount);
+                texture.mipMapBias = bias;
+            }
         }
 
         private const string OriginalTextureArchiveRequired = "LovePlusOriginalTextureArchiveRequired";
@@ -312,6 +350,7 @@ namespace LovePlus.Models
                     cache.Add(source.path, DecodeOriginalMipChain(source, mipBytes, ownedTextures, cancellationToken));
                 }, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
+            var useHardware = UseHardwareSampler;
             foreach (var (material, program) in bindings)
             {
                 for (var unit = 0; unit < program.textures.Length; unit++)
@@ -328,6 +367,10 @@ namespace LovePlus.Models
                         new Vector4(texture.width, texture.height, 0, 0));
                 }
                 material.SetInt("_NativeSamplerCount", program.textures.Length);
+                if (useHardware && program.textures.Length > 0)
+                    material.EnableKeyword("_NATIVE_HW_SAMPLER");
+                else
+                    material.DisableKeyword("_NATIVE_HW_SAMPLER");
             }
             ValidateOriginalTextureArchive(root);
         }
@@ -337,7 +380,14 @@ namespace LovePlus.Models
             LovePlusOriginalTextureCache cache, IDeferAgent deferAgent, CancellationToken token)
         {
             var paths = new[] { source.path }.Concat(source.mips);
-            return cache.AcquireAsync(library.MipChainIdentity(source.name, paths), async () =>
+            var cacheKey = library.MipChainIdentity(source.name, paths);
+            if (UseHardwareSampler && source.native_sampler != null)
+            {
+                var hwFilter = ResolveHardwareFilterMode(
+                    source.native_sampler.min_filter, source.native_sampler.mag_filter, source.mips.Length + 1);
+                cacheKey = $"{cacheKey}|hw={(int)hwFilter}:{source.native_sampler.lod_bias:F4}";
+            }
+            return cache.AcquireAsync(cacheKey, async () =>
             {
                 var bytes = await Task.Run(() => ReadOriginalMipChain(library, source, CancellationToken.None));
                 if (deferAgent != null) await deferAgent.BreakPoint();
@@ -405,9 +455,14 @@ namespace LovePlus.Models
                     decoded.Add(level);
                     if (!level.LoadImage(mipBytes[mip], false)) throw new InvalidDataException("Invalid native mip: " + paths[mip]);
                 }
+                var useHardware = UseHardwareSampler && source.native_sampler != null;
+                var filterMode = useHardware
+                    ? ResolveHardwareFilterMode(source.native_sampler.min_filter, source.native_sampler.mag_filter, decoded.Count)
+                    : FilterMode.Point;
                 var texture = new Texture2D(decoded[0].width, decoded[0].height, TextureFormat.RGBA32, decoded.Count, false)
                 {
-                    name = source.name, filterMode = FilterMode.Point,
+                    name = source.name, filterMode = filterMode,
+                    mipMapBias = useHardware && decoded.Count > 1 ? source.native_sampler.lod_bias : 0f,
                     wrapModeU = ToUnityWrapMode(source.wrap_u),
                     wrapModeV = ToUnityWrapMode(source.wrap_v),
                     // This owner releases textures explicitly. During a frame

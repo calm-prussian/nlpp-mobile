@@ -26,13 +26,34 @@
 
 ## 3. 分支与提交规范
 
-- 默认主分支为 `main`（或当前集成分支 `develop`）；请从最新基线创建特性/修复分支，例如：
-  - `feat/<topic>`：新功能或系统还原
-  - `fix/<topic>`：缺陷修复或原版行为对齐
-  - `docs/<topic>`：文档修订
-  - `chore/<topic>`：构建、依赖或合规维护
-- Commit 信息建议采用 [Conventional Commits](https://www.conventionalcommits.org/) 格式（如 `fix(save-import): preserve per-slot photo isolation`）。
-- 移动或新增 Unity 源码/资源时，请一并维护对应的 `.meta` 文件，切勿通过删除 `.meta` 解决引用问题。
+本项目采用 **`main`（稳定发版）+ `develop`（日常集成）** 双长期分支模式，**禁止直接向 `main` 或 `develop` 推送代码**。所有日常开发、Bug 修复与社区 Pull Request 均须先合入 `develop`，待集成验证稳定后再统一合入 `main` 发版：
+
+1. **分支角色**：
+   - `main`：受保护的稳定发布分支，仅用于发版与打版本 tag，不接收日常功能/修复 PR（紧急线上修复除外）。
+   - `develop`：日常开发与社区 PR 的默认集成分支，所有新功能、Bug 修复、性能优化与文档更新均以 `develop` 为基线和合并目标。
+2. **分支创建与同步**：
+   - 开始工作前先同步远端最新 `develop` 基线并切出独立分支：
+     ```sh
+     git fetch origin
+     git checkout -b fix/your-topic origin/develop
+     ```
+   - 开发周期较长或提交 PR 前，请使用 `git fetch origin && git rebase origin/develop` 保持线性历史并解决冲突。
+   - 提交 PR 时请将目标分支（Base branch）设为 **`develop`**。
+3. **分支命名规范**（小写英文与连字符 `-`，按职责单一划分）：
+   - `feat/<topic>`：新功能或原版系统还原
+   - `fix/<topic>`：缺陷修复或原版行为对齐
+   - `perf/<topic>`：性能优化（渲染帧率、音频延迟、内存与加载耗时等）
+   - `refactor/<topic>`：不改变外部行为的结构整理与解耦
+   - `docs/<topic>`：文档补充与修订
+   - `chore/<topic>`：构建脚本、CI、依赖或合规维护
+   - `hotfix/<topic>`：仅用于紧急修复已发布版本的线上严重问题（基于 `origin/main` 创建，合入 `main` 后需同步回 `develop`）
+4. **单一职责与并行开发**：
+   - 一个分支与 PR 只聚焦一个明确主题，避免将大型重构、性能优化与无关功能混在同一分支中，便于 Code Review 与问题回溯。
+   - 如需同时推进多个独立任务，建议在仓库根目录之外使用 `git worktree` 创建隔离工作目录（切勿在仓库内或 `Builds/` 下嵌套 worktree）。
+   - PR 合并至 `develop` 后，请及时删除远端与本地已合并的临时分支。
+5. **提交与 `.meta` 规范**：
+   - Commit 信息建议采用 [Conventional Commits](https://www.conventionalcommits.org/) 格式（如 `fix(save-import): preserve per-slot photo isolation`、`perf(render): use hardware sampler on mobile 3d scenes`）。
+   - 移动或新增 Unity 源码/资源时，请一并维护对应的 `.meta` 文件，切勿通过删除 `.meta` 解决引用问题。
 
 ---
 

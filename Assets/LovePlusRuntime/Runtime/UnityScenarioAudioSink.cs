@@ -67,12 +67,14 @@ namespace LovePlus.Scenario
             public LovePlusAudioLayerData Layer;
             public LovePlusAudioAssetData Asset;
             public AudioClip Clip;
+            public bool PrebakedGain;
         }
 
         private sealed class ScheduledLoopSource
         {
             public AudioSource Source;
             public double ReusableAfterDsp;
+            public bool PrebakedGain;
         }
 
         private sealed class PortableTrackState
@@ -145,6 +147,7 @@ namespace LovePlus.Scenario
             if (audioDocument == null) throw new ArgumentNullException(nameof(audioDocument));
             if (document != null) { ResetAtPortableBoundary(); Update(); }
             audioGeneration++;
+            ResetPauseClockState();
             backgroundMusic.Initialize();
             soundEffectPool.Reset();
             document = audioDocument;
@@ -1154,7 +1157,9 @@ namespace LovePlus.Scenario
             LovePlusAudioLayerData[] playbackLayers)
         {
             var cacheForUi = group.TransientUiEffect || IsCacheableUiEffect(entry);
-            var loaded = new List<(LovePlusAudioLayerData layer, LovePlusAudioAssetData asset, AudioClip clip)>();
+            var prebakeBgm = Application.isMobilePlatform && !Application.isEditor &&
+                group.Bus == ScenarioAudioBus.BackgroundMusic;
+            var loaded = new List<(LovePlusAudioLayerData layer, LovePlusAudioAssetData asset, AudioClip clip, bool prebaked)>();
             foreach (var layer in playbackLayers)
             {
                 var layerHasIntro = layer.assets.Any(a => a.role == "intro");
@@ -1163,15 +1168,21 @@ namespace LovePlus.Scenario
                     if (cacheForUi && cachedUiClips.TryGetValue(asset.path, out var existingClip) && existingClip != null)
                     {
                         group.PendingLoads--;
-                        loaded.Add((layer, asset, existingClip));
+                        loaded.Add((layer, asset, existingClip, false));
                         continue;
                     }
                     AudioClip clip = null;
                     var decodedLocally = false;
+                    var prebakedClip = false;
                     if (TryResolveLocalPortableVorbisPath(asset.path, out var localVorbisPath))
                     {
-                        var decodeTask = System.Threading.Tasks.Task.Run(
-                            () => LovePlusVorbisDecoder.DecodeToPcm(File.ReadAllBytes(localVorbisPath)));
+                        var decodeTask = System.Threading.Tasks.Task.Run(() =>
+                        {
+                            var pcm = LovePlusVorbisDecoder.DecodeToPcm(File.ReadAllBytes(localVorbisPath));
+                            if (prebakeBgm)
+                                LovePlusBgmOutputGain.ProcessSamplesInPlace(pcm.Samples);
+                            return pcm;
+                        });
                         while (!decodeTask.IsCompleted) yield return null;
                         if (group.Stopped) yield break;
                         if (!decodeTask.IsFaulted)
@@ -1180,6 +1191,7 @@ namespace LovePlus.Scenario
                             clip = LovePlusVorbisDecoder.CreateClip(
                                 Path.GetFileNameWithoutExtension(localVorbisPath), decodeTask.Result);
                             decodedLocally = true;
+                            prebakedClip = prebakeBgm;
                         }
                         else if (!(decodeTask.Exception?.GetBaseException() is DllNotFoundException))
                         {
@@ -1221,7 +1233,7 @@ namespace LovePlus.Scenario
                             group.Bus, group.Selector, $"asset_decode_failed:{asset.path}");
                         yield break;
                     }
-                    loaded.Add((layer, asset, clip));
+                    loaded.Add((layer, asset, clip, prebakedClip));
                     if (cacheForUi && !cachedUiClips.ContainsKey(asset.path))
                         cachedUiClips[asset.path] = clip;
                     else
@@ -1242,7 +1254,7 @@ namespace LovePlus.Scenario
                 var oneShot = layerAssets.FirstOrDefault(value => value.asset.role == "one_shot");
                 if (oneShot.clip != null)
                 {
-                    var source = CreateSource(group, oneShot.clip, false);
+                    var source = CreateSource(group, oneShot.clip, false, oneShot.prebaked);
                     group.Sources.Add(source);
                     source.PlayScheduled(startDsp);
                     maximumEnd = Math.Max(maximumEnd, startDsp + oneShot.clip.length);
@@ -1261,12 +1273,12 @@ namespace LovePlus.Scenario
                 var loopStart = startDsp;
                 if (intro.clip != null)
                 {
-                    var introSource = CreateSource(group, intro.clip, false);
+                    var introSource = CreateSource(group, intro.clip, false, intro.prebaked);
                     group.Sources.Add(introSource);
                     introSource.PlayScheduled(startDsp);
                     loopStart += intro.clip.length;
                 }
-                var loopSource = CreateSource(group, loop.clip, true);
+                var loopSource = CreateSource(group, loop.clip, true, loop.prebaked);
                 group.Sources.Add(loopSource);
                 loopSource.PlayScheduled(loopStart);
                 group.HasLoop = true;
@@ -1288,6 +1300,8 @@ namespace LovePlus.Scenario
             {
                 group.PendingLoads = selected.layers.Sum(layer => layer.assets.Length);
             }
+            var prebakeBgm = Application.isMobilePlatform && !Application.isEditor &&
+                group.Bus == ScenarioAudioBus.BackgroundMusic;
             var loaded = new List<LoadedRandomAsset>();
             foreach (var variant in variantsToLoad)
             {
@@ -1297,10 +1311,16 @@ namespace LovePlus.Scenario
                     {
                         AudioClip clip = null;
                         var decodedLocally = false;
+                        var prebakedClip = false;
                         if (TryResolveLocalPortableVorbisPath(asset.path, out var localVorbisPath))
                         {
-                            var decodeTask = System.Threading.Tasks.Task.Run(
-                                () => LovePlusVorbisDecoder.DecodeToPcm(File.ReadAllBytes(localVorbisPath)));
+                            var decodeTask = System.Threading.Tasks.Task.Run(() =>
+                            {
+                                var pcm = LovePlusVorbisDecoder.DecodeToPcm(File.ReadAllBytes(localVorbisPath));
+                                if (prebakeBgm)
+                                    LovePlusBgmOutputGain.ProcessSamplesInPlace(pcm.Samples);
+                                return pcm;
+                            });
                             while (!decodeTask.IsCompleted) yield return null;
                             if (group.Stopped) yield break;
                             if (!decodeTask.IsFaulted)
@@ -1309,6 +1329,7 @@ namespace LovePlus.Scenario
                                 clip = LovePlusVorbisDecoder.CreateClip(
                                     Path.GetFileNameWithoutExtension(localVorbisPath), decodeTask.Result);
                                 decodedLocally = true;
+                                prebakedClip = prebakeBgm;
                             }
                             else if (!(decodeTask.Exception?.GetBaseException() is DllNotFoundException))
                             {
@@ -1355,6 +1376,7 @@ namespace LovePlus.Scenario
                             Layer = layer,
                             Asset = asset,
                             Clip = clip,
+                            PrebakedGain = prebakedClip,
                         });
                         group.Clips.Add(clip);
                         if (group.Stopped)
@@ -1387,7 +1409,7 @@ namespace LovePlus.Scenario
                 var intro = layerAssets.FirstOrDefault(value => value.Asset.role == "intro");
                 if (intro?.Clip != null)
                 {
-                    var introSource = CreateSource(group, intro.Clip, false);
+                    var introSource = CreateSource(group, intro.Clip, false, intro.PrebakedGain);
                     group.Sources.Add(introSource);
                     introSource.PlayScheduled(startDsp);
                     loopStart += intro.Clip.length;
@@ -1410,7 +1432,7 @@ namespace LovePlus.Scenario
             var oneShot = layerAssets.FirstOrDefault(value => value.Asset.role == "one_shot");
             if (oneShot?.Clip != null)
             {
-                var source = CreateSource(group, oneShot.Clip, false);
+                var source = CreateSource(group, oneShot.Clip, false, oneShot.PrebakedGain);
                 group.Sources.Add(source);
                 source.PlayScheduled(startDsp);
                 maximumEnd = Math.Max(maximumEnd, startDsp + oneShot.Clip.length);
@@ -1430,12 +1452,12 @@ namespace LovePlus.Scenario
             var loopStart = startDsp;
             if (intro?.Clip != null)
             {
-                var introSource = CreateSource(group, intro.Clip, false);
+                var introSource = CreateSource(group, intro.Clip, false, intro.PrebakedGain);
                 group.Sources.Add(introSource);
                 introSource.PlayScheduled(startDsp);
                 loopStart += intro.Clip.length;
             }
-            var loopSource = CreateSource(group, loop.Clip, true);
+            var loopSource = CreateSource(group, loop.Clip, true, loop.PrebakedGain);
             group.Sources.Add(loopSource);
             loopSource.PlayScheduled(loopStart);
             group.HasLoop = true;
@@ -1470,12 +1492,14 @@ namespace LovePlus.Scenario
                         ? loops.Single(value => value.VariantIndex == initialVariantIndex)
                         : loops[UnityEngine.Random.Range(0, loops.Length)];
                     isFirstLoop = false;
-                    var slot = sources.FirstOrDefault(value => value.ReusableAfterDsp <= now);
+                    var slot = sources.FirstOrDefault(value =>
+                        value.ReusableAfterDsp <= now && value.PrebakedGain == choice.PrebakedGain);
                     if (slot == null)
                     {
                         slot = new ScheduledLoopSource
                         {
-                            Source = CreateSource(group, null, false),
+                            Source = CreateSource(group, null, false, choice.PrebakedGain),
+                            PrebakedGain = choice.PrebakedGain,
                         };
                         sources.Add(slot);
                         group.Sources.Add(slot.Source);
@@ -1491,12 +1515,14 @@ namespace LovePlus.Scenario
             }
         }
 
-        private AudioSource CreateSource(PlaybackGroup group, AudioClip clip, bool loop)
+        private AudioSource CreateSource(PlaybackGroup group, AudioClip clip, bool loop, bool prebakedBgmGain = false)
         {
             AudioSource source;
             if (group.Bus == ScenarioAudioBus.BackgroundMusic)
             {
-                source = LovePlusBgmOutputGain.CreateSource(transform);
+                source = prebakedBgmGain
+                    ? LovePlusBgmOutputGain.CreatePrebakedSource(transform)
+                    : LovePlusBgmOutputGain.CreateSource(transform);
             }
             else if (group.TransientUiEffect && !loop && pooledUiSources.Count > 0)
             {
@@ -1530,7 +1556,8 @@ namespace LovePlus.Scenario
                     pooledUiSources.Push(source);
                 return;
             }
-            if (source.GetComponent<LovePlusBgmOutputGain>() != null)
+            if (source.GetComponent<LovePlusBgmOutputGain>() != null ||
+                source.GetComponent<LovePlusPrebakedBgmSource>() != null)
                 Destroy(source.gameObject);
             else Destroy(source);
         }
@@ -1742,9 +1769,19 @@ namespace LovePlus.Scenario
             return new Uri(path).AbsoluteUri;
         }
 
+        private void OnEnable()
+        {
+            AudioSettings.OnAudioConfigurationChanged += OnAudioConfigurationChanged;
+        }
+
+        private void OnDisable()
+        {
+            AudioSettings.OnAudioConfigurationChanged -= OnAudioConfigurationChanged;
+        }
+
         private void Update()
         {
-            if (document == null)
+            if (document == null || applicationPaused)
             {
                 return;
             }
