@@ -2076,14 +2076,19 @@ namespace LovePlus.Demo.Editor
                 creditsDialog.GetComponent<LovePlusWindowFrame>() != null &&
                 creditsDialog.GetComponentInChildren<ScrollRect>() != null,
                 "Credits dialog must open with a scrollable TelephonePlus frame.");
-            foreach (var name in new[] { "yseternal", "calm-prussian", "RaVincentHuang", "konasukisuki", "YuriYuriLove", "codex", "gemini" })
+            var expectedContributors = LovePlusGameSettingsOverlay.ParseContributorsMarkdown(
+                    System.IO.File.ReadAllText("CONTRIBUTORS.md"))
+                .SelectMany(section => section.Names)
+                .ToArray();
+            Require(expectedContributors.Length >= 3, "CONTRIBUTORS.md must contain contributor names.");
+            foreach (var name in expectedContributors)
             {
                 Require(RequireTransform(root, "Credit Name " + name).GetComponent<Text>().text == name,
                     $"Credits dialog missing '{name}' from CONTRIBUTORS.md.");
             }
             var multiChipRows = creditsDialog.GetComponentsInChildren<Transform>(true)
                 .Count(t => t.name.StartsWith("Credits Row ", StringComparison.Ordinal) && t.childCount >= 2);
-            Require(multiChipRows >= 2, "Credits dialog must pack multiple contributor chips onto a single row.");
+            Require(multiChipRows >= 1, "Credits dialog must pack multiple contributor chips onto a single row.");
             RequireTransform(root, "About Credits GitHub").GetComponent<LovePlusStandardButton>().onClick.Invoke();
             Require(openedUrls.Count == 1 && openedUrls[0] == LovePlusGameSettingsOverlay.GitHubContributorsDocUrl,
                 "Clicking GitHub button in Credits dialog must open CONTRIBUTORS.md on GitHub.");

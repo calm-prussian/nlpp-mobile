@@ -9,13 +9,14 @@
 3. 客户端打包前会自动将本文件同步至内置资源作为离线兜底，运行时在联网环境下也会尝试从 GitHub 拉取最新名单。
 -->
 
-## 项目与代码贡献
+## 核心贡献者
 - [yseternal](https://github.com/dongxuan) — 项目发起与核心开发维护
+
+## 项目贡献者
 - [calm-prussian](https://github.com/calm-prussian) — Android 画质设置与本地存档迁移
 - [RaVincentHuang](https://github.com/RaVincentHuang) — HarmonyOS 平台适配探索
 
-## 测试反馈与社区致谢
-- [konasukisuki](https://github.com/konasukisuki) — 问题反馈与真机测试
+## 社区致谢
 - [YuriYuriLove](https://github.com/YuriYuriLove/NLPPCHN) — 3DS 汉化补丁社区支持
 
 ## AI 协作与工程辅助
