@@ -526,6 +526,22 @@ namespace LovePlus.Demo.Editor
 
                     overlay.ShowAbout(LovePlusGameSettingsHost.Myroom, null);
                     SaveFrame("about-page.png");
+                    RequireTransform(canvasObject, "About Credits Item").GetComponent<Button>().onClick.Invoke();
+                    SaveFrame("about-credits-dialog.png");
+                    RequireTransform(canvasObject, "About Credits Close").GetComponent<Button>().onClick.Invoke();
+
+                    overlay.ContributorsMarkdownProvider = () =>
+                        "## 项目与代码贡献\n" +
+                        "- yseternal、calm-prussian、RaVincentHuang、haruka-dev、rinko-chan、manaka-ai、nene-姉、akira-3ds、kobayashi\n" +
+                        "## 测试反馈与社区致谢\n" +
+                        "- konasukisuki、YuriYuriLove、towano-city、skip-mode、milk-tea、sakura-09、azahar-user、trollstore-14、loveplus-fan、moonlight、starry-sky、pixel-cat\n" +
+                        "## AI 协作与工程辅助\n" +
+                        "- codex、gemini、claude\n";
+                    RequireTransform(canvasObject, "About Credits Item").GetComponent<Button>().onClick.Invoke();
+                    SaveFrame("about-credits-dialog-many.png");
+                    RequireTransform(canvasObject, "About Credits Close").GetComponent<Button>().onClick.Invoke();
+                    overlay.ContributorsMarkdownProvider = null;
+
                     RequireTransform(canvasObject, "About Known Issues Item").GetComponent<Button>().onClick.Invoke();
                     SaveFrame("about-known-issues-dialog.png");
                     RequireTransform(canvasObject, "About Known Issues Close").GetComponent<Button>().onClick.Invoke();
@@ -2051,16 +2067,27 @@ namespace LovePlus.Demo.Editor
                 openedUrls[0] == LovePlusGameSettingsOverlay.GitHubBugReportUrl,
                 "Confirming Bug Report did not copy sanitized diagnostics/logs and open GitHub issue URL.");
 
-            // 6. Credits TelephonePlus dialog (yseternal, codex, gemini)
+            // 6. Credits TelephonePlus scrollable multi-chip dialog backed by CONTRIBUTORS.md
+            LovePlusKnownIssuesSync.SyncContributorsFromDocs();
+            openedUrls.Clear();
             RequireTransform(root, "About Credits Item").GetComponent<LovePlusOptionMenuItem>().onClick.Invoke();
+            var creditsDialog = RequireTransform(root, "About Credits Dialog");
             Require(overlay.IsCreditsDialogVisible &&
-                RequireTransform(root, "About Credits Dialog").GetComponent<LovePlusWindowFrame>() != null,
-                "Credits dialog must open with TelephonePlus frame.");
-            foreach (var name in new[] { "yseternal", "codex", "gemini" })
+                creditsDialog.GetComponent<LovePlusWindowFrame>() != null &&
+                creditsDialog.GetComponentInChildren<ScrollRect>() != null,
+                "Credits dialog must open with a scrollable TelephonePlus frame.");
+            foreach (var name in new[] { "yseternal", "calm-prussian", "RaVincentHuang", "konasukisuki", "YuriYuriLove", "codex", "gemini" })
             {
                 Require(RequireTransform(root, "Credit Name " + name).GetComponent<Text>().text == name,
-                    $"Credits dialog missing '{name}'.");
+                    $"Credits dialog missing '{name}' from CONTRIBUTORS.md.");
             }
+            var multiChipRows = creditsDialog.GetComponentsInChildren<Transform>(true)
+                .Count(t => t.name.StartsWith("Credits Row ", StringComparison.Ordinal) && t.childCount >= 2);
+            Require(multiChipRows >= 2, "Credits dialog must pack multiple contributor chips onto a single row.");
+            RequireTransform(root, "About Credits GitHub").GetComponent<LovePlusStandardButton>().onClick.Invoke();
+            Require(openedUrls.Count == 1 && openedUrls[0] == LovePlusGameSettingsOverlay.GitHubContributorsDocUrl,
+                "Clicking GitHub button in Credits dialog must open CONTRIBUTORS.md on GitHub.");
+            openedUrls.Clear();
             overlay.Back();
             Require(!overlay.IsCreditsDialogVisible && overlay.IsAboutVisible,
                 "Back from Credits dialog must return to About page.");
