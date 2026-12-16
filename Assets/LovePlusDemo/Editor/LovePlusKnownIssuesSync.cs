@@ -7,30 +7,44 @@ using UnityEngine;
 namespace LovePlus.Demo.Editor
 {
     /// <summary>
-    /// Syncs docs/known-issues.txt into Assets/LovePlusDemo/Resources/LovePlusKnownIssues.txt
-    /// before player builds so Android/iOS packages always embed the latest known-issues text.
+    /// Syncs docs/known-issues.txt and root CONTRIBUTORS.md into Assets/LovePlusDemo/Resources/
+    /// before player builds so Android/iOS packages always embed the latest texts for offline use.
     /// </summary>
     public sealed class LovePlusKnownIssuesSync : IPreprocessBuildWithReport
     {
         public const string DocsRelativePath = "docs/known-issues.txt";
         public const string EmbeddedResourcePath = "Assets/LovePlusDemo/Resources/LovePlusKnownIssues.txt";
+        public const string ContributorsDocsRelativePath = "CONTRIBUTORS.md";
+        public const string ContributorsEmbeddedResourcePath = "Assets/LovePlusDemo/Resources/LovePlusContributors.txt";
 
         public int callbackOrder => -100;
 
         public void OnPreprocessBuild(BuildReport report)
         {
             SyncFromDocs();
+            SyncContributorsFromDocs();
         }
 
         [MenuItem("LovePlus/Sync Known Issues Text From docs")]
         public static void SyncFromDocs()
         {
+            SyncTextAsset(DocsRelativePath, EmbeddedResourcePath);
+        }
+
+        [MenuItem("LovePlus/Sync Contributors Text From CONTRIBUTORS.md")]
+        public static void SyncContributorsFromDocs()
+        {
+            SyncTextAsset(ContributorsDocsRelativePath, ContributorsEmbeddedResourcePath);
+        }
+
+        private static void SyncTextAsset(string sourceRelativePath, string embeddedAssetPath)
+        {
             var projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
-            var sourcePath = Path.Combine(projectRoot, DocsRelativePath);
+            var sourcePath = Path.Combine(projectRoot, sourceRelativePath);
             if (!File.Exists(sourcePath))
                 return;
 
-            var targetPath = Path.Combine(projectRoot, EmbeddedResourcePath);
+            var targetPath = Path.Combine(projectRoot, embeddedAssetPath);
             var targetDir = Path.GetDirectoryName(targetPath);
             if (!string.IsNullOrEmpty(targetDir))
                 Directory.CreateDirectory(targetDir);
@@ -40,7 +54,7 @@ namespace LovePlus.Demo.Editor
                 return;
 
             File.WriteAllText(targetPath, content);
-            AssetDatabase.ImportAsset(EmbeddedResourcePath, ImportAssetOptions.ForceUpdate);
+            AssetDatabase.ImportAsset(embeddedAssetPath, ImportAssetOptions.ForceUpdate);
         }
     }
 }

@@ -82,6 +82,7 @@
 
 ---
 
-## 6. 许可协议
+## 6. 致谢与许可协议
 
-向本项目提交代码即表示你同意所提交的原创贡献以根目录 [`LICENSE`](LICENSE)（MIT License）发布。
+- 合并 Pull Request、协助多端适配或提供有效问题定位反馈的贡献者将收录至根目录 [`CONTRIBUTORS.md`](CONTRIBUTORS.md)，并在游戏内 **「关于 → 致谢」** 界面同步展示。
+- 向本项目提交代码即表示你同意所提交的原创贡献以根目录 [`LICENSE`](LICENSE)（MIT License）发布。
