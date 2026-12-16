@@ -627,7 +627,7 @@ namespace LovePlus.Demo
                 var settings = new ImportSettings
                 {
                     AnimationMethod = AnimationMethod.None,
-                    GenerateMipMaps = false,
+                    GenerateMipMaps = Application.isMobilePlatform && !Application.isEditor,
                     AnisotropicFilterLevel = 1,
                     NodeNameMethod = NameImportMethod.Original,
                 };
@@ -882,10 +882,18 @@ namespace LovePlus.Demo
                         if (scene9)
                         {
                             unlit.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+                            unlit.DisableKeyword("_NATIVE_NO_CLIP");
                         }
-                        else if (unlit.renderQueue > (int)UnityEngine.Rendering.RenderQueue.GeometryLast)
+                        else
                         {
-                            unlit.renderQueue = Scene8TransparentRenderQueue(model, slot);
+                            if (unlit.renderQueue > (int)UnityEngine.Rendering.RenderQueue.GeometryLast)
+                            {
+                                unlit.renderQueue = Scene8TransparentRenderQueue(model, slot);
+                            }
+                            if (unlit.GetFloat("_NativeAlphaTest") == 0f)
+                                unlit.EnableKeyword("_NATIVE_NO_CLIP");
+                            else
+                                unlit.DisableKeyword("_NATIVE_NO_CLIP");
                         }
                         unlit.SetInt("_NativeUvSetCount", uvSetCount);
                     }

@@ -17,6 +17,28 @@ namespace LovePlus.Scenario
             return source;
         }
 
+        /// <summary>
+        /// Creates a dedicated child BGM AudioSource whose PCM samples were already
+        /// pre-processed with <see cref="ProcessSamplesInPlace"/> on a background worker,
+        /// avoiding any managed <c>OnAudioFilterRead</c> callback on mobile DSP threads.
+        /// </summary>
+        public static AudioSource CreatePrebakedSource(Transform parent)
+        {
+            var host = new GameObject("Background Music Output");
+            host.transform.SetParent(parent, false);
+            var source = host.AddComponent<AudioSource>();
+            source.playOnAwake = false;
+            host.AddComponent<LovePlusPrebakedBgmSource>();
+            return source;
+        }
+
+        public static void ProcessSamplesInPlace(float[] samples)
+        {
+            if (samples == null) return;
+            for (var index = 0; index < samples.Length; index++)
+                samples[index] = ProcessSample(samples[index]);
+        }
+
         public static float ProcessSample(float sample)
         {
             var value = sample * Gain;
@@ -34,6 +56,11 @@ namespace LovePlus.Scenario
             for (var index = 0; index < data.Length; index++)
                 data[index] = ProcessSample(data[index]);
         }
+    }
+
+    /// <summary>Marker for dedicated child BGM AudioSources whose +2 dB gain was pre-baked during PCM decode.</summary>
+    public sealed class LovePlusPrebakedBgmSource : MonoBehaviour
+    {
     }
 
     /// <summary>

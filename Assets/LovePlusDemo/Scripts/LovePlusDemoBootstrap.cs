@@ -779,10 +779,14 @@ namespace LovePlus.Demo
             LovePlusScenarioPlayerLoader.ConfigureBinaryCacheRoot(
                 Path.Combine(Application.temporaryCachePath, "loveplus-sbinir-v1"));
             Application.lowMemory += ReleasePreparedResources;
+            AudioListener.pause = false;
+#if UNITY_EDITOR || UNITY_STANDALONE
             // Desktop smoke builds are often launched without becoming the focused
-            // macOS application; keeping the player active also matches mobile pause
-            // handling, which is explicit in OnApplicationPause.
+            // macOS application; mobile builds pause cleanly via OnApplicationPause.
             Application.runInBackground = true;
+#else
+            Application.runInBackground = false;
+#endif
             Application.targetFrameRate = LovePlusGameSettingsState.DefaultTargetFps;
             importBudget = gameObject.AddComponent<LovePlusWorkBudgetDeferAgent>();
             importBudget.BindBudgetResolver(ResolveGltfFrameWorkBudgetSeconds);
@@ -15615,6 +15619,10 @@ namespace LovePlus.Demo
         private void OnApplicationPause(bool paused)
         {
             applicationPaused = paused;
+            AudioListener.pause = paused;
+            audioPresentation?.SetApplicationPaused(paused);
+            if (dialogueAudioSource != null)
+                UnityScenarioVoicePlayback.Find(dialogueAudioSource)?.SetPaused(paused);
             if (paused)
             {
                 LovePlusPhotoAlbum.WaitPendingSaves();
