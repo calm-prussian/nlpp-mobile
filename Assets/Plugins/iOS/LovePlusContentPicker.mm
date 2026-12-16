@@ -12,23 +12,22 @@ extern "C" UIViewController *UnityGetGLViewController(void);
 @property(atomic) BOOL cancelled;
 @property(nonatomic) BOOL copying;
 @property(nonatomic) BOOL saveArchive;
+@property(nonatomic) BOOL exportArchive;
 @end
 
 static LovePlusContentPicker *picker;
 
-@implementation LovePlusContentPicker
-- (void)send:(NSString *)method value:(NSString *)value
+static void sendUnityMessageOnMainThread(NSString *receiver, NSString *method, NSString *value)
 {
-    if (!self.receiver.length) return;
+    if (!receiver.length || !method.length) return;
     NSString *payload = value ?: @"";
-    // UnitySendMessage must run on Unity's main thread.
     if (NSThread.isMainThread)
     {
-        UnitySendMessage(self.receiver.UTF8String, method.UTF8String, payload.UTF8String);
+        UnitySendMessage(receiver.UTF8String, method.UTF8String, payload.UTF8String);
     }
     else
     {
-        NSString *receiverCopy = [self.receiver copy];
+        NSString *receiverCopy = [receiver copy];
         NSString *methodCopy = [method copy];
         NSString *payloadCopy = [payload copy];
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -37,11 +36,30 @@ static LovePlusContentPicker *picker;
     }
 }
 
+@implementation LovePlusContentPicker
+- (void)send:(NSString *)method value:(NSString *)value
+{
+    // UnitySendMessage must run on Unity's main thread.
+    sendUnityMessageOnMainThread(self.receiver, method, value);
+}
+
 - (void)finish:(NSString *)path error:(NSError *)error
 {
     if (!self.controller && !self.copying) return;
+    BOOL wasExport = self.exportArchive;
     self.copying = NO;
+    self.exportArchive = NO;
     self.controller = nil;
+    if (wasExport)
+    {
+        if (self.cancelled)
+            [self send:@"OnSaveExported" value:@""];
+        else if (error)
+            [self send:@"OnSaveExportError" value:error.localizedDescription ?: @"导出存档失败。"];
+        else
+            [self send:@"OnSaveExported" value:path ?: @""];
+        return;
+    }
     if (self.cancelled)
         [self send:@"OnPackSelected" value:@""];
     else if (error)
@@ -65,6 +83,12 @@ static LovePlusContentPicker *picker;
 
 - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls
 {
+    if (self.exportArchive)
+    {
+        [self finish:(urls.firstObject ? @"ok" : @"") error:nil];
+        return;
+    }
+
     NSURL *url = urls.firstObject;
     NSString *rawName = url ? url.lastPathComponent : @"";
     NSString *trimmedName = [rawName stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
@@ -76,7 +100,7 @@ static LovePlusContentPicker *picker;
     {
         NSString *shownName = trimmedName.length > 0 ? trimmedName : @"未知文件";
         NSString *message = self.saveArchive
-            ? [NSString stringWithFormat:@"请选择 3DS 存档 .zip 文件（当前选择：%@）。", shownName]
+            ? [NSString stringWithFormat:@"请选择存档 .zip 文件（当前选择：%@）。", shownName]
             : [NSString stringWithFormat:@"请选择 .lpk 完整资源包（当前选择：%@）。", shownName];
         [self finish:nil error:[NSError errorWithDomain:@"LovePlus" code:1
             userInfo:@{NSLocalizedDescriptionKey: message}]];
@@ -112,7 +136,7 @@ static LovePlusContentPicker *picker;
             {
                 [files removeItemAtPath:destination error:nil];
                 [self finish:nil error:[NSError errorWithDomain:@"LovePlus" code:4
-                    userInfo:@{NSLocalizedDescriptionKey: @"存档 ZIP 超过 1 GB，请仅打包该游戏的主档和 ExtData。"}]];
+                    userInfo:@{NSLocalizedDescriptionKey: @"存档 ZIP 超过 1 GB，请检查所选文件。"}]];
                 return;
             }
         }
@@ -165,7 +189,7 @@ static LovePlusContentPicker *picker;
                         if (self.saveArchive && total + count > 1024LL * 1024 * 1024)
                         {
                             failure = [NSError errorWithDomain:@"LovePlus" code:4
-                                userInfo:@{NSLocalizedDescriptionKey: @"存档 ZIP 超过 1 GB，请仅打包该游戏的主档和 ExtData。"}];
+                                userInfo:@{NSLocalizedDescriptionKey: @"存档 ZIP 超过 1 GB，请检查所选文件。"}];
                             break;
                         }
                         NSInteger offset = 0;
@@ -259,23 +283,80 @@ static UIDocumentPickerViewController *createDocumentPicker(BOOL saveArchive)
         inMode:UIDocumentPickerModeImport];
 }
 
+static UIViewController *findTopPresenter(void)
+{
+    UIViewController *presenter = UnityGetGLViewController();
+    while (presenter.presentedViewController && !presenter.presentedViewController.isBeingDismissed)
+        presenter = presenter.presentedViewController;
+    return presenter;
+}
+
 static void presentPickerOnMainThread(NSString *receiver, NSString *cache, BOOL saveArchive)
 {
     if (!picker) picker = [LovePlusContentPicker new];
     if (picker.controller || picker.copying) return;
-    UIViewController *presenter = UnityGetGLViewController();
-    while (presenter.presentedViewController && !presenter.presentedViewController.isBeingDismissed)
-        presenter = presenter.presentedViewController;
+    UIViewController *presenter = findTopPresenter();
     if (!presenter) return;
 
     picker.receiver = receiver;
     picker.cache = cache;
     picker.cancelled = NO;
     picker.saveArchive = saveArchive;
+    picker.exportArchive = NO;
 
     UIDocumentPickerViewController *controller = createDocumentPicker(saveArchive);
     controller.delegate = picker;
     controller.allowsMultipleSelection = NO;
+    if (controller.presentationController)
+        controller.presentationController.delegate = picker;
+    picker.controller = controller;
+
+    [presenter presentViewController:controller animated:YES completion:^{
+        if (controller.presentationController)
+            controller.presentationController.delegate = picker;
+    }];
+}
+
+static void presentExportPickerOnMainThread(NSString *receiver, NSString *filePath)
+{
+    if (!receiver.length) return;
+    if (!filePath.length || ![NSFileManager.defaultManager fileExistsAtPath:filePath])
+    {
+        sendUnityMessageOnMainThread(receiver, @"OnSaveExportError", @"待导出的临时存档包不存在。");
+        return;
+    }
+    if (!picker) picker = [LovePlusContentPicker new];
+    if (picker.controller || picker.copying)
+    {
+        sendUnityMessageOnMainThread(receiver, @"OnSaveExportError", @"文件选择器正在使用中，请稍候。");
+        return;
+    }
+    UIViewController *presenter = findTopPresenter();
+    if (!presenter)
+    {
+        sendUnityMessageOnMainThread(receiver, @"OnSaveExportError", @"无法打开系统文件保存器。");
+        return;
+    }
+
+    picker.receiver = receiver;
+    picker.cache = nil;
+    picker.cancelled = NO;
+    picker.saveArchive = YES;
+    picker.exportArchive = YES;
+
+    NSURL *fileURL = [NSURL fileURLWithPath:filePath];
+    UIDocumentPickerViewController *controller = nil;
+    if (@available(iOS 14.0, *))
+    {
+        controller = [[UIDocumentPickerViewController alloc]
+            initForExportingURLs:@[fileURL] asCopy:YES];
+    }
+    else
+    {
+        controller = [[UIDocumentPickerViewController alloc]
+            initWithURL:fileURL inMode:UIDocumentPickerModeExportToService];
+    }
+    controller.delegate = picker;
     if (controller.presentationController)
         controller.presentationController.delegate = picker;
     picker.controller = controller;
@@ -310,6 +391,23 @@ extern "C" void lp_content_choose(const char *receiver, const char *cache)
 extern "C" void lp_save_choose(const char *receiver, const char *cache)
 {
     chooseFile(receiver, cache, YES);
+}
+
+extern "C" void lp_save_export(const char *receiver, const char *sourcePath)
+{
+    if (!receiver) return;
+    NSString *receiverStr = [NSString stringWithUTF8String:receiver];
+    NSString *pathStr = sourcePath ? [NSString stringWithUTF8String:sourcePath] : @"";
+    if (NSThread.isMainThread)
+    {
+        presentExportPickerOnMainThread(receiverStr, pathStr);
+    }
+    else
+    {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            presentExportPickerOnMainThread(receiverStr, pathStr);
+        });
+    }
 }
 
 extern "C" void lp_content_cancel(void)

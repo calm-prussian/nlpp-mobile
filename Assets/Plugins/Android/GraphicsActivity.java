@@ -1,20 +1,39 @@
 package dev.loveplus.content;
 
-import android.app.AlertDialog;
 import android.content.SharedPreferences;
-import android.widget.Toast;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.Display;
+import android.view.Surface;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
 import com.unity3d.player.UnityPlayerActivity;
 
 public final class GraphicsActivity extends UnityPlayerActivity {
-    private static final String[] LABELS = {"自动（Unity 默认）", "Vulkan", "OpenGL ES 3"};
+    private static final int BACKEND_COUNT = 3;
     private SharedPreferences prefs;
+    private volatile int requestedFps = 60;
+    private SurfaceView hookedSurfaceView;
+
+    @Override protected void onCreate(Bundle savedInstanceState) {
+        prefs = getSharedPreferences("graphics_backend", MODE_PRIVATE);
+        int savedFps = prefs.getInt("target_fps", 60);
+        if (savedFps > 0) requestedFps = savedFps;
+        super.onCreate(savedInstanceState);
+        applyWindowRefreshRate(requestedFps);
+    }
 
     @Override protected String updateUnityCommandLineArguments(String args) {
         prefs = getSharedPreferences("graphics_backend", MODE_PRIVATE);
         int choice = prefs.getInt("choice", 0);
         // A forced backend that failed before the first frames must not lock out the user.
-        if (prefs.getBoolean("starting", false) || choice < 0 || choice >= LABELS.length) {
-            prefs.edit().clear().commit();
+        if (prefs.getBoolean("starting", false) || choice < 0 || choice >= BACKEND_COUNT) {
+            int savedFps = prefs.getInt("target_fps", 60);
+            prefs.edit().clear().putInt("target_fps", savedFps).commit();
             choice = 0;
         }
         String base = args == null ? "" : args.replaceAll(
@@ -23,29 +42,151 @@ public final class GraphicsActivity extends UnityPlayerActivity {
         return (base + (choice == 1 ? " -force-vulkan" : " -force-gles30")).trim();
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        applyWindowRefreshRate(requestedFps);
+    }
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) applyWindowRefreshRate(requestedFps);
+    }
+
+    public void applyTargetFrameRate(int targetFps) {
+        if (targetFps <= 0) return;
+        requestedFps = targetFps;
+        if (prefs != null) prefs.edit().putInt("target_fps", targetFps).apply();
+        runOnUiThread(() -> applyWindowRefreshRate(targetFps));
+    }
+
+    private void applyWindowRefreshRate(int targetFps) {
+        if (isFinishing() || isDestroyed() || targetFps <= 0) return;
+        Window window = getWindow();
+        if (window == null) return;
+        Display display = Build.VERSION.SDK_INT >= 30 ? getDisplay() : null;
+        if (display == null) display = getWindowManager().getDefaultDisplay();
+        if (display == null) return;
+        Display.Mode current = display.getMode();
+        Display.Mode[] supported = display.getSupportedModes();
+        if (current == null || supported == null || supported.length == 0) return;
+
+        int width = current.getPhysicalWidth();
+        int height = current.getPhysicalHeight();
+        boolean hasSameResolution = false;
+        for (Display.Mode mode : supported) {
+            if (mode.getPhysicalWidth() == width && mode.getPhysicalHeight() == height) {
+                hasSameResolution = true;
+                break;
+            }
+        }
+
+        Display.Mode exact = null;
+        float exactDiff = Float.MAX_VALUE;
+        Display.Mode multiple = null;
+        Display.Mode higher = null;
+        Display.Mode highest = null;
+
+        for (Display.Mode mode : supported) {
+            if (hasSameResolution && (mode.getPhysicalWidth() != width || mode.getPhysicalHeight() != height)) {
+                continue;
+            }
+            float hz = mode.getRefreshRate();
+            if (highest == null || hz > highest.getRefreshRate()) {
+                highest = mode;
+            }
+            float diff = Math.abs(hz - targetFps);
+            if (diff <= 1.5f && diff < exactDiff) {
+                exact = mode;
+                exactDiff = diff;
+            }
+            if (hz >= targetFps - 1.5f) {
+                int divisor = Math.max(1, Math.round(hz / targetFps));
+                if (Math.abs(hz - divisor * targetFps) <= 1.5f) {
+                    if (multiple == null || hz < multiple.getRefreshRate()) {
+                        multiple = mode;
+                    }
+                }
+                if (higher == null || hz < higher.getRefreshRate()) {
+                    higher = mode;
+                }
+            }
+        }
+
+        Display.Mode chosen = exact != null ? exact
+            : multiple != null ? multiple
+            : higher != null ? higher
+            : highest;
+        if (chosen == null) return;
+
+        WindowManager.LayoutParams params = window.getAttributes();
+        if (params.preferredDisplayModeId != chosen.getModeId() ||
+            Math.abs(params.preferredRefreshRate - chosen.getRefreshRate()) > 0.01f) {
+            params.preferredDisplayModeId = chosen.getModeId();
+            params.preferredRefreshRate = chosen.getRefreshRate();
+            window.setAttributes(params);
+        }
+
+        if (Build.VERSION.SDK_INT >= 30 && mUnityPlayer != null) {
+            SurfaceView surfaceView = findSurfaceView(mUnityPlayer);
+            if (surfaceView != null) {
+                if (hookedSurfaceView != surfaceView) {
+                    hookedSurfaceView = surfaceView;
+                    surfaceView.getHolder().addCallback(new SurfaceHolder.Callback() {
+                        @Override public void surfaceCreated(SurfaceHolder holder) {
+                            applySurfaceFrameRate(holder.getSurface(), requestedFps);
+                        }
+                        @Override public void surfaceChanged(SurfaceHolder holder, int format, int w, int h) {
+                            applySurfaceFrameRate(holder.getSurface(), requestedFps);
+                        }
+                        @Override public void surfaceDestroyed(SurfaceHolder holder) {}
+                    });
+                }
+                final float chosenHz = chosen.getRefreshRate();
+                applySurfaceFrameRate(surfaceView.getHolder().getSurface(), chosenHz);
+                surfaceView.postDelayed(() ->
+                    applySurfaceFrameRate(surfaceView.getHolder().getSurface(), chosenHz), 250L);
+            }
+        }
+    }
+
+    private static SurfaceView findSurfaceView(View root) {
+        if (root instanceof SurfaceView) return (SurfaceView) root;
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) root;
+            for (int i = 0, n = group.getChildCount(); i < n; i++) {
+                SurfaceView found = findSurfaceView(group.getChildAt(i));
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static void applySurfaceFrameRate(Surface surface, float frameRateHz) {
+        if (Build.VERSION.SDK_INT >= 30 && surface != null && surface.isValid() && frameRateHz > 0f) {
+            surface.setFrameRate(frameRateHz, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+        }
+    }
+
     public void graphicsReady() {
-        if (prefs.getBoolean("starting", false)) prefs.edit().remove("starting").apply();
+        if (prefs != null && prefs.getBoolean("starting", false)) prefs.edit().remove("starting").apply();
     }
 
-    public void resetGraphicsBackend() {
-        if (prefs.getInt("choice", 0) == 0) return;
-        prefs.edit().clear().apply();
-        runOnUiThread(() -> Toast.makeText(this, "下次启动自动选择图形接口", Toast.LENGTH_LONG).show());
+    public int getGraphicsBackendChoice() {
+        if (prefs == null) prefs = getSharedPreferences("graphics_backend", MODE_PRIVATE);
+        int choice = prefs.getInt("choice", 0);
+        return (choice >= 0 && choice < BACKEND_COUNT) ? choice : 0;
     }
 
-    public void selectGraphicsBackend(String actual) {
-        runOnUiThread(() -> {
-            if (isFinishing() || isDestroyed()) return;
-            final int[] selected = {prefs.getInt("choice", 0)};
-            new AlertDialog.Builder(this)
-                .setTitle("图形接口 · 当前 " + actual + "\n保存后完全退出游戏，重新打开生效")
-                .setSingleChoiceItems(LABELS, selected[0], (dialog, index) -> selected[0] = index)
-                .setNegativeButton("取消", null)
-                .setPositiveButton("保存", (dialog, which) -> {
-                    boolean ok = prefs.edit().putInt("choice", selected[0]).remove("starting").commit();
-                    Toast.makeText(this, ok ? "下次启动使用：" + LABELS[selected[0]] : "保存失败，请重试",
-                        Toast.LENGTH_LONG).show();
-                }).show();
-        });
+    public boolean setGraphicsBackendChoice(int choice) {
+        if (choice < 0 || choice >= BACKEND_COUNT) return false;
+        if (prefs == null) prefs = getSharedPreferences("graphics_backend", MODE_PRIVATE);
+        return prefs.edit().putInt("choice", choice).remove("starting").commit();
+    }
+
+    public boolean resetGraphicsBackend() {
+        if (prefs == null) prefs = getSharedPreferences("graphics_backend", MODE_PRIVATE);
+        if (prefs.getInt("choice", 0) == 0) return false;
+        int savedFps = prefs.getInt("target_fps", 60);
+        return prefs.edit().clear().putInt("target_fps", savedFps).commit();
     }
 }

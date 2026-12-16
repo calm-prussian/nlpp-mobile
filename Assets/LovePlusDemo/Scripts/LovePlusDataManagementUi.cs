@@ -65,6 +65,7 @@ namespace LovePlus.Demo
             gameObject.SetActive(true);
             slotList = ConfirmationVisible = false;
             ResetImport();
+            ResetLocalTransfer();
             SelectedSlot = -1;
             LastError = null;
             Render();
@@ -264,6 +265,11 @@ namespace LovePlus.Demo
                 BackFromImport();
                 return;
             }
+            if (localMode != LocalTransferMode.None)
+            {
+                BackFromLocalTransfer();
+                return;
+            }
             if (ConfirmationVisible)
             {
                 ConfirmationVisible = false;
@@ -285,6 +291,7 @@ namespace LovePlus.Demo
             preloadingSummariesTask = null;
             ClearSlotsProgress();
             ResetImport();
+            ResetLocalTransfer();
             gameObject.SetActive(false);
         }
 
@@ -348,6 +355,7 @@ namespace LovePlus.Demo
         private void Render()
         {
             importConfirmation = null;
+            localDialogRoot = null;
             confirmationDialog = null;
             slotsProgressRoot = null;
             lastFittedBodySize = new Vector2(-1, -1);
@@ -356,7 +364,9 @@ namespace LovePlus.Demo
             page = FullScreen("Data Management Page", transform);
             page.gameObject.AddComponent<Image>().color = Color.clear;
             LovePlusTitleBar.Create(page, font, "Data Management Title Bar",
-                importPage ? "3DS 存档导入" : slotList ? "游戏数据删除" : "数据管理");
+                importPage ? "3DS 存档导入" :
+                localMode != LocalTransferMode.None ? LocalTransferTitle :
+                slotList ? "游戏数据删除" : "数据管理");
             safeArea = FullScreen("Data Management Safe Area", page);
             safeArea.gameObject.AddComponent<LovePlusSafeArea>();
             bodyArea = FullScreen("Data Management Body Area", safeArea);
@@ -365,12 +375,17 @@ namespace LovePlus.Demo
             // The outer transition never overwrites the safe-area fit scale.
             motion = FullScreen("Data Management Motion", bodyArea);
             layout = Rect("Data Management Layout", motion, Vector2.zero,
-                new Vector2(220, importPage ? ImportPanelHeight : slotList ? 406 : LocalMenuHeight));
-            if (importPage) RenderImport(); else if (slotList) RenderSlots(); else RenderHome();
+                new Vector2(220, importPage ? ImportPanelHeight :
+                    localMode != LocalTransferMode.None ? LocalTransferLayoutHeight :
+                    slotList ? 406 : HomeMenuHeight));
+            if (importPage) RenderImport();
+            else if (localMode != LocalTransferMode.None) RenderLocalTransfer();
+            else if (slotList) RenderSlots();
+            else RenderHome();
             var back = LovePlusTexturedButton.CreateArced(safeArea, font, "返回", "返回",
                 Vector2.zero, true, Back);
             Anchor((RectTransform)back.transform, Vector2.zero);
-            back.interactable = !importBusy && !slotsBusy;
+            back.interactable = !importBusy && !slotsBusy && !localBusy;
             if (slotList)
             {
                 confirm = LovePlusTexturedButton.CreateArced(safeArea, font, "确定", "确定",
@@ -382,48 +397,50 @@ namespace LovePlus.Demo
             FitBody();
         }
 
-#if UNITY_ANDROID || UNITY_EDITOR
-        private const float LocalMenuHeight = 278;
-        private const float LocalMenuOffset = -32;
-#else
-        private const float LocalMenuHeight = 210;
-        private const float LocalMenuOffset = 0;
-#endif
+        private const float HomeMenuHeight = 306;
+
         private void RenderHome()
         {
-#if UNITY_ANDROID || UNITY_EDITOR
-            var local = LovePlusTexturedButton.Create(layout, font, "Local Save Transfer", "本地存档导入 / 导出  ›",
-                new Vector2(0,102), new Vector2(218,44), () =>
-                {
-#if UNITY_ANDROID && !UNITY_EDITOR
-                    OpenLocalBackup();
-#endif
-                }, fontSize: 13);
-            local.interactable = importStore != null;
-#endif
-            var game = Card("Game Data Delete", layout, new Vector2(0, 51 + LocalMenuOffset), new Vector2(218, 94), true);
+            var game = Card("Game Data Delete", layout, new Vector2(0, 106), new Vector2(218, 94), true);
             Icon(game, LovePlusDataManagementIcon.Kind.GameDelete, new Vector2(0, 14), new Vector2(64, 48));
             Label(game, "Label", "游戏数据删除", new Vector2(0, -30), new Vector2(202, 24), 14);
             var gameButton = game.gameObject.AddComponent<Button>();
             gameButton.onClick.AddListener(OpenSlotsFromButton);
             LovePlusButtonPressSound.Bind(gameButton, () =>
             {
-                if (!slotsBusy && !importBusy) PlaySoundEffect?.Invoke(0x01000319u);
+                if (!slotsBusy && !importBusy && !localBusy) PlaySoundEffect?.Invoke(0x01000319u);
             });
-            var import = Card("3DS Save Import", layout, new Vector2(0, -51 + LocalMenuOffset), new Vector2(218, 94), importStore != null);
+
+            var import = Card("3DS Save Import", layout, Vector2.zero, new Vector2(218, 94), importStore != null);
             Icon(import, LovePlusDataManagementIcon.Kind.Import3ds, new Vector2(0, 14), new Vector2(80, 48));
             Label(import, "Label", "3DS 存档导入", new Vector2(0, -30), new Vector2(202, 24), 14);
             var button = import.gameObject.AddComponent<Button>();
             button.interactable = importStore != null;
             button.onClick.AddListener(() =>
             {
-                if (slotsBusy || importBusy) return;
+                if (slotsBusy || importBusy || localBusy) return;
                 PlaySoundEffect?.Invoke(0x0100031au);
                 ShowImport();
             });
             LovePlusButtonPressSound.Bind(button, () =>
             {
-                if (!slotsBusy && !importBusy) PlaySoundEffect?.Invoke(0x01000319u);
+                if (!slotsBusy && !importBusy && !localBusy) PlaySoundEffect?.Invoke(0x01000319u);
+            });
+
+            var local = Card("Local Save Transfer", layout, new Vector2(0, -106), new Vector2(218, 94), importStore != null);
+            Icon(local, LovePlusDataManagementIcon.Kind.LocalTransfer, new Vector2(0, 14), new Vector2(80, 48));
+            Label(local, "Label", "存档导入 / 导出", new Vector2(0, -30), new Vector2(202, 24), 14);
+            var localButton = local.gameObject.AddComponent<Button>();
+            localButton.interactable = importStore != null;
+            localButton.onClick.AddListener(() =>
+            {
+                if (slotsBusy || importBusy || localBusy) return;
+                PlaySoundEffect?.Invoke(0x0100031au);
+                ShowLocalTransferMenu();
+            });
+            LovePlusButtonPressSound.Bind(localButton, () =>
+            {
+                if (!slotsBusy && !importBusy && !localBusy) PlaySoundEffect?.Invoke(0x01000319u);
             });
         }
 

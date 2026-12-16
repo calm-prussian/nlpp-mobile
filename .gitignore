@@ -139,8 +139,11 @@ node_modules/
 !/unity-assets/bootstrap/LovePlusDemo/UI/ScenarioTouch/**
 !/unity-assets/bootstrap/LovePlusDemo/UI/StoryCamera.meta
 !/unity-assets/bootstrap/LovePlusDemo/UI/StoryCamera/**
+!/unity-assets/bootstrap/LovePlusDemo/UI/DataManagementRedraw.meta
 !/unity-assets/bootstrap/LovePlusDemo/UI/DataManagementRedraw/DD_Data_iconImport3ds.png
 !/unity-assets/bootstrap/LovePlusDemo/UI/DataManagementRedraw/DD_Data_iconImport3ds.png.meta
+!/unity-assets/bootstrap/LovePlusDemo/UI/DataManagementRedraw/DD_Data_iconLocalTransfer.png
+!/unity-assets/bootstrap/LovePlusDemo/UI/DataManagementRedraw/DD_Data_iconLocalTransfer.png.meta
 !/unity-assets/bootstrap/LovePlusDemo/*.json
 !/unity-assets/bootstrap/LovePlusDemo/*.json.meta
 !/unity-assets/bootstrap/LovePlusDemo/Runtime.meta

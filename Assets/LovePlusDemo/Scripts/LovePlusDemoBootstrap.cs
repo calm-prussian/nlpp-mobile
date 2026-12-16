@@ -787,7 +787,16 @@ namespace LovePlus.Demo
 #else
             Application.runInBackground = false;
 #endif
+#if UNITY_ANDROID || UNITY_EDITOR
+            QualitySettings.vSyncCount = 0;
+            var initialTargetFps = PlayerPrefs.GetInt("LovePlus.Settings.TargetFps", LovePlusGameSettingsState.DefaultTargetFps);
+            Application.targetFrameRate = initialTargetFps > 0 ? initialTargetFps : LovePlusGameSettingsState.DefaultTargetFps;
+#if UNITY_ANDROID && !UNITY_EDITOR
+            ApplyAndroidDisplayRefreshRate(Application.targetFrameRate);
+#endif
+#else
             Application.targetFrameRate = LovePlusGameSettingsState.DefaultTargetFps;
+#endif
             importBudget = gameObject.AddComponent<LovePlusWorkBudgetDeferAgent>();
             importBudget.BindBudgetResolver(ResolveGltfFrameWorkBudgetSeconds);
             GLTFast.GltfImport.SetDefaultDeferAgent(importBudget);
@@ -1677,19 +1686,16 @@ namespace LovePlus.Demo
                 saveRoot = Path.GetFullPath(editorSaveRoot);
             }
 #endif
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR
             if (LovePlusLocalBackup.Pending(saveRoot))
             {
-                using var picker = new AndroidJavaClass("dev.loveplus.content.LocalSavePicker");
                 try
                 {
                     LovePlusLocalBackup.Activate(saveRoot);
-                    picker.CallStatic("notice", "本地存档导入完成。");
                 }
                 catch (Exception error)
                 {
                     Debug.LogWarning("Local backup activation: " + error.GetType().Name);
-                    picker.CallStatic("notice", "存档导入未完成，请检查可用空间和本地存档。");
                     if (!Directory.Exists(saveRoot) && LovePlusLocalBackup.Pending(saveRoot)) throw;
                 }
             }
@@ -12007,6 +12013,62 @@ namespace LovePlus.Demo
         }
 #endif
 
+#if UNITY_ANDROID && !UNITY_EDITOR
+        private void ApplyAndroidDisplayRefreshRate(int targetFps)
+        {
+            if (targetFps <= 0) return;
+            try
+            {
+                var bestRate = new RefreshRate { numerator = (uint)targetFps, denominator = 1 };
+                var modes = Screen.resolutions;
+                if (modes != null && modes.Length > 0)
+                {
+                    var width = Screen.width;
+                    var height = Screen.height;
+                    var exactDiff = double.MaxValue;
+                    var multipleHz = double.MaxValue;
+                    var higherHz = double.MaxValue;
+                    var highestHz = 0d;
+                    RefreshRate? exact = null, multiple = null, higher = null, highest = null;
+                    for (var i = 0; i < modes.Length; i++)
+                    {
+                        var mode = modes[i];
+                        if (width > 0 && height > 0 && (mode.width != width || mode.height != height))
+                            continue;
+                        var hz = mode.refreshRateRatio.value;
+                        if (hz <= 0) continue;
+                        if (hz > highestHz) { highestHz = hz; highest = mode.refreshRateRatio; }
+                        var diff = Math.Abs(hz - targetFps);
+                        if (diff <= 1.5 && diff < exactDiff) { exactDiff = diff; exact = mode.refreshRateRatio; }
+                        if (hz >= targetFps - 1.5)
+                        {
+                            var divisor = Math.Max(1, Math.Round(hz / targetFps));
+                            if (Math.Abs(hz - divisor * targetFps) <= 1.5 && hz < multipleHz)
+                            {
+                                multipleHz = hz;
+                                multiple = mode.refreshRateRatio;
+                            }
+                            if (hz < higherHz) { higherHz = hz; higher = mode.refreshRateRatio; }
+                        }
+                    }
+                    bestRate = exact ?? multiple ?? higher ?? highest ?? bestRate;
+                }
+                if (Screen.width > 0 && Screen.height > 0 &&
+                    Math.Abs(Screen.currentResolution.refreshRateRatio.value - bestRate.value) > 0.5)
+                {
+                    Screen.SetResolution(Screen.width, Screen.height, Screen.fullScreenMode, bestRate);
+                }
+                using var unity = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+                using var activity = unity.GetStatic<AndroidJavaObject>("currentActivity");
+                activity?.Call("applyTargetFrameRate", targetFps);
+            }
+            catch (Exception error)
+            {
+                Debug.LogWarning("LOVEPLUS_ANDROID_REFRESH_RATE: " + error.Message);
+            }
+        }
+#endif
+
         private void ApplyGameSettings()
         {
             if (gameSettings == null)
@@ -12015,8 +12077,15 @@ namespace LovePlus.Demo
             }
             gameSettings.Clamp();
 #if UNITY_ANDROID || UNITY_EDITOR
+            // QualitySettings.vSyncCount > 0 overrides Application.targetFrameRate
+            // and locks Android Swappy to the boot 60Hz VSync period.
+            if (QualitySettings.vSyncCount != 0)
+                QualitySettings.vSyncCount = 0;
             if (Application.targetFrameRate != gameSettings.TargetFps)
                 Application.targetFrameRate = gameSettings.TargetFps;
+#if UNITY_ANDROID && !UNITY_EDITOR
+            ApplyAndroidDisplayRefreshRate(gameSettings.TargetFps);
+#endif
             ApplyWorldResolution();
             Shader.SetGlobalFloat("_LovePlusHairQuality", gameSettings.HairQuality);
             void SetOption(string name, LovePlusGameSettingsState.Optimization option) =>

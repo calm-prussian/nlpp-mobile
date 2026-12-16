@@ -154,6 +154,11 @@ namespace LovePlus.Demo
         [UnityEngine.Scripting.Preserve]
         public async void OnPackSelected(string path)
         {
+            if (localMode == LocalTransferMode.Import)
+            {
+                OnLocalImportZipSelected(path);
+                return;
+            }
             if (!importPage || !importBusy || !isActiveAndEnabled)
             {
                 DeletePickerCopy(path);
@@ -195,6 +200,11 @@ namespace LovePlus.Demo
         [UnityEngine.Scripting.Preserve]
         public void OnPackError(string error)
         {
+            if (localMode == LocalTransferMode.Import)
+            {
+                OnLocalImportZipError(error);
+                return;
+            }
             if (!importPage || !importBusy) return;
             importBusy = false;
             importStatus = string.IsNullOrEmpty(error) ? "无法从手机读取文件。" : error;
@@ -204,6 +214,11 @@ namespace LovePlus.Demo
         [UnityEngine.Scripting.Preserve]
         public void OnPackCopyProgress(string value)
         {
+            if (localMode == LocalTransferMode.Import)
+            {
+                OnLocalImportCopyProgress(value);
+                return;
+            }
             if (importPage && importBusy && int.TryParse(value, out var mib)) SetImportStatus("正在读取文件… " + mib + " MiB");
         }
 
