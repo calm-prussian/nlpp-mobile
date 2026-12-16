@@ -39,7 +39,7 @@ namespace LovePlus.Demo.Editor
         public static void RunSettingsTypographyFromCommandLine()
         {
             var output = System.IO.Path.GetFullPath(Environment.GetEnvironmentVariable("LOVEPLUS_SETTINGS_UI_OUTPUT") ??
-                "build/settings-chrome-20261118");
+                "Builds/tmp/settings-chrome");
             System.IO.Directory.CreateDirectory(output);
             var content = Environment.GetEnvironmentVariable("LOVEPLUS_EXTERNAL_CONTENT_ROOT");
             if (!string.IsNullOrEmpty(content) && LovePlus.Content.LovePlusResources.MountedRoot == null)
@@ -103,6 +103,7 @@ namespace LovePlus.Demo.Editor
                         UnityEngine.Object.DestroyImmediate(pixels);
                     }
                 }
+                VerifyBackgroundBlurControls(root, state);
                 Require(!RequireTransform(root, "Graphics Page").gameObject.activeInHierarchy,
                     "Graphics must not overlap sound.");
                 overlay.Close();
@@ -125,11 +126,58 @@ namespace LovePlus.Demo.Editor
                     ClickTest("Tools Back");
                     Require(RequireTransform(root, "Graphics Page").gameObject.activeInHierarchy, "Lab did not return to graphics.");
                 }
-                foreach (int quality in new[] {2,0,1,2,0})
+                Require(state.HairQuality == 0, "Hair quality must default to original (0).");
+                foreach (int quality in new[] { 1, 2, 0 })
                 {
                     RequireTransform(root, "Hair Quality").GetComponent<Button>().onClick.Invoke();
                     Require(state.HairQuality == quality, "Hair quality did not change.");
                 }
+                var backendBtn = RequireTransform(root, "Graphics Backend").GetComponent<LovePlusTexturedButton>();
+                var originalBackendBtnText = backendBtn.Label.text;
+                backendBtn.Label.text = "OpenGL ES 3  ›";
+                foreach (var node in root.GetComponentsInChildren<Transform>(true)) node.gameObject.layer = 30;
+                Canvas.ForceUpdateCanvases();
+                camera.Render();
+                var glesPanelShot = new Texture2D(720, 1600, TextureFormat.RGB24, false);
+                RenderTexture.active = target;
+                glesPanelShot.ReadPixels(new Rect(0, 0, 720, 1600), 0, 0); glesPanelShot.Apply();
+                System.IO.File.WriteAllBytes(System.IO.Path.Combine(output, "graphics-gles3-panel.png"), glesPanelShot.EncodeToPNG());
+                UnityEngine.Object.DestroyImmediate(glesPanelShot);
+
+                backendBtn.GetComponent<Button>().onClick.Invoke();
+                Require(overlay.IsGraphicsModalVisible &&
+                    RequireTransform(root, "Graphics Backend Dialog").gameObject.activeInHierarchy,
+                    "Graphics backend TelephonePlus selector did not open.");
+                var backendTitle = RequireTransform(root, "Graphics Backend Dialog Title").GetComponent<Text>();
+                var originalBackendTitleText = backendTitle.text;
+                backendTitle.text = "图形接口 · 当前 OpenGL ES 3";
+                foreach (var node in root.GetComponentsInChildren<Transform>(true)) node.gameObject.layer = 30;
+                Canvas.ForceUpdateCanvases();
+                camera.Render();
+                var backendDialogShot = new Texture2D(720, 1600, TextureFormat.RGB24, false);
+                RenderTexture.active = target;
+                backendDialogShot.ReadPixels(new Rect(0, 0, 720, 1600), 0, 0); backendDialogShot.Apply();
+                System.IO.File.WriteAllBytes(System.IO.Path.Combine(output, "graphics-backend-dialog.png"), backendDialogShot.EncodeToPNG());
+                UnityEngine.Object.DestroyImmediate(backendDialogShot);
+                backendBtn.Label.text = originalBackendBtnText;
+                backendTitle.text = originalBackendTitleText;
+
+                RequireTransform(root, "Graphics Backend Option 2").GetComponent<Button>().onClick.Invoke();
+                Require(RequireTransform(root, "Graphics Backend Option 2").GetComponent<LovePlusOptionMenuItem>().Selected,
+                    "Graphics backend CreateDataPlate option did not select.");
+                RequireTransform(root, "Graphics Backend Save").GetComponent<Button>().onClick.Invoke();
+                Require(RequireTransform(root, "Graphics Notice Dialog").gameObject.activeInHierarchy,
+                    "Graphics backend shared LovePlusInformationDialog notice did not open.");
+                foreach (var node in root.GetComponentsInChildren<Transform>(true)) node.gameObject.layer = 30;
+                Canvas.ForceUpdateCanvases();
+                camera.Render();
+                var backendNoticeShot = new Texture2D(720, 1600, TextureFormat.RGB24, false);
+                RenderTexture.active = target;
+                backendNoticeShot.ReadPixels(new Rect(0, 0, 720, 1600), 0, 0); backendNoticeShot.Apply();
+                System.IO.File.WriteAllBytes(System.IO.Path.Combine(output, "graphics-backend-notice.png"), backendNoticeShot.EncodeToPNG());
+                UnityEngine.Object.DestroyImmediate(backendNoticeShot);
+                RequireTransform(root, "Graphics Notice Dialog").GetComponent<LovePlusInformationDialog>().ConfirmButton.onClick.Invoke();
+                Require(!overlay.IsGraphicsModalVisible, "Graphics notice dialog did not close on confirm.");
                 var entryButton = RequireTransform(root, "Experimental Optimizations").GetComponent<Button>();
                 entryButton.onClick.Invoke();
                 var page = RequireTransform(root, "Experimental Optimization Page").gameObject;
@@ -256,14 +304,22 @@ namespace LovePlus.Demo.Editor
                 RequireTransform(root, "Close Optimizations").GetComponent<Button>().onClick.Invoke();
                 Require(entryButton.gameObject.activeInHierarchy && !page.activeSelf, "Failed to return to settings.");
                 VerifyResolutionControls(root, state);
-                VerifyBackgroundBlurControls(root, state);
                 state.BgmVolume = .25f;
+                state.UseHighDefinitionCg = false;
+                state.UseHighDefinitionBackgrounds = false;
+                state.BlurSceneBackgrounds = true;
                 state.ResolutionPercent = 60;
                 state.WorldSamples = 4;
                 state.Optimizations = LovePlusGameSettingsState.Optimization.All;
                 ClickTest("Reset Graphics");
-                Require(state.BgmVolume == .25f && state.HairQuality == 1 && state.WorldSamples == 1 &&
+                Require(state.BgmVolume == .25f && !state.UseHighDefinitionCg && !state.UseHighDefinitionBackgrounds &&
+                    state.BlurSceneBackgrounds && state.HairQuality == 0 && state.WorldSamples == 1 &&
                     state.ResolutionPercent == 100 && (int)state.Optimizations == 0, "Graphics reset failed.");
+                if (overlay.IsGraphicsModalVisible)
+                    RequireTransform(root, "Graphics Notice Dialog").GetComponent<LovePlusInformationDialog>().ConfirmButton.onClick.Invoke();
+                state.UseHighDefinitionCg = true;
+                state.UseHighDefinitionBackgrounds = true;
+                state.BlurSceneBackgrounds = false;
                 overlay.Close();
                 overlay.Show(LovePlusGameSettingsHost.Myroom, null);
                 overlay.ShowCategories();
@@ -351,7 +407,7 @@ namespace LovePlus.Demo.Editor
             var panel = Rect("Settings Panel");
             var help = Rect("Help View Label");
             var topGap = panel.rect.yMax - help.anchoredPosition.y - help.rect.yMax;
-            Require(topGap >= 6f && topGap <= 16f && on.anchoredPosition.y + on.rect.yMin >= Rect("Graphics Panel").rect.yMin + 10f,
+            Require(topGap >= 6f && topGap <= 16f && on.anchoredPosition.y + on.rect.yMin >= panel.rect.yMin + 10f,
                 "Help and blur controls must fit inside the panel with padding at each edge.");
             Require(!settings.BlurSceneBackgrounds && blurOff.Selected && !blurOn.Selected,
                 "Background blur must default to off.");
@@ -1068,7 +1124,7 @@ namespace LovePlus.Demo.Editor
                 var panel = RequireTransform(canvasObject, "Settings Panel").GetComponent<LovePlusWindowFrame>();
                 var panelStyle = typeof(LovePlusWindowFrame).GetField("style",
                     BindingFlags.Instance | BindingFlags.NonPublic);
-                Require(heading.Label.text == "声音与文字" &&
+                Require(heading.Label.text == "声音显示" &&
                         (LovePlusWindowStyle)panelStyle.GetValue(panel) == LovePlusWindowStyle.TelephonePlus,
                     "Sound/display must use its shared title bar and TelephonePlus dialog.");
                 Require(RequireTransform(canvasObject, "Help View Label").GetComponent<Text>().text == "帮助视图" &&
