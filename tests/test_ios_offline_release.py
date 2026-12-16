@@ -88,6 +88,40 @@ class IosOfflineReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Bundle differs from index"):
             collect(self.root, self.content, compiled_root=current)
 
+    def test_ios_picker_plugin_and_postprocessor_declare_lpk_support(self):
+        repo_root = Path(__file__).resolve().parents[1]
+        picker_mm = repo_root / "Assets/Plugins/iOS/LovePlusContentPicker.mm"
+        picker_meta = repo_root / "Assets/Plugins/iOS/LovePlusContentPicker.mm.meta"
+        postprocessor = repo_root / "Assets/LovePlusDemo/Editor/LovePlusIosPhotoLibraryPostprocessor.cs"
+
+        meta_text = picker_meta.read_text(encoding="utf-8")
+        self.assertIn("UniformTypeIdentifiers", meta_text)
+
+        mm_text = picker_mm.read_text(encoding="utf-8")
+        self.assertIn("initForOpeningContentTypes:types asCopy:YES", mm_text)
+        self.assertIn("presentationControllerDidDismiss:", mm_text)
+        self.assertIn("UTTypeItem", mm_text)
+
+        cs_text = postprocessor.read_text(encoding="utf-8")
+        self.assertIn("UIFileSharingEnabled", cs_text)
+        self.assertIn("dev.yseternal.loveplus.lpk", cs_text)
+        self.assertIn("UTImportedTypeDeclarations", cs_text)
+
+        xcrun = shutil.which("xcrun")
+        if sys.platform == "darwin" and xcrun:
+            sdk_probe = subprocess.run([xcrun, "--sdk", "iphoneos", "--show-sdk-path"],
+                                       capture_output=True, text=True)
+            if sdk_probe.returncode == 0:
+                obj_out = self.root / "LovePlusContentPicker.o"
+                compile_check = subprocess.run([
+                    xcrun, "--sdk", "iphoneos", "clang++",
+                    "-arch", "arm64", "-miphoneos-version-min=13.0",
+                    "-fobjc-arc", "-ObjC++",
+                    "-c", str(picker_mm), "-o", str(obj_out),
+                ], capture_output=True, text=True)
+                self.assertEqual(compile_check.returncode, 0, compile_check.stderr)
+                self.assertTrue(obj_out.is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

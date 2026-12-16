@@ -81,6 +81,73 @@ namespace LovePlus.Content
             return "LovePlus-resources-" + ver + ".lpk";
         }
 
+        /// <summary>
+        /// Scans the app's persistent data root (e.g. iOS Files "On My iPhone -> NLPP" / Documents)
+        /// and incoming Inbox directory for a user-placed .lpk or .lpcontent full resource pack,
+        /// allowing one-tap installation without going through UIDocumentPickerViewController.
+        /// </summary>
+        public static string FindStagedPack(string persistent, string requiredVersion = null)
+        {
+            if (string.IsNullOrWhiteSpace(persistent) || !Directory.Exists(persistent))
+                return null;
+
+            var ver = string.IsNullOrWhiteSpace(requiredVersion) ? LoadRequiredResourceVersion() : requiredVersion.Trim();
+            var expectedStem = "LovePlus-resources-" + ver;
+            var candidates = new List<(FileInfo File, int Priority)>();
+
+            var searchDirs = new[] { persistent, Path.Combine(persistent, "Inbox") };
+            for (var dirIndex = 0; dirIndex < searchDirs.Length; dirIndex++)
+            {
+                var dir = searchDirs[dirIndex];
+                if (!Directory.Exists(dir)) continue;
+                FileInfo[] files;
+                try
+                {
+                    files = new DirectoryInfo(dir).GetFiles();
+                }
+                catch
+                {
+                    continue;
+                }
+
+                foreach (var info in files)
+                {
+                    if (info.Length <= 0 || info.Name.StartsWith(".", StringComparison.Ordinal))
+                        continue;
+                    var trimmedName = info.Name.Trim();
+                    var ext = Path.GetExtension(trimmedName);
+                    if (!string.Equals(ext, ".lpk", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(ext, ".lpcontent", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    var stem = Path.GetFileNameWithoutExtension(trimmedName).Trim();
+                    if (string.Equals(stem, "extra", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    int priority;
+                    if (string.Equals(stem, expectedStem, StringComparison.OrdinalIgnoreCase))
+                        priority = dirIndex == 0 ? 0 : 1;
+                    else if (stem.StartsWith("LovePlus-resources-", StringComparison.OrdinalIgnoreCase))
+                        priority = dirIndex == 0 ? 2 : 3;
+                    else
+                        priority = dirIndex == 0 ? 4 : 5;
+
+                    candidates.Add((info, priority));
+                }
+            }
+
+            if (candidates.Count == 0)
+                return null;
+
+            return candidates
+                .OrderBy(c => c.Priority)
+                .ThenByDescending(c => c.File.LastWriteTimeUtc)
+                .ThenByDescending(c => c.File.Length)
+                .ThenBy(c => c.File.FullName, StringComparer.Ordinal)
+                .First()
+                .File.FullName;
+        }
+
         public static string SafeCombine(string root, string relative)
         {
             if (string.IsNullOrEmpty(relative) || relative.IndexOfAny(new[] { '\\', ':', '\0' }) >= 0 ||

@@ -134,9 +134,48 @@ namespace LovePlus.Content.Editor
                 var extraOnly = MakeExtraPack(root, new string('3', 64));
                 RequireThrows(() => LovePlusOfflineContent.Import(extraOnly, persistent, requireComplete: true,
                     minimumContentVersion: "1.0.0"), "reject standalone extra.lpk on mobile");
+                VerifyStagedPackDiscovery(root);
+                VerifyIosInfoPlistPostprocessor(root);
                 Debug.Log("LOVEPLUS_OFFLINE_IMPORT_OK: upgrade version gate, byte-exact import, rollback and platform checks");
             }
             finally { Directory.Delete(root, true); }
+        }
+
+        private static void VerifyStagedPackDiscovery(string root)
+        {
+            var docs = Path.Combine(root, "ios-documents");
+            var inbox = Path.Combine(docs, "Inbox");
+            Directory.CreateDirectory(inbox);
+            Require(LovePlusOfflineContent.FindStagedPack(docs, "1.0.0") == null, "empty documents returns null");
+
+            File.WriteAllText(Path.Combine(docs, "extra.lpk"), "not-a-full-pack");
+            File.WriteAllText(Path.Combine(docs, ".hidden.lpk"), "hidden");
+            File.WriteAllText(Path.Combine(docs, "empty.lpk"), string.Empty);
+            Require(LovePlusOfflineContent.FindStagedPack(docs, "1.0.0") == null, "ignores standalone extra/hidden/empty");
+
+            var inboxLegacy = Path.Combine(inbox, "custom-pack.lpcontent");
+            File.WriteAllText(inboxLegacy, "legacy-inbox");
+            Require(LovePlusOfflineContent.FindStagedPack(docs, "1.0.0") == inboxLegacy, "discovers Inbox .lpcontent");
+
+            var docsExact = Path.Combine(docs, "LovePlus-resources-1.0.0.lpk");
+            File.WriteAllText(docsExact, "exact-pack");
+            Require(LovePlusOfflineContent.FindStagedPack(docs, "1.0.0") == docsExact,
+                "prefers exact versioned pack in Documents over Inbox");
+        }
+
+        private static void VerifyIosInfoPlistPostprocessor(string root)
+        {
+            var plist = Path.Combine(root, "Info.plist");
+            File.WriteAllText(plist,
+                "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
+                "<plist version=\"1.0\"><dict><key>CFBundleDisplayName</key><string>NLPP</string></dict></plist>");
+            LovePlus.Demo.Editor.LovePlusIosPhotoLibraryPostprocessor.EnsurePhotoLibraryKeys(plist);
+            LovePlus.Demo.Editor.LovePlusIosPhotoLibraryPostprocessor.EnsurePhotoLibraryKeys(plist);
+            var xml = File.ReadAllText(plist);
+            Require(xml.Contains("<key>UIFileSharingEnabled</key>") && xml.Contains("<true />"), "UIFileSharingEnabled enabled");
+            Require(xml.Contains("<key>LSSupportsOpeningDocumentsInPlace</key>"), "LSSupportsOpeningDocumentsInPlace set");
+            Require(xml.Contains("dev.yseternal.loveplus.lpk") && xml.Contains("<string>lpcontent</string>"),
+                "UTI declares lpk and lpcontent");
         }
 
         private static string MakePack(string root, string group, string id, bool corrupt = false, string target = LovePlusContentPlatform.CurrentTarget, string version = "fixture")

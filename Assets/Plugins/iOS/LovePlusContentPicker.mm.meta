@@ -31,7 +31,7 @@ PluginImporter:
         AddToEmbeddedBinaries: false
         CPU: ARM64
         CompileFlags: -fobjc-arc
-        FrameworkDependencies: UIKit;Foundation
+        FrameworkDependencies: UIKit;Foundation;UniformTypeIdentifiers
   userData: 
   assetBundleName: 
   assetBundleVariant: 

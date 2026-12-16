@@ -350,12 +350,12 @@ adb shell sha256sum "$REMOTE_APK"
 
 如需将本机修改后的 `extra/` 或资源差异增量同步到测试手机，请查阅 [离线发行与资源构建指南](offline-release-guide.md) 或使用 `tools/LovePlusResourceSync.py` / `tools/LovePlusDevPipeline.py`。
 
-### 5.2 iOS Release Xcode 工程导出（仅 macOS）
+### 5.2 iOS Release Xcode 工程导出与未签名 IPA 打包（仅 macOS）
 
 ```sh
 LOVEPLUS_RELEASE_OUTPUT="Builds/iOS/release" \
-LOVEPLUS_RELEASE_VERSION="1.0.1" \
-LOVEPLUS_RELEASE_VERSION_CODE="101" \
+LOVEPLUS_RELEASE_VERSION="1.0.6" \
+LOVEPLUS_RELEASE_VERSION_CODE="1060" \
 LOVEPLUS_RELEASE_DEVELOPMENT="0" \
 /Applications/Unity/Hub/Editor/2022.3.62f3c1/Unity.app/Contents/MacOS/Unity \
   -batchmode -nographics -quit \
@@ -364,7 +364,34 @@ LOVEPLUS_RELEASE_DEVELOPMENT="0" \
   -logFile Builds/tmp/build-ios.log
 ```
 
-导出后在 Xcode 中打开 `Builds/iOS/release/Xcode/Unity-iPhone.xcodeproj`，配置自己的签名 Team 即可编译安装至真机。
+- **本机 Xcode 签名安装**：在 Xcode 中打开 `Builds/iOS/release/Xcode/Unity-iPhone.xcodeproj`，配置自己的签名 Team 即可直接编译安装至真机。
+- **构建供玩家自行签名的 Release `.ipa`（带基础 Ad-hoc 签名段）**：
+  为避免完全无 `LC_CODE_SIGNATURE` 裸二进制在部分 iOS 14+ 自签 / TrollStore 环境下触发系统服务兼容性问题，打包 `unsigned.ipa` 时请在编译后对 `Frameworks` 与主 `.app` 执行一次标准 Ad-hoc 签名（`codesign --force --sign -`，不含任何私有 Entitlements，重签工具可正常覆盖）：
+
+```sh
+SHORT_SHA="$(git rev-parse --short HEAD)"
+DERIVED_DIR="Builds/iOS/release/DerivedData"
+STAGE_DIR="Builds/tmp/ipa-stage"
+rm -rf "$STAGE_DIR" && mkdir -p "$STAGE_DIR/Payload" Builds/Release
+
+xcodebuild \
+  -project Builds/iOS/release/Xcode/Unity-iPhone.xcodeproj \
+  -scheme Unity-iPhone \
+  -configuration Release \
+  -sdk iphoneos \
+  -derivedDataPath "$DERIVED_DIR" \
+  CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+  build
+
+cp -R "$DERIVED_DIR/Build/Products/Release-iphoneos/NLPP.app" "$STAGE_DIR/Payload/NLPP.app"
+find "$STAGE_DIR/Payload/NLPP.app/Frameworks" -maxdepth 1 \( -name "*.framework" -o -name "*.dylib" \) \
+  -exec codesign --force --sign - --timestamp=none {} \;
+codesign --force --sign - --timestamp=none "$STAGE_DIR/Payload/NLPP.app"
+
+(cd "$STAGE_DIR" && ditto -c -k --sequesterRsrc --keepParent Payload \
+  "$OLDPWD/Builds/Release/NLPP-1.0.6-${SHORT_SHA}-unsigned.ipa")
+rm -rf "$STAGE_DIR"
+```
 
 ---
 
