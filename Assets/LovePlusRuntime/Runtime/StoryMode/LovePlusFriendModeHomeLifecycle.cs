@@ -435,6 +435,11 @@ namespace LovePlus.Scenario
 
             var girl = checked((int)state.NextRandom(
                 LovePlusProgressionState.GirlCount));
+            // FUN_00288120: suppress Rinko's morning ordinary mail while Quest #145 (0x91) is active.
+            if (girl == 1 && LovePlusFriendQuestState.IsActive(state, 0x91))
+            {
+                return null;
+            }
             var relationship = progression.Relationship(checked((uint)girl));
             if (!progression.FriendMode.Communications.IsMailContactEnabled(girl) || relationship.CharacterType < 0)
             {
@@ -567,7 +572,26 @@ namespace LovePlus.Scenario
             return catalog.ReplyOptions(mail.NativeMailId);
         }
 
-        public static IReadOnlyList<int> ProactiveOptions(int category)
+        public static IReadOnlyList<int> ProactiveOptions(int category) =>
+            ProactiveOptions(category, null, -1, -1);
+
+        public static IReadOnlyList<int> ProactiveOptions(
+            int category,
+            LovePlusProgressionState progression,
+            ScenarioGameState scenarioState,
+            int girlSelector)
+        {
+            var ownerSlot = progression == null
+                ? -1
+                : LovePlusFriendQuestMailResolver.ObservedOwnerSlot(scenarioState, progression.Calendar.DayPart);
+            return ProactiveOptions(category, scenarioState, girlSelector, ownerSlot);
+        }
+
+        public static IReadOnlyList<int> ProactiveOptions(
+            int category,
+            ScenarioGameState scenarioState,
+            int girlSelector,
+            int ownerSlot)
         {
             if (category < 0 || category >= 4)
             {
@@ -582,6 +606,22 @@ namespace LovePlus.Scenario
             {
                 var mailId = LovePlusFriendModeNativeContract
                     .ProactiveMailTemplates[category, phrase];
+                // FUN_006cc4d0: active Quest #145 (0x91) overrides phrases 0..2 to 571..573
+                // for Rinko in morning slot 0; active Quest #174 (0xae) overrides phrases 0..2
+                // to 574..576 for Nene in night/bedtime slots (>= 4).
+                if (phrase < 3 && scenarioState != null)
+                {
+                    if (LovePlusFriendQuestState.IsActive(scenarioState, 0x91) &&
+                        ownerSlot == 0 && girlSelector == 1)
+                    {
+                        mailId = 0x23b + phrase;
+                    }
+                    else if (LovePlusFriendQuestState.IsActive(scenarioState, 0xae) &&
+                             ownerSlot >= 4 && girlSelector == 2)
+                    {
+                        mailId = 0x23e + phrase;
+                    }
+                }
                 // Both exceptions come from the generated code.bin contract:
                 // ID 5 needs an appointment owner left null by both Friend initializers;
                 // ID 577 is suppressed by the exact Friend owner context.
@@ -612,7 +652,9 @@ namespace LovePlus.Scenario
                 throw new ArgumentOutOfRangeException(nameof(girlSelector));
             if (!progression.FriendMode.Communications.IsMailContactEnabled(girlSelector))
                 throw new InvalidOperationException("The heroine is not an available mail contact.");
-            if (!IsProactiveTemplate(nativeMailId))
+            var ownerSlot = LovePlusFriendQuestMailResolver.ObservedOwnerSlot(
+                scenarioState, progression.Calendar.DayPart);
+            if (!IsProactiveTemplate(nativeMailId, scenarioState, girlSelector, ownerSlot))
                 throw new InvalidOperationException("Mail ID is not in the original compose table.");
             if (!CanStartProactive(progression, scenarioState))
                 throw new InvalidOperationException(ProactiveLimitNotice);
@@ -654,19 +696,17 @@ namespace LovePlus.Scenario
                 scenarioState, catalog, emojiIndex, incoming.NativeSequence, originalLocalClock);
         }
 
-        private static bool IsProactiveTemplate(int nativeMailId)
+        private static bool IsProactiveTemplate(
+            int nativeMailId,
+            ScenarioGameState scenarioState = null,
+            int girlSelector = -1,
+            int ownerSlot = -1)
         {
-            // Apply the same native context gate at the mutation boundary.
-            foreach (var offered in ProactiveOptions(FriendComposeCategory))
+            // Apply the same native FUN_006cc4d0 context gate at the mutation boundary.
+            foreach (var offered in ProactiveOptions(FriendComposeCategory, scenarioState, girlSelector, ownerSlot))
             {
                 if (offered == nativeMailId) return true;
             }
-            // 571..576 are legacy resolver literals, not compose-table rows.
-            // The hash-locked quest record initializer keeps record +0x04 at
-            // identities 145/174; their QDAT modes 0x12/0x11 both fail the
-            // required 0x20 bit. The latter branch also has an independent
-            // 2..5-normalized-value == 6 contradiction. Neither branch may be
-            // accepted merely because its IDs are numerically adjacent.
             return false;
         }
 

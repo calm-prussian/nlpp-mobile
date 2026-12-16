@@ -239,7 +239,7 @@ namespace LovePlus.Demo
         }
 
         private IReadOnlyList<int> Options => CurrentPage == Page.Compose
-            ? IsLover ? LovePlusLoverMailComposeTransaction.Options(composeCategory, session.Progression, session.ScenarioState, session.SkipHome?.Appointments) : LovePlusFriendModeMailReplyResolver.ProactiveOptions(LovePlusFriendModeMailReplyResolver.FriendComposeCategory)
+            ? IsLover ? LovePlusLoverMailComposeTransaction.Options(composeCategory, session.Progression, session.ScenarioState, session.SkipHome?.Appointments) : LovePlusFriendModeMailReplyResolver.ProactiveOptions(LovePlusFriendModeMailReplyResolver.FriendComposeCategory, session.Progression, session.ScenarioState, selectedGirl)
             : ReplyOptionsFor(Letter);
 
         public void SelectPhrase(int index)

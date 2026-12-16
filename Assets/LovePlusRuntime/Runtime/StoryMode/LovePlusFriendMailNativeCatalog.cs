@@ -329,9 +329,46 @@ namespace LovePlus.Scenario
             {
                 throw new ArgumentOutOfRangeException(nameof(outgoingMailId));
             }
-            return conditions.Where(value => value.ReplyToMailId == outgoingMailId)
+            var list = conditions.Where(value => value.ReplyToMailId == outgoingMailId)
                 .Take(32)
-                .ToArray();
+                .ToList();
+            if (list.Count < 32)
+            {
+                // FUN_00281fa4: Quest #168 (0xa8) wrong-answer quiz options have
+                // ReplyToMailId == 0 in condition.mlp and are appended by the switch.
+                int extra;
+                switch (outgoingMailId)
+                {
+                    case 554:
+                    case 555:
+                        extra = 1747;
+                        break;
+                    case 557:
+                    case 558:
+                        extra = 1750;
+                        break;
+                    case 560:
+                    case 561:
+                        extra = 1753;
+                        break;
+                    case 563:
+                    case 564:
+                        extra = 1756;
+                        break;
+                    case 566:
+                    case 567:
+                        extra = 1759;
+                        break;
+                    default:
+                        extra = 0;
+                        break;
+                }
+                if (extra != 0 && extra <= conditions.Count)
+                {
+                    list.Add(Condition(extra));
+                }
+            }
+            return list.ToArray();
         }
 
         /// <summary>
@@ -527,6 +564,16 @@ namespace LovePlus.Scenario
         {
             if (scenarioState == null)
                 throw new ArgumentNullException(nameof(scenarioState));
+
+            // FUN_00281fa4: all 15 quiz reply options (553..567) for Quest #168 (0xa8)
+            // execute FUN_004400c0(0xa8, 1) to advance the quest's answered-mail counter.
+            if (outgoingMailId >= 553 && outgoingMailId <= 567)
+            {
+                var actionKey = LovePlusFriendQuestState.ActionCountKey(168u);
+                scenarioState.WriteNativeValue(
+                    actionKey,
+                    unchecked(scenarioState.ReadNativeValue(actionKey) + 1u) & 0xffffu);
+            }
 
             var index = outgoingMailId - LovePlusFriendModeNativeContract
                 .FriendMailTodoProgressFirstMailId;

@@ -34,6 +34,22 @@ namespace LovePlus.Demo.Editor
             }
         }
 
+        public static void RunLoverTodoFromCommandLine()
+        {
+            try
+            {
+                VerifyCatalogAndProjection();
+                VerifyLoverTodoLifecycleAndUi();
+                Debug.Log("LOVEPLUS_LOVER_TODO_UI_OK");
+                EditorApplication.Exit(0);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+                EditorApplication.Exit(1);
+            }
+        }
+
         public static void CaptureFromCommandLine()
         {
             RunAll();
@@ -196,6 +212,7 @@ namespace LovePlus.Demo.Editor
         {
             VerifyCatalogAndProjection();
             VerifyNavigationAndDetail();
+            VerifyLoverTodoLifecycleAndUi();
         }
 
         private static void RequireDetailPixel(
@@ -473,6 +490,191 @@ namespace LovePlus.Demo.Editor
                 Click(root.transform, "Back Button");
                 Require(returned && !owner.IsVisible,
                     "Top-level return must restore the room owner");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(canvasObject);
+            }
+        }
+
+        private static void VerifyLoverTodoLifecycleAndUi()
+        {
+            // 1. 20 Lover Mode ToDos per heroine (FUN_003c40a8 / FUN_003c4210 / FUN_003c3c48).
+            for (var girl = 0; girl < 3; girl++)
+            {
+                var defs = LovePlusLoverTodoRuntime.Definitions(girl);
+                Require(defs.Count == 20, $"Lover heroine {girl} must own 20 ToDos");
+                Require(defs.All(d => d.QuestId < 120 || d.QuestId >= 135) &&
+                        !defs.Any(d => (d.QuestId >= 120 && d.QuestId <= 134) ||
+                                       (d.QuestId >= 140 && d.QuestId <= 154) ||
+                                       (d.QuestId >= 160 && d.QuestId <= 174)),
+                    "Lover ToDo list must never include Friend Mode's 45 ToDos");
+                var flags = defs.Select(d => LovePlusLoverTodoRuntime.NoticeFlagId(d.QuestId, girl)).Distinct().ToArray();
+                Require(flags.Length == 20 && flags.Min() == 0x04000821u && flags.Max() == 0x04000834u,
+                    "Lover ToDo notice flags must map bijectively to 0x04000821..0x04000834");
+            }
+            Require(
+                LovePlusLoverTodoRuntime.PointsForQuest(1) == 15 &&
+                LovePlusLoverTodoRuntime.PointsForQuest(13) == 20 &&
+                LovePlusLoverTodoRuntime.PointsForQuest(116) == 10 &&
+                LovePlusLoverTodoRuntime.PointsForQuest(155) == 10,
+                "FUN_003c3c48 Lover ToDo points mismatch");
+
+            // 2. STAT selectors 174 (Spot 201 date cooldown) and 239 (previous-year status 7 gift category),
+            // plus subclass vtable 0x0040edbc predicate overrides.
+            var condState = new ScenarioGameState();
+            var now = new DateTime(2026, 6, 10, 22, 15, 0);
+            var prog = new LovePlusProgressionState();
+            prog.LoverMode.CompleteConfession(
+                0, prog.Relationship(0),
+                new LovePlusOriginalCalendarDate(2025, 4, 10, LovePlusOriginalCalendarDateSeed.Id));
+            var profile = new LovePlusPlayerProfile("高岭", "测试", "たかね", "てすと", 5, 1);
+            LovePlusSharedMapState.InitializeNewPlayer(condState);
+            LovePlusFriendSpotCounts.RecordSpotVisit(condState, 201, date: true, extra: false);
+            prog.LoverMode.Inventory.RecordGiven(10, new DateTime(2025, 12, 24), consume: false);
+            prog.LoverMode.Inventory.SetStatus(10, 7);
+
+            var dreamInput = new LovePlusLoverDreamProgressionInput(
+                prog, now,
+                bitFlagsAvailable: true, byteFlagsAvailable: true, spotCountsAvailable: true,
+                scenarioState: condState, playerProfile: profile, weatherAvailable: false,
+                calendarEnabled: true)
+            {
+                IsFriendContext = false,
+                IgnoreFixedStudySessionCapacity = true,
+                NativeClockTime = now
+            };
+            var dreamCtx = new LovePlusLoverDreamConditionContext(condState, dreamInput);
+            Require(dreamCtx.Evaluate(174, 6, 30, 3), "Selector 174 must accept Spot 201 date cooldown <= 30");
+            Require(dreamCtx.Evaluate(239, 1, 0, 0) && !dreamCtx.Evaluate(239, 3, 0, 0),
+                "Selector 239 must classify previous-year status-7 gift id 10 as category 1");
+
+            var db = LovePlusFriendConditionDatabase.LoadFromResources();
+            LovePlusFriendConditionPredicate seen35 = null;
+            LovePlusFriendConditionPredicate seenNotice = null;
+            LovePlusFriendConditionPredicate seenOther = null;
+            db.Evaluate("condition_971ply_quest_lover_event", pred =>
+            {
+                if (pred.Selector == 35) seen35 ??= pred;
+                else if (pred.Selector == 32 && unchecked(pred.Argument - 0x04000821u) < 20u) seenNotice ??= pred;
+                else if (pred.Selector != 0 && pred.Selector != 13) seenOther ??= pred;
+                return true;
+            });
+            Require(
+                seen35 != null && seenNotice != null && seenOther != null &&
+                LovePlusLoverTodoRuntime.EvaluateMenuPredicate(seen35, _ => false) &&
+                LovePlusLoverTodoRuntime.EvaluateMenuPredicate(seenNotice, _ => false) &&
+                !LovePlusLoverTodoRuntime.EvaluateMenuPredicate(seenOther, _ => false),
+                "0x0040edbc must bypass only selectors 35/46 and U8 flags 0x04000821..0x04000834");
+
+            // 3. End-to-end Lover Mode LovePlusTodoUi reservation, single-slot guard, active deadline, overdue expiry, and completion notice.
+            var abilities = new LovePlusPlayerAbilityState(condState);
+            abilities.Set(0, 60);
+            abilities.Set(1, 60);
+            abilities.Set(2, 60);
+            abilities.Set(3, 60);
+            LovePlusFriendQuestState.Activate(condState, 120);
+            LovePlusFriendQuestState.Arrange(condState, 120, 5);
+
+            var availableIds = LovePlusLoverTodoRuntime.EvaluateAvailableQuestIds(condState, 0, dreamCtx.Evaluate);
+            Require(availableIds.Contains(116) && availableIds.Contains(117) && !availableIds.Contains(120),
+                "FUN_0040e4e4 must offer eligible weekday Lover ToDos (116/117) and exclude Friend ToDo 120");
+
+            var canvasObject = new GameObject("Lover ToDo Smoke Canvas", typeof(RectTransform), typeof(Canvas));
+            try
+            {
+                var root = new GameObject("Lover ToDo Root", typeof(RectTransform));
+                root.transform.SetParent(canvasObject.transform, false);
+                var font = LovePlus.Content.LovePlusResources.Load<Font>("LovePlusDemo/Fonts/LovePlusMailSC-Regular") ??
+                    Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+                var persisted = 0;
+                var clock = now;
+                var ui = canvasObject.AddComponent<LovePlusTodoUi>();
+                ui.Initialize(root, font, () => condState, () => 5, () => 30, () => { }, () => persisted++);
+                ui.ConfigureLoverMenus(() => true, () => { }, () => { }, () => 1000, null, null, () => 0, () => prog.LoverMode.Inventory, () => 0);
+                ui.ConfigureLoverTodos(() => clock, () =>
+                {
+                    var inp = new LovePlusLoverDreamProgressionInput(
+                        prog, clock,
+                        bitFlagsAvailable: true, byteFlagsAvailable: true, spotCountsAvailable: true,
+                        scenarioState: condState, playerProfile: profile, weatherAvailable: false,
+                        calendarEnabled: true)
+                    {
+                        IsFriendContext = false,
+                        IgnoreFixedStudySessionCapacity = true,
+                        NativeClockTime = clock
+                    };
+                    return new LovePlusLoverDreamConditionContext(condState, inp).Evaluate;
+                });
+
+                Require(ui.HasNewMyData, "Unseen eligible Lover ToDos (notice==0) must light up My Data NEW badge");
+                ui.ShowMainMenu();
+                Click(root.transform, "ToDo List Button");
+                Require(
+                    LovePlusLoverTodoRuntime.ReadNotice(condState, 116, 0) == 1 &&
+                    Find(root.transform, "Lover Current ToDo Card").activeSelf &&
+                    persisted > 0,
+                    "Opening Lover ToDo overview must transition notice 0 -> 1 and show overview card");
+
+                Click(root.transform, "Active ToDo Button");
+                Require(
+                    Find(root.transform, "ToDo 116") != null &&
+                    Find(root.transform, "ToDo 120") == null,
+                    "Lover Active ToDo list must render Lover ToDo 116 and never render Friend ToDo 120");
+
+                Click(root.transform, "ToDo 116");
+                Require(Find(root.transform, "Reserve Detail").activeSelf,
+                    "Eligible Lover ToDo detail must expose Reserve Detail button");
+                Click(root.transform, "Reserve Detail");
+                Require(Find(root.transform, "ToDo Notice Overlay").activeSelf,
+                    "Reserving Lover ToDo must open confirmation dialog");
+                Click(root.transform, "ToDo Notice Confirm Button");
+                Require(LovePlusLoverTodoRuntime.ReadNotice(condState, 116, 0) == 2,
+                    "Confirming reservation must write notice=2 (0x0400082d)");
+                Click(root.transform, "ToDo Notice Confirm Button");
+
+                // Single-slot reservation guard: attempting to reserve 117 while 116 is reserved must be rejected.
+                Require(!LovePlusLoverTodoRuntime.TryReserve(condState, 0, 117, clock, out var guardError) &&
+                        !string.IsNullOrEmpty(guardError) &&
+                        LovePlusLoverTodoRuntime.ReadNotice(condState, 117, 0) == 1,
+                    "FUN_003c0ed8 must block reserving a second Lover ToDo while one is already reserved");
+
+                // Simulate 576 questStart -> active with due date, then overdue expiry via SyncHomeState (FUN_003c45ac).
+                LovePlusFriendQuestState.StartFromScenario(condState, 116, 5, clock.Date.AddDays(7));
+                LovePlusLoverTodoRuntime.WriteNotice(condState, 116, 0, 3);
+                clock = clock.AddDays(8);
+                var homeSync = LovePlusLoverTodoRuntime.SyncHomeState(condState, 0, clock);
+                Require(
+                    homeSync.ExpiredQuestIds.Contains(116) &&
+                    !LovePlusFriendQuestState.IsActive(condState, 116) &&
+                    LovePlusFriendQuestState.IsFailed(condState, 116) &&
+                    LovePlusLoverTodoRuntime.ReadNotice(condState, 116, 0) == 0 &&
+                    ui.HasNewMyData,
+                    "FUN_003c45ac must fail overdue Lover ToDo, reset notice=0, and flag pending expiry notice");
+
+                // Simulate 577 questFinish on Quest 117 -> notice=4 -> completion popup and Lover History row.
+                LovePlusFriendQuestState.StartFromScenario(condState, 117, 13, clock.Date.AddDays(7));
+                LovePlusFriendQuestState.CompleteFromScenario(condState, 117, clock.Date);
+                LovePlusFriendQuestState.AddQuestPoints(condState, 10);
+                LovePlusLoverTodoRuntime.WriteNotice(condState, 117, 0, 4);
+                ui.ShowMainMenu();
+                Click(root.transform, "ToDo List Button");
+                Require(
+                    LovePlusLoverTodoRuntime.ReadNotice(condState, 117, 0) == 0 &&
+                    Find(root.transform, "ToDo Notice Overlay").activeSelf,
+                    "Opening Lover ToDo overview after completion must consume notice=4 and show notification dialog");
+                while (Find(root.transform, "ToDo Notice Overlay").activeSelf)
+                {
+                    Click(root.transform, "ToDo Notice Confirm Button");
+                }
+                Click(root.transform, "History ToDo Button");
+                var loverHistoryPage = Find(root.transform, "ToDo History Page").transform;
+                Require(
+                    loverHistoryPage.gameObject.activeSelf &&
+                    Find(loverHistoryPage, "ToDo 117") != null &&
+                    Find(loverHistoryPage, "ToDo 116") == null &&
+                    Find(loverHistoryPage, "ToDo 120") == null,
+                    "Lover ToDo History must list only finished Lover ToDos");
             }
             finally
             {
