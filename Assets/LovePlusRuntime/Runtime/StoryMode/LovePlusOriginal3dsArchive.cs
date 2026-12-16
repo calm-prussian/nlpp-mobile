@@ -28,6 +28,9 @@ namespace LovePlus.Scenario
         private readonly IReadOnlyDictionary<string, SourceFile> sdFiles;
         private readonly byte[][] common;
         private readonly byte[][] sections;
+        private readonly bool[] commonPresent;
+        private readonly bool[] sectionPresent;
+        private readonly string[] warnings;
 
         internal enum SdStatus { Missing, MatchingIdentifier, MismatchedIdentifier }
 
@@ -47,17 +50,23 @@ namespace LovePlus.Scenario
             internal bool IsCurrent { get; }
         }
 
-        private LovePlusOriginal3dsArchive(byte[][] common, byte[][] sections,
-            IReadOnlyDictionary<string, SourceFile> sdFiles, SdStatus sdStatus)
+        private LovePlusOriginal3dsArchive(byte[][] common, bool[] commonPresent,
+            byte[][] sections, bool[] sectionPresent,
+            IReadOnlyDictionary<string, SourceFile> sdFiles, SdStatus sdStatus, string[] warnings)
         {
             this.common = common;
+            this.commonPresent = commonPresent;
             this.sections = sections;
+            this.sectionPresent = sectionPresent;
             this.sdFiles = sdFiles;
             ExtensionStatus = sdStatus;
+            Warnings = warnings ?? Array.Empty<string>();
         }
 
         internal SdStatus ExtensionStatus { get; }
+        internal IReadOnlyList<string> Warnings { get; }
         internal ReadOnlyMemory<byte> Common(int index) => common[index];
+        internal bool HasCommon(int index) => index >= 0 && index < commonPresent.Length && commonPresent[index];
 
         internal ReadOnlyMemory<byte> Section(int slot, int section)
         {
@@ -66,17 +75,40 @@ namespace LovePlus.Scenario
             return sections[slot * SectionCount + section];
         }
 
-        internal bool IsOccupied(int slot) => Section(slot, 0).Span[4] == 1;
+        internal bool HasSection(int slot, int section)
+        {
+            ValidateSlot(slot);
+            if (section < 0 || section >= SectionCount) throw new ArgumentOutOfRangeException(nameof(section));
+            return sectionPresent[slot * SectionCount + section];
+        }
 
-        internal int RelationshipMode(int slot) => Section(slot, 12).Span[4];
+        internal bool IsOccupied(int slot)
+        {
+            if (!HasSection(slot, 0)) return false;
+            var header = Section(slot, 0).Span;
+            return BinaryPrimitives.ReadUInt32LittleEndian(header) == 4 && header[4] == 1;
+        }
 
-        internal uint ProgressDay(int slot) => BinaryPrimitives.ReadUInt32LittleEndian(Section(slot, 6).Span.Slice(8));
+        internal int RelationshipMode(int slot) =>
+            HasSection(slot, 12) && BinaryPrimitives.ReadUInt32LittleEndian(Section(slot, 12).Span) == 2
+                ? Section(slot, 12).Span[4]
+                : 0;
 
-        internal bool HasActiveTrip(int slot) => Section(slot, 9).Span[4 + 0x83b] != 0;
+        internal uint ProgressDay(int slot) =>
+            HasSection(slot, 6) && BinaryPrimitives.ReadUInt32LittleEndian(Section(slot, 6).Span) == 2
+                ? BinaryPrimitives.ReadUInt32LittleEndian(Section(slot, 6).Span.Slice(8))
+                : 0u;
+
+        internal bool HasActiveTrip(int slot) =>
+            HasSection(slot, 9) && Section(slot, 9).Span[4 + 0x83b] != 0;
 
         internal bool HasSdBank(int slot, SdBank bank) =>
             ExtensionStatus == SdStatus.MatchingIdentifier &&
-            sdFiles.TryGetValue(SdBankPath(slot, bank), out var file) && file.Length == SdBankSize(bank);
+            sdFiles.TryGetValue(SdBankPath(slot, bank), out var file) && file.IsCached(SdBankSize(bank));
+
+        internal bool HasSharedSdCommonFile() =>
+            ExtensionStatus == SdStatus.MatchingIdentifier &&
+            sdFiles.TryGetValue("NLPP/NLPPARC_01_00_00", out var file) && file.IsCached(0xd000);
 
         internal byte[] ReadSdBank(int slot, SdBank bank)
         {
@@ -94,45 +126,46 @@ namespace LovePlus.Scenario
             for (var monthSlot = 0; monthSlot < 12; monthSlot++)
             {
                 var month = 0x258000 + monthSlot * 0x90800;
-                RequireVersion(bytes, month, 1, "SD 月档");
+                if (BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(month)) != 1) continue;
                 var year = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(month + 4));
                 var monthNumber = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(month + 8));
                 if (year == 0 && monthNumber == 0) continue;
-                if (year == 0 || year > 9999 || monthNumber < 1 || monthNumber > 12)
-                    throw new InvalidDataException("SD 月档日期无效。");
+                if (year == 0 || year > 9999 || monthNumber < 1 || monthNumber > 12) continue;
                 for (var day = 0; day < 31; day++)
                 {
-                    var record = ReadDiaryDay(bytes, month + 12 + 0x4a13 * day, current: false);
+                    var record = TryReadDiaryDay(bytes, month + 12 + 0x4a13 * day, current: false);
                     if (!record.HasValue) continue;
                     var clock = record.Value.Clock;
-                    if (clock.Year != year || clock.Month != monthNumber || clock.Day != day + 1)
-                        throw new InvalidDataException("SD 日记与所属月档的日期不符。");
+                    if (clock.Year != year || clock.Month != monthNumber || clock.Day != day + 1) continue;
                     days.Add(record.Value);
                 }
             }
-            RequireVersion(bytes, 0x91e000, 1, "SD 当天日记封装");
-            var current = ReadDiaryDay(bytes, 0x91e004, current: true);
-            if (current.HasValue) days.Add(current.Value);
+            if (BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(0x91e000)) == 1)
+            {
+                var current = TryReadDiaryDay(bytes, 0x91e004, current: true);
+                if (current.HasValue) days.Add(current.Value);
+            }
             return days.AsReadOnly();
         }
 
-        private static SdDiaryDay? ReadDiaryDay(byte[] bytes, int offset, bool current)
+        private static SdDiaryDay? TryReadDiaryDay(byte[] bytes, int offset, bool current)
         {
-            RequireVersion(bytes, offset, 2, "SD 日记");
+            if (offset < 0 || offset + 0x14 > bytes.Length) return null;
+            if (BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(offset)) != 2) return null;
             if (bytes[offset + 4] == 0) return null;
             var year = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(offset + 6));
             var millisecond = BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(offset + 0x10));
             var count = BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(offset + 0x12));
-            if (count > 18) throw new InvalidDataException("SD 日记的摘要数量超出原版记录容量。");
+            if (count > 18 || year < 2000 || year > 9999 || millisecond > 999) return null;
             try
             {
                 var clock = new DateTime(year, bytes[offset + 0x0a], bytes[offset + 0x0b],
                     bytes[offset + 0x0d], bytes[offset + 0x0e], bytes[offset + 0x0f], millisecond);
                 return new SdDiaryDay(clock, count, current);
             }
-            catch (ArgumentOutOfRangeException error)
+            catch (ArgumentOutOfRangeException)
             {
-                throw new InvalidDataException("SD 日记的时钟无效。", error);
+                return null;
             }
         }
 
@@ -143,11 +176,69 @@ namespace LovePlus.Scenario
             var files = Index(path, archive);
             var mainDirectory = FindDirectory(files, HeaderName, required: true);
             var main = Under(files, mainDirectory);
-            var common = CommonSizes.Select((size, index) => ReadRequired(main, "savedata" + index, size, archive)).ToArray();
-            var sections = Enumerable.Range(0, SlotCount * SectionCount)
-                .Select(index => ReadRequired(main, "savedata" + (index + CommonSizes.Length),
-                    SectionSizes[index % SectionCount], archive)).ToArray();
-            ValidateMain(common, sections);
+            var warnings = new List<string>();
+
+            var common = new byte[CommonSizes.Length][];
+            var commonPresent = new bool[CommonSizes.Length];
+            common[0] = ReadRequired(main, HeaderName, CommonSizes[0], archive);
+            commonPresent[0] = true;
+            RequireMagic(common[0], "LP2H69", HeaderName);
+
+            for (var index = 1; index < CommonSizes.Length; index++)
+            {
+                if (TryReadOptional(main, "savedata" + index, CommonSizes[index], archive, out var bytes))
+                {
+                    common[index] = bytes;
+                    commonPresent[index] = true;
+                }
+                else
+                {
+                    common[index] = new byte[CommonSizes[index]];
+                    commonPresent[index] = false;
+                }
+            }
+
+            if (!commonPresent[3] || BinaryPrimitives.ReadUInt32LittleEndian(common[3]) != 1)
+            {
+                common[3] = new byte[CommonSizes[3]];
+                commonPresent[3] = false;
+                warnings.Add("全局图集文件 savedata3 缺失或异常，已跳过旅行与扭蛋历史");
+            }
+
+            // 0x3d1440 / 0x3d12cc: savedata4 is solely the 64-bit SD ExtData pairing record
+            // and is not registered by ordinary Friend/Lover/Skip/Retrospect Home saves.
+            // Some decrypted exports omit savedata4 or carry a 0x100 savedata0 placeholder.
+            var hasValidPairingRecord = false;
+            if (commonPresent[4])
+            {
+                var pairingVersion = BinaryPrimitives.ReadUInt32LittleEndian(common[4]);
+                hasValidPairingRecord = pairingVersion == 1 || pairingVersion == 2;
+                if (!hasValidPairingRecord)
+                {
+                    common[4] = new byte[CommonSizes[4]];
+                    commonPresent[4] = false;
+                }
+            }
+
+            var sections = new byte[SlotCount * SectionCount][];
+            var sectionPresent = new bool[SlotCount * SectionCount];
+            for (var index = 0; index < sections.Length; index++)
+            {
+                var expectedSize = SectionSizes[index % SectionCount];
+                if (TryReadOptional(main, "savedata" + (index + CommonSizes.Length), expectedSize, archive, out var bytes))
+                {
+                    sections[index] = bytes;
+                    sectionPresent[index] = true;
+                }
+                else
+                {
+                    sections[index] = new byte[expectedSize];
+                    sectionPresent[index] = false;
+                }
+            }
+
+            if (!Enumerable.Range(0, SlotCount).Any(slot => sectionPresent[slot * SectionCount]))
+                throw new InvalidDataException("找不到已解密的原版存档槽文件。");
 
             if (externalSdPath != null) externalSdPath = Path.GetFullPath(externalSdPath);
             using var externalSdArchive = externalSdPath == null || Directory.Exists(externalSdPath)
@@ -164,66 +255,57 @@ namespace LovePlus.Scenario
             var sdStatus = SdStatus.Missing;
             if (sdFiles.ContainsKey(SdHeaderName))
             {
-                var header = ReadRequired(sdFiles, SdHeaderName, 0x100, sdZip);
-                RequireMagic(header, "NLPP", SdHeaderName);
-                var mainId = BinaryPrimitives.ReadUInt64LittleEndian(common[4].AsSpan(4));
-                var sdId = BinaryPrimitives.ReadUInt64LittleEndian(header.AsSpan(4));
-                sdStatus = mainId != 0 && mainId != ulong.MaxValue && mainId == sdId
-                    ? SdStatus.MatchingIdentifier : SdStatus.MismatchedIdentifier;
-                if (sdStatus == SdStatus.MatchingIdentifier)
+                if (!TryReadOptional(sdFiles, SdHeaderName, 0x100, sdZip, out var header) ||
+                    !HasMagic(header, "NLPP"))
                 {
-                    // The mobile picker copy is retired after Read returns. Freeze only
-                    // the occupied slots' requested personal banks while its ZIP is still open.
-                    sdFiles[SdHeaderName].Cache(SdHeaderName, 0x100, sdZip);
-                    for (var slot = 0; slot < SlotCount; slot++)
+                    sdStatus = SdStatus.MismatchedIdentifier;
+                    warnings.Add("SD 扩展头 NLPP00000 损坏，已跳过 SD 扩展资料");
+                }
+                else
+                {
+                    var mainId = hasValidPairingRecord
+                        ? BinaryPrimitives.ReadUInt64LittleEndian(common[4].AsSpan(4))
+                        : 0ul;
+                    var sdId = BinaryPrimitives.ReadUInt64LittleEndian(header.AsSpan(4));
+                    sdStatus = hasValidPairingRecord && mainId != 0 && mainId != ulong.MaxValue && mainId == sdId
+                        ? SdStatus.MatchingIdentifier
+                        : SdStatus.MismatchedIdentifier;
+                    if (sdStatus == SdStatus.MatchingIdentifier)
                     {
-                        if (sections[slot * SectionCount][4] != 1) continue;
-                        foreach (SdBank bank in Enum.GetValues(typeof(SdBank)))
+                        // The mobile picker copy is retired after Read returns. Freeze only
+                        // the occupied slots' requested personal banks while its ZIP is still open.
+                        sdFiles[SdHeaderName].TryCache(SdHeaderName, 0x100, sdZip);
+                        for (var slot = 0; slot < SlotCount; slot++)
                         {
-                            var name = SdBankPath(slot, bank);
-                            if (sdFiles.TryGetValue(name, out var file)) file.Cache(name, SdBankSize(bank), sdZip);
+                            var start = slot * SectionCount;
+                            if (!sectionPresent[start] ||
+                                BinaryPrimitives.ReadUInt32LittleEndian(sections[start]) != 4 ||
+                                sections[start][4] != 1) continue;
+                            foreach (SdBank bank in Enum.GetValues(typeof(SdBank)))
+                            {
+                                var name = SdBankPath(slot, bank);
+                                if (sdFiles.TryGetValue(name, out var file))
+                                    file.TryCache(name, SdBankSize(bank), sdZip);
+                            }
                         }
+                        const string shared = "NLPP/NLPPARC_01_00_00";
+                        if (sdFiles.TryGetValue(shared, out var commonSd))
+                            commonSd.TryCache(shared, 0xd000, sdZip);
                     }
-                    const string shared = "NLPP/NLPPARC_01_00_00";
-                    if (sdFiles.TryGetValue(shared, out var commonSd)) commonSd.Cache(shared, 0xd000, sdZip);
                 }
             }
-            return new LovePlusOriginal3dsArchive(common, sections, sdFiles, sdStatus);
+            return new LovePlusOriginal3dsArchive(
+                common, commonPresent, sections, sectionPresent, sdFiles, sdStatus, warnings.ToArray());
         }
 
-        private static void ValidateMain(byte[][] common, byte[][] sections)
-        {
-            RequireMagic(common[0], "LP2H69", HeaderName);
-            RequireVersion(common[3], 0, 1, "savedata3");
-            var pairingVersion = BinaryPrimitives.ReadUInt32LittleEndian(common[4]);
-            if (pairingVersion != 1 && pairingVersion != 2)
-                throw new InvalidDataException("savedata4 的配对记录版本不受支持。");
-            for (var slot = 0; slot < SlotCount; slot++)
-            {
-                var start = slot * SectionCount;
-                RequireVersion(sections[start], 0, 4, "存档槽头");
-                RequireVersion(sections[start + 1], 0, 1, "存档槽时间");
-                RequireVersion(sections[start + 2], 0, 1, "玩家资料");
-                RequireVersion(sections[start + 6], 0, 2, "进度统计");
-                RequireVersion(sections[start + 8], 0, 10, "剧情 BIT 标志");
-                RequireVersion(sections[start + 9], 0, 5, "剧情 U8 标志");
-                RequireVersion(sections[start + 12], 0, 2, "关系状态");
-                RequireVersion(sections[start + 18], 0, 0, "回想私有状态");
-                if (sections[start][4] > 1)
-                    throw new InvalidDataException("存档槽的初始化标志无效。");
-            }
-        }
+        private static bool HasMagic(byte[] bytes, string magic) =>
+            bytes != null && bytes.Length >= magic.Length &&
+            bytes.AsSpan(0, magic.Length).SequenceEqual(Encoding.ASCII.GetBytes(magic));
 
         private static void RequireMagic(byte[] bytes, string magic, string name)
         {
-            if (!bytes.AsSpan(0, magic.Length).SequenceEqual(Encoding.ASCII.GetBytes(magic)))
+            if (!HasMagic(bytes, magic))
                 throw new InvalidDataException(name + " 的签名不属于已解密的《New Love Plus+》存档。");
-        }
-
-        private static void RequireVersion(byte[] bytes, int offset, uint version, string name)
-        {
-            if (BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(offset)) != version)
-                throw new InvalidDataException(name + "的存档版本不受支持。");
         }
 
         private static void ValidateSlot(int slot)
@@ -262,6 +344,22 @@ namespace LovePlus.Scenario
             return file.Read(name, size, archive);
         }
 
+        private static bool TryReadOptional(IReadOnlyDictionary<string, SourceFile> files, string name, int size,
+            ZipArchive archive, out byte[] bytes)
+        {
+            bytes = null;
+            if (!files.TryGetValue(name, out var file) || file.Length != size) return false;
+            try
+            {
+                bytes = file.Read(name, size, archive);
+                return true;
+            }
+            catch (InvalidDataException)
+            {
+                return false;
+            }
+        }
+
         private static Dictionary<string, SourceFile> Under(Dictionary<string, SourceFile> files, string directory)
         {
             var prefix = directory.Length == 0 ? "" : directory + "/";
@@ -298,11 +396,20 @@ namespace LovePlus.Scenario
             {
                 foreach (var entry in archive.Entries)
                 {
-                    if (!IsArchiveFile(entry.Name)) continue;
-                    var key = entry.FullName;
-                    if (key.Split('/').Any(part => part == "" || part == "." || part == "..") || key.Contains("\\"))
+                    var rawName = entry.FullName;
+                    if (string.IsNullOrEmpty(rawName)) continue;
+                    var normalized = rawName.Replace('\\', '/');
+                    if (normalized.EndsWith("/", StringComparison.Ordinal)) continue;
+                    var rawParts = normalized.Split('/');
+                    if (rawParts.Any(part => part == ".."))
                         throw new InvalidDataException("ZIP 中的存档文件路径无效。");
-                    AddFile(files, key, new SourceFile(path, key, entry.Length));
+                    var parts = rawParts.Where(part => part.Length > 0 && part != ".").ToArray();
+                    if (parts.Length == 0) continue;
+                    if (parts.Any(part => part.Equals("__MACOSX", StringComparison.OrdinalIgnoreCase))) continue;
+                    var fileName = parts[parts.Length - 1];
+                    if (fileName.StartsWith("._", StringComparison.Ordinal) || !IsArchiveFile(fileName)) continue;
+                    var key = string.Join("/", parts);
+                    AddFile(files, key, new SourceFile(path, rawName, entry.Length));
                 }
             }
             return files;
@@ -312,12 +419,25 @@ namespace LovePlus.Scenario
         {
             if (depth > 12) return;
             foreach (var path in Directory.EnumerateFiles(directory))
-                if (IsArchiveFile(Path.GetFileName(path)) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0)
+            {
+                var fileName = Path.GetFileName(path);
+                if (!fileName.StartsWith("._", StringComparison.Ordinal) &&
+                    IsArchiveFile(fileName) &&
+                    (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0)
+                {
                     AddFile(files, Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/'),
                         new SourceFile(path, null, new FileInfo(path).Length));
+                }
+            }
             foreach (var child in Directory.EnumerateDirectories(directory))
-                if ((File.GetAttributes(child) & FileAttributes.ReparsePoint) == 0)
+            {
+                var dirName = Path.GetFileName(child);
+                if (!dirName.Equals("__MACOSX", StringComparison.OrdinalIgnoreCase) &&
+                    (File.GetAttributes(child) & FileAttributes.ReparsePoint) == 0)
+                {
                     IndexDirectory(root, child, files, depth + 1);
+                }
+            }
         }
 
         private static bool IsArchiveFile(string name) =>
@@ -344,6 +464,8 @@ namespace LovePlus.Scenario
                 Length = length;
             }
 
+            internal bool IsCached(int size) => cached != null && cached.Length == size;
+
             internal byte[] Read(string name, int size, ZipArchive openArchive)
             {
                 if (Length != size) throw new InvalidDataException(name + " 的长度与原版格式不符。");
@@ -360,7 +482,25 @@ namespace LovePlus.Scenario
                 return ReadExact(input, name, size);
             }
 
-            internal void Cache(string name, int size, ZipArchive openArchive) => cached = Read(name, size, openArchive);
+            internal bool TryCache(string name, int size, ZipArchive openArchive)
+            {
+                if (Length != size) return false;
+                try
+                {
+                    cached = Read(name, size, openArchive);
+                    return true;
+                }
+                catch (InvalidDataException)
+                {
+                    cached = null;
+                    return false;
+                }
+                catch (IOException)
+                {
+                    cached = null;
+                    return false;
+                }
+            }
 
             private static byte[] ReadExact(Stream source, string name, int size)
             {
