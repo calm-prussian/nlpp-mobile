@@ -40,20 +40,27 @@ namespace LovePlus.Scenario
             uint ReadWord(int index) => (uint)ReadByte(index) | (uint)ReadByte(index + 1) << 8 |
                 (uint)ReadByte(index + 2) << 16 | (uint)ReadByte(index + 3) << 24;
             var flags = ReadByte(offset + 0x15);
+            var rawGirl = ReadByte(offset + 0x14);
             if ((flags & 8) == 0 || ReadWord(offset + 4) != mail.NativeSequence ||
                 (ReadByte(offset + 8) | ReadByte(offset + 9) << 8) != mail.NativeMailId ||
-                ReadByte(offset + 0x14) != mail.GirlSelector) return false;
+                (rawGirl != mail.GirlSelector && rawGirl < 3)) return false;
             metadata = new OriginalMailMetadata(ReadByte(offset), ReadByte(offset + 1),
                 ReadByte(offset + 2), ReadByte(offset + 3), flags);
             return true;
         }
 
         private static void ImportMail(ReadOnlySpan<byte> bytes, LovePlusFriendModeSnapshot target,
-            ScenarioGameState state, DateTime? observedFallback = null)
+            ScenarioGameState state, DateTime? observedFallback = null, int fallbackGirl = 0,
+            List<string> warnings = null)
         {
             if (bytes.Length != 0x3f07 || target == null)
-                throw new InvalidDataException("原版邮件数据长度无效。");
+            {
+                AddWarning(warnings, "邮件数据区缺失或长度异常，已跳过邮件");
+                return;
+            }
+            var resolvedFallbackGirl = fallbackGirl is >= 0 and < 3 ? fallbackGirl : 0;
             var records = new List<LovePlusFriendMailSnapshot>();
+            var skippedMails = 0;
             for (var direction = 0; direction < 2; direction++)
             {
                 var offset = direction == 0 ? 0x0c : 0x2154;
@@ -63,9 +70,19 @@ namespace LovePlus.Scenario
                     var row = bytes.Slice(offset + slot * stride, stride);
                     if ((row[0x15] & 8) == 0) continue; //278158 / 277a28 occupancy.
                     var id = U16(row, 8);
-                    var nameKind = row[0x0e];
-                    if (id > LovePlusFriendMailNativeCatalog.OriginalConditionCount || row[0x14] >= 3 || nameKind > 4)
-                        throw new InvalidDataException("原版邮件的角色或正文编号无效。");
+                    // 00275a3c / 00275c3c / 0027c010: row+0x0e (MailPrefix+0x14) is heroine calling name (0..48);
+                    // row+0x0f (MailPrefix+0x15) is player calling-name kind (0..4); row+0x10 (MailPrefix+0x18) is
+                    // player reading code (low 16 bits used by 002483cc, or -1).
+                    // 00280e9c / 00280750: non-heroine NPC/shop/magazine mails in Friend/Retrospect store 0xFF at +0x14.
+                    if (id == 0 || id > LovePlusFriendMailNativeCatalog.OriginalConditionCount)
+                    {
+                        skippedMails++;
+                        continue;
+                    }
+                    var nameKind = row[0x0f] <= 4 ? row[0x0f] : (byte)0;
+                    var rawCode = unchecked((int)U32(row, 0x10));
+                    var nameCode = rawCode == -1 ? -1 : (int)(U32(row, 0x10) & 0xffffu);
+                    var girlSelector = row[0x14] < 3 ? row[0x14] : resolvedFallbackGirl;
                     int[] selections = null;
                     if (direction == 0 && LovePlusGeneratedMailReceiver.IsGenerated(id))
                     {
@@ -73,7 +90,10 @@ namespace LovePlus.Scenario
                         //five eight-byte groups and the count at raw+41.
                         var count = row[0x41];
                         if (count == 0 || count > 5)
-                            throw new InvalidDataException("原版动态邮件的正文记录无效。");
+                        {
+                            skippedMails++;
+                            continue;
+                        }
                         selections = new int[count * 4];
                         for (var index = 0; index < selections.Length; index++)
                             selections[index] = U16(row, 0x19 + index * 2);
@@ -82,7 +102,7 @@ namespace LovePlus.Scenario
                     records.Add(new LovePlusFriendMailSnapshot
                     {
                         id = "3ds-mail:" + direction + ":" + slot + ":" + sequence,
-                        girl_selector = row[0x14], direction = direction,
+                        girl_selector = girlSelector, direction = direction,
                         native_mail_id = id, native_slot_index = slot,
                         native_sequence = sequence, parent_sequence = U32(row, 0x0a),
                         protected_mail = (row[0x15] & 2) != 0,
@@ -94,7 +114,7 @@ namespace LovePlus.Scenario
                         native_body_style = direction == 0 ? row[0x16] : 0,
                         native_realtime_receipt = direction == 0 ? (bool?)((row[0x15] & 0x80) != 0) : null,
                         native_player_name_type = nameKind,
-                        native_player_name_code = unchecked((int)U32(row, 0x10)),
+                        native_player_name_code = nameCode,
                         native_downloaded_group = direction == 0 ? (byte?)row[0x17] : null,
                         native_month = row[0] is >= 1 and <= 12 ? (byte?)row[0] : null,
                         native_day = row[1] is >= 1 and <= 31 ? (byte?)row[1] : null,
@@ -105,6 +125,7 @@ namespace LovePlus.Scenario
                     });
                 }
             }
+            if (skippedMails > 0) AddWarning(warnings, $"跳过 {skippedMails} 封异常邮件");
             foreach (var incoming in records.Where(record => record.direction == 0))
                 incoming.replied = records.Any(record => record.direction == 1 && record.parent_sequence != 0 &&
                     record.parent_sequence == incoming.native_sequence && record.girl_selector == incoming.girl_selector);
@@ -122,21 +143,32 @@ namespace LovePlus.Scenario
                 if ((localWord & 4) != 0) target.contact_mail_receipt_history |= 1u << girl;
                 if ((localWord & 16) != 0) target.contact_mail_receipt_history |= 1u << (girl + 3);
             }
-            var pendingCount = bytes[0x2eb9];
-            if (pendingCount > 4 || bytes[0x2eb8] > 4)
-                throw new InvalidDataException("原版邮件待发列表数量无效。");
-            target.pending_mail = new LovePlusFriendPendingMailSnapshot[pendingCount];
-            target.pending_mail_elapsed_units = 0;
-            target.pending_mail_suppress_next_pulse = false;
+            var rawPendingCount = bytes[0x2eb9];
+            var pendingCount = Math.Min((int)rawPendingCount, 4);
+            var skippedPending = rawPendingCount > 4 ? rawPendingCount - 4 : 0;
+            var pendingList = new List<LovePlusFriendPendingMailSnapshot>(pendingCount);
+            var seenPending = new HashSet<(int, int)>();
             for (var index = 0; index < pendingCount; index++)
             {
                 var row = bytes.Slice(0x2e44 + index * 0x1b, 0x1b);
-                target.pending_mail[index] = new LovePlusFriendPendingMailSnapshot
+                var pendingId = (int)U16(row, 8);
+                var pendingGirl = row[0x14] < 3 ? (int)row[0x14] : resolvedFallbackGirl;
+                if (pendingId <= 0 || pendingId > LovePlusFriendMailNativeCatalog.OriginalConditionCount ||
+                    !seenPending.Add((pendingId, pendingGirl)))
                 {
-                    native_mail_id = U16(row, 8), girl_selector = row[0x14],
+                    skippedPending++;
+                    continue;
+                }
+                pendingList.Add(new LovePlusFriendPendingMailSnapshot
+                {
+                    native_mail_id = pendingId, girl_selector = pendingGirl,
                     parent_sequence = U32(row, 0x0a), remaining_ticks = U16(row, 0x19)
-                };
+                });
             }
+            if (skippedPending > 0) AddWarning(warnings, "跳过部分异常待发邮件");
+            target.pending_mail = pendingList.ToArray();
+            target.pending_mail_elapsed_units = 0;
+            target.pending_mail_suppress_next_pulse = false;
             //27666c / 2788c8 copy the 18 local and 52 shared receipt words
             //independently from the physical inbox, plus two private words.
             for (uint word = 0; word < 18; word++)
@@ -160,19 +192,28 @@ namespace LovePlus.Scenario
                 state.WriteNativeValue(0x4c4d0b0d + word, uint.MaxValue);
             }
             state.WriteNativeValue(0x4c4d0b00, 2);
+            var clampedRingtone = false;
             for (uint category = 0; category < 6; category++)
             {
                 var selected = bytes[0x2ec0 + (int)category];
-                if (selected > 32) throw new InvalidDataException("原版邮件铃声设置无效。");
+                if (selected > 32)
+                {
+                    selected = 0;
+                    clampedRingtone = true;
+                }
                 state.WriteNativeValue(0x4c4d0b05 + category, selected);
             }
-            var requests = new LovePlusLoverDateMailRequests.Request[bytes[0x2eb8]];
+            if (clampedRingtone) AddWarning(warnings, "邮件铃声设置超出范围，已重置为默认铃声");
+            var requestCount = Math.Min((int)bytes[0x2eb8], 4);
+            var requests = new LovePlusLoverDateMailRequests.Request[requestCount];
             for (var index = 0; index < requests.Length; index++)
                 requests[index] = new LovePlusLoverDateMailRequests.Request
                     { girl = bytes[0x2e3c + index * 2], kind = bytes[0x2e3d + index * 2] };
             new LovePlusLoverDateMailRequests(new LovePlusLoverDateMailRequests.Snapshot
                 { category = bytes[0x2eba], requests = requests }).StoreInGameState(state);
-            new LovePlusLoverMailFeelingClock(state).ObserveOriginalClock(ReadMailClock(bytes, 6));
+            var feelingClock = TryReadMailClock(bytes, 6) ?? observedFallback;
+            if (feelingClock.HasValue)
+                new LovePlusLoverMailFeelingClock(state).ObserveOriginalClock(feelingClock.Value);
             var normalMailClock = TryReadOptionalMailClock(bytes, 0);
             var baselineClock = normalMailClock.HasValue && normalMailClock.Value.Year > 2000
                 ? normalMailClock.Value
@@ -212,11 +253,20 @@ namespace LovePlus.Scenario
         //40 incoming (+0x2f36), 40 outgoing (+0x3a4e), 4 pending (+0x3e8e),
         //sequences (+0x3efa/+0x3efe) and counts (+0x3f02/+0x3f03).
         private static void ImportRetrospectMail(ReadOnlySpan<byte> bytes, LovePlusFriendModeSnapshot target,
-            LovePlusFriendModeSnapshot sharedNormalMail)
+            LovePlusFriendModeSnapshot sharedNormalMail, int fallbackGirl = 0, List<string> warnings = null)
         {
-            if (bytes.Length != 0x3f07 || target == null || sharedNormalMail == null)
-                throw new InvalidDataException("原版回想邮件数据长度无效。");
+            if (target == null) return;
+            target.retrospect_mail_bank = true;
+            if (bytes.Length != 0x3f07 || sharedNormalMail == null)
+            {
+                target.mail = Array.Empty<LovePlusFriendMailSnapshot>();
+                target.pending_mail = Array.Empty<LovePlusFriendPendingMailSnapshot>();
+                AddWarning(warnings, "回想邮件区缺失或异常，已跳过回想邮件");
+                return;
+            }
+            var resolvedFallbackGirl = fallbackGirl is >= 0 and < 3 ? fallbackGirl : 0;
             var records = new List<LovePlusFriendMailSnapshot>();
+            var skippedMails = 0;
             for (var direction = 0; direction < 2; direction++)
             {
                 var offset = direction == 0 ? 0x2f36 : 0x3a4e;
@@ -226,15 +276,24 @@ namespace LovePlus.Scenario
                     var row = bytes.Slice(offset + slot * stride, stride);
                     if ((row[0x15] & 8) == 0) continue;
                     var id = U16(row, 8);
-                    var nameKind = row[0x0e];
-                    if (id > LovePlusFriendMailNativeCatalog.OriginalConditionCount || row[0x14] >= 3 || nameKind > 4)
-                        throw new InvalidDataException("原版回想邮件的角色或正文编号无效。");
+                    if (id == 0 || id > LovePlusFriendMailNativeCatalog.OriginalConditionCount)
+                    {
+                        skippedMails++;
+                        continue;
+                    }
+                    var nameKind = row[0x0f] <= 4 ? row[0x0f] : (byte)0;
+                    var rawCode = unchecked((int)U32(row, 0x10));
+                    var nameCode = rawCode == -1 ? -1 : (int)(U32(row, 0x10) & 0xffffu);
+                    var girlSelector = row[0x14] < 3 ? row[0x14] : resolvedFallbackGirl;
                     int[] selections = null;
                     if (direction == 0 && LovePlusGeneratedMailReceiver.IsGenerated(id))
                     {
                         var count = row[0x41];
                         if (count == 0 || count > 5)
-                            throw new InvalidDataException("原版回想动态邮件的正文记录无效。");
+                        {
+                            skippedMails++;
+                            continue;
+                        }
                         selections = new int[count * 4];
                         for (var index = 0; index < selections.Length; index++)
                             selections[index] = U16(row, 0x19 + index * 2);
@@ -243,7 +302,7 @@ namespace LovePlus.Scenario
                     records.Add(new LovePlusFriendMailSnapshot
                     {
                         id = "3ds-retrospect-mail:" + direction + ":" + slot + ":" + sequence,
-                        girl_selector = row[0x14], direction = direction,
+                        girl_selector = girlSelector, direction = direction,
                         native_mail_id = id, native_slot_index = slot,
                         native_sequence = sequence, parent_sequence = U32(row, 0x0a),
                         // The 40-slot alternate bank has ProtectionLimit == 0.
@@ -254,7 +313,7 @@ namespace LovePlus.Scenario
                         native_body_style = direction == 0 ? row[0x16] : 0,
                         native_realtime_receipt = direction == 0 ? (bool?)((row[0x15] & 0x80) != 0) : null,
                         native_player_name_type = nameKind,
-                        native_player_name_code = unchecked((int)U32(row, 0x10)),
+                        native_player_name_code = nameCode,
                         native_downloaded_group = direction == 0 ? (byte?)row[0x17] : null,
                         native_month = row[0] is >= 1 and <= 12 ? (byte?)row[0] : null,
                         native_day = row[1] is >= 1 and <= 31 ? (byte?)row[1] : null,
@@ -265,41 +324,55 @@ namespace LovePlus.Scenario
                     });
                 }
             }
+            if (skippedMails > 0) AddWarning(warnings, $"跳过 {skippedMails} 封异常回想邮件");
             foreach (var incoming in records.Where(record => record.direction == 0))
                 incoming.replied = records.Any(record => record.direction == 1 && record.parent_sequence != 0 &&
                     record.parent_sequence == incoming.native_sequence && record.girl_selector == incoming.girl_selector);
-            target.retrospect_mail_bank = true;
             target.mail = records.ToArray();
             target.incoming_mail_sequence = U32(bytes, 0x3efa);
             target.outgoing_mail_sequence = U32(bytes, 0x3efe);
             target.contact_mail_flags = sharedNormalMail.contact_mail_flags;
             target.contact_mail_receipt_history = sharedNormalMail.contact_mail_receipt_history;
-            target.generated_mail_history = (byte[])sharedNormalMail.generated_mail_history.Clone();
-            var pendingCount = bytes[0x3f03];
-            if (pendingCount > 4 || bytes[0x3f02] > 4)
-                throw new InvalidDataException("原版回想邮件待发列表数量无效。");
-            target.pending_mail = new LovePlusFriendPendingMailSnapshot[pendingCount];
-            target.pending_mail_elapsed_units = 0;
-            target.pending_mail_suppress_next_pulse = false;
+            target.generated_mail_history = sharedNormalMail.generated_mail_history != null
+                ? (byte[])sharedNormalMail.generated_mail_history.Clone()
+                : new byte[64];
+            var rawPendingCount = bytes[0x3f03];
+            var pendingCount = Math.Min((int)rawPendingCount, 4);
+            var skippedPending = rawPendingCount > 4 ? rawPendingCount - 4 : 0;
+            var pendingList = new List<LovePlusFriendPendingMailSnapshot>(pendingCount);
+            var seenPending = new HashSet<(int, int)>();
             for (var index = 0; index < pendingCount; index++)
             {
                 var row = bytes.Slice(0x3e8e + index * 0x1b, 0x1b);
-                target.pending_mail[index] = new LovePlusFriendPendingMailSnapshot
+                var pendingId = (int)U16(row, 8);
+                var pendingGirl = row[0x14] < 3 ? (int)row[0x14] : resolvedFallbackGirl;
+                if (pendingId <= 0 || pendingId > LovePlusFriendMailNativeCatalog.OriginalConditionCount ||
+                    !seenPending.Add((pendingId, pendingGirl)))
                 {
-                    native_mail_id = U16(row, 8), girl_selector = row[0x14],
+                    skippedPending++;
+                    continue;
+                }
+                pendingList.Add(new LovePlusFriendPendingMailSnapshot
+                {
+                    native_mail_id = pendingId, girl_selector = pendingGirl,
                     parent_sequence = U32(row, 0x0a), remaining_ticks = U16(row, 0x19)
-                };
+                });
             }
+            if (skippedPending > 0) AddWarning(warnings, "跳过部分异常回想待发邮件");
+            target.pending_mail = pendingList.ToArray();
+            target.pending_mail_elapsed_units = 0;
+            target.pending_mail_suppress_next_pulse = false;
             LovePlusFriendModeCommunications.FromSnapshot(target.mail, target.telephone_calls,
                 incomingSequence: target.incoming_mail_sequence, outgoingSequence: target.outgoing_mail_sequence,
                 retrospectBank: true);
         }
 
-        private static DateTime ReadMailClock(ReadOnlySpan<byte> bytes, int offset)
+        private static DateTime? TryReadMailClock(ReadOnlySpan<byte> bytes, int offset)
         {
             var year = U16(bytes, offset);
+            if (year < 1900 || year > 9999) return null;
             try { return new DateTime(year, bytes[offset + 2], bytes[offset + 3], bytes[offset + 4], bytes[offset + 5], 0); }
-            catch (ArgumentOutOfRangeException exception) { throw new InvalidDataException("原版邮件时钟无效。", exception); }
+            catch (ArgumentOutOfRangeException) { return null; }
         }
 
         private static DateTime? TryReadOptionalMailClock(ReadOnlySpan<byte> bytes, int offset)

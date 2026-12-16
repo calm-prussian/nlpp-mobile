@@ -14,6 +14,7 @@ namespace LovePlus.Scenario
             internal bool Published;
             internal bool HasSd;
             internal int DiaryDays, Photos, PhotoMail;
+            internal readonly List<string> Warnings = new List<string>();
         }
 
         private sealed class ImportedPhoto
@@ -27,23 +28,50 @@ namespace LovePlus.Scenario
         {
             // Refuse occupied destinations before opening or converting media.
             if (store.SlotHasFiles(destinationSlot)) return new ImportResult();
-            var hasSd = archive.ExtensionStatus == LovePlusOriginal3dsArchive.SdStatus.MatchingIdentifier;
-            if (hasSd)
-                foreach (LovePlusOriginal3dsArchive.SdBank bank in Enum.GetValues(typeof(LovePlusOriginal3dsArchive.SdBank)))
-                    if (!archive.HasSdBank(sourceSlot, bank))
-                        throw new InvalidDataException("SD 扩展数据不完整，需要同一存档位的 NLPP、LP_PHOTO、LP_PHOTO_MAIL 和 NLPP00000。");
-            var document = Convert(archive, sourceSlot, store);
-            var result = new ImportResult { HasSd = hasSd };
-            if (!hasSd)
+            var warnings = new List<string>();
+            if (archive?.Warnings != null)
+            {
+                foreach (var warning in archive.Warnings)
+                    AddWarning(warnings, warning);
+            }
+
+            var hasDiaryBank = false;
+            var hasPhotosBank = false;
+            var hasPhotoMailBank = false;
+            if (archive.ExtensionStatus == LovePlusOriginal3dsArchive.SdStatus.MismatchedIdentifier)
+            {
+                AddWarning(warnings, "SD 扩展资料与主存档不配对，已跳过日记与相册");
+            }
+            else if (archive.ExtensionStatus == LovePlusOriginal3dsArchive.SdStatus.MatchingIdentifier)
+            {
+                hasDiaryBank = archive.HasSdBank(sourceSlot, LovePlusOriginal3dsArchive.SdBank.Diary);
+                hasPhotosBank = archive.HasSdBank(sourceSlot, LovePlusOriginal3dsArchive.SdBank.Photos);
+                hasPhotoMailBank = archive.HasSdBank(sourceSlot, LovePlusOriginal3dsArchive.SdBank.PhotoMail);
+                if (!hasDiaryBank) AddWarning(warnings, "缺少 SD 日记文件 NLPP，已跳过日记");
+                if (!hasPhotosBank) AddWarning(warnings, "缺少 SD 相册文件 LP_PHOTO，已跳过相册");
+                if (!hasPhotoMailBank) AddWarning(warnings, "缺少 SD 照片邮件文件 LP_PHOTO_MAIL，已跳过照片邮件");
+            }
+
+            var hasAnySd = hasDiaryBank || hasPhotosBank || hasPhotoMailBank;
+            var document = ConvertCore(archive, sourceSlot, store, warnings);
+            var result = new ImportResult { HasSd = hasAnySd };
+            if (!hasAnySd)
             {
                 result.Published = store.TryImportEmptySlot(destinationSlot, document);
-                if (result.Published) PublishImportedCommonData(archive, store);
+                if (result.Published) TryPublishImportedCommonData(archive, store, warnings);
+                result.Warnings.AddRange(warnings);
                 return result;
             }
+
             var slotGirl = document.progression?.lover_mode?.girl_id ?? -1;
-            var photos = ReadSdPhotosCore(archive.ReadSdBank(sourceSlot, LovePlusOriginal3dsArchive.SdBank.Photos),
-                archive.ReadSdBank(sourceSlot, LovePlusOriginal3dsArchive.SdBank.PhotoMail),
-                archive.Section(sourceSlot, 15).Span, slotGirl);
+            var albumBytes = hasPhotosBank
+                ? TryReadSdBankSafe(archive, sourceSlot, LovePlusOriginal3dsArchive.SdBank.Photos, "SD 相册", warnings)
+                : null;
+            var photoMailBytes = hasPhotoMailBank
+                ? TryReadSdBankSafe(archive, sourceSlot, LovePlusOriginal3dsArchive.SdBank.PhotoMail, "SD 照片邮件", warnings)
+                : null;
+            var mailSpan = archive.HasSection(sourceSlot, 15) ? archive.Section(sourceSlot, 15).Span : ReadOnlySpan<byte>.Empty;
+            var photos = ReadSdPhotosTolerant(albumBytes, photoMailBytes, mailSpan, slotGirl, warnings);
             result.DiaryDays = (document.story_mode.lover_diary ?? Array.Empty<LovePlusLoverDiaryDaySnapshot>())
                 .Select(day => day.date).Concat(document.story_mode.lover_current_diary == null
                     ? Array.Empty<string>() : new[] { document.story_mode.lover_current_diary.date })
@@ -61,74 +89,154 @@ namespace LovePlus.Scenario
                     diary_days = result.DiaryDays, photos = result.Photos, photo_mail = result.PhotoMail
                 }), new UTF8Encoding(false));
             });
-            if (result.Published) PublishImportedCommonData(archive, store);
+            if (result.Published) TryPublishImportedCommonData(archive, store, warnings);
+            result.Warnings.AddRange(warnings);
             return result;
+        }
+
+        private static byte[] TryReadSdBankSafe(LovePlusOriginal3dsArchive archive, int slot,
+            LovePlusOriginal3dsArchive.SdBank bank, string label, List<string> warnings)
+        {
+            try
+            {
+                return archive.ReadSdBank(slot, bank);
+            }
+            catch (Exception ex) when (IsRecoverableImportError(ex) || ex is IOException)
+            {
+                AddWarning(warnings, label + "读取异常，已跳过");
+                return null;
+            }
+        }
+
+        private static void TryPublishImportedCommonData(LovePlusOriginal3dsArchive archive,
+            LovePlusJsonSaveStore store, List<string> warnings)
+        {
+            try
+            {
+                PublishImportedCommonData(archive, store);
+            }
+            catch (Exception ex) when (IsRecoverableImportError(ex))
+            {
+                AddWarning(warnings, "全局扭蛋图集合并异常，已跳过");
+            }
         }
 
         private static List<ImportedPhoto> ReadSdPhotos(byte[] album, byte[] mail) =>
             ReadSdPhotosCore(album, mail, default, -1);
 
-        private static List<ImportedPhoto> ReadSdPhotosCore(byte[] album, byte[] mail, ReadOnlySpan<byte> mailSection, int slotGirl)
+        private static List<ImportedPhoto> ReadSdPhotosCore(byte[] album, byte[] mail, ReadOnlySpan<byte> mailSection, int slotGirl) =>
+            ReadSdPhotosTolerant(album, mail, mailSection, slotGirl, null);
+
+        private static List<ImportedPhoto> ReadSdPhotosTolerant(byte[] album, byte[] mail, ReadOnlySpan<byte> mailSection,
+            int slotGirl, List<string> warnings)
         {
-            if (album.Length != 0x4b1000 || mail.Length != 0x2d0000)
-                throw new InvalidDataException("SD 相册或照片邮件的长度无效。");
-            SdVersion(album, 0, 2); //49411c: count, then 200 twenty-byte index rows.
             var result = new List<ImportedPhoto>();
-            var count = 0;
-            for (var index = 0; index < 200; index++)
+            if (album != null)
             {
-                var p = 6 + index * 20;
-                if (I32(album, p) == -1) continue;
-                count++;
-                var row = album.AsSpan(0x1000 + index * 0x6000, 0x50ac);
-                SdVersion(row, 0, 1); //493634, fixed 0x5000 image, two 60-byte strings.
-                var photo = ReadSdJpeg(row.Slice(4, 0x5000));
-                var date = Clock(album, p + 8);
-                if (!date.HasValue) throw new InvalidDataException("SD 相册照片日期无效。");
-                photo.Record.taken_at = ClockText(date.Value);
-                // 00365a90 / 003683ac / 0016ef84: index+5 is favorite, index+6 is NEW,
-                // index+7 is the 3DS DCIM export flag (0xff/1), not a heroine ID.
-                photo.Record.girl = slotGirl is >= 0 and < 3 ? slotGirl : -1;
-                photo.Record.favorite = album[p + 5] != 0;
-                photo.Record.is_new = album[p + 6] != 0;
-                var bgId = U32(row, 0x50a0);
-                if (bgId > 0 && bgId <= int.MaxValue) photo.Record.background = (int)bgId;
-                photo.Record.source = "3ds-album";
-                photo.Record.title = SdPhotoText(row.Slice(0x5004, 60));
-                photo.Record.original_3ds_metadata = album.AsSpan(p, 20).ToArray()
-                    .Concat(row.Slice(0x5004).ToArray()).ToArray();
-                result.Add(photo);
+                if (album.Length != 0x4b1000 || U32(album, 0) != 2u)
+                {
+                    AddWarning(warnings, "SD 相册格式异常，已跳过相册");
+                }
+                else
+                {
+                    var skippedAlbum = 0;
+                    var count = 0;
+                    for (var index = 0; index < 200; index++)
+                    {
+                        var p = 6 + index * 20;
+                        if (I32(album, p) == -1) continue;
+                        count++;
+                        try
+                        {
+                            var row = album.AsSpan(0x1000 + index * 0x6000, 0x50ac);
+                            SdVersion(row, 0, 1); //493634, fixed 0x5000 image, two 60-byte strings.
+                            var photo = ReadSdJpeg(row.Slice(4, 0x5000));
+                            var date = Clock(album, p + 8);
+                            if (!date.HasValue)
+                            {
+                                photo.Record.date_unknown = true;
+                            }
+                            else
+                            {
+                                photo.Record.taken_at = ClockText(date.Value);
+                            }
+                            // 00365a90 / 003683ac / 0016ef84: index+5 is favorite, index+6 is NEW,
+                            // index+7 is the 3DS DCIM export flag (0xff/1), not a heroine ID.
+                            photo.Record.girl = slotGirl is >= 0 and < 3 ? slotGirl : -1;
+                            photo.Record.favorite = album[p + 5] != 0;
+                            photo.Record.is_new = album[p + 6] != 0;
+                            var bgId = U32(row, 0x50a0);
+                            if (bgId > 0 && bgId <= int.MaxValue) photo.Record.background = (int)bgId;
+                            photo.Record.source = "3ds-album";
+                            photo.Record.title = SdPhotoText(row.Slice(0x5004, 60));
+                            photo.Record.original_3ds_metadata = album.AsSpan(p, 20).ToArray()
+                                .Concat(row.Slice(0x5004).ToArray()).ToArray();
+                            result.Add(photo);
+                        }
+                        catch (Exception ex) when (IsRecoverableImportError(ex))
+                        {
+                            skippedAlbum++;
+                        }
+                    }
+                    if (skippedAlbum > 0)
+                        AddWarning(warnings, $"跳过 {skippedAlbum} 张损坏的 SD 相册照片");
+                    else if (count != U16(album, 4))
+                        AddWarning(warnings, "SD 相册索引数量存在偏差，已按有效照片导入");
+                }
             }
-            if (count != U16(album, 4)) throw new InvalidDataException("SD 相册索引数量与照片不符。");
+
             //28aebc has no leading version: fixed image, length, four bytes,
             //and 128 metadata bytes. Physical slot index matches Section 15 inbox
             //entries with flags & 0x20; expose observed girl and month/day/time without guessing a year.
-            var hasMailBank = mailSection.Length == 0x3f07;
-            for (var index = 0; index < 120; index++)
+            if (mail != null)
             {
-                var row = mail.AsSpan(index * 0x6000, 0x5088);
-                var length = I32(row, 0x5000);
-                if (length == 0) continue;
-                if (length < 0 || length > 0x5000) throw new InvalidDataException("SD 照片邮件图片长度无效。");
-                var photo = ReadSdJpeg(row.Slice(0, length));
-                photo.Record.source = "3ds-photo-mail";
-                photo.Record.mail_slot_index = index;
-                photo.Record.girl = -1;
-                photo.Record.date_unknown = true;
-                photo.Record.title = "照片邮件 " + (index + 1).ToString("D3");
-                if (hasMailBank)
+                if (mail.Length != 0x2d0000)
                 {
-                    var inboxRow = mailSection.Slice(0x0c + index * 0x47, 0x47);
-                    if ((inboxRow[0x15] & 8) != 0 && (inboxRow[0x15] & 0x20) != 0 && inboxRow[0x14] < 3)
-                    {
-                        photo.Record.girl = inboxRow[0x14];
-                        if (inboxRow[0] >= 1 && inboxRow[0] <= 12 && inboxRow[1] >= 1 && inboxRow[1] <= 31 &&
-                            inboxRow[2] <= 23 && inboxRow[3] <= 59)
-                            photo.Record.title = $"照片邮件 {inboxRow[0]:D2}/{inboxRow[1]:D2} {inboxRow[2]:D2}:{inboxRow[3]:D2}";
-                    }
+                    AddWarning(warnings, "SD 照片邮件长度异常，已跳过照片邮件");
                 }
-                photo.Record.original_3ds_metadata = row.Slice(0x5000).ToArray();
-                result.Add(photo);
+                else
+                {
+                    var hasMailBank = mailSection.Length == 0x3f07;
+                    var skippedPhotoMail = 0;
+                    for (var index = 0; index < 120; index++)
+                    {
+                        var row = mail.AsSpan(index * 0x6000, 0x5088);
+                        var length = I32(row, 0x5000);
+                        if (length == 0) continue;
+                        try
+                        {
+                            if (length < 0 || length > 0x5000)
+                                throw new InvalidDataException("SD 照片邮件图片长度无效。");
+                            var photo = ReadSdJpeg(row.Slice(0, length));
+                            photo.Record.source = "3ds-photo-mail";
+                            photo.Record.mail_slot_index = index;
+                            photo.Record.girl = -1;
+                            photo.Record.date_unknown = true;
+                            photo.Record.title = "照片邮件 " + (index + 1).ToString("D3");
+                            if (hasMailBank)
+                            {
+                                var inboxRow = mailSection.Slice(0x0c + index * 0x47, 0x47);
+                                if ((inboxRow[0x15] & 8) != 0 && (inboxRow[0x15] & 0x20) != 0)
+                                {
+                                    photo.Record.girl = inboxRow[0x14] < 3
+                                        ? inboxRow[0x14]
+                                        : (slotGirl is >= 0 and < 3 ? slotGirl : -1);
+                                    if (inboxRow[0] >= 1 && inboxRow[0] <= 12 && inboxRow[1] >= 1 && inboxRow[1] <= 31 &&
+                                        inboxRow[2] <= 23 && inboxRow[3] <= 59)
+                                        photo.Record.title = $"照片邮件 {inboxRow[0]:D2}/{inboxRow[1]:D2} {inboxRow[2]:D2}:{inboxRow[3]:D2}";
+                                }
+                            }
+                            photo.Record.original_3ds_metadata = row.Slice(0x5000).ToArray();
+                            result.Add(photo);
+                        }
+                        catch (Exception ex) when (IsRecoverableImportError(ex))
+                        {
+                            skippedPhotoMail++;
+                        }
+                    }
+                    if (skippedPhotoMail > 0)
+                        AddWarning(warnings, $"跳过 {skippedPhotoMail} 张损坏的 SD 照片邮件");
+                }
             }
             return result;
         }
@@ -186,10 +294,16 @@ namespace LovePlus.Scenario
         {
             if (ExtensionStatus != SdStatus.MatchingIdentifier) throw new InvalidDataException("SD 扩展数据不配对。");
             Directory.CreateDirectory(directory);
-            Write(SdHeaderName, ReadRequired(sdFiles, SdHeaderName, 0x100));
-            foreach (SdBank bank in Enum.GetValues(typeof(SdBank))) Write(SdBankPath(slot, bank), ReadSdBank(slot, bank));
+            if (sdFiles.ContainsKey(SdHeaderName) && TryReadOptional(sdFiles, SdHeaderName, 0x100, null, out var sdHeader))
+                Write(SdHeaderName, sdHeader);
+            foreach (SdBank bank in Enum.GetValues(typeof(SdBank)))
+            {
+                if (HasSdBank(slot, bank))
+                    Write(SdBankPath(slot, bank), ReadSdBank(slot, bank));
+            }
             const string shared = "NLPP/NLPPARC_01_00_00";
-            if (sdFiles.ContainsKey(shared)) Write(shared, ReadRequired(sdFiles, shared, 0xd000));
+            if (HasSharedSdCommonFile())
+                Write(shared, ReadRequired(sdFiles, shared, 0xd000));
             void Write(string name, byte[] bytes)
             {
                 var path = Path.Combine(directory, name.Replace('/', Path.DirectorySeparatorChar));
