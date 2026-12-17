@@ -104,6 +104,8 @@ def record_version(directory: Path, manifest: dict, notes: list[str], previous: 
 
 
 def resource_root(value: str) -> str:
+    if value.startswith("LovePlusContent/"):
+        value = PERSISTENT + "/" + value
     if value.startswith("/sdcard/"):
         value = "/storage/emulated/0/" + value[len("/sdcard/"):]
     if (not value.startswith(CONTENT + "/") or str(PurePosixPath(value)) != value or
