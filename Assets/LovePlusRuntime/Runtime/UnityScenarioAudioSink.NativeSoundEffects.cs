@@ -10,8 +10,79 @@ namespace LovePlus.Scenario
         private readonly LovePlusNativeSoundEffectPool soundEffectPool = new LovePlusNativeSoundEffectPool();
         private long soundHandleCounter;
         private int audioGeneration;
+        private bool applicationPaused;
+        private bool audioDeviceResetPending;
+        private long pausedAtMilliseconds;
+        private long pausedDurationMilliseconds;
         public LovePlusNativeSoundEffectPool SoundEffectPool => soundEffectPool;
-        private static long SoundClockMilliseconds => (long)(Time.realtimeSinceStartupAsDouble * 1000d);
+        private static long RawRealtimeMilliseconds => (long)(Time.realtimeSinceStartupAsDouble * 1000d);
+        private long SoundClockMilliseconds =>
+            (applicationPaused ? pausedAtMilliseconds : RawRealtimeMilliseconds) - pausedDurationMilliseconds;
+
+        private void ResetPauseClockState()
+        {
+            applicationPaused = false;
+            audioDeviceResetPending = false;
+            pausedAtMilliseconds = 0;
+            pausedDurationMilliseconds = 0;
+        }
+
+        public void SetApplicationPaused(bool paused)
+        {
+            if (applicationPaused != paused)
+            {
+                if (paused)
+                    pausedAtMilliseconds = RawRealtimeMilliseconds;
+                else
+                    pausedDurationMilliseconds += Math.Max(0L, RawRealtimeMilliseconds - pausedAtMilliseconds);
+                applicationPaused = paused;
+            }
+            bgmVoiceOwner?.SetPaused(paused);
+            if (!paused && audioDeviceResetPending)
+            {
+                audioDeviceResetPending = false;
+                RecoverActiveLoopSourcesAfterDeviceReset();
+            }
+        }
+
+        private void OnAudioConfigurationChanged(bool deviceWasChanged)
+        {
+            if (!deviceWasChanged || document == null) return;
+            if (applicationPaused)
+            {
+                audioDeviceResetPending = true;
+                return;
+            }
+            RecoverActiveLoopSourcesAfterDeviceReset();
+        }
+
+        private void RecoverActiveLoopSourcesAfterDeviceReset()
+        {
+            foreach (var values in groups.Values)
+            {
+                for (var i = 0; i < values.Count; i++)
+                {
+                    var group = values[i];
+                    if (group.Stopped || !group.HasLoop || group.PendingLoads > 0) continue;
+                    var anyPlaying = false;
+                    for (var s = 0; s < group.Sources.Count; s++)
+                    {
+                        var src = group.Sources[s];
+                        if (src != null && src.isPlaying) { anyPlaying = true; break; }
+                    }
+                    if (anyPlaying) continue;
+                    for (var s = 0; s < group.Sources.Count; s++)
+                    {
+                        var src = group.Sources[s];
+                        if (src != null && src.loop && src.clip != null)
+                        {
+                            src.volume = SourceVolume(group, src, AudioSettings.dspTime);
+                            src.Play();
+                        }
+                    }
+                }
+            }
+        }
 
         private sealed class AudioPlaybackRequest : ILovePlusNativeSoundEffectPlayback
         {

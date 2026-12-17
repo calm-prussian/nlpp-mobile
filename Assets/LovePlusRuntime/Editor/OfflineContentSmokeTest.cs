@@ -134,9 +134,81 @@ namespace LovePlus.Content.Editor
                 var extraOnly = MakeExtraPack(root, new string('3', 64));
                 RequireThrows(() => LovePlusOfflineContent.Import(extraOnly, persistent, requireComplete: true,
                     minimumContentVersion: "1.0.0"), "reject standalone extra.lpk on mobile");
+                VerifyStagedPackDiscovery(root);
+                VerifyIosInfoPlistPostprocessor(root);
+                VerifyIosContainerUuidRotationSelfHeal(root);
                 Debug.Log("LOVEPLUS_OFFLINE_IMPORT_OK: upgrade version gate, byte-exact import, rollback and platform checks");
             }
             finally { Directory.Delete(root, true); }
+        }
+
+        private static void VerifyIosContainerUuidRotationSelfHeal(string root)
+        {
+            var oldContainerDocs = Path.Combine(root, "Containers", "OLD-UUID-1111", "Documents");
+            var newContainerDocs = Path.Combine(root, "Containers", "NEW-UUID-2222", "Documents");
+            Directory.CreateDirectory(oldContainerDocs);
+
+            var packId = new string('9', 64);
+            var pack = MakePack(root, "all", packId, version: "1.0.0");
+            var importedInOld = LovePlusOfflineContent.Import(pack, oldContainerDocs, requireComplete: true, minimumContentVersion: "1.0.0");
+            var selectionFileInOld = Path.Combine(oldContainerDocs, "loveplus-content-root.txt");
+            var storedRelative = File.ReadAllText(selectionFileInOld).Trim();
+            Require(!Path.IsPathRooted(storedRelative) && storedRelative == "LovePlusContent/versions/" + packId,
+                "new imports persist portable relative path instead of volatile container UUID");
+
+            // Simulate iOS migrating Documents/ from OLD-UUID-1111 to NEW-UUID-2222 across IPA overwrite install:
+            Directory.CreateDirectory(Path.GetDirectoryName(newContainerDocs));
+            Directory.Move(oldContainerDocs, newContainerDocs);
+            var expectedInNew = Path.Combine(newContainerDocs, "LovePlusContent", "versions", packId);
+            Require(LovePlusOfflineContent.SelectedRoot(newContainerDocs) == expectedInNew,
+                "portable relative selection survives iOS container UUID rotation");
+
+            // Also simulate a v1.0.5 player upgrading with a stale absolute OLD-UUID path in loveplus-content-root.txt:
+            var selectionFileInNew = Path.Combine(newContainerDocs, "loveplus-content-root.txt");
+            File.WriteAllText(selectionFileInNew, importedInOld);
+            Require(!Directory.Exists(importedInOld), "old container UUID path no longer exists");
+            var healed = LovePlusOfflineContent.SelectedRoot(newContainerDocs);
+            Require(healed == expectedInNew, "legacy v1.0.5 absolute iOS container path self-heals to new container UUID");
+            LovePlusOfflineContent.SelectRoot(newContainerDocs, healed);
+            Require(File.ReadAllText(selectionFileInNew).Trim() == "LovePlusContent/versions/" + packId,
+                "self-healed root upgrades loveplus-content-root.txt to relative path");
+        }
+
+        private static void VerifyStagedPackDiscovery(string root)
+        {
+            var docs = Path.Combine(root, "ios-documents");
+            var inbox = Path.Combine(docs, "Inbox");
+            Directory.CreateDirectory(inbox);
+            Require(LovePlusOfflineContent.FindStagedPack(docs, "1.0.0") == null, "empty documents returns null");
+
+            File.WriteAllText(Path.Combine(docs, "extra.lpk"), "not-a-full-pack");
+            File.WriteAllText(Path.Combine(docs, ".hidden.lpk"), "hidden");
+            File.WriteAllText(Path.Combine(docs, "empty.lpk"), string.Empty);
+            Require(LovePlusOfflineContent.FindStagedPack(docs, "1.0.0") == null, "ignores standalone extra/hidden/empty");
+
+            var inboxLegacy = Path.Combine(inbox, "custom-pack.lpcontent");
+            File.WriteAllText(inboxLegacy, "legacy-inbox");
+            Require(LovePlusOfflineContent.FindStagedPack(docs, "1.0.0") == inboxLegacy, "discovers Inbox .lpcontent");
+
+            var docsExact = Path.Combine(docs, "LovePlus-resources-1.0.0.lpk");
+            File.WriteAllText(docsExact, "exact-pack");
+            Require(LovePlusOfflineContent.FindStagedPack(docs, "1.0.0") == docsExact,
+                "prefers exact versioned pack in Documents over Inbox");
+        }
+
+        private static void VerifyIosInfoPlistPostprocessor(string root)
+        {
+            var plist = Path.Combine(root, "Info.plist");
+            File.WriteAllText(plist,
+                "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
+                "<plist version=\"1.0\"><dict><key>CFBundleDisplayName</key><string>NLPP</string></dict></plist>");
+            LovePlus.Demo.Editor.LovePlusIosPhotoLibraryPostprocessor.EnsurePhotoLibraryKeys(plist);
+            LovePlus.Demo.Editor.LovePlusIosPhotoLibraryPostprocessor.EnsurePhotoLibraryKeys(plist);
+            var xml = File.ReadAllText(plist);
+            Require(xml.Contains("<key>UIFileSharingEnabled</key>") && xml.Contains("<true />"), "UIFileSharingEnabled enabled");
+            Require(xml.Contains("<key>LSSupportsOpeningDocumentsInPlace</key>"), "LSSupportsOpeningDocumentsInPlace set");
+            Require(xml.Contains("dev.yseternal.loveplus.lpk") && xml.Contains("<string>lpcontent</string>"),
+                "UTI declares lpk and lpcontent");
         }
 
         private static string MakePack(string root, string group, string id, bool corrupt = false, string target = LovePlusContentPlatform.CurrentTarget, string version = "fixture")

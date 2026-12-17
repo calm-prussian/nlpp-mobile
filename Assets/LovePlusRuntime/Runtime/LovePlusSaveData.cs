@@ -677,7 +677,7 @@ namespace LovePlus.Scenario
             }
         }
 
-        private void InvalidateFileSelectSummary(string slot)
+        internal void InvalidateFileSelectSummary(string slot)
         {
             if (!IsStorySlot(slot)) return;
             lock (summaryCacheLock)

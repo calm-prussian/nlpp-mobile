@@ -13,7 +13,7 @@ namespace LovePlus.Demo
     [RequireComponent(typeof(CanvasRenderer))]
     public sealed class LovePlusDataManagementIcon : MaskableGraphic
     {
-        public enum Kind { GameDelete, GalleryDelete, Saved, Empty, Import3ds }
+        public enum Kind { GameDelete, GalleryDelete, Saved, Empty, Import3ds, LocalTransfer }
         private sealed class Part
         {
             public string name, pane;
@@ -24,6 +24,7 @@ namespace LovePlus.Demo
         private static readonly Dictionary<string, Texture2D> drawings = new();
         private static bool missingReported;
         private static Texture2D importDrawing;
+        private static Texture2D localTransferDrawing;
         private Kind kind;
         private bool disabled, configured;
         private Texture2D[] nativeTextures;
@@ -39,7 +40,8 @@ namespace LovePlus.Demo
         public float NativeOpacity => nativeAlpha;
         public string NativeAct => disabled ? "02" : "01";
         public override Texture mainTexture => NativeAnimationReady ? nativeTextures[nativeTextureIndex] :
-            kind == Kind.Import3ds && importDrawing != null ? importDrawing : base.mainTexture;
+            kind == Kind.Import3ds && importDrawing != null ? importDrawing :
+            kind == Kind.LocalTransfer && localTransferDrawing != null ? localTransferDrawing : base.mainTexture;
 
         public void Configure(Kind value, bool isDisabled)
         {
@@ -48,6 +50,8 @@ namespace LovePlus.Demo
             configured = true;
             if (kind == Kind.Import3ds && importDrawing == null)
                 importDrawing = LovePlusResources.Load<Texture2D>("LovePlusDemo/UI/DataManagementRedraw/DD_Data_iconImport3ds");
+            else if (kind == Kind.LocalTransfer && localTransferDrawing == null)
+                localTransferDrawing = LovePlusResources.Load<Texture2D>("LovePlusDemo/UI/DataManagementRedraw/DD_Data_iconLocalTransfer");
             PrepareNativeAnimation();
             SetAllDirty();
         }
@@ -137,7 +141,9 @@ namespace LovePlus.Demo
         protected override void OnPopulateMesh(VertexHelper mesh)
         {
             mesh.Clear();
-            if (NativeAnimationReady || kind == Kind.Import3ds && importDrawing != null)
+            if (NativeAnimationReady ||
+                (kind == Kind.Import3ds && importDrawing != null) ||
+                (kind == Kind.LocalTransfer && localTransferDrawing != null))
             {
                 var rect = rectTransform.rect;
                 var tint = color;
@@ -186,6 +192,23 @@ namespace LovePlus.Demo
                 // A transfer arrow points to the upright save file.
                 Line(new Vector2(32, 16), new Vector2(43, 16), 2, accent);
                 Polygon(accent, new Vector2(40, 20), new Vector2(46, 16), new Vector2(40, 12));
+                Box(48, 5, 61, 25, pale);
+                Frame(48, 5, 61, 25, edge);
+                Heart(54.5f, 16, .59f, accent);
+                Line(new Vector2(51, 9), new Vector2(58, 9), 1, edge);
+            }
+            else if (kind == Kind.LocalTransfer)
+            {
+                var accent = edge;
+                Box(5, 3, 25, 29, Color.white);
+                Frame(5, 3, 25, 29, edge);
+                Frame(8, 7, 22, 24, edge);
+                Line(new Vector2(12, 26.8f), new Vector2(18, 26.8f), 1.1f, edge);
+                Disc(15, 5, 1.1f, edge);
+                Line(new Vector2(29, 19.5f), new Vector2(42, 19.5f), 1.8f, accent);
+                Polygon(accent, new Vector2(39, 22.5f), new Vector2(44, 19.5f), new Vector2(39, 16.5f));
+                Line(new Vector2(31, 12.5f), new Vector2(44, 12.5f), 1.8f, accent);
+                Polygon(accent, new Vector2(34, 15.5f), new Vector2(29, 12.5f), new Vector2(34, 9.5f));
                 Box(48, 5, 61, 25, pale);
                 Frame(48, 5, 61, 25, edge);
                 Heart(54.5f, 16, .59f, accent);

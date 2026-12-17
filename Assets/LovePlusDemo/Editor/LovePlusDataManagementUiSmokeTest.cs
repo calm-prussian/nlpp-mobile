@@ -17,6 +17,28 @@ namespace LovePlus.Demo.Editor
             LovePlusDemoBuilder.BuildAndroidDevelopmentExistingAssetsFromCommandLine();
         }
 
+        public static void RunBatchFromCommandLine()
+        {
+            try
+            {
+                var content = Environment.GetEnvironmentVariable("LOVEPLUS_EXTERNAL_CONTENT_ROOT");
+                if (!string.IsNullOrEmpty(content) && LovePlus.Content.LovePlusResources.MountedRoot == null)
+                {
+                    if (File.Exists(Path.Combine(content, "rom-index.json")))
+                        content = Directory.GetParent(content).FullName;
+                    var mount = LovePlus.Content.LovePlusResources.Mount(content);
+                    while (mount.MoveNext()) { }
+                }
+                RunFromCommandLine();
+                EditorApplication.Exit(0);
+            }
+            catch (Exception error)
+            {
+                Debug.LogException(error);
+                EditorApplication.Exit(1);
+            }
+        }
+
         [MenuItem("LovePlus/Verify Data Management, Import and Deletion")]
         public static void RunFromCommandLine()
         {
@@ -78,7 +100,44 @@ namespace LovePlus.Demo.Editor
                     ((RectTransform)root.transform).sizeDelta = new Vector2(240, height / 3f);
                     ui.ShowHome();
                     Require(!root.GetComponentsInChildren<Transform>().Any(t => t.name == "Gallery Data Delete"), "gallery deletion entry removed");
+                    Require(Button("Local Save Transfer").IsInteractable(), "local save transfer card is available on all platforms");
                     Render("home");
+
+                    Click("Local Save Transfer");
+                    Require(Button("Local Save Import Menu").IsInteractable() && Button("Local Save Export Menu").IsInteractable(),
+                        "local save submenu exposes import and export items");
+                    Render("local-menu");
+
+                    Click("Local Save Export Menu");
+                    Require(Button("Export Slot 0").IsInteractable() && Button("Export Slot 1").IsInteractable() &&
+                        !Button("Export Slot 2").IsInteractable() && !Button("Confirm Local Export").IsInteractable(),
+                        "export page enables only occupied slots and requires selection");
+                    Click("Export Slot 0");
+                    Click("Export Slot 1");
+                    Require(Button("Confirm Local Export").IsInteractable(), "multi-selecting slots enables export confirmation");
+                    Render("local-export");
+                    var sampleZip = Path.Combine(directory, "sample-local-backup.zip");
+                    if (File.Exists(sampleZip)) File.Delete(sampleZip);
+                    Require(LovePlusLocalBackup.ExportSlots(directory, sampleZip, new[] { 0, 1 }) == "01、02",
+                        "ExportSlots wrote two selected slots");
+                    ui.Back();
+
+                    Click("Local Save Import Menu");
+                    var inspected = LovePlusLocalBackup.InspectArchive(sampleZip);
+                    typeof(LovePlusDataManagementUi).GetMethod("UseLocalImportArchive", BindingFlags.Instance | BindingFlags.NonPublic)
+                        .Invoke(ui, new object[] { inspected, sampleZip });
+                    Require(Button("Backup Slot 0").IsInteractable() && Button("Backup Slot 1").IsInteractable() &&
+                        !Button("Backup Slot 2").IsInteractable(), "backup slots reflect exported ZIP contents");
+                    Click("Backup Slot 1");
+                    Click("Local Destination Slot 3");
+                    Require(Button("Local Import Save").IsInteractable(), "selecting source and destination enables local import");
+                    Render("local-import");
+                    Click("Local Import Save");
+                    Render("local-import-confirmation");
+                    ui.Back();
+                    File.Delete(sampleZip);
+                    ui.Back();
+                    ui.Back();
                     Click("3DS Save Import");
                     Require(!Button("Destination Slot 0").IsInteractable() && !Button("Destination Slot 1").IsInteractable(),
                         "existing saves are unavailable as import destinations");

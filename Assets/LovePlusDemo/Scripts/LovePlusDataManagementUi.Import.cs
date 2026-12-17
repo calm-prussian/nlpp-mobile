@@ -98,17 +98,18 @@ namespace LovePlus.Demo
             var confirmButton = LovePlusTexturedButton.CreateArced(safeArea, font, "Import Save", "导入", Vector2.zero, false, AskImport);
             Anchor((RectTransform)confirmButton.transform, new Vector2(1, 0));
             confirmButton.interactable = !importBusy && importSource >= 0 && importTarget >= 0 &&
-                originalArchive?.ExtensionStatus != LovePlusOriginal3dsArchive.SdStatus.MismatchedIdentifier &&
+                originalArchive != null &&
                 !importStore.SlotHasFiles(slotName(importTarget));
         }
 
         private string DefaultImportStatus()
         {
             if (originalArchive == null) return "请选择已解密的存档 ZIP。\n仅可导入本游戏的空闲存档位。";
-            if (originalArchive.ExtensionStatus == LovePlusOriginal3dsArchive.SdStatus.MismatchedIdentifier)
-                return "SD 与主存档不配对。请重新导出同一批次数据。";
             var sd = originalArchive.ExtensionStatus == LovePlusOriginal3dsArchive.SdStatus.Missing
-                ? "未附 SD 扩展资料，仅迁移主档。" : "已匹配 SD 扩展资料。";
+                ? "未附 SD 扩展资料，仅迁移主档。"
+                : originalArchive.ExtensionStatus == LovePlusOriginal3dsArchive.SdStatus.MismatchedIdentifier
+                    ? "SD 与主档不配对，将跳过 SD 仅导入主档。"
+                    : "已匹配 SD 扩展资料。";
             var selection = importSource < 0 ? "请选择要导入的 3DS 存档。" : importTarget < 0 ? "请选择本游戏的空闲存档位。" :
                 "3DS " + (importSource + 1).ToString("00") + " → 本游戏 " + (importTarget + 1).ToString("00");
             return selection + "\n" + sd;
@@ -153,6 +154,11 @@ namespace LovePlus.Demo
         [UnityEngine.Scripting.Preserve]
         public async void OnPackSelected(string path)
         {
+            if (localMode == LocalTransferMode.Import)
+            {
+                OnLocalImportZipSelected(path);
+                return;
+            }
             if (!importPage || !importBusy || !isActiveAndEnabled)
             {
                 DeletePickerCopy(path);
@@ -187,13 +193,18 @@ namespace LovePlus.Demo
             importBusy = false;
             importSource = importTarget = -1;
             importStatus = archive.ExtensionStatus == LovePlusOriginal3dsArchive.SdStatus.MismatchedIdentifier
-                ? "SD 扩展资料与主存档不配对。请重新导出同一批次数据。" : null;
+                ? "SD 与主档不配对，导入时将跳过 SD 扩展资料。" : null;
             Render();
         }
 
         [UnityEngine.Scripting.Preserve]
         public void OnPackError(string error)
         {
+            if (localMode == LocalTransferMode.Import)
+            {
+                OnLocalImportZipError(error);
+                return;
+            }
             if (!importPage || !importBusy) return;
             importBusy = false;
             importStatus = string.IsNullOrEmpty(error) ? "无法从手机读取文件。" : error;
@@ -203,6 +214,11 @@ namespace LovePlus.Demo
         [UnityEngine.Scripting.Preserve]
         public void OnPackCopyProgress(string value)
         {
+            if (localMode == LocalTransferMode.Import)
+            {
+                OnLocalImportCopyProgress(value);
+                return;
+            }
             if (importPage && importBusy && int.TryParse(value, out var mib)) SetImportStatus("正在读取文件… " + mib + " MiB");
         }
 
@@ -277,11 +293,23 @@ namespace LovePlus.Demo
             }
             importBusy = false;
             importTarget = -1;
-            importStatus = "已导入本游戏的存档 " + (target + 1).ToString("00") + "。" + (result.HasSd
+            var summary = "已导入本游戏的存档 " + (target + 1).ToString("00") + "。" + (result.HasSd
                 ? "\n日记 " + result.DiaryDays + " 天，相册 " + result.Photos + " 张，照片邮件 " + result.PhotoMail + " 张。"
                 : "\n未附 SD，仅迁移主档。");
+            var dialogMessage = summary;
+            if (result.Warnings.Count > 0)
+            {
+                Debug.LogWarning("LOVEPLUS_3DS_IMPORT_WARNINGS: " + string.Join(" | ", result.Warnings));
+                var suffix = result.Warnings.Count > 1 ? $"（共 {result.Warnings.Count} 项提醒）" : "";
+                importStatus = "已导入本游戏的存档 " + (target + 1).ToString("00") + "。\n注意：" + result.Warnings[0] + suffix;
+                dialogMessage = summary + "\n\n以下异常内容已自动跳过或修正：\n・" + string.Join("\n・", result.Warnings);
+            }
+            else
+            {
+                importStatus = summary;
+            }
             Render();
-            ShowImportResult("导入完成", importStatus);
+            ShowImportResult("导入完成", dialogMessage);
         }
 
         private void OnTargetOccupied()

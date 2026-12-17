@@ -60,9 +60,12 @@ void NativeViewLighting(float3 viewNormal, float3 viewVector, inout float4 prima
 {
     if (_NativeLighting == 0) return;
     float3 normal = normalize(viewNormal);
+#if !defined(_NATIVE_LIGHTING_NO_LUT)
     float3 view = normalize(viewVector);
+#endif
     primary = float4(_NativeLightingAmbient.rgb, 1);
     secondary = float4(0, 0, 0, 1);
+    [unroll]
     for (int lightIndex = 0; lightIndex < 2; lightIndex++)
     {
         float3 light = normalize(_NativeLightDirection[lightIndex].xyz);
@@ -76,6 +79,10 @@ void NativeViewLighting(float3 viewNormal, float3 viewVector, inout float4 prima
         UNITY_BRANCH
         if (computeSpecular)
         {
+#if defined(_NATIVE_LIGHTING_NO_LUT)
+            float highlight = _NativeLightingFlags.z != 0 && incidence <= 0 ? 0 : 1;
+            secondary.rgb += highlight * (_NativeLightSpecular0[lightIndex].rgb + _NativeLightSpecular1[lightIndex].rgb);
+#else
             float d0 = NativeLightingLookup(0, normal, view, light);
             float d1 = NativeLightingLookup(1, normal, view, light);
             float red = NativeLightingLookup(6, normal, view, light);
@@ -84,13 +91,16 @@ void NativeViewLighting(float3 viewNormal, float3 viewVector, inout float4 prima
             float highlight = _NativeLightingFlags.z != 0 && incidence <= 0 ? 0 : 1;
             secondary.rgb += highlight * (_NativeLightSpecular0[lightIndex].rgb * d0 +
                 _NativeLightSpecular1[lightIndex].rgb * d1 * float3(red, green, blue));
+#endif
         }
+#if !defined(_NATIVE_LIGHTING_NO_LUT)
         if (lightIndex == 1 && _NativeLightingLutParameters[3].x != 0)
         {
             float fresnel = NativeLightingLookup(3, normal, view, light);
             if (_NativeLightingFlags.x != 0) primary.a = fresnel;
             if (_NativeLightingFlags.y != 0) secondary.a = fresnel;
         }
+#endif
     }
     primary = saturate(primary);
     secondary = saturate(secondary);

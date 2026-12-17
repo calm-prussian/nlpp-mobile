@@ -27,7 +27,7 @@ namespace LovePlus.Demo
             safeArea.AddComponent<LovePlusSafeArea>();
             var content = safeArea.transform;
             LovePlusTitleBar.CreateScreen(titleOptionsMenu.transform, uiFont, "Title Options Heading", "选项");
-            titleSoundDisplayOption = LovePlusOptionMenuItem.Create(content, uiFont, "Title Sound Display", "声音与文字",
+            titleSoundDisplayOption = LovePlusOptionMenuItem.Create(content, uiFont, "Title Sound Display", "声音显示",
                 new Vector2(0, 56), () =>
                     NavigateTitleSettings(() => settingsOverlay.Show(LovePlusGameSettingsHost.Title, null, titleOptionsRoot)),
                 alignment: TextAnchor.MiddleCenter);
@@ -35,6 +35,9 @@ namespace LovePlus.Demo
                 new Vector2(0, 0), () =>
                     NavigateTitleSettings(() => settingsOverlay.ShowGraphics(LovePlusGameSettingsHost.Title, null, titleOptionsRoot)),
                 alignment: TextAnchor.MiddleCenter);
+#if !(UNITY_ANDROID || UNITY_EDITOR)
+            titleGraphicsOption.gameObject.SetActive(false);
+#endif
             titlePasswordOption = LovePlusOptionMenuItem.Create(content, uiFont, "Title Password Input", "密码输入",
                 Vector2.zero, () =>
                 {
@@ -87,9 +90,15 @@ namespace LovePlus.Demo
 
             var showDebug = IsDebugModeEnabled;
             titleDebugMenuOption.gameObject.SetActive(showDebug);
+#if UNITY_ANDROID || UNITY_EDITOR
             var visible = showDebug
                 ? new[] { titleSoundDisplayOption, titleGraphicsOption, titlePasswordOption, titleDebugMenuOption, titleAboutOption }
                 : new[] { titleSoundDisplayOption, titleGraphicsOption, titlePasswordOption, titleAboutOption };
+#else
+            var visible = showDebug
+                ? new[] { titleSoundDisplayOption, titlePasswordOption, titleDebugMenuOption, titleAboutOption }
+                : new[] { titleSoundDisplayOption, titlePasswordOption, titleAboutOption };
+#endif
             var spacing = showDebug ? 52f : 56f;
             for (var i = 0; i < visible.Length; i++)
             {

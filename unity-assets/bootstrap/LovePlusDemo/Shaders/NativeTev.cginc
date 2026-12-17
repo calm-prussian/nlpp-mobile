@@ -38,20 +38,22 @@ float4 NativeSource(int source, float4 vertex, float4 primary, float4 secondary,
 
 float3 NativeRgbOperand(float4 source, int operand)
 {
+    uint u = (uint)operand;
+    uint channel = u >> 1;
     float3 result = source.rgb;
-    int channel = operand / 2;
-    if (channel == 1) result = source.aaa;
-    if (channel == 2) result = source.rrr;
-    if (channel == 4) result = source.ggg;
-    if (channel == 6) result = source.bbb;
-    return operand % 2 == 1 ? 1 - result : result;
+    if (channel == 1u) result = source.aaa;
+    else if (channel == 2u) result = source.rrr;
+    else if (channel == 4u) result = source.ggg;
+    else if (channel == 6u) result = source.bbb;
+    return (u & 1u) != 0u ? 1.0 - result : result;
 }
 
 float NativeAlphaOperand(float4 source, int operand)
 {
-    int channel = operand / 2;
-    float value = channel == 0 ? source.a : channel == 1 ? source.r : channel == 2 ? source.g : source.b;
-    return operand % 2 == 1 ? 1 - value : value;
+    uint u = (uint)operand;
+    uint channel = u >> 1;
+    float value = channel == 0u ? source.a : channel == 1u ? source.r : channel == 2u ? source.g : source.b;
+    return (u & 1u) != 0u ? 1.0 - value : value;
 }
 
 float3 NativeCombine(int operation, float3 a, float3 b, float3 c)
@@ -82,34 +84,49 @@ float2 NativeManmUv(float2 uv, int unit)
     return float2(transformed.x, 1 - transformed.y);
 }
 
+#if defined(_NATIVE_TEV_2)
+    #define LOVEPLUS_MAX_TEV_STAGES 2
+#elif defined(_NATIVE_TEV_3)
+    #define LOVEPLUS_MAX_TEV_STAGES 3
+#else
+    #define LOVEPLUS_MAX_TEV_STAGES 6
+#endif
+
 float4 EvaluateNativeTevSamples(float4 tex0, float4 tex1, float4 tex2, float4 vertex, float4 primary, float4 secondary,
     float4 constant0, float4 constant1)
 {
     float4 previous = 0;
     float4 buffer = _NativeTevBuffer;
-    [loop]
-    for (int stage = 0; stage < _NativeTevCount; stage++)
+    [unroll]
+    for (int stage = 0; stage < LOVEPLUS_MAX_TEV_STAGES; stage++)
     {
+        if (stage >= _NativeTevCount) break;
         float4 operations = _NativeTevOperations[stage];
         float4 rgbSources = _NativeTevRgbSources[stage];
         float4 alphaSources = _NativeTevAlphaSources[stage];
         float4 rgbOperands = _NativeTevRgbOperands[stage];
         float4 alphaOperands = _NativeTevAlphaOperands[stage];
         int selector = (int)rgbSources.w;
-        float4 constantValue = selector == 0 ? constant0 : selector == 1 ? constant1 : _NativeTevConstants[selector];
-        float3 rgb[3];
-        float alpha[3];
-        [unroll]
-        for (int index = 0; index < 3; index++)
-        {
-            rgb[index] = NativeRgbOperand(NativeSource((int)rgbSources[index], vertex, primary, secondary,
-                tex0, tex1, tex2, previous, buffer, constantValue), (int)rgbOperands[index]);
-            alpha[index] = NativeAlphaOperand(NativeSource((int)alphaSources[index], vertex, primary, secondary,
-                tex0, tex1, tex2, previous, buffer, constantValue), (int)alphaOperands[index]);
-        }
-        float3 rgbResult = NativeCombine((int)operations.x, rgb[0], rgb[1], rgb[2]);
+        float4 constantValue = selector == 0 ? constant0 :
+            selector == 1 ? constant1 :
+            selector == 2 ? _NativeTevConstants[2] :
+            selector == 3 ? _NativeTevConstants[3] :
+            selector == 4 ? _NativeTevConstants[4] : _NativeTevConstants[5];
+        float3 rgb0 = NativeRgbOperand(NativeSource((int)rgbSources.x, vertex, primary, secondary,
+            tex0, tex1, tex2, previous, buffer, constantValue), (int)rgbOperands.x);
+        float3 rgb1 = NativeRgbOperand(NativeSource((int)rgbSources.y, vertex, primary, secondary,
+            tex0, tex1, tex2, previous, buffer, constantValue), (int)rgbOperands.y);
+        float3 rgb2 = NativeRgbOperand(NativeSource((int)rgbSources.z, vertex, primary, secondary,
+            tex0, tex1, tex2, previous, buffer, constantValue), (int)rgbOperands.z);
+        float alpha0 = NativeAlphaOperand(NativeSource((int)alphaSources.x, vertex, primary, secondary,
+            tex0, tex1, tex2, previous, buffer, constantValue), (int)alphaOperands.x);
+        float alpha1 = NativeAlphaOperand(NativeSource((int)alphaSources.y, vertex, primary, secondary,
+            tex0, tex1, tex2, previous, buffer, constantValue), (int)alphaOperands.y);
+        float alpha2 = NativeAlphaOperand(NativeSource((int)alphaSources.z, vertex, primary, secondary,
+            tex0, tex1, tex2, previous, buffer, constantValue), (int)alphaOperands.z);
+        float3 rgbResult = NativeCombine((int)operations.x, rgb0, rgb1, rgb2);
         float alphaResult = operations.x == 7 ? rgbResult.r :
-            NativeCombine((int)operations.y, alpha[0].xxx, alpha[1].xxx, alpha[2].xxx).r;
+            NativeCombine((int)operations.y, alpha0.xxx, alpha1.xxx, alpha2.xxx).r;
         // Native stage-i flags capture stage i-1 for the following consumer.
         if (rgbOperands.w != 0) buffer.rgb = previous.rgb;
         if (alphaOperands.w != 0) buffer.a = previous.a;
@@ -136,13 +153,28 @@ float4 LovePlusRoundStage(float4 value)
     return floor(saturate(value) * 255 + 0.5) / 255;
 }
 
+float4 NativeSampleOrHardware(sampler2D_float source, float2 uv, float2 size, float4 state, float bias)
+{
+#if defined(_NATIVE_HW_SAMPLER)
+    return tex2D(source, uv);
+#else
+    return NativeSample(source, uv, size, state, bias);
+#endif
+}
+
 float4 EvaluateNativeTevCoordinates(float2 sourceUv0, float2 sourceUv1, float2 sourceUv2,
     float4 tex0, float4 vertex, float4 primary, float4 secondary,
     float4 constant0, float4 constant1)
 {
 #ifdef LOVEPLUS_DIAGNOSTICS
     UNITY_BRANCH
-    if (_LovePlusDiagnostic == 5) return tex0 * primary;
+    if (_LovePlusDiagnostic == 5)
+    {
+        float4 diagTex0 = _NativeSamplerCount > 0
+            ? NativeSampleOrHardware(_NativeTex0, NativeManmUv(sourceUv0, 0), _NativeTextureSize0.xy, _NativeSampler0, _NativeSamplerBias0)
+            : tex0;
+        return diagTex0 * primary;
+    }
 #endif
     // Match the byte rounding after EACH stage. Constants may change with clothing.
     bool character = _LovePlusFastTev == 1 || _LovePlusFastTev == 2;
@@ -151,7 +183,7 @@ float4 EvaluateNativeTevCoordinates(float2 sourceUv0, float2 sourceUv1, float2 s
     UNITY_BRANCH
     if (UseFastHair())
     {
-        float4 baseHair = NativeSample(_NativeTex0, NativeManmUv(sourceUv0, 0),
+        float4 baseHair = NativeSampleOrHardware(_NativeTex0, NativeManmUv(sourceUv0, 0),
             _NativeTextureSize0.xy, _NativeSampler0, _NativeSamplerBias0);
         float4 c = LovePlusRoundStage(baseHair);
         c.rgb = saturate(c.rgb * 4);
@@ -161,7 +193,7 @@ float4 EvaluateNativeTevCoordinates(float2 sourceUv0, float2 sourceUv1, float2 s
         UNITY_BRANCH
         if (_LovePlusHairQuality == 1)
         {
-            float3 mask = NativeSample(_NativeTex1, NativeManmUv(sourceUv1, 1),
+            float3 mask = NativeSampleOrHardware(_NativeTex1, NativeManmUv(sourceUv1, 1),
                 _NativeTextureSize1.xy, _NativeSampler1, _NativeSamplerBias1).rgb;
             c = LovePlusRoundStage(float4(mask * secondary.rgb + c.rgb, c.a));
             c = LovePlusRoundStage(float4(c.rgb + secondary.aaa, c.a));
@@ -171,7 +203,7 @@ float4 EvaluateNativeTevCoordinates(float2 sourceUv0, float2 sourceUv1, float2 s
     else if (_NativeSamplerCount == 1 && ((character && _LovePlusFastCharacters > 0) ||
         (environment && _LovePlusFastBackgrounds > 0)))
     {
-        float4 t = NativeSample(_NativeTex0, NativeManmUv(sourceUv0, 0),
+        float4 t = NativeSampleOrHardware(_NativeTex0, NativeManmUv(sourceUv0, 0),
             _NativeTextureSize0.xy, _NativeSampler0, _NativeSamplerBias0);
         if (_LovePlusFastTev == 1)
             result = LovePlusRoundStage(float4(primary.rgb * t.rgb + secondary.aaa, t.a));
@@ -192,11 +224,20 @@ float4 EvaluateNativeTevCoordinates(float2 sourceUv0, float2 sourceUv1, float2 s
     {
         float2 uv0 = NativeManmUv(sourceUv0, 0), uv1 = NativeManmUv(sourceUv1, 1),
             uv2 = NativeManmUv(sourceUv2, 2);
-        float4 tex1 = tex2D(_NativeTex1, uv1);
-        float4 tex2 = tex2D(_NativeTex2, uv2);
-        if (_NativeSamplerCount > 0) tex0 = NativeSample(_NativeTex0, uv0, _NativeTextureSize0.xy, _NativeSampler0, _NativeSamplerBias0);
-        if (_NativeSamplerCount > 1) tex1 = NativeSample(_NativeTex1, uv1, _NativeTextureSize1.xy, _NativeSampler1, _NativeSamplerBias1);
-        if (_NativeSamplerCount > 2) tex2 = NativeSample(_NativeTex2, uv2, _NativeTextureSize2.xy, _NativeSampler2, _NativeSamplerBias2);
+#if defined(_NATIVE_HW_SAMPLER)
+        if (_NativeSamplerCount > 0) tex0 = tex2D(_NativeTex0, uv0);
+        float4 tex1 = _NativeSamplerCount > 1 ? tex2D(_NativeTex1, uv1) : float4(0, 0, 0, 1);
+        float4 tex2 = _NativeSamplerCount > 2 ? tex2D(_NativeTex2, uv2) : float4(0, 0, 0, 1);
+#else
+        if (_NativeSamplerCount > 0)
+            tex0 = NativeSample(_NativeTex0, uv0, _NativeTextureSize0.xy, _NativeSampler0, _NativeSamplerBias0);
+        float4 tex1 = _NativeSamplerCount > 1
+            ? NativeSample(_NativeTex1, uv1, _NativeTextureSize1.xy, _NativeSampler1, _NativeSamplerBias1)
+            : tex2D(_NativeTex1, uv1);
+        float4 tex2 = _NativeSamplerCount > 2
+            ? NativeSample(_NativeTex2, uv2, _NativeTextureSize2.xy, _NativeSampler2, _NativeSamplerBias2)
+            : tex2D(_NativeTex2, uv2);
+#endif
         result = EvaluateNativeTevSamples(tex0, tex1, tex2, vertex, primary, secondary, constant0, constant1);
     }
     return result;

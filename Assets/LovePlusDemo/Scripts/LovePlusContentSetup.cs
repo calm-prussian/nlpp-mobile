@@ -27,6 +27,7 @@ namespace LovePlus.Demo
         private Action<LovePlusContentScanResult> validated;
         private string persistent;
         private string folder;
+        private string stagedPackPath;
         private string requiredVersion = LovePlusOfflineContent.DefaultRequiredResourceVersion;
         private string message = "请选择完整资源包，程序将自动解压、校验，并在完成后重新启动游戏。全程无需联网。";
         private bool visible;
@@ -48,8 +49,8 @@ namespace LovePlus.Demo
             validated = onValidated;
             presentationEnabled = !deferPresentation;
             requiredVersion = LovePlusOfflineContent.LoadRequiredResourceVersion();
-            message = "请选择完整资源包 " + LovePlusOfflineContent.ExpectedPackFileName(requiredVersion) + "，程序将自动解压、校验，并在完成后重新启动游戏。全程无需联网。";
             persistent = Application.persistentDataPath;
+            message = BuildDefaultPromptMessage();
             var cache = Path.Combine(Application.temporaryCachePath, "loveplus-import");
             if (Directory.Exists(cache))
             {
@@ -82,7 +83,12 @@ namespace LovePlus.Demo
         [UnityEngine.Scripting.Preserve]
         public void OnPackSelected(string path)
         {
-            if (string.IsNullOrEmpty(path)) { busy = false; return; }
+            if (string.IsNullOrEmpty(path))
+            {
+                busy = false;
+                message = BuildDefaultPromptMessage();
+                return;
+            }
             ImportPack(path);
         }
 
@@ -124,9 +130,21 @@ namespace LovePlus.Demo
             catch (Exception exception) { message = "导入未完成：" + exception.Message; }
             finally
             {
-                // Only remove our picker cache, never the player's selected source.
+                // Only remove our picker cache or transient system Inbox drop, never the player's own source file.
+                var fullPath = Path.GetFullPath(path);
                 var cache = Path.GetFullPath(Path.Combine(Application.temporaryCachePath, "loveplus-import")) + Path.DirectorySeparatorChar;
-                if (Path.GetFullPath(path).StartsWith(cache, StringComparison.Ordinal) && File.Exists(path)) File.Delete(path);
+                if (fullPath.StartsWith(cache, StringComparison.Ordinal) && File.Exists(fullPath))
+                {
+                    File.Delete(fullPath);
+                }
+                else if (imported && !string.IsNullOrEmpty(persistent))
+                {
+                    var inbox = Path.GetFullPath(Path.Combine(persistent, "Inbox")) + Path.DirectorySeparatorChar;
+                    if (fullPath.StartsWith(inbox, StringComparison.Ordinal) && File.Exists(fullPath))
+                        File.Delete(fullPath);
+                }
+                if (!imported)
+                    stagedPackPath = LovePlusOfflineContent.FindStagedPack(persistent, requiredVersion);
                 busy = imported;
             }
             if (imported) StartCoroutine(RestartGame());
@@ -138,6 +156,51 @@ namespace LovePlus.Demo
             // Reload the startup scene so every gameplay component initializes afresh.
             yield return null;
             yield return SceneManager.LoadSceneAsync(gameObject.scene.buildIndex, LoadSceneMode.Single);
+        }
+
+        private string BuildDefaultPromptMessage()
+        {
+            stagedPackPath = LovePlusOfflineContent.FindStagedPack(persistent, requiredVersion);
+            var expected = LovePlusOfflineContent.ExpectedPackFileName(requiredVersion);
+            if (!string.IsNullOrEmpty(stagedPackPath))
+            {
+                return "已检测到应用目录内的资源包：" + Path.GetFileName(stagedPackPath) +
+                       "。点击下方「直接安装应用目录内的资源包」即可自动解压、校验并启动游戏。";
+            }
+#if UNITY_IOS && !UNITY_EDITOR
+            return "请选择完整资源包 " + expected +
+                   "（也可先将资源包放入系统「文件 → 我的 iPhone → NLPP」目录后直接安装），程序将自动解压、校验并重新启动游戏。";
+#else
+            return "请选择完整资源包 " + expected + "，程序将自动解压、校验，并在完成后重新启动游戏。全程无需联网。";
+#endif
+        }
+
+        private void InstallStagedPack()
+        {
+            if (busy) return;
+            stagedPackPath = LovePlusOfflineContent.FindStagedPack(persistent, requiredVersion);
+            if (string.IsNullOrEmpty(stagedPackPath) || !File.Exists(stagedPackPath))
+            {
+                stagedPackPath = null;
+                message = "未在应用目录中找到资源包，请重新放入或点击「选择资源包」。";
+                return;
+            }
+            cancelled = false;
+            Interlocked.Exchange(ref completed, 0);
+            Interlocked.Exchange(ref total, 0);
+            ImportPack(stagedPackPath);
+        }
+
+        private void OnApplicationFocus(bool hasFocus)
+        {
+            if (!hasFocus || !visible || busy || string.IsNullOrEmpty(persistent)) return;
+            var previousStaged = stagedPackPath;
+            stagedPackPath = LovePlusOfflineContent.FindStagedPack(persistent, requiredVersion);
+            if (!string.Equals(previousStaged, stagedPackPath, StringComparison.Ordinal) &&
+                !string.IsNullOrEmpty(stagedPackPath))
+            {
+                message = BuildDefaultPromptMessage();
+            }
         }
 
         private void PickPack()
@@ -304,14 +367,21 @@ namespace LovePlus.Demo
             label.normal.textColor = new Color(0.15f, 0.3f, 0.3f);
             var button = new GUIStyle(GUI.skin.button) { font = font, fontSize = 20 };
             GUI.Label(new Rect(24, 70, 432, 55), "LovePlus 离线资源", label);
-            GUI.Label(new Rect(24, 135, 432, 150), message, label);
+            GUI.Label(new Rect(24, 130, 432, 155), message, label);
             if (busy && Interlocked.Read(ref total) > 0)
-                GUI.Label(new Rect(24, 280, 432, 40),
+                GUI.Label(new Rect(24, 285, 432, 40),
                     $"{Interlocked.Read(ref completed) / 1048576} / {Interlocked.Read(ref total) / 1048576} MiB", label);
+            var nextY = 340f;
             GUI.enabled = !busy;
-            if (GUI.Button(new Rect(24, 340, 432, 55), "选择资源包", button)) PickPack();
+            if (!string.IsNullOrEmpty(stagedPackPath))
+            {
+                if (GUI.Button(new Rect(24, nextY, 432, 55), "直接安装应用目录内的资源包", button)) InstallStagedPack();
+                nextY += 68f;
+            }
+            if (GUI.Button(new Rect(24, nextY, 432, 55), "选择资源包", button)) PickPack();
+            nextY += 68f;
             GUI.enabled = true;
-            if (busy && !restarting && GUI.Button(new Rect(24, 420, 432, 50), "取消导入", button))
+            if (busy && !restarting && GUI.Button(new Rect(24, nextY, 432, 50), "取消导入", button))
             {
                 cancelled = true;
 #if UNITY_ANDROID && !UNITY_EDITOR

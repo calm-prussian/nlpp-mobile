@@ -1,8 +1,11 @@
 using System;
+using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using LovePlus.Content;
 using UnityEngine;
+using UnityEngine.Networking;
 using UnityEngine.UI;
 
 namespace LovePlus.Demo
@@ -13,6 +16,23 @@ namespace LovePlus.Demo
         public const string GitHubBugReportUrl = "https://github.com/dongxuan/nlpp-mobile/issues/new?template=bug_report.yml";
         public const string KnownIssuesDocsRelativePath = "docs/known-issues.txt";
         public const string KnownIssuesResourceName = "LovePlusKnownIssues";
+        public const string ContributorsDocsRelativePath = "CONTRIBUTORS.md";
+        public const string ContributorsResourceName = "LovePlusContributors";
+        public const string GitHubContributorsDocUrl = "https://github.com/dongxuan/nlpp-mobile/blob/main/CONTRIBUTORS.md";
+        public const string GitHubContributorsRawMainUrl = "https://raw.githubusercontent.com/dongxuan/nlpp-mobile/main/CONTRIBUTORS.md";
+        public const string GitHubContributorsRawDevelopUrl = "https://raw.githubusercontent.com/dongxuan/nlpp-mobile/develop/CONTRIBUTORS.md";
+
+        public sealed class ContributorSection
+        {
+            public string Title { get; }
+            public IReadOnlyList<string> Names { get; }
+
+            public ContributorSection(string title, IReadOnlyList<string> names)
+            {
+                Title = title ?? string.Empty;
+                Names = names ?? Array.Empty<string>();
+            }
+        }
 
         private static readonly Vector2 AboutPanelSize = new Vector2(226f, 416f);
         private static readonly Color32 AboutTitleInk = new Color32(34, 54, 58, 255);
@@ -36,6 +56,12 @@ namespace LovePlus.Demo
         private LovePlusStandardButton aboutBugCancelButton;
         private LovePlusStandardButton aboutBugConfirmButton;
         private GameObject aboutCreditsDialogRoot;
+        private ScrollRect aboutCreditsScroll;
+        private Text aboutCreditsSourceLabel;
+        private string renderedContributorsMarkdown;
+        private static string cachedRemoteContributorsMarkdown;
+        private static bool remoteContributorsFetchAttempted;
+        private bool remoteContributorsFetchRunning;
         private GameObject aboutKnownIssuesDialogRoot;
         private ScrollRect aboutKnownIssuesScroll;
         private Text aboutKnownIssuesBodyText;
@@ -46,6 +72,7 @@ namespace LovePlus.Demo
         private bool aboutFromHost;
 
         public Func<string> BugReportProvider { get; set; }
+        public Func<string> ContributorsMarkdownProvider { get; set; }
         public Action<string> OpenExternalUrlHandler { get; set; }
         public Action<string> ClipboardWriteHandler { get; set; }
         public Func<bool> DefaultDebugEnvironmentProvider { get; set; }
@@ -370,51 +397,373 @@ namespace LovePlus.Demo
         private void BuildCreditsTelephoneDialog(Transform parent)
         {
             var frame = LovePlusWindowFrame.Create(parent, "About Credits Dialog",
-                LovePlusWindowStyle.TelephonePlus, Vector2.zero, new Vector2(222f, 272f));
+                LovePlusWindowStyle.TelephonePlus, Vector2.zero, new Vector2(226f, 366f));
             frame.raycastTarget = true;
             aboutCreditsDialogRoot = frame.gameObject;
 
             CreateAboutLabel(frame.transform, "Credits Dialog Title", "致 谢",
                 15, FontStyle.Bold, TextAnchor.MiddleCenter, AboutTitleInk,
-                new Vector2(0f, 109f), new Vector2(194f, 22f));
-            CreateAboutLabel(frame.transform, "Credits Dialog Subtitle", "SPECIAL THANKS",
+                new Vector2(0f, 158f), new Vector2(196f, 22f));
+            CreateAboutLabel(frame.transform, "Credits Dialog Subtitle", "CONTRIBUTORS · GITHUB",
                 8, FontStyle.Bold, TextAnchor.MiddleCenter, AboutAccentInk,
-                new Vector2(0f, 92f), new Vector2(194f, 14f));
+                new Vector2(0f, 142f), new Vector2(196f, 13f));
             AddSolidImage("Credits Dialog Divider", frame.transform, AboutDividerColor,
-                new Vector2(0f, 80f), new Vector2(188f, 1f));
+                new Vector2(0f, 132f), new Vector2(196f, 1f));
 
-            var contributors = new[] { "yseternal", "codex", "gemini" };
-            const float startY = 48f;
-            const float stepY = 38f;
-            for (var i = 0; i < contributors.Length; i++)
-            {
-                var y = startY - i * stepY;
-                var card = RoundedSurface(frame.transform, "Credit Card " + contributors[i],
-                    new Vector2(0f, y), new Vector2(184f, 30f), 7f, new Color32(244, 251, 251, 255));
-                card.ConfigureBorder(7f, 1.2f, new Color32(186, 224, 225, 255), 0.7f);
+            aboutCreditsScroll = frame.CreateVerticalScroll(contentHeight: 0f);
+            var viewport = aboutCreditsScroll.viewport;
+            viewport.offsetMin = new Vector2(13f, 78f);
+            viewport.offsetMax = new Vector2(-13f, -54f);
 
-                CreateAboutLabel(card.transform, "Credit Accent Left", "✦",
-                    9, FontStyle.Normal, TextAnchor.MiddleCenter, new Color32(82, 192, 194, 255),
-                    new Vector2(-72f, 0f), new Vector2(18f, 22f));
-                var nameLabel = CreateAboutLabel(card.transform, "Credit Name " + contributors[i], contributors[i],
-                    13, FontStyle.Bold, TextAnchor.MiddleCenter, AboutTitleInk,
-                    Vector2.zero, new Vector2(126f, 24f));
-                nameLabel.resizeTextForBestFit = false;
-                CreateAboutLabel(card.transform, "Credit Accent Right", "✦",
-                    9, FontStyle.Normal, TextAnchor.MiddleCenter, new Color32(82, 192, 194, 255),
-                    new Vector2(72f, 0f), new Vector2(18f, 22f));
-            }
+            var content = aboutCreditsScroll.content;
+            var layout = content.gameObject.AddComponent<VerticalLayoutGroup>();
+            layout.padding = new RectOffset(2, 4, 3, 6);
+            layout.spacing = 4f;
+            layout.childAlignment = TextAnchor.UpperLeft;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = false;
+            content.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-            CreateAboutLabel(frame.transform, "Credits Dialog Footer", "感谢每一位为本项目付出心血的贡献者",
-                9, FontStyle.Normal, TextAnchor.MiddleCenter, AboutSubtleInk,
-                new Vector2(0f, -64f), new Vector2(190f, 16f));
+            aboutCreditsSourceLabel = CreateAboutLabel(frame.transform, "Credits Dialog Footer",
+                "引用自 GitHub CONTRIBUTORS.md",
+                8, FontStyle.Normal, TextAnchor.MiddleCenter, AboutSubtleInk,
+                new Vector2(0f, -119f), new Vector2(196f, 15f));
+
+            AddSolidImage("Credits Footer Divider", frame.transform, AboutDividerColor,
+                new Vector2(0f, -130f), new Vector2(196f, 1f));
+
+            var githubButton = LovePlusStandardButton.Create(frame.transform, font,
+                "About Credits GitHub", "GitHub 名单", new Vector2(-50f, -155f), new Vector2(92f, 34f),
+                OpenContributorsDocUrl);
+            ConfigureDialogButton(githubButton);
 
             var closeButton = LovePlusStandardButton.Create(frame.transform, font,
-                "About Credits Close", "关闭", new Vector2(0f, -104f), new Vector2(114f, 34f),
+                "About Credits Close", "关闭", new Vector2(50f, -155f), new Vector2(92f, 34f),
                 CancelAboutDialog);
             ConfigureDialogButton(closeButton);
 
             aboutCreditsDialogRoot.SetActive(false);
+        }
+
+        private void RebuildCreditsContentIfNeeded(bool force = false)
+        {
+            if (aboutCreditsScroll == null || aboutCreditsScroll.content == null)
+                return;
+
+            var markdown = ResolveContributorsMarkdown();
+            if (!force && string.Equals(renderedContributorsMarkdown, markdown, StringComparison.Ordinal))
+                return;
+
+            renderedContributorsMarkdown = markdown;
+            var content = aboutCreditsScroll.content;
+            for (var i = content.childCount - 1; i >= 0; i--)
+                DestroyImmediate(content.GetChild(i).gameObject);
+
+            var sections = ParseContributorsMarkdown(markdown);
+            const float maxRowWidth = 190f;
+            const float chipHeight = 22f;
+            const float gapX = 5f;
+            var totalCount = 0;
+
+            for (var s = 0; s < sections.Count; s++)
+            {
+                var section = sections[s];
+                if (section.Names.Count == 0) continue;
+
+                if (s > 0)
+                {
+                    var spacer = CreateRectObject("Credits Section Spacer " + s, content);
+                    var spacerLayout = spacer.AddComponent<LayoutElement>();
+                    spacerLayout.minHeight = 3f;
+                    spacerLayout.preferredHeight = 3f;
+                }
+
+                if (!string.IsNullOrWhiteSpace(section.Title))
+                {
+                    var headerNode = CreateRectObject("Credits Section " + section.Title, content);
+                    var headerLayout = headerNode.AddComponent<LayoutElement>();
+                    headerLayout.minHeight = 16f;
+                    headerLayout.preferredHeight = 16f;
+
+                    var headerLabel = CreateAboutLabel(headerNode.transform, "Credits Section Title",
+                        "✦ " + section.Title, 10, FontStyle.Bold, TextAnchor.MiddleLeft, AboutTitleInk,
+                        Vector2.zero, Vector2.zero);
+                    Stretch(headerLabel.rectTransform);
+                    headerLabel.rectTransform.offsetMin = new Vector2(1f, 0f);
+                }
+
+                var currentRow = new List<(string Name, float Width)>();
+                var currentWidth = 0f;
+                var rowIndex = 0;
+
+                void FlushRow()
+                {
+                    if (currentRow.Count == 0) return;
+                    var rowNode = CreateRectObject($"Credits Row {s}_{rowIndex++}", content);
+                    var rowLayout = rowNode.AddComponent<LayoutElement>();
+                    rowLayout.minHeight = chipHeight;
+                    rowLayout.preferredHeight = chipHeight;
+
+                    var cursorX = 0f;
+                    for (var c = 0; c < currentRow.Count; c++)
+                    {
+                        var entry = currentRow[c];
+                        var chip = RoundedSurface(rowNode.transform, "Credit Card " + entry.Name,
+                            Vector2.zero, new Vector2(entry.Width, chipHeight), 6f,
+                            new Color32(243, 251, 251, 255));
+                        chip.ConfigureBorder(6f, 1.1f, new Color32(182, 222, 223, 255), 0.7f);
+                        chip.raycastTarget = false;
+
+                        var chipRect = chip.rectTransform;
+                        chipRect.anchorMin = new Vector2(0f, 0.5f);
+                        chipRect.anchorMax = new Vector2(0f, 0.5f);
+                        chipRect.pivot = new Vector2(0f, 0.5f);
+                        chipRect.anchoredPosition = new Vector2(cursorX, 0f);
+                        chipRect.sizeDelta = new Vector2(entry.Width, chipHeight);
+
+                        var nameLabel = CreateAboutLabel(chip.transform, "Credit Name " + entry.Name, entry.Name,
+                            10, FontStyle.Bold, TextAnchor.MiddleCenter, AboutTitleInk,
+                            Vector2.zero, Vector2.zero);
+                        Stretch(nameLabel.rectTransform);
+                        nameLabel.rectTransform.offsetMin = new Vector2(5f, 0f);
+                        nameLabel.rectTransform.offsetMax = new Vector2(-5f, 0f);
+                        nameLabel.resizeTextForBestFit = true;
+                        nameLabel.resizeTextMinSize = 7;
+                        nameLabel.resizeTextMaxSize = 10;
+
+                        cursorX += entry.Width + gapX;
+                    }
+                    currentRow.Clear();
+                    currentWidth = 0f;
+                }
+
+                foreach (var contributor in section.Names)
+                {
+                    totalCount++;
+                    var chipWidth = MeasureContributorChipWidth(contributor, maxRowWidth);
+                    var needed = currentRow.Count == 0 ? chipWidth : currentWidth + gapX + chipWidth;
+                    if (currentRow.Count > 0 && needed > maxRowWidth)
+                        FlushRow();
+                    currentRow.Add((contributor, chipWidth));
+                    currentWidth = currentRow.Count == 1 ? chipWidth : currentWidth + gapX + chipWidth;
+                }
+                FlushRow();
+            }
+
+            if (aboutCreditsSourceLabel != null)
+            {
+                aboutCreditsSourceLabel.text = totalCount > 0
+                    ? $"引用自 GitHub {ContributorsDocsRelativePath}（共 {totalCount} 位）"
+                    : $"引用自 GitHub {ContributorsDocsRelativePath}";
+            }
+        }
+
+        private float MeasureContributorChipWidth(string text, float maxRowWidth)
+        {
+            const int chipFontSize = 10;
+            const float horizontalPadding = 16f;
+            const float minChipWidth = 54f;
+
+            var textWidth = 0f;
+            if (font != null && !string.IsNullOrEmpty(text))
+            {
+                var generator = new TextGenerator();
+                var genSettings = new TextGenerationSettings
+                {
+                    font = font,
+                    fontSize = chipFontSize,
+                    fontStyle = FontStyle.Bold,
+                    scaleFactor = 1f,
+                    color = AboutTitleInk,
+                    textAnchor = TextAnchor.MiddleCenter,
+                    alignByGeometry = false,
+                    resizeTextForBestFit = false,
+                    horizontalOverflow = HorizontalWrapMode.Overflow,
+                    verticalOverflow = VerticalWrapMode.Overflow,
+                    generateOutOfBounds = true,
+                };
+                textWidth = generator.GetPreferredWidth(text, genSettings);
+            }
+
+            if (textWidth <= 1f && !string.IsNullOrEmpty(text))
+            {
+                foreach (var ch in text)
+                    textWidth += ch > 0x7F ? 10.2f : 6.3f;
+            }
+
+            return Mathf.Clamp(Mathf.Ceil(textWidth) + horizontalPadding, minChipWidth, maxRowWidth);
+        }
+
+        private string ResolveContributorsMarkdown()
+        {
+            var overridden = ContributorsMarkdownProvider?.Invoke();
+            if (!string.IsNullOrWhiteSpace(overridden))
+                return overridden;
+            if (!string.IsNullOrWhiteSpace(cachedRemoteContributorsMarkdown))
+                return cachedRemoteContributorsMarkdown;
+            return LoadBundledContributorsMarkdown();
+        }
+
+        public static string LoadBundledContributorsMarkdown()
+        {
+            string raw = null;
+#if UNITY_EDITOR
+            try
+            {
+                var docsFile = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ContributorsDocsRelativePath));
+                if (File.Exists(docsFile))
+                    raw = File.ReadAllText(docsFile, Encoding.UTF8);
+            }
+            catch
+            {
+                raw = null;
+            }
+#endif
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                var asset = LovePlusResources.Load<TextAsset>(ContributorsResourceName) ??
+                            Resources.Load<TextAsset>(ContributorsResourceName);
+                raw = asset != null ? asset.text : null;
+            }
+            return string.IsNullOrWhiteSpace(raw) ? string.Empty : raw;
+        }
+
+        public static IReadOnlyList<ContributorSection> ParseContributorsMarkdown(string raw)
+        {
+            var sections = new List<ContributorSection>();
+            if (!string.IsNullOrWhiteSpace(raw))
+            {
+                var stripped = StripHtmlComments(raw.Replace("\r\n", "\n").Replace("\r", "\n"));
+                var currentTitle = string.Empty;
+                var currentNames = new List<string>();
+                var seenInSection = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var inCodeFence = false;
+
+                void CommitSection()
+                {
+                    if (currentNames.Count == 0) return;
+                    sections.Add(new ContributorSection(currentTitle, currentNames.ToArray()));
+                    currentNames = new List<string>();
+                    seenInSection.Clear();
+                }
+
+                foreach (var rawLine in stripped.Split('\n'))
+                {
+                    var trimmed = rawLine.Trim();
+                    if (trimmed.StartsWith("```", StringComparison.Ordinal))
+                    {
+                        inCodeFence = !inCodeFence;
+                        continue;
+                    }
+                    if (inCodeFence || string.IsNullOrEmpty(trimmed))
+                        continue;
+
+                    if (trimmed.StartsWith("## ", StringComparison.Ordinal) ||
+                        trimmed.StartsWith("### ", StringComparison.Ordinal))
+                    {
+                        CommitSection();
+                        currentTitle = trimmed.TrimStart('#').Trim();
+                        continue;
+                    }
+
+                    if (trimmed.StartsWith("#", StringComparison.Ordinal) ||
+                        trimmed.StartsWith(">", StringComparison.Ordinal) ||
+                        trimmed.StartsWith("---", StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    if (trimmed.StartsWith("- ", StringComparison.Ordinal) ||
+                        trimmed.StartsWith("* ", StringComparison.Ordinal) ||
+                        trimmed.StartsWith("+ ", StringComparison.Ordinal))
+                    {
+                        var payload = trimmed.Substring(2).Trim();
+                        foreach (var token in ExtractContributorNamesFromBullet(payload))
+                        {
+                            if (!string.IsNullOrEmpty(token) && seenInSection.Add(token))
+                                currentNames.Add(token);
+                        }
+                    }
+                }
+                CommitSection();
+            }
+
+            if (sections.Count == 0)
+            {
+                sections.Add(new ContributorSection("项目与协作致谢", new[] { "yseternal", "codex", "gemini" }));
+            }
+
+            return sections;
+        }
+
+        private static string StripHtmlComments(string input)
+        {
+            var sb = new StringBuilder(input.Length);
+            var index = 0;
+            while (index < input.Length)
+            {
+                var start = input.IndexOf("<!--", index, StringComparison.Ordinal);
+                if (start < 0)
+                {
+                    sb.Append(input, index, input.Length - index);
+                    break;
+                }
+                sb.Append(input, index, start - index);
+                var end = input.IndexOf("-->", start + 4, StringComparison.Ordinal);
+                if (end < 0) break;
+                index = end + 3;
+            }
+            return sb.ToString();
+        }
+
+        private static IEnumerable<string> ExtractContributorNamesFromBullet(string bullet)
+        {
+            if (string.IsNullOrWhiteSpace(bullet))
+                yield break;
+
+            var cleaned = bullet;
+            foreach (var sep in new[] { " — ", " – ", " - ", "：" })
+            {
+                var cut = FindSeparatorOutsideParens(cleaned, sep);
+                if (cut > 0)
+                {
+                    cleaned = cleaned.Substring(0, cut).Trim();
+                    break;
+                }
+            }
+
+            var parts = cleaned.Split(new[] { '、', '，', ',' }, StringSplitOptions.RemoveEmptyEntries);
+            foreach (var part in parts)
+            {
+                var token = part.Trim();
+                if (token.StartsWith("[", StringComparison.Ordinal))
+                {
+                    var closeBracket = token.IndexOf("](", StringComparison.Ordinal);
+                    if (closeBracket > 1)
+                        token = token.Substring(1, closeBracket - 1).Trim();
+                }
+                token = token.Trim('*', '`', ' ', '\t');
+                if (token.StartsWith("@", StringComparison.Ordinal) && token.Length > 1)
+                    token = token.Substring(1).Trim();
+                if (!string.IsNullOrWhiteSpace(token))
+                    yield return token;
+            }
+        }
+
+        private static int FindSeparatorOutsideParens(string text, string separator)
+        {
+            var depth = 0;
+            for (var i = 0; i <= text.Length - separator.Length; i++)
+            {
+                var ch = text[i];
+                if (ch == '(' || ch == '[') depth++;
+                else if ((ch == ')' || ch == ']') && depth > 0) depth--;
+                else if (depth == 0 && string.CompareOrdinal(text, i, separator, 0, separator.Length) == 0)
+                    return i;
+            }
+            return -1;
         }
 
         private void BuildKnownIssuesTelephoneDialog(Transform parent)
@@ -685,7 +1034,71 @@ namespace LovePlus.Demo
         private void OpenCreditsDialog()
         {
             Play(confirmSound);
+            RebuildCreditsContentIfNeeded();
             ShowAboutModal(aboutCreditsDialogRoot);
+            ResetCreditsScrollToTop();
+
+            if (Application.isPlaying && isActiveAndEnabled &&
+                ContributorsMarkdownProvider == null &&
+                !remoteContributorsFetchAttempted && !remoteContributorsFetchRunning)
+            {
+                StartCoroutine(TryRefreshContributorsFromGitHubCoroutine());
+            }
+        }
+
+        private void ResetCreditsScrollToTop()
+        {
+            if (aboutCreditsScroll == null || aboutCreditsScroll.content == null) return;
+            Canvas.ForceUpdateCanvases();
+            LayoutRebuilder.ForceRebuildLayoutImmediate(aboutCreditsScroll.content);
+            aboutCreditsScroll.StopMovement();
+            aboutCreditsScroll.verticalNormalizedPosition = 1f;
+        }
+
+        private IEnumerator TryRefreshContributorsFromGitHubCoroutine()
+        {
+            remoteContributorsFetchRunning = true;
+            remoteContributorsFetchAttempted = true;
+            try
+            {
+                foreach (var url in new[] { GitHubContributorsRawMainUrl, GitHubContributorsRawDevelopUrl })
+                {
+                    using (var request = UnityWebRequest.Get(url))
+                    {
+                        request.timeout = 4;
+                        yield return request.SendWebRequest();
+                        if (request.result != UnityWebRequest.Result.Success)
+                            continue;
+
+                        var body = request.downloadHandler?.text;
+                        if (string.IsNullOrWhiteSpace(body))
+                            continue;
+
+                        var parsed = ParseContributorsMarkdown(body);
+                        if (parsed.Count == 0 || parsed[0].Names.Count == 0)
+                            continue;
+
+                        cachedRemoteContributorsMarkdown = body;
+                        if (IsCreditsDialogVisible)
+                        {
+                            RebuildCreditsContentIfNeeded(force: true);
+                            ResetCreditsScrollToTop();
+                        }
+                        yield break;
+                    }
+                }
+            }
+            finally
+            {
+                remoteContributorsFetchRunning = false;
+            }
+        }
+
+        private void OpenContributorsDocUrl()
+        {
+            Play(confirmSound);
+            LaunchExternalUrl(GitHubContributorsDocUrl);
+            ShowAboutInlineNotice("已在浏览器中打开 GitHub 贡献者名单");
         }
 
         private void OpenKnownIssuesDialog()

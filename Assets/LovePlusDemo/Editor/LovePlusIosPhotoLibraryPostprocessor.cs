@@ -10,12 +10,15 @@ using UnityEditor.Build.Reporting;
 namespace LovePlus.Demo.Editor
 {
     /// <summary>
-    /// Ensures exported iOS Xcode projects contain the required Photo Library privacy usage
-    /// descriptions so UIImageWriteToSavedPhotosAlbum never triggers an iOS TCC SIGABRT crash.
+    /// Ensures exported iOS Xcode projects contain required Photo Library privacy usage
+    /// descriptions, Files app / Finder file sharing keys, and .lpk / .lpcontent UTType
+    /// declarations so resource packs can be imported reliably across stock and sideloaded iOS.
     /// </summary>
     public sealed class LovePlusIosPhotoLibraryPostprocessor : IPostprocessBuildWithReport
     {
         private const string PhotoUsageDescription = "需要访问您的相册以保存导出的游戏照片。";
+        public const string ResourcePackUti = "dev.yseternal.loveplus.lpk";
+        public const string ResourcePackTypeName = "LovePlus Resource Package";
 
         public int callbackOrder => 100;
 
@@ -44,6 +47,15 @@ namespace LovePlus.Demo.Editor
             SetStringKey(dict, "NSPhotoLibraryAddUsageDescription", PhotoUsageDescription);
             SetStringKey(dict, "NSPhotoLibraryUsageDescription", PhotoUsageDescription);
 
+            // Expose Documents/ in iOS Files ("On My iPhone -> NLPP") and Finder/iTunes File Sharing,
+            // while forcing copy-into-sandbox semantics for external "Open In" / AirDrop transfers.
+            SetBooleanKey(dict, "UIFileSharingEnabled", true);
+            SetBooleanKey(dict, "LSSupportsOpeningDocumentsInPlace", false);
+            SetBooleanKey(dict, "UISupportsDocumentBrowser", false);
+
+            EnsureImportedLpkUti(dict);
+            EnsureDocumentTypeDeclaration(dict);
+
             var settings = new XmlWriterSettings
             {
                 Encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
@@ -58,21 +70,123 @@ namespace LovePlus.Demo.Editor
 
         private static void SetStringKey(XElement dict, string key, string value)
         {
-            var elements = dict.Elements().ToList();
-            for (var i = 0; i < elements.Count; i++)
+            var existing = FindKeyValueElement(dict, key);
+            if (existing != null && existing.Name.LocalName == "string")
             {
-                if (elements[i].Name.LocalName != "key" || elements[i].Value != key)
-                    continue;
-                if (i + 1 < elements.Count && elements[i + 1].Name.LocalName == "string")
-                {
-                    if (string.IsNullOrWhiteSpace(elements[i + 1].Value))
-                        elements[i + 1].Value = value;
-                    return;
-                }
+                if (string.IsNullOrWhiteSpace(existing.Value))
+                    existing.Value = value;
+                return;
+            }
+            if (existing != null)
+            {
+                existing.ReplaceWith(new XElement("string", value));
+                return;
             }
 
             dict.Add(new XElement("key", key));
             dict.Add(new XElement("string", value));
+        }
+
+        private static void SetBooleanKey(XElement dict, string key, bool value)
+        {
+            var tagName = value ? "true" : "false";
+            var existing = FindKeyValueElement(dict, key);
+            if (existing != null)
+            {
+                existing.ReplaceWith(new XElement(tagName));
+                return;
+            }
+
+            dict.Add(new XElement("key", key));
+            dict.Add(new XElement(tagName));
+        }
+
+        private static XElement EnsureArrayKey(XElement dict, string key)
+        {
+            var existing = FindKeyValueElement(dict, key);
+            if (existing != null && existing.Name.LocalName == "array")
+                return existing;
+
+            var array = new XElement("array");
+            if (existing != null)
+            {
+                existing.ReplaceWith(array);
+                return array;
+            }
+
+            dict.Add(new XElement("key", key));
+            dict.Add(array);
+            return array;
+        }
+
+        private static void EnsureImportedLpkUti(XElement rootDict)
+        {
+            var array = EnsureArrayKey(rootDict, "UTImportedTypeDeclarations");
+            var entry = new XElement("dict",
+                new XElement("key", "UTTypeIdentifier"),
+                new XElement("string", ResourcePackUti),
+                new XElement("key", "UTTypeDescription"),
+                new XElement("string", ResourcePackTypeName),
+                new XElement("key", "UTTypeConformsTo"),
+                new XElement("array",
+                    new XElement("string", "public.data"),
+                    new XElement("string", "public.archive"),
+                    new XElement("string", "public.item")),
+                new XElement("key", "UTTypeTagSpecification"),
+                new XElement("dict",
+                    new XElement("key", "public.filename-extension"),
+                    new XElement("array",
+                        new XElement("string", "lpk"),
+                        new XElement("string", "lpcontent")),
+                    new XElement("key", "public.mime-type"),
+                    new XElement("array",
+                        new XElement("string", "application/octet-stream"),
+                        new XElement("string", "application/zip"))));
+
+            UpsertDictInArray(array, "UTTypeIdentifier", ResourcePackUti, entry);
+        }
+
+        private static void EnsureDocumentTypeDeclaration(XElement rootDict)
+        {
+            var array = EnsureArrayKey(rootDict, "CFBundleDocumentTypes");
+            var entry = new XElement("dict",
+                new XElement("key", "CFBundleTypeName"),
+                new XElement("string", ResourcePackTypeName),
+                new XElement("key", "CFBundleTypeRole"),
+                new XElement("string", "Viewer"),
+                new XElement("key", "LSHandlerRank"),
+                new XElement("string", "Alternate"),
+                new XElement("key", "LSItemContentTypes"),
+                new XElement("array",
+                    new XElement("string", ResourcePackUti)));
+
+            UpsertDictInArray(array, "CFBundleTypeName", ResourcePackTypeName, entry);
+        }
+
+        private static void UpsertDictInArray(XElement array, string matchKey, string matchValue, XElement replacement)
+        {
+            foreach (var item in array.Elements("dict").ToList())
+            {
+                var valueElem = FindKeyValueElement(item, matchKey);
+                if (valueElem != null && valueElem.Name.LocalName == "string" && valueElem.Value == matchValue)
+                {
+                    item.ReplaceWith(replacement);
+                    return;
+                }
+            }
+
+            array.Add(replacement);
+        }
+
+        private static XElement FindKeyValueElement(XElement dict, string key)
+        {
+            var elements = dict.Elements().ToList();
+            for (var i = 0; i < elements.Count - 1; i++)
+            {
+                if (elements[i].Name.LocalName == "key" && elements[i].Value == key)
+                    return elements[i + 1];
+            }
+            return null;
         }
     }
 }

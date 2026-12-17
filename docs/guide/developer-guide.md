@@ -350,12 +350,12 @@ adb shell sha256sum "$REMOTE_APK"
 
 如需将本机修改后的 `extra/` 或资源差异增量同步到测试手机，请查阅 [离线发行与资源构建指南](offline-release-guide.md) 或使用 `tools/LovePlusResourceSync.py` / `tools/LovePlusDevPipeline.py`。
 
-### 5.2 iOS Release Xcode 工程导出（仅 macOS）
+### 5.2 iOS Release Xcode 工程导出与未签名 IPA 打包（仅 macOS）
 
 ```sh
 LOVEPLUS_RELEASE_OUTPUT="Builds/iOS/release" \
-LOVEPLUS_RELEASE_VERSION="1.0.1" \
-LOVEPLUS_RELEASE_VERSION_CODE="101" \
+LOVEPLUS_RELEASE_VERSION="1.0.6" \
+LOVEPLUS_RELEASE_VERSION_CODE="1060" \
 LOVEPLUS_RELEASE_DEVELOPMENT="0" \
 /Applications/Unity/Hub/Editor/2022.3.62f3c1/Unity.app/Contents/MacOS/Unity \
   -batchmode -nographics -quit \
@@ -364,7 +364,34 @@ LOVEPLUS_RELEASE_DEVELOPMENT="0" \
   -logFile Builds/tmp/build-ios.log
 ```
 
-导出后在 Xcode 中打开 `Builds/iOS/release/Xcode/Unity-iPhone.xcodeproj`，配置自己的签名 Team 即可编译安装至真机。
+- **本机 Xcode 签名安装**：在 Xcode 中打开 `Builds/iOS/release/Xcode/Unity-iPhone.xcodeproj`，配置自己的签名 Team 即可直接编译安装至真机。
+- **构建供玩家自行签名的 Release `.ipa`（带基础 Ad-hoc 签名段）**：
+  为避免完全无 `LC_CODE_SIGNATURE` 裸二进制在部分 iOS 14+ 自签 / TrollStore 环境下触发系统服务兼容性问题，打包 `unsigned.ipa` 时请在编译后对 `Frameworks` 与主 `.app` 执行一次标准 Ad-hoc 签名（`codesign --force --sign -`，不含任何私有 Entitlements，重签工具可正常覆盖）：
+
+```sh
+SHORT_SHA="$(git rev-parse --short HEAD)"
+DERIVED_DIR="Builds/iOS/release/DerivedData"
+STAGE_DIR="Builds/tmp/ipa-stage"
+rm -rf "$STAGE_DIR" && mkdir -p "$STAGE_DIR/Payload" Builds/Release
+
+xcodebuild \
+  -project Builds/iOS/release/Xcode/Unity-iPhone.xcodeproj \
+  -scheme Unity-iPhone \
+  -configuration Release \
+  -sdk iphoneos \
+  -derivedDataPath "$DERIVED_DIR" \
+  CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+  build
+
+cp -R "$DERIVED_DIR/Build/Products/Release-iphoneos/NLPP.app" "$STAGE_DIR/Payload/NLPP.app"
+find "$STAGE_DIR/Payload/NLPP.app/Frameworks" -maxdepth 1 \( -name "*.framework" -o -name "*.dylib" \) \
+  -exec codesign --force --sign - --timestamp=none {} \;
+codesign --force --sign - --timestamp=none "$STAGE_DIR/Payload/NLPP.app"
+
+(cd "$STAGE_DIR" && ditto -c -k --sequesterRsrc --keepParent Payload \
+  "$OLDPWD/Builds/Release/NLPP-1.0.6-${SHORT_SHA}-unsigned.ipa")
+rm -rf "$STAGE_DIR"
+```
 
 ---
 
@@ -405,14 +432,22 @@ LOVEPLUS_RELEASE_DEVELOPMENT="0" \
 完整条款与项目贡献指南见仓库根目录 [`CONTRIBUTING.md`](../../CONTRIBUTING.md)，开发与 AI 协作硬约束见 [`AGENTS.md`](../../AGENTS.md)。
 
 ### 7.1 分支与提交规范
-1. 从最新集成分支（`develop` 或 `main`）拉取独立分支，按类型命名：
-   - `feat/<topic>`：新功能或原版机制还原
-   - `fix/<topic>`：Bug 修复或原版表现对齐
-   - `docs/<topic>`：文档补充与修正
-   - `chore/<topic>`：构建、依赖或仓库合规维护
-2. Commit 信息使用 [Conventional Commits](https://www.conventionalcommits.org/) 风格，例如：
+1. **双分支定位与建分支流程**：
+   - `main` 为受保护的稳定发版分支，仅用于发版与打 tag；`develop` 为日常开发与社区 PR 集成分支。**禁止直接在 `main` 或 `develop` 上提交代码**。
+   - 每次开发前先拉取最新 `origin/develop` 并创建单一职责分支（`git fetch origin && git checkout -b <type>/<topic> origin/develop`），按类型命名：
+     - `feat/<topic>`：新功能或原版机制还原
+     - `fix/<topic>`：Bug 修复或原版表现对齐
+     - `perf/<topic>`：渲染、音频、加载或内存性能优化
+     - `refactor/<topic>`：不改变外部行为的代码重构
+     - `docs/<topic>`：文档补充与修正
+     - `chore/<topic>`：构建、CI、依赖或仓库合规维护
+     - `hotfix/<topic>`：已发布版本的紧急线上修复（基于 `origin/main`，合入 `main` 后须同步回 `develop`）
+   - 多任务并行时可在仓库目录之外使用 `git worktree` 隔离工作区；PR 目标分支统一设为 `develop`，提交前先 `git rebase origin/develop` 同步集成分支，合入后及时清理已合并分支。
+   - 当 `develop` 验证稳定准备发版时，由维护者通过 `develop → main` PR 合入并打版本 tag。
+2. **Commit 规范**：使用 [Conventional Commits](https://www.conventionalcommits.org/) 风格，例如：
    - `fix(camera): offload PNG encoding and album save from shutter frame`
-   - `docs(guide): update developer setup and redraw studio manual`
+   - `perf(audio): prebake bgm gain on mobile and raise dsp buffer to 1024`
+   - `docs(guide): update developer setup and branch workflow`
 
 ### 7.2 必须遵守的 PR 审核规则
 1. **版权与安全零容忍**：

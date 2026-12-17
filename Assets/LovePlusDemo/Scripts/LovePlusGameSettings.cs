@@ -32,7 +32,7 @@ namespace LovePlus.Demo
         public bool BlurSceneBackgrounds;
         public int ResolutionPercent = 100;
         public int WorldSamples = 1;
-        public int HairQuality = 1; // 0 original, 1 exact specialization, 2 diffuse only
+        public int HairQuality = 0; // 0 original, 1 exact specialization, 2 diffuse only
         public static bool ValidScale(int value) => value >= 50 && value <= 100 && value % 5 == 0;
         [Flags]
         public enum Optimization
@@ -112,6 +112,9 @@ namespace LovePlus.Demo
             SoundEffectVolume = 1f;
             VoiceVolume = 1f;
             MicrophoneSensitivity = 2;
+            UseHighDefinitionBackgrounds = true;
+            UseHighDefinitionCg = true;
+            BlurSceneBackgrounds = false;
             ResetGraphics();
             DebugModeOverride = null;
             ShowDebugFps = true;
@@ -120,12 +123,9 @@ namespace LovePlus.Demo
 
         public void ResetGraphics()
         {
-            UseHighDefinitionBackgrounds = true;
-            UseHighDefinitionCg = true;
             Optimizations = Optimization.None;
             TargetFps = DefaultTargetFps;
-            BlurSceneBackgrounds = false;
-            HairQuality = 1;
+            HairQuality = 0;
             WorldSamples = 1;
             ResolutionPercent = 100;
         }
@@ -171,7 +171,7 @@ namespace LovePlus.Demo
                     legacyHighDefinitionAssets) != 0,
                 Optimizations = (LovePlusGameSettingsState.Optimization)readInt(Prefix + "Optimizations", 0),
                 TargetFps = readInt(Prefix + "TargetFps", LovePlusGameSettingsState.DefaultTargetFps),
-                HairQuality = readInt(Prefix + "HairQuality", 1),
+                HairQuality = readInt(Prefix + "HairQuality", 0),
                 WorldSamples = readInt(Prefix + "WorldSamples", readInt(Prefix + "WorldAA", 0) == 1 ? 4 : 1),
                 ResolutionPercent = readInt(Prefix + "ResolutionPercent", 100),
                 BlurSceneBackgrounds = readInt(Prefix + "BlurSceneBackgrounds", 0) != 0,
@@ -323,6 +323,7 @@ namespace LovePlus.Demo
                 throw new InvalidOperationException("Settings overlay is not initialized.");
             }
             CloseSubpageImmediately();
+            DismissGraphicsModalImmediately();
             fromCategoryMenu = false;
             SelectCategory(soundPage);
             navigationHost = host;
@@ -363,6 +364,7 @@ namespace LovePlus.Demo
         public void HideImmediately()
         {
             CloseSubpageImmediately();
+            DismissGraphicsModalImmediately();
             if (overlayRoot != null)
             {
                 overlayRoot.SetActive(false);

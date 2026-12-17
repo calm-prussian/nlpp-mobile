@@ -103,6 +103,7 @@ class ResourceSyncTests(unittest.TestCase):
         return sync_resources(self.files, self.after, [], self.history, ['New models'], device=self.device, **kwargs)
 
     def test_transfer_only_delta_retain_baseline_and_saves_then_idempotent_retry(self):
+        self.assertEqual(resource_root('LovePlusContent/versions/' + self.before['contentId']), self.old)
         report = self.sync()
         delta = difference(self.before, self.after)
         self.assertEqual(report['payloadBytesTransferred'], delta['transferBytes'])
