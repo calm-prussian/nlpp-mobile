@@ -158,9 +158,52 @@ namespace LovePlus.Content
 
         public static string SelectedRoot(string persistent)
         {
+            var defaultRoot = Path.Combine(persistent, "LovePlusContent", "v1");
             var selection = Path.Combine(persistent, "loveplus-content-root.txt");
-            return File.Exists(selection) ? File.ReadAllText(selection).Trim() :
-                Path.Combine(persistent, "LovePlusContent", "v1");
+            if (!File.Exists(selection))
+                return defaultRoot;
+
+            var raw = File.ReadAllText(selection).Trim();
+            if (string.IsNullOrEmpty(raw))
+                return defaultRoot;
+
+            if (!Path.IsPathRooted(raw))
+            {
+                try
+                {
+                    return SafeCombine(persistent, raw.Replace('\\', '/'));
+                }
+                catch
+                {
+                    return defaultRoot;
+                }
+            }
+
+            if (Directory.Exists(raw))
+                return raw;
+
+            // iOS rotates /var/mobile/Containers/Data/Application/<UUID>/Documents across
+            // overwrite installs and 7-day re-signs. Rebase legacy absolute paths onto the
+            // current persistent container root so installed 5 GB packs self-heal seamlessly.
+            var normalized = raw.Replace('\\', '/').TrimEnd('/');
+            const string contentMarker = "/LovePlusContent/";
+            var markerIndex = normalized.LastIndexOf(contentMarker, StringComparison.OrdinalIgnoreCase);
+            if (markerIndex >= 0)
+            {
+                var relativeSuffix = normalized.Substring(markerIndex + 1);
+                try
+                {
+                    var rebased = SafeCombine(persistent, relativeSuffix);
+                    if (Directory.Exists(rebased))
+                        return rebased;
+                }
+                catch
+                {
+                    // Fall through to raw path so callers surface normal validation errors.
+                }
+            }
+
+            return raw;
         }
 
         public static void SelectRoot(string persistent, string root)
@@ -176,17 +219,35 @@ namespace LovePlus.Content
             WriteSelectedRoot(persistent, root, skipIfUnchanged: true);
         }
 
+        private static string FormatStoredSelectionPath(string persistent, string fullRoot)
+        {
+            var persistentDir = Path.GetFullPath(persistent)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            var normalizedRoot = Path.GetFullPath(fullRoot)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (normalizedRoot.StartsWith(persistentDir, StringComparison.Ordinal))
+            {
+                var relative = normalizedRoot.Substring(persistentDir.Length)
+                    .Replace(Path.DirectorySeparatorChar, '/')
+                    .Replace(Path.AltDirectorySeparatorChar, '/');
+                if (!string.IsNullOrEmpty(relative))
+                    return relative;
+            }
+            return normalizedRoot;
+        }
+
         private static void WriteSelectedRoot(string persistent, string root, bool skipIfUnchanged)
         {
+            var storedValue = FormatStoredSelectionPath(persistent, root);
             var target = Path.Combine(persistent, "loveplus-content-root.txt");
             if (skipIfUnchanged && File.Exists(target) &&
-                string.Equals(File.ReadAllText(target).Trim(), root, StringComparison.Ordinal))
+                string.Equals(File.ReadAllText(target).Trim(), storedValue, StringComparison.Ordinal))
             {
                 return;
             }
             Directory.CreateDirectory(persistent);
             var temporary = target + ".new";
-            File.WriteAllText(temporary, root);
+            File.WriteAllText(temporary, storedValue);
             if (File.Exists(target)) File.Replace(temporary, target, target + ".previous");
             else File.Move(temporary, target);
         }
