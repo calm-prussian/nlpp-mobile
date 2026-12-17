@@ -2961,6 +2961,8 @@ namespace LovePlus.Demo.Editor
             PlayerSettings.defaultScreenWidth = 360;
             PlayerSettings.defaultScreenHeight = 640;
             PlayerSettings.resizableWindow = false;
+            PlayerSettings.runInBackground = false;
+            PlayerSettings.gpuSkinning = true;
         }
 
         internal static void ApplyAndroidDevelopmentSettings()
@@ -2971,6 +2973,7 @@ namespace LovePlus.Demo.Editor
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel26;
             PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
+            PlayerSettings.Android.optimizedFramePacing = false;
             PlayerSettings.stripEngineCode = true;
             EditorUserBuildSettings.buildAppBundle = false;
             EditorUserBuildSettings.androidBuildSubtarget = MobileTextureSubtarget.ASTC;

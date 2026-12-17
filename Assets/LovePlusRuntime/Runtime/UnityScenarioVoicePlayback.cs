@@ -103,7 +103,8 @@ namespace LovePlus.Scenario
             source.pitch = template == null ? 1 : template.pitch;
             source.volume = template == null ? 1 : template.volume;
             source.mute = template != null && template.mute;
-            if (template != null && template.TryGetComponent<LovePlusTitleVoiceOutputGain>(out var titleVoiceGain))
+            if (template != null && template.TryGetComponent<LovePlusTitleVoiceOutputGain>(out var titleVoiceGain) &&
+                titleVoiceGain.BoostActive)
                 host.AddComponent<LovePlusTitleVoiceChannelGain>().Bind(titleVoiceGain);
             if (Application.isPlaying) { source.Play(); if (paused) source.Pause(); }
             var handle = ++nextHandle; outputs.Add(handle, new Output { Host = host, Source = source, Clip = clip });

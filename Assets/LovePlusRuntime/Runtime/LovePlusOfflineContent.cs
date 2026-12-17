@@ -81,6 +81,73 @@ namespace LovePlus.Content
             return "LovePlus-resources-" + ver + ".lpk";
         }
 
+        /// <summary>
+        /// Scans the app's persistent data root (e.g. iOS Files "On My iPhone -> NLPP" / Documents)
+        /// and incoming Inbox directory for a user-placed .lpk or .lpcontent full resource pack,
+        /// allowing one-tap installation without going through UIDocumentPickerViewController.
+        /// </summary>
+        public static string FindStagedPack(string persistent, string requiredVersion = null)
+        {
+            if (string.IsNullOrWhiteSpace(persistent) || !Directory.Exists(persistent))
+                return null;
+
+            var ver = string.IsNullOrWhiteSpace(requiredVersion) ? LoadRequiredResourceVersion() : requiredVersion.Trim();
+            var expectedStem = "LovePlus-resources-" + ver;
+            var candidates = new List<(FileInfo File, int Priority)>();
+
+            var searchDirs = new[] { persistent, Path.Combine(persistent, "Inbox") };
+            for (var dirIndex = 0; dirIndex < searchDirs.Length; dirIndex++)
+            {
+                var dir = searchDirs[dirIndex];
+                if (!Directory.Exists(dir)) continue;
+                FileInfo[] files;
+                try
+                {
+                    files = new DirectoryInfo(dir).GetFiles();
+                }
+                catch
+                {
+                    continue;
+                }
+
+                foreach (var info in files)
+                {
+                    if (info.Length <= 0 || info.Name.StartsWith(".", StringComparison.Ordinal))
+                        continue;
+                    var trimmedName = info.Name.Trim();
+                    var ext = Path.GetExtension(trimmedName);
+                    if (!string.Equals(ext, ".lpk", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(ext, ".lpcontent", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    var stem = Path.GetFileNameWithoutExtension(trimmedName).Trim();
+                    if (string.Equals(stem, "extra", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    int priority;
+                    if (string.Equals(stem, expectedStem, StringComparison.OrdinalIgnoreCase))
+                        priority = dirIndex == 0 ? 0 : 1;
+                    else if (stem.StartsWith("LovePlus-resources-", StringComparison.OrdinalIgnoreCase))
+                        priority = dirIndex == 0 ? 2 : 3;
+                    else
+                        priority = dirIndex == 0 ? 4 : 5;
+
+                    candidates.Add((info, priority));
+                }
+            }
+
+            if (candidates.Count == 0)
+                return null;
+
+            return candidates
+                .OrderBy(c => c.Priority)
+                .ThenByDescending(c => c.File.LastWriteTimeUtc)
+                .ThenByDescending(c => c.File.Length)
+                .ThenBy(c => c.File.FullName, StringComparer.Ordinal)
+                .First()
+                .File.FullName;
+        }
+
         public static string SafeCombine(string root, string relative)
         {
             if (string.IsNullOrEmpty(relative) || relative.IndexOfAny(new[] { '\\', ':', '\0' }) >= 0 ||
@@ -91,9 +158,52 @@ namespace LovePlus.Content
 
         public static string SelectedRoot(string persistent)
         {
+            var defaultRoot = Path.Combine(persistent, "LovePlusContent", "v1");
             var selection = Path.Combine(persistent, "loveplus-content-root.txt");
-            return File.Exists(selection) ? File.ReadAllText(selection).Trim() :
-                Path.Combine(persistent, "LovePlusContent", "v1");
+            if (!File.Exists(selection))
+                return defaultRoot;
+
+            var raw = File.ReadAllText(selection).Trim();
+            if (string.IsNullOrEmpty(raw))
+                return defaultRoot;
+
+            if (!Path.IsPathRooted(raw))
+            {
+                try
+                {
+                    return SafeCombine(persistent, raw.Replace('\\', '/'));
+                }
+                catch
+                {
+                    return defaultRoot;
+                }
+            }
+
+            if (Directory.Exists(raw))
+                return raw;
+
+            // iOS rotates /var/mobile/Containers/Data/Application/<UUID>/Documents across
+            // overwrite installs and 7-day re-signs. Rebase legacy absolute paths onto the
+            // current persistent container root so installed 5 GB packs self-heal seamlessly.
+            var normalized = raw.Replace('\\', '/').TrimEnd('/');
+            const string contentMarker = "/LovePlusContent/";
+            var markerIndex = normalized.LastIndexOf(contentMarker, StringComparison.OrdinalIgnoreCase);
+            if (markerIndex >= 0)
+            {
+                var relativeSuffix = normalized.Substring(markerIndex + 1);
+                try
+                {
+                    var rebased = SafeCombine(persistent, relativeSuffix);
+                    if (Directory.Exists(rebased))
+                        return rebased;
+                }
+                catch
+                {
+                    // Fall through to raw path so callers surface normal validation errors.
+                }
+            }
+
+            return raw;
         }
 
         public static void SelectRoot(string persistent, string root)
@@ -109,17 +219,35 @@ namespace LovePlus.Content
             WriteSelectedRoot(persistent, root, skipIfUnchanged: true);
         }
 
+        private static string FormatStoredSelectionPath(string persistent, string fullRoot)
+        {
+            var persistentDir = Path.GetFullPath(persistent)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            var normalizedRoot = Path.GetFullPath(fullRoot)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (normalizedRoot.StartsWith(persistentDir, StringComparison.Ordinal))
+            {
+                var relative = normalizedRoot.Substring(persistentDir.Length)
+                    .Replace(Path.DirectorySeparatorChar, '/')
+                    .Replace(Path.AltDirectorySeparatorChar, '/');
+                if (!string.IsNullOrEmpty(relative))
+                    return relative;
+            }
+            return normalizedRoot;
+        }
+
         private static void WriteSelectedRoot(string persistent, string root, bool skipIfUnchanged)
         {
+            var storedValue = FormatStoredSelectionPath(persistent, root);
             var target = Path.Combine(persistent, "loveplus-content-root.txt");
             if (skipIfUnchanged && File.Exists(target) &&
-                string.Equals(File.ReadAllText(target).Trim(), root, StringComparison.Ordinal))
+                string.Equals(File.ReadAllText(target).Trim(), storedValue, StringComparison.Ordinal))
             {
                 return;
             }
             Directory.CreateDirectory(persistent);
             var temporary = target + ".new";
-            File.WriteAllText(temporary, root);
+            File.WriteAllText(temporary, storedValue);
             if (File.Exists(target)) File.Replace(temporary, target, target + ".previous");
             else File.Move(temporary, target);
         }

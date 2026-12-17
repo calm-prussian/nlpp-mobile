@@ -441,6 +441,18 @@ namespace LovePlus.Demo.Editor
                 var original=player.Save();
                 Need(!File.ReadAllText(main).Contains("casual_games"),"clean JSON");
                 Need(store.Load(slot).progression.casual_games[0].wins==7,"initial");
+                var remapped = new LovePlusJsonSaveStore(Path.Combine(temp,"remapped"));
+                foreach (bool full in new[]{true,false})
+                {
+                    string selected = Path.Combine(temp,"selected-"+full+".zip");
+                    LovePlusLocalBackup.ExportSlots(root, selected, new[]{0}, full);
+                    LovePlusLocalBackup.ImportSlot(selected,0,remapped,3,allowOverwrite:true);
+                    var imported = new LovePlusPersistentSession(remapped,"save04");
+                    Need(imported.TryLoad(),"remapped slot");
+                    var result = imported.Progression.GameJournal(0);
+                    Need(result.wins==(full?7:0) && result.brain.trainingGames==(full?11:0) &&
+                        result.scoresheets.Count==(full?1:0),"remapped journal "+full);
+                }
                 var sameRevision=store.Load(slot);
                 sameRevision.progression.casual_games[0].wins=9;
                 store.Save(slot,sameRevision);

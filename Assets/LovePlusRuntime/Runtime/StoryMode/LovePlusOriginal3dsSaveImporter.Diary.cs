@@ -15,27 +15,54 @@ namespace LovePlus.Scenario
             ReadSdDiariesCore(bank, observed, out current, allowStaleCurrentDay: false);
 
         internal static LovePlusLoverDiaryDaySnapshot[] ReadSdDiariesCore(byte[] bank, DateTime observed,
-            out LovePlusLoverDiaryDaySnapshot current, bool allowStaleCurrentDay)
+            out LovePlusLoverDiaryDaySnapshot current, bool allowStaleCurrentDay) =>
+            ReadSdDiariesTolerant(bank, observed, out current, null);
+
+        internal static LovePlusLoverDiaryDaySnapshot[] ReadSdDiariesTolerant(byte[] bank, DateTime observed,
+            out LovePlusLoverDiaryDaySnapshot current, List<string> warnings)
         {
-            if (bank == null || bank.Length != 0xba9000) throw new InvalidDataException("SD 日记文件长度无效。");
+            current = null;
+            if (bank == null || bank.Length != 0xba9000)
+            {
+                AddWarning(warnings, "SD 日记文件长度无效，已跳过日记");
+                return Array.Empty<LovePlusLoverDiaryDaySnapshot>();
+            }
             var days = new SortedDictionary<DateTime, LovePlusLoverDiaryDaySnapshot>();
+            var skippedDays = 0;
             for (var monthIndex = 0; monthIndex < 12; monthIndex++)
             {
                 var start = 0x258000 + monthIndex * 0x90800;
-                SdVersion(bank, start, 1);
+                if (U32(bank, start) != 1u)
+                {
+                    if (HasNonZeroByte(bank.AsSpan(start, 12))) skippedDays++;
+                    continue;
+                }
                 var year = I32(bank, start + 4);
                 var month = I32(bank, start + 8);
                 if (year == 0 && month == 0) continue;
                 if (year < 2000 || year > 9999 || month < 1 || month > 12)
-                    throw new InvalidDataException("SD 月档日期无效。");
+                {
+                    skippedDays++;
+                    continue;
+                }
                 for (var day = 0; day < 31; day++)
                 {
-                    var value = ReadSdDiary(bank.AsSpan(start + 12 + day * 0x4a13, 0x4a13));
-                    if (value == null) continue;
-                    var date = DateTime.ParseExact(value.date, "yyyy-MM-dd", CultureInfo.InvariantCulture);
-                    if (date.Year != year || date.Month != month || date.Day != day + 1 || days.ContainsKey(date))
-                        throw new InvalidDataException("SD 日记与月档不符或日期重复。");
-                    days.Add(date, value);
+                    try
+                    {
+                        var value = ReadSdDiary(bank.AsSpan(start + 12 + day * 0x4a13, 0x4a13));
+                        if (value == null) continue;
+                        var date = DateTime.ParseExact(value.date, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+                        if (date.Year != year || date.Month != month || date.Day != day + 1)
+                        {
+                            skippedDays++;
+                            continue;
+                        }
+                        if (!days.ContainsKey(date)) days.Add(date, value);
+                    }
+                    catch (Exception ex) when (IsRecoverableImportError(ex))
+                    {
+                        skippedDays++;
+                    }
                 }
             }
             // Independent retained Diary blocks remain useful after their month
@@ -43,23 +70,51 @@ namespace LovePlus.Scenario
             foreach (var start in new[] { 0, 0x950000 })
                 for (var index = 0; index < 120; index++)
                 {
-                    var value = ReadSdDiary(bank.AsSpan(start + index * 0x5000, 0x4a13));
-                    if (value == null) continue;
-                    var date = DateTime.ParseExact(value.date, "yyyy-MM-dd", CultureInfo.InvariantCulture);
-                    if (!days.ContainsKey(date)) days.Add(date, value);
+                    try
+                    {
+                        var value = ReadSdDiary(bank.AsSpan(start + index * 0x5000, 0x4a13));
+                        if (value == null) continue;
+                        var date = DateTime.ParseExact(value.date, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+                        if (!days.ContainsKey(date)) days.Add(date, value);
+                    }
+                    catch (Exception ex) when (IsRecoverableImportError(ex))
+                    {
+                        skippedDays++;
+                    }
                 }
-            SdVersion(bank, 0x91e000, 1);
-            current = ReadSdDiary(bank.AsSpan(0x91e004, 0x4a13));
-            if (current != null && !allowStaleCurrentDay)
+            if (U32(bank, 0x91e000) == 1u)
+            {
+                try
+                {
+                    current = ReadSdDiary(bank.AsSpan(0x91e004, 0x4a13));
+                }
+                catch (Exception ex) when (IsRecoverableImportError(ex))
+                {
+                    skippedDays++;
+                    current = null;
+                }
+            }
+            if (current != null)
             {
                 // Retail game day rolls at 05:00; saves between 00:00 and 04:59 may
                 // legitimately carry the preceding logical day in the current diary.
+                // Lover Skip Mode, mid-Travel saves, or post-Retrospect saves may also
+                // retain an older RTM day at 0x91e004; archive it into historical days
+                // instead of rejecting the import.
                 var calendarDay = observed.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
                 var logicalDay = (observed.Hour < 5 ? observed.Date.AddDays(-1) : observed.Date)
                     .ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
                 if (current.date != calendarDay && current.date != logicalDay)
-                    throw new InvalidDataException("SD 当天日记与主存档日期不同，请在原版保存后同时导出两份数据。");
+                {
+                    if (DateTime.TryParseExact(current.date, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                        DateTimeStyles.None, out var staleDate) && !days.ContainsKey(staleDate))
+                    {
+                        days.Add(staleDate, current);
+                    }
+                    current = null;
+                }
             }
+            if (skippedDays > 0) AddWarning(warnings, $"跳过 {skippedDays} 条异常 SD 日记记录");
             return days.Values.ToArray();
         }
 

@@ -70,6 +70,8 @@ namespace LovePlus.Demo
             if (componentDetailPanel != null && componentDetailArea != null) FitSettingsPanel(componentDetailPanel, componentDetailArea);
             FitSettingsPanel(soundPanel, soundPanelArea);
             FitSettingsPanel(graphicsPanel, graphicsArea);
+            if (graphicsBackendDialogPanel != null && graphicsModalArea != null)
+                FitSettingsPanel(graphicsBackendDialogPanel, graphicsModalArea);
 #if UNITY_ANDROID || UNITY_EDITOR
             FitSettingsPanel(optimizationPanel, optimizationArea);
             FitSettingsPanel(diagnosticPanel, diagnosticArea);

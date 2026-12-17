@@ -31,6 +31,23 @@ namespace LovePlus.Demo
                         InvalidateTitleSaveSummaries(index);
                         PublishImportedTravelGallery(index);
                         SyncEventGalleryProgress(includeOtherSlots: true);
+                        var importedSlot = SaveSlotName(index);
+                        if (persistentSession != null &&
+                            (persistentSession.SlotName == importedSlot ||
+                             persistentSession.SlotName == "title-preview-empty"))
+                        {
+                            var previewSlot = persistentSession.SlotName == importedSlot
+                                ? importedSlot
+                                : saveStore.ResolveTitlePreviewSlot(importedSlot) ?? importedSlot;
+                            persistentSession = new LovePlusPersistentSession(
+                                saveStore, previewSlot, localNowProvider: () => LoverDeviceNow);
+                            if (persistentSession.TryLoad())
+                            {
+                                ObserveLoadedLoginDate();
+                            }
+                            ResetActiveManagedSaveSession();
+                            RefreshPersistentUi();
+                        }
                     });
                 dataManagementUi.TryTitlePageTransition = TryTitleSettingsTransition;
                 dataManagementUi.PlaySoundEffect = PlayUiSoundEffect;

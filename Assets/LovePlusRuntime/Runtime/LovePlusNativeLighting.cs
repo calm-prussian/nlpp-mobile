@@ -182,9 +182,11 @@ namespace LovePlus.Models
             if ((config & 0x7fcd0001) != 0 || (Read(0x1c4) & 0xff00ffff) != 0xff00ffff)
                 throw new InvalidDataException("Native light requires unimplemented shadow/bump/attenuation state.");
             var parameters = new Vector4[7];
+            var anyLutEnabled = false;
             for (var sampler = 0; sampler < 7; sampler++)
             {
                 var enabled = SamplerEnabled(registers, sampler);
+                if (enabled) anyLutEnabled = true;
                 if (enabled && !program.luts.ContainsKey(sampler) &&
                     (inheritance == null || !inheritance.ContainsKey(sampler)))
                     throw new InvalidDataException($"Native material inherits unspecified prior-draw LUT {sampler}; program {programIndex} cannot be rendered in isolation.");
@@ -244,6 +246,10 @@ namespace LovePlus.Models
             material.SetVectorArray("_NativeLightDirection", directions);
             material.SetVector("_NativeLightingAmbient", Color(Read(0x1c0)));
             material.SetVector("_NativeLightingFlags", new Vector4((config >> 2) & 1, (config >> 3) & 1, (config >> 27) & 1, 0));
+            if (anyLutEnabled)
+                material.DisableKeyword("_NATIVE_LIGHTING_NO_LUT");
+            else
+                material.EnableKeyword("_NATIVE_LIGHTING_NO_LUT");
         }
     }
 }

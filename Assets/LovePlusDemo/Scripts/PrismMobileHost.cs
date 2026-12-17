@@ -77,8 +77,8 @@ namespace LovePlus.Demo.Experiments
 #if UNITY_ANDROID && !UNITY_EDITOR
             try
             {
-                picker=new AndroidJavaClass("dev.loveplus.content.LocalSavePicker");
-                picker.CallStatic("pick",FileName+".tmp","");
+                picker=new AndroidJavaClass("dev.loveplus.content.ContentPicker");
+                picker.CallStatic("chooseSave",gameObject.name,Application.temporaryCachePath);
             }
             catch(Exception e) { FinishImport("error"); Debug.LogWarning(e.Message); }
 #elif UNITY_EDITOR
@@ -101,14 +101,28 @@ namespace LovePlus.Demo.Experiments
             if(File.Exists(tmp)) File.Delete(tmp);
         }
 
+        public void OnPackCopyProgress(string value) { }
+        public void OnPackError(string error) => FinishImport("error");
+        public void OnPackSelected(string path)
+        {
+            if(picker==null) return;
+            if(string.IsNullOrEmpty(path)) { FinishImport("cancel"); return; }
+            try
+            {
+                var file=new FileInfo(path);
+                if(file.DirectoryName!=Path.GetFullPath(Application.temporaryCachePath) ||
+                   !file.Name.StartsWith("selected-",StringComparison.Ordinal) || file.Extension!=".zip")
+                    throw new InvalidDataException("Unexpected temporary file");
+                File.Copy(path,FileName+".tmp",true);
+                file.Delete();
+                FinishImport("ok");
+            }
+            catch(Exception ex) { Debug.LogWarning(ex.Message); FinishImport("error"); }
+        }
+
         void Update()
         {
-            if(picker!=null)
-            {
-                var answer=picker.CallStatic<string>("take");
-                if(!string.IsNullOrEmpty(answer)) FinishImport(answer);
-                return;
-            }
+            if(picker!=null) return;
             if(Input.GetKeyDown(KeyCode.Escape) && (view==null || view.Back())) { Close(); return; }
             if(view==null || Screen.width<Screen.height) return;
             sound.Update();

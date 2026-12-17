@@ -85,6 +85,10 @@ Shader "LovePlus/Character Unlit Cutout"
             #pragma fragment frag
             #pragma target 3.0
             #pragma multi_compile_fog
+            #pragma multi_compile_local _ _NATIVE_HW_SAMPLER
+            #pragma multi_compile_local _ _NATIVE_NO_CLIP
+            #pragma multi_compile_local _ _NATIVE_LIGHTING_NO_LUT
+            #pragma multi_compile_local _ _NATIVE_TEV_2 _NATIVE_TEV_3
             #include "UnityCG.cginc"
             #include "NativeRenderState.cginc"
             #define LOVEPLUS_DIAGNOSTICS 1
@@ -156,10 +160,24 @@ Shader "LovePlus/Character Unlit Cutout"
             {
                 Varyings output;
                 output.position = UnityObjectToClipPos(input.vertex);
-                output.worldNormal = UnityObjectToWorldNormal(input.normal);
-                output.nativeQuaternion = NativeSkinQuaternion(input.nativeNormal, input.nativeIndices, input.nativeWeights,
-                    input.firstNormal, input.firstIndices, input.firstWeights);
-                output.worldPosition = mul(unity_ObjectToWorld, input.vertex).xyz;
+                float3 worldNormal = UnityObjectToWorldNormal(input.normal);
+                float3 worldPosition = mul(unity_ObjectToWorld, input.vertex).xyz;
+                output.worldPosition = worldPosition;
+#if defined(_NATIVE_HW_SAMPLER) && defined(_NATIVE_LIGHTING_NO_LUT)
+                if (_NativeVertexPath == 0 && _PerioralShadowMask.w <= 0 && !UseFastHair())
+                {
+                    float4 vPrimary = _FragmentPrimary, vSecondary = _FragmentSecondary;
+                    NativeLighting(worldNormal, worldPosition, vPrimary, vSecondary);
+                    output.worldNormal = vPrimary.rgb;
+                    output.nativeQuaternion = float4(vSecondary.rgb, vPrimary.a);
+                }
+                else
+#endif
+                {
+                    output.worldNormal = worldNormal;
+                    output.nativeQuaternion = NativeSkinQuaternion(input.nativeNormal, input.nativeIndices, input.nativeWeights,
+                        input.firstNormal, input.firstIndices, input.firstWeights);
+                }
                 output.position.xy +=
                     (_BackgroundPixelOffset.xy * 2.0 / _ScreenParams.xy) *
                 output.position.w;
@@ -206,26 +224,40 @@ Shader "LovePlus/Character Unlit Cutout"
                     primary = float4((0.68 + 0.32 * saturate(n.y * 0.7 + abs(n.z))).xxx, 1);
                     secondary = 0;
                 }
-                else
-                    NativeSkinLighting(input.nativeQuaternion, input.worldNormal, input.worldPosition, primary, secondary);
-                if (_NativeLighting != 0 && _PerioralShadowMask.w > 0)
+#if defined(_NATIVE_HW_SAMPLER) && defined(_NATIVE_LIGHTING_NO_LUT)
+                else if (_NativeVertexPath == 0 && _PerioralShadowMask.w <= 0 && !UseFastHair())
                 {
-                    float uWrapped = frac(input.uv.x);
-                    float uDist = min(uWrapped, 1.0 - uWrapped);
-                    float vWrapped = frac(input.uv.y);
-                    float mu = 1.0 - smoothstep(_PerioralShadowMask.x, _PerioralShadowMask.y, uDist);
-                    float mv = 1.0 - smoothstep(_PerioralShadowMask.w * 0.58, _PerioralShadowMask.w, abs(vWrapped - _PerioralShadowMask.z));
-                    float3 litTarget = saturate(_NativeLightingAmbient.rgb + _NativeLightAmbient[0].rgb + _NativeLightDiffuse[0].rgb * 0.75);
-                    primary.rgb = lerp(primary.rgb, max(primary.rgb, litTarget), mu * mv);
+                    primary = float4(input.worldNormal, input.nativeQuaternion.w);
+                    secondary = float4(input.nativeQuaternion.xyz, _NativeLighting != 0 ? 1.0 : _FragmentSecondary.a);
+                }
+#endif
+                else
+                {
+                    NativeSkinLighting(input.nativeQuaternion, input.worldNormal, input.worldPosition, primary, secondary);
+                    if (_NativeLighting != 0 && _PerioralShadowMask.w > 0)
+                    {
+                        float uWrapped = frac(input.uv.x);
+                        float uDist = min(uWrapped, 1.0 - uWrapped);
+                        float vWrapped = frac(input.uv.y);
+                        float mu = 1.0 - smoothstep(_PerioralShadowMask.x, _PerioralShadowMask.y, uDist);
+                        float mv = 1.0 - smoothstep(_PerioralShadowMask.w * 0.58, _PerioralShadowMask.w, abs(vWrapped - _PerioralShadowMask.z));
+                        float3 litTarget = saturate(_NativeLightingAmbient.rgb + _NativeLightAmbient[0].rgb + _NativeLightDiffuse[0].rgb * 0.75);
+                        primary.rgb = lerp(primary.rgb, max(primary.rgb, litTarget), mu * mv);
+                    }
                 }
                 if (_NativeTevCount > 0)
                 {
                     float2 uv1 = _NativeUvSetCount > 1 ? input.uv1 : input.uv;
+#if defined(_NATIVE_HW_SAMPLER)
+                    float4 fallbackTex0 = _NativeSamplerCount > 0 ? float4(1, 1, 1, 1) : tex2D(_MainTex, input.uv);
+#else
+                    float4 fallbackTex0 = tex2D(_MainTex, input.uv);
+#endif
                     float4 native = EvaluateNativeTevCoordinates(input.uv, uv1, input.uv,
-                        tex2D(_MainTex, input.uv), input.color, primary, secondary,
+                        fallbackTex0, input.color, primary, secondary,
                         _NativeConstant0, _NativeTevConstants[1]);
-                    native.rgb = NativeSunbeamStage(native.rgb, input.worldPosition);
                     NativeAlphaTest(native.a, _Cutoff);
+                    native.rgb = NativeSunbeamStage(native.rgb, input.worldPosition);
                     native.rgb = lerp(native.rgb, _FadeColor.rgb, saturate(_FadeAmount));
                     UNITY_APPLY_FOG(input.fogCoord, native);
                     native.a = max(native.a, _PortraitCoverage);
