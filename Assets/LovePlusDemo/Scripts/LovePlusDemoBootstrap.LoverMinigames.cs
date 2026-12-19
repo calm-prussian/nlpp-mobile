@@ -6,6 +6,34 @@ namespace LovePlus.Demo
 {
     public sealed partial class LovePlusDemoBootstrap
     {
+        private Bee.TwinHost OpenTwinFlight(int girl, bool testMode = false)
+        {
+            var host = new GameObject("Twin Flight");
+            host.transform.SetParent(transform, false);
+            var flight = host.AddComponent<Bee.TwinHost>();
+            try
+            {
+                if (testMode || (girl >= 0 && fashionPresentation != null))
+                {
+                    try
+                    {
+                        flight.SetDateOutfit(testMode ? null : fashionPresentation.CaptureTwinOutfit((uint)girl),
+                            startupPerformanceLibrary, startupContentScan?.Status == System.Threading.Tasks.TaskStatus.RanToCompletion
+                                ? startupContentScan.Result : null);
+                    }
+                    catch (System.Exception e) { Debug.LogWarning("Twin outfit: " + e.Message); }
+                }
+                flight.Open(canvas, uiFont, audioPresentation,
+                    new Vector3(gameSettings?.BgmVolume ?? 1f, gameSettings?.SoundEffectVolume ?? 1f, gameSettings?.VoiceVolume ?? 1f), girl, testMode);
+                return flight;
+            }
+            catch
+            {
+                Destroy(host);
+                throw;
+            }
+        }
+
         private LovePlusLplusHomeSession.IWait OpenLplusGame(uint kind)
         {
             GameObject game = null;
@@ -18,6 +46,11 @@ namespace LovePlus.Demo
                     game.transform.SetParent(parent, false);
                     game.AddComponent<Experiments.PrismMobileHost>().Open(canvas, uiFont, audioPresentation,
                         new Vector3(gameSettings?.BgmVolume ?? 1f, gameSettings?.SoundEffectVolume ?? 1f, gameSettings?.VoiceVolume ?? 1f));
+                }
+                if (kind == 1)
+                {
+                    game = OpenTwinFlight(lplusHomeSession.Current.Girl).gameObject;
+                    game.transform.SetParent(parent, false);
                 }
                 if (game != null) return new LplusWait(() => game == null);
             }
@@ -58,7 +91,8 @@ namespace LovePlus.Demo
                                 new Vector3(gameSettings?.BgmVolume ?? 1f, gameSettings?.SoundEffectVolume ?? 1f, gameSettings?.VoiceVolume ?? 1f));
                             return;
                         }
-                        ShowLoverMinigameUnavailableDialog(gameName);
+                        if (kind == 1) OpenTwinFlight(-1);
+                        else ShowLoverMinigameUnavailableDialog(gameName);
                     });
                 BindRoomSubmenuPressSound(button);
                 if (persistentSession.ScenarioState.ReadBitFlag(LovePlusLoverMiniGameMenu.NewFlag(kind)) != 0)

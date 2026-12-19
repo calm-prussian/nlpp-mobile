@@ -26,6 +26,10 @@ namespace LovePlus.Demo
                     new[] { loverInventoryRoot, loverRoomPageHeader });
             if (host == LovePlusGameSettingsHost.Title)
                 settingsOverlay?.ConfigureQuickStart(saveStore, storyModeContent, InvalidateTitleSaveSummaries);
+            settingsOverlay?.ConfigureTwinTest(() =>
+            {
+                if (IsDebugModeEnabled) OpenTwinFlight(-1, true);
+            });
             settingsOverlay?.ConfigureScriptBankEntry(OpenDebugScriptBank);
             settingsOverlay?.ConfigureTravelDreamEntry(ShowTravelDreamDebugMenu);
             if (host == LovePlusGameSettingsHost.Myroom && CanEditLoverDebugData)

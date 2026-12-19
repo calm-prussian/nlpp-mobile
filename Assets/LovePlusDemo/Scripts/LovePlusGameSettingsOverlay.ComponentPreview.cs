@@ -17,6 +17,16 @@ namespace LovePlus.Demo
         private RectTransform componentDetailArea;
         private LovePlusTitleBar componentDetailTitleBar;
         private GameObject debugUiComponentsEntry;
+        private GameObject twinTestEntry;
+        private System.Action twinTestStart;
+
+        public void ConfigureTwinTest(System.Action start)
+        {
+            twinTestStart = start;
+            if (twinTestEntry != null) twinTestEntry.SetActive(start != null);
+            LayoutDebugMenuEntries();
+        }
+
         private GameObject scriptBankEntry;
         private System.Action scriptBankStart;
         private GameObject travelDreamTestEntry;
@@ -131,6 +141,7 @@ namespace LovePlus.Demo
             weatherTestStart = startWeatherTest;
             ConfigureQuickStart(null, null, null);
             ConfigureLoverDebugEntries(null, null);
+            ConfigureTwinTest(null);
             ConfigureScriptBankEntry(null);
             ConfigureTravelDreamEntry(null);
             ConfigureExtraResourcesToggle(null, null);
@@ -172,6 +183,7 @@ namespace LovePlus.Demo
             {
                 debugUiComponentsEntry,
                 scriptBankEntry,
+                twinTestEntry,
                 cameraTestEntry,
                 interactionTestEntry,
                 quickEntry,
@@ -395,6 +407,9 @@ namespace LovePlus.Demo
             scriptBankEntry = LovePlusOptionMenuItem.Create(debugMenuPanel, font, "Debug Script Bank", "脚本播放",
                 Vector2.zero, () => scriptBankStart?.Invoke(), width: 202, alignment: TextAnchor.MiddleCenter, height: debugItemHeight).gameObject;
             scriptBankEntry.SetActive(false);
+            twinTestEntry = LovePlusOptionMenuItem.Create(debugMenuPanel, font, "Debug Twin Flight", "兵蜂测试",
+                Vector2.zero, () => twinTestStart?.Invoke(), width: 202, alignment: TextAnchor.MiddleCenter, height: debugItemHeight).gameObject;
+            twinTestEntry.SetActive(false);
             cameraTestEntry = LovePlusOptionMenuItem.Create(debugMenuPanel, font, "Debug Camera Test", "相机测试",
                 Vector2.zero, () => cameraTestStart?.Invoke(), width: 202, alignment: TextAnchor.MiddleCenter, height: debugItemHeight).gameObject;
             interactionTestEntry = LovePlusOptionMenuItem.Create(debugMenuPanel, font, "Debug Interaction Test", "抚摸＋接吻",
