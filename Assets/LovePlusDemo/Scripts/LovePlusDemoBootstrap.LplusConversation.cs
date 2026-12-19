@@ -71,6 +71,7 @@ namespace LovePlus.Demo
                     Validate = () => RequireLplusConversation(session)
                 });
             session.ConversationMonotonicClock = () => (long)(System.Diagnostics.Stopwatch.GetTimestamp() * (1000000000.0 / System.Diagnostics.Stopwatch.Frequency));
+            session.OpenConversationMinigame = OpenLplusGame;
             session.BindConversation(shared, keyword, tools);
         }
         private void RequireLplusConversation(LovePlusLplusHomeSession session)

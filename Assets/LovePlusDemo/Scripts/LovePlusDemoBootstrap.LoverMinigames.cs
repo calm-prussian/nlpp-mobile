@@ -6,6 +6,33 @@ namespace LovePlus.Demo
 {
     public sealed partial class LovePlusDemoBootstrap
     {
+        private LovePlusLplusHomeSession.IWait OpenLplusGame(uint kind)
+        {
+            GameObject game = null;
+            var parent = lplusHomePanel.Root.transform;
+            try
+            {
+                if (kind == 0)
+                {
+                    game = new GameObject("Prism Duel");
+                    game.transform.SetParent(parent, false);
+                    game.AddComponent<Experiments.PrismMobileHost>().Open(canvas, uiFont, audioPresentation,
+                        new Vector3(gameSettings?.BgmVolume ?? 1f, gameSettings?.SoundEffectVolume ?? 1f, gameSettings?.VoiceVolume ?? 1f));
+                }
+                if (game != null) return new LplusWait(() => game == null);
+            }
+            catch (System.Exception error)
+            {
+                Debug.LogWarning("LOVEPLUS_LPLUS_GAME_OPEN_FAILED kind=" + kind + " " + error);
+                if (game != null) Destroy(game);
+            }
+            var overlay = CreateSolidPanel("Lplus Game Notice", parent, new Color(0f, 0f, 0f, 0.35f));
+            LovePlusUiOverlayLayer.Apply(overlay);
+            var dialog = LovePlusInformationDialog.Create(overlay.transform, uiFont, "Lplus Game Dialog", Vector2.zero);
+            dialog.ShowAcknowledgement(kind == 2 ? "「功夫」暂未开放。" : "暂时无法启动小游戏。", () => Destroy(overlay));
+            return new LplusWait(() => overlay == null);
+        }
+
         private void ShowLoverMinigames()
         {
             StopLoverInventoryUi();
