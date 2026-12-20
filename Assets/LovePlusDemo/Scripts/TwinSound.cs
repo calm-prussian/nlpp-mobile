@@ -12,8 +12,10 @@ namespace LovePlus.Demo.Bee
         readonly string root;
         readonly Dictionary<int,AudioClip> clips=new Dictionary<int,AudioClip>();
         bool disabled;
-        internal TwinSound(GameObject host,Vector3 volume)
+        readonly bool kung;
+        internal TwinSound(GameObject host,Vector3 volume,bool kungFu=false)
         {
+            kung=kungFu;
             music=host.AddComponent<AudioSource>(); intro=host.AddComponent<AudioSource>();
             effects=host.AddComponent<AudioSource>();
             music.volume=intro.volume=volume.x*.7f;
@@ -39,15 +41,17 @@ namespace LovePlus.Demo.Bee
 
         internal void Cue(int n)
         {
-            var output=n>=36?voice:effects;
+            var output=n>=(kung?11:36)?voice:effects;
             if(root==null || disabled || output.volume<=0) return;
             try
             {
                 if(!clips.TryGetValue(n,out var clip))
-                    {
-                    int index=n>=36?n:n-1;
-                    string key=n>=36?$"VX_MG2_{n-35:D3}":$"SE_MG2_{n:D3}";
-                    clips[n]=clip=Read($"sequences/LP2_CTR_MG2_Twinbee/{index:D4}_SAR_{key}_layer00");
+                {
+                    int index=kung || n<36?n-1:n;
+                    string bank=kung?"MG3_YieAr":"MG2_Twinbee";
+                    string key=kung ? (n>10?$"VX_MG3_{n-10:D3}":$"SE_MG3_{n:D3}")
+                        : (n>=36?$"VX_MG2_{n-35:D3}":$"SE_MG2_{n:D3}");
+                    clips[n]=clip=Read($"sequences/LP2_CTR_{bank}/{index:D4}_SAR_{key}_layer00");
                 }
                 if(clip) output.PlayOneShot(clip);
             }
@@ -68,7 +72,7 @@ namespace LovePlus.Demo.Bee
             if(root==null || disabled || music.volume<=0) return;
             try
             {
-                string stem=$"streams/STRM_BGM_MG2_{n:D3}";
+                string stem=kung?$"sequences/LP2_CTR/{645+n:D4}_BGM_MG3_{n:D3}_layer00":$"streams/STRM_BGM_MG2_{n:D3}";
                 music.clip=Read(stem+".loop");
                 music.loop=music.clip!=null;
                 if(!music.loop) music.clip=Read(stem);

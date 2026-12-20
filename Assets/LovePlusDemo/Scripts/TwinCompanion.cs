@@ -67,14 +67,14 @@ namespace LovePlus.Demo.Bee
         float remaining, delay, idle, yaw, pendingTime;
         string actorStatus;
         bool ready, lending;
-        bool Vertical=>game!=null && game.Pair;
+        bool Vertical=>kung ? duel!=null && partner>=0 : game!=null && game.Pair;
 
         void StartCompanion()
         {
             if(!Vertical) return;
             chat=new TwinConversation(Environment.TickCount);
             reactions=new System.Random(Environment.TickCount+17);
-            game.Reaction=React;
+            if(!kung) game.Reaction=React;
             lastLoan=lastStage=ending=speechId=0;
             remaining=delay=idle=pendingTime=0;
             lending=false;
@@ -392,7 +392,7 @@ namespace LovePlus.Demo.Bee
             float dt=Mathf.Min(Time.unscaledDeltaTime,1f/15);
             AdvanceTurn(dt);
             dressed?.Tick(dt);
-            if(lastStage!=game.Stage.Number)
+            if(!kung && lastStage!=game.Stage.Number)
             {
                 lastStage=game.Stage.Number;
                 if(!chat.Asking && !lending) Speak(lastStage==firstStage?71+reactions.Next(3):11+reactions.Next(2));

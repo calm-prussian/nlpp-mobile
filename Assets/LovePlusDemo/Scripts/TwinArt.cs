@@ -75,6 +75,11 @@ namespace LovePlus.Demo.Bee
                         maps[i,bottom/2048]=BuildMap(stage,textures[9,i==2?1:0],bottom);
                 }
             }
+            LoadDisc();
+        }
+
+        internal void LoadDisc()
+        {
             Disc=New(96,96);
             var pixels=new Color32[96*96];
             for(int k=0;k<pixels.Length;k++)

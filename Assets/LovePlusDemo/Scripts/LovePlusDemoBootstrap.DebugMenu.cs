@@ -26,7 +26,10 @@ namespace LovePlus.Demo
                     new[] { loverInventoryRoot, loverRoomPageHeader });
             settingsOverlay?.ConfigureTwinTest(() =>
             {
-                if (IsDebugModeEnabled) OpenTwinFlight(-1, true);
+                if (IsDebugModeEnabled) OpenArcadeGame(-1, true);
+            }, () =>
+            {
+                if (IsDebugModeEnabled) OpenArcadeGame(-1, true, kungFu: true);
             });
             settingsOverlay?.ConfigureScriptBankEntry(OpenDebugScriptBank);
             settingsOverlay?.ConfigureTravelDreamEntry(ShowTravelDreamDebugMenu);
