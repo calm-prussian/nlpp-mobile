@@ -56,10 +56,9 @@ namespace LovePlus.Demo.Editor
                 var flags = BindingFlags.Static | BindingFlags.NonPublic;
                 var type = typeof(LovePlusDemoBootstrap);
                 var tools = type.GetMethod("ShouldAllowDeveloperTools", flags);
-                var title = type.GetMethod("ShouldOpenTitleInstructionDebug", flags);
                 var overlay = type.GetMethod("ShouldAllowScenarioDebugUi", flags);
-                Require(tools != null && title != null && overlay != null,
-                    "Missing build gate for title instruction-debug entry");
+                Require(tools != null && overlay != null,
+                    "Missing build gate for developer tools");
                 var contexts = 0;
                 foreach (var editor in new[] { false, true })
                 foreach (var development in new[] { false, true })
@@ -67,12 +66,6 @@ namespace LovePlus.Demo.Editor
                     var allowed = editor || development;
                     Require((bool)tools.Invoke(null, new object[] { editor, development }) == allowed,
                         "Developer tools exposed outside Editor/Development");
-                    for (var selection = -1; selection <= 6; selection++)
-                    {
-                        Require((bool)title.Invoke(null, new object[] { selection, editor, development }) ==
-                            (selection == 4 && allowed), "Title debug gate differs");
-                        contexts++;
-                    }
                     foreach (var gameplay in new[] { false, true })
                     foreach (var summary in new[] { false, true })
                     {

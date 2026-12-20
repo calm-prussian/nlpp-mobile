@@ -1,0 +1,837 @@
+{
+  "schema": "loveplus-face-ai-guidance-v1",
+  "sourceId": "5cd31002491aea07da9d39c7f082b8ac0d87b269ae984615bba11c29bba0add5",
+  "captureVersion": 12,
+  "selectionRule": "先判断女主接下来要怎样回应，再匹配她此刻的神情和情绪强度。玩家提到的情绪词和剧情道具只供参考。用法待确认的条目先交给人工复核。无法判断时用普通表情。同组编号共用条件，选择时每组选一个已审核的编号。",
+  "expressions": {
+    "0": {
+      "description": "眉眼舒展，嘴角自然，脸色平常。神情像在专心听对方把话说完，情绪还没有明显外露。",
+      "useWhen": "日常听说、短暂停顿、平静接话，或者女主下一句的情绪不够明确时。",
+      "selectionBoundary": "如果她接下来确实被逗笑，选 1 或 5；要表现红着脸的试探，选 9。"
+    },
+    "1": {
+      "description": "嘴角带着清楚但克制的笑意，目光柔和。像听完一句轻松的话，带点亲切地接话。",
+      "useWhen": "友好打招呼、轻松肯定、回应一个温和的小玩笑。",
+      "selectionBoundary": "初见时只是客气地笑一下，可选更轻的 5。笑里带明显脸红时选 10。"
+    },
+    "2": {
+      "description": "眉心压紧，嘴唇微抿。神色认真，像对某个说法不太认同，正琢磨哪里说不通。",
+      "useWhen": "她确实要提出异议、为别人的决定困惑，语气有一点不满。",
+      "selectionBoundary": "只是想弄清缘由、没有反驳的意思时用 40；认真提醒对方一个要求时用 3。"
+    },
+    "3": {
+      "description": "眉眼稍紧，嘴角收住。看起来像发现对方想回避问题，准备把话说清楚。",
+      "useWhen": "她要认真提醒、追问或指出对方的疏忽，话里仍有耐心。",
+      "selectionBoundary": "如果还带着半开玩笑的笑意，用 51；讨论无关紧要的问题时用 40。"
+    },
+    "4": {
+      "description": "眼睑稍收，唇线抿住。像一句话让她顿了一下，有点介意，随后会用克制的语气解释。",
+      "useWhen": "突然被评论自己、被误会，或希望对方换一种称呼和说话方式。",
+      "selectionBoundary": "收到体贴的表白而害羞地抿嘴，用 41；不介意、只是一时没接上话，用 0。"
+    },
+    "5": {
+      "description": "眉眼自然放松，嘴角轻轻上扬，笑意很浅。像在向对方示好，顺便让初见或冷场不那么拘谨。",
+      "useWhen": "听完自我介绍后的友好回应、柔和开场、温和接住不擅长讲话的人。",
+      "selectionBoundary": "如果笑意更清楚且带着一点俏皮，用 1；带红晕的亲近感用 10。"
+    },
+    "6": {
+      "description": "眉眼松下来，嘴部变化很轻。像被一个无伤大雅的问题勾起兴致，想顺势反问两句。",
+      "useWhen": "平和带一点好奇或轻松的反问，情绪幅度小。",
+      "selectionBoundary": "如果她是在认真质疑一件事，用 40；已经忍不住在笑，用 5。"
+    },
+    "7": {
+      "description": "眉心轻轻收了一点，嘴唇微抿。像放下玩笑，开始认真说自己介意的细节，语气还有余地。",
+      "useWhen": "温和纠正、表达保留意见、解释某种说法为什么让她有点不舒服。",
+      "selectionBoundary": "需要保持友好笑意来安抚对方时用 21；明显皱眉反驳时用 2。"
+    },
+    "9": {
+      "description": "脸颊泛红，眼睛自然睁着，嘴角没有明显扬起。像被体贴的话说中心事，带一点羞涩，又小心期待对方真的愿意靠近。",
+      "useWhen": "被理解、被主动照顾，或她想试探地确认对方是否愿意成为依靠。",
+      "selectionBoundary": "用在期待答案前的含蓄红晕。她已经因好消息露出浅笑时用 10；仍在听、脸色平常时用 0。"
+    },
+    "10": {
+      "description": "脸颊泛红，嘴角轻轻翘起来，眼神柔和。像突然发现彼此的默契，心里欢喜，笑意藏不太住。",
+      "useWhen": "发现共同爱好、想起共享回忆、坦率说想继续一起生活等温暖时刻。",
+      "selectionBoundary": "如果她还不知道对方心意、正红着脸等答案，用 9；被夸得不知怎么接话，用 12 或 41。"
+    },
+    "11": {
+      "description": "脸有红晕，眉眼压紧。像谈到在意的话题有些激动，越说越想弄清楚缘由。",
+      "useWhen": "她正热烈反驳或认真声援在意的人，面部有紧绷感和红晕。",
+      "selectionBoundary": "被夸的局促更适合 12 或 41；严肃但平静的反对用 2。"
+    },
+    "12": {
+      "description": "脸先红起来，眼睑微微收低，嘴部反应不大。像突然被夸得有些不好意思，想把夸奖轻轻推回去。",
+      "useWhen": "收到出乎意料的称赞、被人当面肯定，明显害羞但还很放松。",
+      "selectionBoundary": "如果她带着抿嘴和探询意味，选 41；因为担心被注视而眉心收紧，选 13。"
+    },
+    "13": {
+      "description": "脸颊染红，眉微蹙，眼睑收下来一点。像突然意识到私下的亲密可能被别人看出来，有些在意和难为情。",
+      "useWhen": "两人的亲密被旁人留意、话题涉及私密感受，她既在意又有一点羞。",
+      "selectionBoundary": "想表达愿意靠近、期待答案时用眉眼更自然的 9；单纯被称赞用 12。"
+    },
+    "14": {
+      "description": "脸颊带红，眉眼逐渐舒缓。像原本还在打趣，听到对方认真的回应后有些心软，愿意把话说开。",
+      "useWhen": "被认真回应或安慰后的释然，保留些亲昵和不好意思。",
+      "selectionBoundary": "如果还带着明显的俏皮眯眼笑，用 42；心里有压力、眉心仍紧时用 24。"
+    },
+    "15": {
+      "description": "脸颊泛红，眉心略收，嘴角保留一点笑。像认真想清楚后做出承诺，心里有波动，语气却愿意稳住对方。",
+      "useWhen": "态度坚定但还温柔地说出心意，或者带笑纠正熟悉的人。",
+      "selectionBoundary": "轻松发现默契用 10；有担忧又难开口用 25。"
+    },
+    "16": {
+      "description": "眉眼较松，带红晕的嘴角稍收。像没准备好承认自己早就有亲密的打算，被问到时小声说了出来。",
+      "useWhen": "透露温馨的小秘密或让自己有点难为情的计划，表情偏收敛。",
+      "selectionBoundary": "已经自然笑出来用 10；因为结果不确定而担忧用 25。"
+    },
+    "20": {
+      "description": "眉略收起，眼部有细微变化。像话讲到一半想了一下，注意力集中在刚提起的话题。",
+      "useWhen": "谨慎用于要回想、观察或轻声确认的时候，情绪强度低。",
+      "selectionBoundary": "画面和示例的情绪指向都较弱；需要明确表现疑问时优先用 40。",
+      "uncertain": true
+    },
+    "21": {
+      "description": "眉心轻收，嘴角仍有微笑。像希望把一件小事说清楚，同时顾及对方别太紧张。",
+      "useWhen": "温柔地请求、安抚自责的人，或者认真说明自己的偏好。",
+      "selectionBoundary": "如果只是礼貌微笑，选 5；已经皱眉直言不认同，选 2。"
+    },
+    "22": {
+      "description": "眼睛眯起来，嘴角有轻松笑意。像想起一件无伤大雅的糗事，忍不住逗对方一下。",
+      "useWhen": "轻松调侃彼此的过去、善意地打趣、短促的笑。",
+      "selectionBoundary": "谈起真正期待的下一件事，偏舒展的笑可以选 34；笑里有明显红晕用 42。"
+    },
+    "23": {
+      "description": "脸颊带红，眉眼亲近，嘴角笑意不强。像想让对方放心，坦率告诉他直说反而让自己很高兴。",
+      "useWhen": "温和接纳对方的坦白，认真确认一件事没有给自己造成负担。",
+      "selectionBoundary": "如果重点是两人之间的小小默契、她已经浅笑，用 10；有停顿和试探时用 9。"
+    },
+    "24": {
+      "description": "眉心微收，面颊带红，嘴角平缓。像谈到私人的经历时认真起来，有一点难为情，仍想把事情说完整。",
+      "useWhen": "说起家事、解释个人处境、回忆当初鼓起勇气的时刻，感觉郑重。",
+      "selectionBoundary": "需要一边皱眉一边真诚微笑，用 15；明显担心会让对方失望，用 25。"
+    },
+    "25": {
+      "description": "眉心微紧，眼睑垂低些，脸还是红的。像把很用心的东西交出去，又没把握对方会不会喜欢。",
+      "useWhen": "送出手作、表白或提出一个在意的请求后，带着不确定和期待等回应。",
+      "selectionBoundary": "已得到明确肯定、只是被夸得害羞，用 12；带期待但没有明显忧虑，用 9。"
+    },
+    "28": {
+      "description": "眼睛闭上，嘴稍嘟起，脸颊发红。像想认真表达依恋，心里有点委屈又有点甜，停一下才说出口。",
+      "useWhen": "带着亲近感说出舍不得、想被在乎或不太好意思承认的小心事。",
+      "selectionBoundary": "被感动到声音都快哽住的用 44；自在地享受温暖时刻用 45。"
+    },
+    "29": {
+      "description": "眼睛闭着，嘴与眉心基本放松。像边回想边让自己停顿一拍，情绪很平静。",
+      "useWhen": "平静回忆、整理想法时的短暂闭眼。",
+      "selectionBoundary": "困倦只能结合情境用 54；闭眼之后还露出笑意，就用 45。"
+    },
+    "30": {
+      "description": "闭着眼，眉心微蹙，唇抿起来。像正在费心想答案，一时没有头绪。",
+      "useWhen": "认真思索、发现事情不好解释，有点苦恼但语气平稳。",
+      "selectionBoundary": "若是在制止对方敷衍，选更紧的 31；已有浅笑、自嘲时用 57。"
+    },
+    "31": {
+      "description": "眼睛闭着，眉收得较紧，嘴抿住。像叹口气，试着忍住不满，再把自己的要求讲明白。",
+      "useWhen": "她被对方敷衍时的克制责备，或对明显疏忽说几句认真话。",
+      "selectionBoundary": "只是想不出答案时用 30；带半开玩笑的责怪用 51。"
+    },
+    "32": {
+      "description": "轻轻闭眼，面颊泛红，嘴角比较平。像回想一段很私人的往事，忽然有些不好意思，说话轻了下来。",
+      "useWhen": "回忆告白、谈到曾经很珍惜的时刻，表情内敛。",
+      "selectionBoundary": "红着脸且准备试探对方时保持眼睛自然睁着，用 9；回忆里已经露出笑意用 58。"
+    },
+    "33": {
+      "description": "闭眼、微蹙眉、抿嘴，脸颊还有红晕。像刚做完略夸张的自我表演，有些窘，停了一拍。",
+      "useWhen": "带一点用力的模仿、表演后回想自己做了什么，略难为情。",
+      "selectionBoundary": "用例带有表演性质；普通被夸的害羞先选 12，受感动将哽咽选 44。",
+      "uncertain": true
+    },
+    "34": {
+      "description": "眼睛眯起，笑意看起来比较放松。像想通一件事后轻快起来，接着真心期待下一次。",
+      "useWhen": "刚放下顾虑、被鼓励后获得动力、对即将发生的事情开心。",
+      "selectionBoundary": "谈过去的糗事并调侃用 22；只是客气地回应，用 5。"
+    },
+    "35": {
+      "description": "眯着眼微笑，脸颊红了。像带一点撒娇地央求过一会儿，同时想把好的东西留给对方。",
+      "useWhen": "对亲近的人温柔地讨个商量，话里有期待也有一点亲昵。",
+      "selectionBoundary": "因熟悉而调皮地逗对方用 42；只是被夸而不知怎么接话用 12。"
+    },
+    "36": {
+      "description": "眯起眼，眉还微微皱着，伴随红晕。像不好意思地笑着承认一段自己当年的糗事。",
+      "useWhen": "提起淘气的过去、坦白尴尬经历，语气带笑又略窘。",
+      "selectionBoundary": "正面回忆甜蜜、没有窘意，用 10；冷静说明私人情况，用 24。"
+    },
+    "39": {
+      "description": "眉眼皱起，嘴抿紧，脸颊已经红了。像被过早看穿自己的用心，嘴硬地回一句，语气有一点防备。",
+      "useWhen": "送礼时被夸得不知所措又想反驳、带明显窘意的轻度嘴硬。",
+      "selectionBoundary": "单纯反对用 2；想谦虚接住称赞、眉不那么紧时用 41。"
+    },
+    "40": {
+      "description": "眉心略收，眼睛稍垂一点，嘴角平常。像碰到说不通的细节，正认真发问，想听对方解释。",
+      "useWhen": "听到奇怪的说法、遇到小疑惑、确认逻辑。",
+      "selectionBoundary": "带反驳或不满用 2；语气有亲近感和笑意的请求用 21。"
+    },
+    "41": {
+      "description": "抿住嘴，脸颊泛红，眼睛还看向对方。像被夸过头，心里受用，嘴上只敢小声推辞一下。",
+      "useWhen": "亲昵语境里被当面夸奖时，用于稍含蓄的躲闪和嘴硬。",
+      "selectionBoundary": "如果在试探对方是否愿意靠近而嘴部很放松，用 9；激烈反驳选 39。"
+    },
+    "42": {
+      "description": "眯起眼带笑，脸也红了。像察觉你只顾看她，有点开心，于是故意用玩笑提醒你。",
+      "useWhen": "熟悉之后的暧昧打趣、带亲近感的玩笑，她确实露着笑。",
+      "selectionBoundary": "严肃而小心地等对方表态时用 9；不带红晕的日常逗趣用 22。"
+    },
+    "43": {
+      "description": "眼睛收窄，眉心稍紧。神情像在回味一件事，带点不认同或无奈，笑意未必明显。",
+      "useWhen": "尝试用于小小抱怨或对现实和期待有落差的回应。",
+      "selectionBoundary": "情绪证据较弱；明确疑问先选 40，明显不满先选 2。",
+      "uncertain": true
+    },
+    "44": {
+      "description": "双眼闭起来，嘴唇微噘，脸颊明显发红。像情绪一下涌上来，快忍不住哽咽，得停一下才说得下去。",
+      "useWhen": "告白、回应强烈的关心，或被触动得几乎要哭时。",
+      "selectionBoundary": "适合含住情绪的一刻。要表现已经流泪，需要另有可用表现；一般害羞可用 9 或 12。"
+    },
+    "45": {
+      "description": "眼睛轻闭，嘴角微翘，眉放松。像很安心地想让这一刻再多留一会儿，笑得很安静。",
+      "useWhen": "想多陪一会儿、静静享受约会或在温柔回应后稍作停顿。",
+      "selectionBoundary": "疲倦想睡用 54；闭眼认真思考用 30。"
+    },
+    "47": {
+      "description": "眉稍皱，嘴角却带浅笑。像遇到了一个值得认真迎接的挑战，有些紧张，也有点兴奋。",
+      "useWhen": "聊到有意思的难题、敬佩的对手或让她认真起来的挑战。",
+      "selectionBoundary": "日常表达开心用 1 或 5；没有笑意的明确反驳用 2。"
+    },
+    "51": {
+      "description": "眉收紧，眼睑压下来，嘴角又保留一点笑。像抓到对方话里的可疑之处，半开玩笑地盘问。",
+      "useWhen": "熟人间轻微吃醋或带笑的怀疑，她愿意听解释，气氛仍轻松。",
+      "selectionBoundary": "她已经反感、要明确制止时用 3 或 31；单纯听不懂一件事用 40。"
+    },
+    "52": {
+      "description": "眼部放松，脸颊泛红，嘴角带浅浅笑意。整体看起来柔和亲近，具体情绪从当前演出片段很难确定。",
+      "useWhen": "只有当下一句确实带轻柔的笑意且需要红晕时才考虑。",
+      "selectionBoundary": "示例里主要是旁人在说话，选用边界待确认；一般温暖的红晕和浅笑先选 10。",
+      "uncertain": true
+    },
+    "53": {
+      "description": "眉皱起，眼睛收窄，嘴唇抿着。像喜欢的东西错过了，心里很不甘心，却仍要自己想办法。",
+      "useWhen": "小挫折、遗憾、不服气但还想再试，适合轻度不满。",
+      "selectionBoundary": "若是对另一人的判断认真提出异议，用 2；若苦恼的是不知道怎么办，用 30。"
+    },
+    "54": {
+      "description": "眼睑低下来，嘴角残留一点浅笑。像有些困了，还勉强带着笑回应，人没有完全入睡。",
+      "useWhen": "困倦、刚打了哈欠、快睡着还在听对方说话。",
+      "selectionBoundary": "舒服地闭眼微笑用 45；进入睡着或醒来的动作需要另选身体表现。"
+    },
+    "55": {
+      "description": "眉心稍收，嘴角带很轻的笑，眼神偏专注。像聊到自己懂的东西，认真又有一点兴致。",
+      "useWhen": "可用于熟悉话题上的专注说明，语气略有趣味。",
+      "selectionBoundary": "笑意和严肃程度都较细，仍待确认；确定在温柔说明时可先选 21。",
+      "uncertain": true
+    },
+    "57": {
+      "description": "闭着眼，眉心轻皱，嘴角还是往上。像回想自己曾经犯的错，有些尴尬，也能苦笑着承认。",
+      "useWhen": "自嘲、回顾一件小失误，话里已有释然。",
+      "selectionBoundary": "如果主要是沉下脸责怪对方，用 31；想安静享受亲密时，用 45。"
+    },
+    "58": {
+      "description": "眼睛闭着，眉略蹙，嘴角轻轻扬起，脸颊泛红。像确认自己被珍视后，有些感动又有点羞，终于坦白自己的喜欢。",
+      "useWhen": "回应认真的心意、温柔确认彼此的感情，比随口打趣更认真。",
+      "selectionBoundary": "带笑打趣选 42；关心强烈到快忍不住哽咽时选 44。"
+    },
+    "59": {
+      "description": "闭着眼，眉头压紧，嘴角却带浅笑。像努力保持客气，笑着说自己其实有一点不满意。",
+      "useWhen": "表达小小的无奈、委婉抱怨，或把真正在意的事说成玩笑。",
+      "selectionBoundary": "自责后对自己苦笑用 57；要正面提出要求而眉紧嘴抿用 31。"
+    },
+    "60": {
+      "description": "眼睛眯起，眉还微皱，嘴角浮起一点笑。像被出乎意料的体贴逗到了，先用带刺的玩笑接住。",
+      "useWhen": "收下礼物时嘴上开玩笑、亲近关系里带一点吐槽的笑。",
+      "selectionBoundary": "普通的开朗大方选 22；需要强调脸红和嘴硬选 39。"
+    },
+    "62": {
+      "description": "眯眼，眉心微收，嘴角维持很浅的笑。像试着让对方放心，又仍留意身边突发状况。",
+      "useWhen": "只在她安抚对方、自己还没有完全放下警惕时考虑。",
+      "selectionBoundary": "脚本紧挨突发事件，单凭片段不易确认实际用途；普通安抚先用 21。",
+      "uncertain": true
+    }
+  },
+  "faces": {
+    "0": {
+      "canonicalSelector": 0,
+      "sceneReading": "新人初见时自然交谈，可作为恢复普通表情的基准。",
+      "sceneReadingRef": {
+        "script": "a000",
+        "object": 1,
+        "offset": 2176
+      }
+    },
+    "1": {
+      "canonicalSelector": 1,
+      "sceneReading": "店里轻松交谈后浅笑，适合友善回应。",
+      "sceneReadingRef": {
+        "script": "a000",
+        "object": 0,
+        "offset": 3370
+      }
+    },
+    "2": {
+      "canonicalSelector": 2,
+      "sceneReading": "不认同电影主角的决定，可参考为带一点不满的疑问。",
+      "sceneReadingRef": {
+        "script": "a009",
+        "object": 7,
+        "offset": 384
+      }
+    },
+    "3": {
+      "canonicalSelector": 3,
+      "sceneReading": "提醒对方别笑着糊弄，可参考为认真提醒。",
+      "sceneReadingRef": {
+        "script": "a082",
+        "object": 8,
+        "offset": 1938
+      }
+    },
+    "4": {
+      "canonicalSelector": 4,
+      "sceneReading": "被说看起来比实际年龄成熟，一时没有接话。",
+      "sceneReadingRef": {
+        "script": "a001",
+        "object": 7,
+        "offset": 1936
+      }
+    },
+    "5": {
+      "canonicalSelector": 5,
+      "sceneReading": "听对方自我介绍，接着缓和初次见面的拘谨。",
+      "sceneReadingRef": {
+        "script": "a000",
+        "object": 1,
+        "offset": 2224
+      }
+    },
+    "6": {
+      "canonicalSelector": 6,
+      "sceneReading": "被问是不是高中生，轻松反问对方猜自己几岁。",
+      "sceneReadingRef": {
+        "script": "a000",
+        "object": 2,
+        "offset": 2958
+      }
+    },
+    "7": {
+      "canonicalSelector": 7,
+      "sceneReading": "劝对方别太当真，谈话里并没有明显的生气。",
+      "sceneReadingRef": {
+        "script": "a000",
+        "object": 2,
+        "offset": 3190
+      }
+    },
+    "8": {
+      "canonicalSelector": 0,
+      "sceneReading": "先被问到是否也想依靠别人，短暂愣了一下，接着保持普通脸色听对方解释；进入带期待的试探时，脚本切到 19。",
+      "sceneReadingRef": {
+        "script": "a001",
+        "object": 5,
+        "offset": 3276
+      }
+    },
+    "9": {
+      "canonicalSelector": 9,
+      "sceneReading": "在讨论对方说愿意被依靠时红了脸，接着认真袒露自己也有不可靠的一面。",
+      "sceneReadingRef": {
+        "script": "a002",
+        "object": 0,
+        "offset": 3892
+      }
+    },
+    "10": {
+      "canonicalSelector": 10,
+      "sceneReading": "想到认识之前两人已经看过同一部电影，有种意外找到默契的开心。",
+      "sceneReadingRef": {
+        "script": "a009",
+        "object": 63,
+        "offset": 530
+      }
+    },
+    "11": {
+      "canonicalSelector": 11,
+      "sceneReading": "认真争论电影情节，脸红也可以出现在激动讨论中。",
+      "sceneReadingRef": {
+        "script": "a009",
+        "object": 7,
+        "offset": 618
+      }
+    },
+    "12": {
+      "canonicalSelector": 12,
+      "sceneReading": "被夸会做甜点后回应，脸红比嘴部变化明显。",
+      "sceneReadingRef": {
+        "script": "a082",
+        "object": 42,
+        "offset": 2308
+      }
+    },
+    "13": {
+      "canonicalSelector": 13,
+      "sceneReading": "两人独处被旁人关注的话题，引起在意。",
+      "sceneReadingRef": {
+        "script": "a083",
+        "object": 15,
+        "offset": 722
+      }
+    },
+    "14": {
+      "canonicalSelector": 14,
+      "sceneReading": "玩笑被认真回应时接话，语气带一点调侃。",
+      "sceneReadingRef": {
+        "script": "a030",
+        "object": 11,
+        "offset": 1450
+      }
+    },
+    "15": {
+      "canonicalSelector": 15,
+      "sceneReading": "谈到下定决心，属于认真说话时的带红晕微笑。",
+      "sceneReadingRef": {
+        "script": "a001",
+        "object": 19,
+        "offset": 1548
+      }
+    },
+    "16": {
+      "canonicalSelector": 16,
+      "sceneReading": "说起自己买了成套的两人用品，嘴角变化较细。",
+      "sceneReadingRef": {
+        "script": "a081",
+        "object": 30,
+        "offset": 1694
+      }
+    },
+    "17": {
+      "canonicalSelector": 0,
+      "sceneReading": "谈到动物的话题，和 0 号的面部通道相同。",
+      "sceneReadingRef": {
+        "script": "a009",
+        "object": 98,
+        "offset": 418
+      }
+    },
+    "18": {
+      "canonicalSelector": 4,
+      "sceneReading": "认真解释不喜欢被同龄人说敬语。",
+      "sceneReadingRef": {
+        "script": "a000",
+        "object": 3,
+        "offset": 2780
+      }
+    },
+    "19": {
+      "canonicalSelector": 9,
+      "sceneReading": "她听到对方愿意让自己依靠后，脸颊泛红，神情里有一点羞涩，又像期待对方说的就是自己。身体视频 547 同时呈现背手站立、轻移重心。",
+      "sceneReadingRef": {
+        "script": "a001",
+        "object": 5,
+        "offset": 3324
+      }
+    },
+    "20": {
+      "canonicalSelector": 20,
+      "sceneReading": "一起谈路上见到的小狗，附近对白不足以确定情绪。",
+      "sceneReadingRef": {
+        "script": "t156",
+        "object": 15,
+        "offset": 490
+      }
+    },
+    "21": {
+      "canonicalSelector": 21,
+      "sceneReading": "带着笑认真请求对方不用敬语。",
+      "sceneReadingRef": {
+        "script": "a000",
+        "object": 1,
+        "offset": 2346
+      }
+    },
+    "22": {
+      "canonicalSelector": 22,
+      "sceneReading": "回忆对方初次上班犯迷糊，笑着开玩笑。",
+      "sceneReadingRef": {
+        "script": "a002",
+        "object": 0,
+        "offset": 3166
+      }
+    },
+    "23": {
+      "canonicalSelector": 23,
+      "sceneReading": "谈到对方直截了当说出衣服喜好，回答自己很高兴。",
+      "sceneReadingRef": {
+        "script": "t122",
+        "object": 63,
+        "offset": 390
+      }
+    },
+    "24": {
+      "canonicalSelector": 24,
+      "sceneReading": "谈父亲长期在外，属于认真交谈场景。",
+      "sceneReadingRef": {
+        "script": "a116",
+        "object": 15,
+        "offset": 824
+      }
+    },
+    "25": {
+      "canonicalSelector": 25,
+      "sceneReading": "送自制巧克力，担心不合对方口味。",
+      "sceneReadingRef": {
+        "script": "a037",
+        "object": 10,
+        "offset": 1836
+      }
+    },
+    "26": {
+      "canonicalSelector": 24,
+      "sceneReading": "向对方解释家里的状况，与 24 号面部通道相同。",
+      "sceneReadingRef": {
+        "script": "a116",
+        "object": 15,
+        "offset": 786
+      }
+    },
+    "27": {
+      "canonicalSelector": 24,
+      "sceneReading": "回想告白时鼓起的勇气，与 24 号面部通道相同。",
+      "sceneReadingRef": {
+        "script": "a037",
+        "object": 70,
+        "offset": 1150
+      }
+    },
+    "28": {
+      "canonicalSelector": 28,
+      "sceneReading": "认真回应伴侣不舍自己离开，画面主要看闭眼和嘴形。",
+      "sceneReadingRef": {
+        "script": "a116",
+        "object": 11,
+        "offset": 2626
+      }
+    },
+    "29": {
+      "canonicalSelector": 29,
+      "sceneReading": "讲到被别人依赖的经历，没有睡着或闭眼命令的情境。",
+      "sceneReadingRef": {
+        "script": "a001",
+        "object": 5,
+        "offset": 2950
+      }
+    },
+    "30": {
+      "canonicalSelector": 30,
+      "sceneReading": "想不出怎样定一个不会忘记的目标。",
+      "sceneReadingRef": {
+        "script": "a027",
+        "object": 0,
+        "offset": 402
+      }
+    },
+    "31": {
+      "canonicalSelector": 31,
+      "sceneReading": "责备对方试图笑着糊弄，与 3 号相同用例中的闭眼变化。",
+      "sceneReadingRef": {
+        "script": "a082",
+        "object": 8,
+        "offset": 750
+      }
+    },
+    "32": {
+      "canonicalSelector": 32,
+      "sceneReading": "回忆确定关系时来不及顾及气氛。",
+      "sceneReadingRef": {
+        "script": "a062",
+        "object": 33,
+        "offset": 1570
+      }
+    },
+    "33": {
+      "canonicalSelector": 33,
+      "sceneReading": "模仿问答节目主持人，使用时仍以闭眼和抿嘴为准。",
+      "sceneReadingRef": {
+        "script": "t081",
+        "object": 87,
+        "offset": 720
+      }
+    },
+    "34": {
+      "canonicalSelector": 34,
+      "sceneReading": "决定在音乐课上放松一点，期待下一节课。",
+      "sceneReadingRef": {
+        "script": "t025",
+        "object": 45,
+        "offset": 710
+      }
+    },
+    "35": {
+      "canonicalSelector": 35,
+      "sceneReading": "带笑请求别催，想让男友吃到好东西。",
+      "sceneReadingRef": {
+        "script": "a156",
+        "object": 33,
+        "offset": 488
+      }
+    },
+    "36": {
+      "canonicalSelector": 36,
+      "sceneReading": "笑谈台风天小时候的玩闹。",
+      "sceneReadingRef": {
+        "script": "a008",
+        "object": 41,
+        "offset": 658
+      }
+    },
+    "37": {
+      "canonicalSelector": 14,
+      "sceneReading": "关于时间流逝的谈话中被安慰后回应。",
+      "sceneReadingRef": {
+        "script": "a009",
+        "object": 69,
+        "offset": 544
+      }
+    },
+    "38": {
+      "canonicalSelector": 21,
+      "sceneReading": "安慰对方别因打工时的失误自责。",
+      "sceneReadingRef": {
+        "script": "a001",
+        "object": 1,
+        "offset": 2840
+      }
+    },
+    "39": {
+      "canonicalSelector": 39,
+      "sceneReading": "送自制点心时反驳对方还没打开就夸好吃。",
+      "sceneReadingRef": {
+        "script": "k068",
+        "object": 7,
+        "offset": 558
+      }
+    },
+    "40": {
+      "canonicalSelector": 40,
+      "sceneReading": "对节分习俗提出疑问，可用作不解的回应。",
+      "sceneReadingRef": {
+        "script": "a027",
+        "object": 1,
+        "offset": 538
+      }
+    },
+    "41": {
+      "canonicalSelector": 41,
+      "sceneReading": "被夸做甜点厉害，回应夸得太多。",
+      "sceneReadingRef": {
+        "script": "a082",
+        "object": 42,
+        "offset": 1108
+      }
+    },
+    "42": {
+      "canonicalSelector": 42,
+      "sceneReading": "一边开玩笑一边提醒对方看周围。",
+      "sceneReadingRef": {
+        "script": "a013",
+        "object": 52,
+        "offset": 414
+      }
+    },
+    "43": {
+      "canonicalSelector": 43,
+      "sceneReading": "聊立春仍然很冷，不能只据这段对白称为开心。",
+      "sceneReadingRef": {
+        "script": "a082",
+        "object": 26,
+        "offset": 676
+      }
+    },
+    "44": {
+      "canonicalSelector": 44,
+      "sceneReading": "听到告白触动很深，闭眼、噘嘴而脸红，像快忍不住哽咽。",
+      "sceneReadingRef": {
+        "script": "a151",
+        "object": 87,
+        "offset": 2332
+      }
+    },
+    "45": {
+      "canonicalSelector": 45,
+      "sceneReading": "想和恋人多待一会儿，享受谈话的余韵。",
+      "sceneReadingRef": {
+        "script": "a122",
+        "object": 107,
+        "offset": 3652
+      }
+    },
+    "46": {
+      "canonicalSelector": 0,
+      "sceneReading": "从岔开的话题转回闲谈，与 0 号面部通道相同。",
+      "sceneReadingRef": {
+        "script": "a081",
+        "object": 20,
+        "offset": 1878
+      }
+    },
+    "47": {
+      "canonicalSelector": 47,
+      "sceneReading": "谈实力强劲的网球对手，自己说感到兴奋。",
+      "sceneReadingRef": {
+        "script": "t116",
+        "object": 7,
+        "offset": 716
+      }
+    },
+    "48": {
+      "canonicalSelector": 15,
+      "sceneReading": "带笑纠正对方误解的夏天准备话题。",
+      "sceneReadingRef": {
+        "script": "a082",
+        "object": 32,
+        "offset": 782
+      }
+    },
+    "49": {
+      "canonicalSelector": 5,
+      "sceneReading": "提醒对方留意开放的梅花，与 5 号面部通道相同。",
+      "sceneReadingRef": {
+        "script": "a082",
+        "object": 3,
+        "offset": 2060
+      }
+    },
+    "50": {
+      "canonicalSelector": 10,
+      "sceneReading": "说希望能一直和恋人一起生活，与 10 号面部通道相同。",
+      "sceneReadingRef": {
+        "script": "a081",
+        "object": 107,
+        "offset": 1308
+      }
+    },
+    "51": {
+      "canonicalSelector": 51,
+      "sceneReading": "调侃对方听说有个可爱女生就兴奋。",
+      "sceneReadingRef": {
+        "script": "a083",
+        "object": 19,
+        "offset": 1202
+      }
+    },
+    "52": {
+      "canonicalSelector": 52,
+      "sceneReading": "附近几句多为旁人在交谈，无法确认女主是在高兴、羞涩还是听着。",
+      "sceneReadingRef": {
+        "script": "t116",
+        "object": 38,
+        "offset": 1018
+      }
+    },
+    "53": {
+      "canonicalSelector": 53,
+      "sceneReading": "选中的衣服不见了，预设用于表达遗憾的场景。",
+      "sceneReadingRef": {
+        "script": "a122",
+        "object": 127,
+        "offset": 1990
+      }
+    },
+    "54": {
+      "canonicalSelector": 54,
+      "sceneReading": "周围对白指向犯困，视频也有眼睑变低，整体是困倦中仍留一点笑。",
+      "sceneReadingRef": {
+        "script": "k152",
+        "object": 66,
+        "offset": 514
+      }
+    },
+    "55": {
+      "canonicalSelector": 55,
+      "sceneReading": "认真聊游戏，情绪类型不容易仅凭这段判断。",
+      "sceneReadingRef": {
+        "script": "k081",
+        "object": 47,
+        "offset": 1804
+      }
+    },
+    "56": {
+      "canonicalSelector": 7,
+      "sceneReading": "认真指出餐厅菜单与菜品的问题。",
+      "sceneReadingRef": {
+        "script": "a116",
+        "object": 2,
+        "offset": 7860
+      }
+    },
+    "57": {
+      "canonicalSelector": 57,
+      "sceneReading": "回忆自己做事失控，带有自嘲的语境。",
+      "sceneReadingRef": {
+        "script": "a081",
+        "object": 115,
+        "offset": 1522
+      }
+    },
+    "58": {
+      "canonicalSelector": 58,
+      "sceneReading": "对方认真表达珍视时，坦率说出喜欢这一点。",
+      "sceneReadingRef": {
+        "script": "a122",
+        "object": 143,
+        "offset": 1886
+      }
+    },
+    "59": {
+      "canonicalSelector": 59,
+      "sceneReading": "觉得店里热闹但有些太吵，语气客气。",
+      "sceneReadingRef": {
+        "script": "a116",
+        "object": 2,
+        "offset": 2150
+      }
+    },
+    "60": {
+      "canonicalSelector": 60,
+      "sceneReading": "收到特意挑好时机送出的回礼，先用玩笑回应。",
+      "sceneReadingRef": {
+        "script": "k037",
+        "object": 14,
+        "offset": 998
+      }
+    },
+    "61": {
+      "canonicalSelector": 51,
+      "sceneReading": "半开玩笑地怀疑对方藏东西，与 51 号面部通道相同。",
+      "sceneReadingRef": {
+        "script": "a107",
+        "object": 129,
+        "offset": 546
+      }
+    },
+    "62": {
+      "canonicalSelector": 62,
+      "sceneReading": "在人群中互相确认没事，紧接着有突发情况。",
+      "sceneReadingRef": {
+        "script": "k122",
+        "object": 113,
+        "offset": 914
+      }
+    },
+    "63": {
+      "canonicalSelector": 59,
+      "sceneReading": "带笑调侃对方对可爱女生感兴趣，与 59 号面部通道相同。",
+      "sceneReadingRef": {
+        "script": "a083",
+        "object": 19,
+        "offset": 1174
+      }
+    }
+  }
+}

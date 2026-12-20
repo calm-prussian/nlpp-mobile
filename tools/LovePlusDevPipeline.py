@@ -352,7 +352,8 @@ def requirements_at_commit(worker: Path, commit: str) -> tuple[str, ...]:
 
 
 def inspect_code_only_resources(worker: Path, identifier: str, manifest_path: Path | None,
-                                index_path: Path | None = None, *, required=None) -> tuple[dict, dict[str, bytes]]:
+                                index_path: Path | None = None, *, required=None,
+                                rom_index_path: Path | None = None) -> tuple[dict, dict[str, bytes]]:
     """Bind the requested ID to immutable local metadata; never read large payloads or a phone."""
     from tools.LovePlusCapsuleResourceAudit import (TUTORIAL_RESOURCE, DATE_PREPARATION_RESOURCE, required_resources,
                                                    validate_requirements, validate_required_index)
@@ -382,10 +383,23 @@ def inspect_code_only_resources(worker: Path, identifier: str, manifest_path: Pa
                               sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     if manifest["contentId"] != identifier or identity != identifier:
         raise ValueError("Compatibility manifest does not prove the requested content ID")
-    if "unity-index.json" not in entries:
+    if "rom/rom-index.json" in entries:
+        if not (worker / "Assets/LovePlusRuntime/Runtime/LovePlusRomDirectStore.cs").is_file():
+            raise ValueError("This code root does not support ROM-direct dependencies")
+        from tools.LovePlusCodeContentCompatibility import inspect_rom_dependencies
+        proof, frozen = inspect_rom_dependencies(manifest_path, manifest_bytes, entries, required,
+                                                index_path=index_path, rom_index_path=rom_index_path)
+        contract["compatibility"] = proof
+        return contract, frozen
+    index_names = [name for name in ("unity-index.json", "extra/unity-index.json") if name in entries]
+    if not index_names:
         raise ValueError("Compatibility manifest lacks unity-index.json")
-    index_bytes = (Path(index_path) if index_path is not None else manifest_path.parent / "unity-index.json").read_bytes()
-    index_hash = hashlib.sha256(index_bytes).hexdigest(); record = entries["unity-index.json"]
+    if len(index_names) != 1:
+        raise ValueError("Compatibility manifest has ambiguous Unity indexes")
+    index_name = index_names[0]
+    bundle_prefix = "extra/" if index_name.startswith("extra/") else ""
+    index_bytes = (Path(index_path) if index_path is not None else manifest_path.parent / index_name).read_bytes()
+    index_hash = hashlib.sha256(index_bytes).hexdigest(); record = entries[index_name]
     if len(index_bytes) != record["size"] or index_hash != record["sha256"]:
         raise ValueError("Compatibility index differs from the manifest")
     index = json.loads(index_bytes)
@@ -393,7 +407,7 @@ def inspect_code_only_resources(worker: Path, identifier: str, manifest_path: Pa
         raise ValueError("Code-only APK requires an Android compatibility index")
     checked_assets = validate_required_index(index, "android", required)
     for checked in checked_assets:
-        bundle = entries.get(checked["bundle"])
+        bundle = entries.get((checked["bundle"] if checked["bundle"].startswith("extra/") else bundle_prefix + checked["bundle"]))
         if bundle is None or (bundle["size"], bundle["sha256"]) != (checked["size"], checked["sha256"]):
             raise ValueError("Required resource bundle differs from compatibility manifest records: " + checked["resource"])
     contract["compatibility"] = {"schema": "loveplus-code-only-compatibility-v1",
@@ -407,8 +421,10 @@ def inspect_code_only_resources(worker: Path, identifier: str, manifest_path: Pa
         proof["schema"] = "loveplus-code-only-compatibility-v2"
         proof["requiredAssets"] = [{key: asset[key] for key in ("resource", "address", "bundle")}
                                    for asset in checked_assets]
-        bundles = {asset["bundle"]: dict(path=asset["bundle"], size=asset["size"], sha256=asset["sha256"])
-                   for asset in checked_assets}
+        bundles = {}
+        for asset in checked_assets:
+            name = asset["bundle"] if asset["bundle"].startswith("extra/") else bundle_prefix + asset["bundle"]
+            bundles[name] = dict(path=name, size=asset["size"], sha256=asset["sha256"])
         proof["requiredBundles"] = [bundles[path] for path in sorted(bundles)]
         proof["payloadVerified"] = False
     return contract, {"manifest.json": manifest_bytes, "unity-index.json": index_bytes}
@@ -426,6 +442,18 @@ def verify_code_only_proof(artifact: Path, contract: dict) -> None:
     proof = contract.get("compatibility")
     if proof is None:
         return  #Pre-existing artifacts retain their existing deployment contract.
+    if isinstance(proof, dict) and proof.get("schema") == "loveplus-code-only-compatibility-v3":
+        if (contract.get("manifest") is not None or proof.get("manifest") != "content-compatibility/manifest.json" or
+                proof.get("romIndex") != "content-compatibility/rom-index.json" or
+                proof.get("index") not in (None, "content-compatibility/unity-index.json") or
+                not isinstance(proof.get("requiredResources"), list)):
+            raise ValueError("Invalid frozen ROM-direct compatibility proof")
+        checked, _ = inspect_code_only_resources(Path(), contract['contentId'], artifact / proof['manifest'],
+            artifact / proof['index'] if proof.get('index') else None, required=proof['requiredResources'],
+            rom_index_path=artifact / proof['romIndex'])
+        if checked['compatibility'] != proof:
+            raise ValueError("Frozen ROM-direct compatibility proof differs from build metadata")
+        return
     if (contract.get("manifest") is not None or not isinstance(proof, dict) or
             proof.get("schema") not in ("loveplus-code-only-compatibility-v1", "loveplus-code-only-compatibility-v2") or
             proof.get("manifest") != "content-compatibility/manifest.json" or

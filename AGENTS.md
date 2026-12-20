@@ -10,13 +10,14 @@
 - **平台**：主平台为 **Android 竖屏（ARM64 / IL2CPP）**；**iOS** 共用游戏逻辑，通过独立平台桥接与资源分包适配（支持范围以 [`docs/guide/developer-guide.md`](docs/guide/developer-guide.md) 为准）。
 - **Unity 版本**：以 [`ProjectSettings/ProjectVersion.txt`](ProjectSettings/ProjectVersion.txt) 为准（当前为 `2022.3.62f3c1`）。
 - **历史命名提示**：`LovePlusDemo`、`StoryMode` 等目录名沿用自早期原型，实际承载完整的朋友模式、恋人模式、回想模式、日程、邮件、约会、互动、图库与地图逻辑；检索功能时请按符号名（`LovePlusFriend*`、`LovePlusLover*`、`LovePlusSchedule*` 等）定位，勿按目录名臆测。
+- **独立 AI 女友 Demo**：从 Title「通信」进入，复用 L+ 房间表现与公共 UI，基于存档快照运行。模型返回中文回复与日文配音文本，API 凭据从 Git 忽略的本地配置读取。详见 [AI 女友指南](docs/guide/ai-girlfriend-demo.md)。
 
 ---
 
 ## 2. 不可违背的合规与安全红线
 
 1. **零原版版权素材入仓**：严禁将 3DS ROM（`.3ds`/`.cci`/`.cia`）、`code.bin`、原版提取图像/音频/模型/剧本、官方说明书、商业字体、汉化补丁或对原版 CG/背景的高清重绘成品提交到 Git。
-2. **严禁提交秘密与个人路径**：不得提交签名密钥（`.keystore`/`.jks`/`.p12`/`.key`）、`.env`、`config.local.json`，也不得在代码、测试或文档中写入本机绝对路径（如 `/Users/<name>/...`）。
+2. **严禁提交秘密与个人路径**：不得提交签名密钥（`.keystore`/`.jks`/`.p12`/`.key`）、`.env`、`config.local.json`、`ai-demo.local.json`，也不得在代码、测试或文档中写入本机绝对路径（如 `/Users/<name>/...`）。
 3. **第三方许可合规**：新增库或字体前必须核验与 MIT / SIL OFL 1.1 的兼容性，并同步更新 [`licenses/THIRD_PARTY_LICENSES.txt`](licenses/THIRD_PARTY_LICENSES.txt)。
 
 ---

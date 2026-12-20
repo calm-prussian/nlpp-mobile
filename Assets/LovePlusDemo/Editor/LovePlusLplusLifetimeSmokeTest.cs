@@ -53,6 +53,7 @@ namespace LovePlus.Demo.Editor
                 LovePlusLplusHomeSession.InitializeFirstPortableEntry(live.ScenarioState);
                 LovePlusLplusSettings.InitializePortable(live.ScenarioState);
                 Set(demo, "persistentSession", live);
+                Set(demo, "fashionPresentation", root.AddComponent<LovePlusFashionPresentationController>());
                 Set(demo, "scenarioPresentation", root.AddComponent<UnityScenarioPresentationSink>());
                 Set(demo, "dialogueTextResolver", new LovePlusDialogueTextResolver(LovePlusDialogueProfile.CreateDemo()));
                 var catalog = LovePlusFriendMailTextCatalog.LoadFromResources();

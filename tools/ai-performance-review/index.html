@@ -1,0 +1,20 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LovePlus · 表情与动作审阅</title><link rel="stylesheet" href="style.css"></head><body>
+<header><div class="brand"><span class="brandmark">＋</span><div><h1>表情与动作审阅</h1><p>LovePlus · 原生资源初标与人工确认</p></div></div><div class="progress"><strong id="reviewCount">0</strong><span>已通过 / 4302（按女主）</span><div class="bar"><i id="reviewBar"></i></div></div><button id="export">导出审核结果 ↗</button></header>
+<div class="workspace"><aside class="library"><div class="tabs"><button class="active" data-kind="face">表情 <small>64</small></button><button data-kind="motion">动作 <small>1370</small></button></div><input id="search" placeholder="搜索名称、编号、原资源名…" aria-label="搜索条目"><div class="filters"><select id="state" aria-label="审核状态"><option value="all">全部状态</option><option value="pending">待审核</option><option value="approved">已通过</option><option value="revise">需调整</option><option value="excluded">不适用于 AI</option></select><select id="confidence" aria-label="初标筛选"><option value="all">全部初标</option><option value="uncertain">待确认</option><option value="video">视频辅助初标</option><option value="visual">视觉标注</option><option value="analysis">骨骼分析</option><option value="waiting">等待预览</option></select></div><div class="list-caption"><span id="listCount"></span><span>↑ ↓ 切换</span></div><div id="list"></div><div class="pagination"><button id="prevPage">上一页</button><span id="page"></span><button id="nextPage">下一页</button></div></aside>
+<main><section class="entry-header"><div><div class="eyebrow" id="entryId"></div><h2 id="entryTitle">正在读取目录…</h2><div id="tags" class="tags"></div></div><div class="view-options"><label><input type="checkbox" id="compare" checked> 三女对照</label><select id="speed" aria-label="播放速度"><option value="0.5">0.5× 慢放</option><option value="1" selected>1× 原速</option><option value="2">2× 快放</option></select></div></section>
+<div class="girls" id="girls"></div><section class="preview-stage" id="previews"></section><div class="playback"><button id="playAll" disabled>▶ 同步播放</button><label class="autoplay"><input type="checkbox" id="autoplay" checked> 自动播放</label><span id="mediaStatus"></span><button id="reloadMedia">刷新预览</button></div><details class="script-context face-guide" id="faceGuide" open hidden>
+<summary>AI 表情选用说明</summary>
+<p id="faceDescription"></p>
+<dl>
+<dt>适用情境</dt><dd id="faceUse"></dd>
+<dt>选用边界</dt><dd id="faceBoundary"></dd>
+<dt>这段剧情</dt><dd id="faceReading"></dd>
+</dl>
+<p class="context-source" id="faceGroup" hidden></p>
+</details>
+<details class="script-context" id="scriptContext" open>
+<summary>原版剧情上下文</summary>
+<p class="context-source" id="contextSource"></p>
+<ol id="contextLines" aria-label="中文对白"></ol>
+</details><div class="scope" id="scope"></div><details class="technical"><summary>原始资源与播放信息</summary><pre id="metadata"></pre></details><section class="capture-status"><span class="dot"></span><span id="captureStatus">正在读取采集进度…</span></section></main>
+<aside class="review"><div class="review-heading"><span id="reviewGirl">初步标注</span><span class="badge" id="confidenceBadge"></span></div><h3 id="draftLabel"></h3><p id="basis"></p><div class="divider"></div><label class="field">审核名称<input id="label" maxlength="100" placeholder="填写你认可的表现名称"></label><label class="field">审核备注<textarea id="note" rows="4" maxlength="1500" placeholder="例如：宁宁更像轻笑；当前镜头看不见挥手…"></textarea></label><div class="decision-state" id="decisionState">待审核</div><button class="primary" id="approve">✓ 通过并下一条</button><div class="review-actions"><button id="revise">需调整</button><button id="exclude">不适用于 AI</button></div><button class="quiet" id="save">仅保存名称 / 备注</button><button class="quiet" id="reset">恢复待审核</button><p class="save-status" id="saveStatus">审核仅保存在本机，不会改变游戏能力或存档。</p><div class="legend"><strong>审核提示</strong><p>先看视频，再确认名称。待确认条目在右侧写明疑点。</p><p>表情看眉眼、嘴形、脸红和眨眼；动作看完整阶段及返回姿势。未生成的预览会明确显示状态。</p><p>快捷键：空格播放 / 暂停，A 通过，R 需调整。</p></div></aside></div><div id="toast" role="status"></div><script type="module" src="app.js"></script></body></html>

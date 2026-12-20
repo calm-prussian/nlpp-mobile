@@ -13,6 +13,7 @@
 | `tools/resource_builder/` | 面向玩家的跨平台（macOS / Windows）五步图形化离线资源构建器，内置同源 FFmpeg/Siren14 与断点续传，可直接打包免环境 `.dmg` / `.exe` | [resource_builder/README.md](../../tools/resource_builder/README.md) |
 | `tools/redraw-studio/` | 零强制第三方依赖的开源 Node.js 高清重绘、网页对比审阅与规格校验工作台（2,649 条官方规格） | [Redraw Studio 使用指南](redraw-studio-guide.md) · [redraw-studio/README.md](../../tools/redraw-studio/README.md) |
 | `tools/bclyt-preview/` | 只读原版 3DS `.bclyt` / `.bclan` 布局网页预览器（配合 `python3 -m tools.LovePlusBclytPreview --open`） | [bclyt-preview/README.md](../../tools/bclyt-preview/README.md) |
+| `tools/ai-performance-review/` | 本地表情与动作预览、原版对白上下文和人工审核工作台 | [审核工作台说明](../../tools/ai-performance-review/README.md) |
 | `tools/original-ui-resources/` | 原版 UI 贴图与布局材质交叉索引检索工具（`build_catalog.py` / `serve_catalog.py`） | [original-ui-resources/README.md](../../tools/original-ui-resources/README.md) |
 | `tools/data/` | 零版权结构化配方与索引元数据（如 `rom_direct_recipe.json.gz`、`gallery-thumbnail-crops.json`、`title_ui_native.json` 等，不含任何原版像素或文本） | — |
 
@@ -45,6 +46,7 @@
 | `tools/LovePlusOfflineRelease.py` | 组织 Unity 导入符号链接（`organize`）、编排 Android/iOS 构建、打包归档及调用真机增量同步 |
 | `tools/LovePlusResourceSync.py` | 基于 SHA-256 的 Android 真机资源增量同步（设备侧克隆不变文件 + 仅推差异 + 全量校验 + 原子切换），保留旧版本与玩家存档 |
 | `tools/LovePlusDevPipeline.py` | 面向多 Git worktree 的串行 Android 构建、版本码分配、正式签名与带锁真机交付流水线 |
+| `tools/LovePlusCodeContentCompatibility.py` | 对比代码更新与已安装本地资源的兼容性，确定资源更新需求 |
 | `tools/LovePlusAssetPaths.py` | 规范化开发源目录 `unity-assets/` 与交付目录 `resource/` 之间的路径映射 |
 | `tools/LovePlusResourcePaths.py` | 在历史证据与新目录布局之间解析搬迁后的源文件路径 |
 | `tools/LovePlusResourceStage.py` | 基于指纹缓存的资源暂存复制工具（避免硬链接与漏同步） |
@@ -63,6 +65,15 @@
 | `tools/LovePlusDbin2.py` | 读取原版 `DBIN2` / `SDL2` 文本容器，严格保留 UTF-8 字节一致性 |
 | `tools/LovePlusSceneData.py` | 将提取的 `DBIN2` XML 编译为随机访问 `SceneData v1` 分包 |
 | `tools/LovePlusScriptDisassembler.py` | 反汇编原版 `SBIN2` 容器与 `SOB2` 剧情字节码 |
+
+### AI 表情与动作审阅
+| 脚本 | 说明 |
+| --- | --- |
+| `tools/LovePlusAiPerformanceReview.py` | 启动审核页、维护编号与女主绑定、验证预览完整性 |
+| `tools/LovePlusAiPerformanceContext.py` | 从本地剧本中定位表现调用及中文对白上下文 |
+| `tools/LovePlusAiPerformanceAnnotate.py` | 根据运动采样生成动作初标 |
+| `tools/LovePlusAiPerformanceVideoAudit.py` | 检测预览视频动态变化并输出检查证据 |
+| `tools/LovePlusAiPerformanceExport.py` | 将审阅数据导出为运行时 AI 表现目录 |
 
 ### 3D 模型与骨骼/材质动画
 | 脚本 | 说明 |

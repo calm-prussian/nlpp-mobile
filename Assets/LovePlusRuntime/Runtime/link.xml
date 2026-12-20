@@ -1,5 +1,7 @@
 <linker>
   <assembly fullname="Assembly-CSharp">
+    <type fullname="LovePlus.AI.LovePlusAiPerformanceCatalog" preserve="all" />
+    <type fullname="LovePlus.AI.LovePlusAiPerformanceCatalog/Choice" preserve="all" />
     <type fullname="LovePlus.Scenario.LovePlusGuideSnapshot" preserve="all" />
     <type fullname="LovePlus.Demo.LovePlusTutorialPopupPanel/Catalog" preserve="all" />
     <type fullname="LovePlus.Demo.LovePlusTutorialPopupPanel/ImageEntry" preserve="all" />

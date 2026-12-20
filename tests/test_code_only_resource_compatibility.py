@@ -73,6 +73,80 @@ class CodeOnlyCompatibilityTests(unittest.TestCase):
         source.write_text('{}'); (source.parent / 'unity-index.json').write_text('{}')
         pipeline.verify_code_only_proof(artifact, contract)  #Frozen original, not a later source read.
 
+    def split_baseline(self, *, corrupt_bundle=False, duplicate_index=False):
+        source, _ = self.baseline()
+        extra = source.parent / 'extra'; extra.mkdir()
+        (source.parent / 'unity').rename(extra / 'unity')
+        index = source.parent / 'unity-index.json'
+        (extra / 'unity-index.json').write_bytes(index.read_bytes())
+        files = {'extra/unity-index.json': extra / 'unity-index.json',
+                 'extra/unity/runtime.bundle': extra / 'unity/runtime.bundle'}
+        if duplicate_index: files['unity-index.json'] = index
+        if corrupt_bundle: (extra / 'unity/runtime.bundle').write_bytes(b'changed')
+        manifest = build_manifest(files, 'split-fixture', requirements_root=self.old)
+        source.write_text(json.dumps(manifest))
+        return source, manifest
+
+    def test_split_extra_index_and_bundles_freeze_and_reverify(self):
+        source, manifest = self.split_baseline()
+        contract, files = self.inspect(source, manifest)
+        self.assertIsNone(contract['manifest'])
+        artifact = self.root / 'split-artifact'; artifact.mkdir()
+        pipeline.freeze_code_only_proof(artifact, files)
+        pipeline.verify_code_only_proof(artifact, contract)
+
+    def test_split_bundle_hash_still_must_match_index(self):
+        source, manifest = self.split_baseline(corrupt_bundle=True)
+        with self.assertRaisesRegex(ValueError, 'bundle differs'): self.inspect(source, manifest)
+
+    def test_ambiguous_legacy_and_split_indexes_are_rejected(self):
+        source, manifest = self.split_baseline(duplicate_index=True)
+        with self.assertRaisesRegex(ValueError, 'ambiguous'): self.inspect(source, manifest)
+
+    def rom_baseline(self, name='rom-baseline', defect=None):
+        folder = self.root / name; (folder / 'rom/packs').mkdir(parents=True)
+        reader = self.worker / 'Assets/LovePlusRuntime/Runtime/LovePlusRomDirectStore.cs'
+        reader.parent.mkdir(parents=True, exist_ok=True); reader.touch()
+        payload = folder / 'rom/packs/runtime.lpar'; payload.write_bytes(b'LPAR0000{}')
+        asset = dict(resource=RESOURCE, pack='rom/packs/runtime.lpar', offset=8, length=2, kind='text', format='json')
+        pack = dict(path='rom/packs/runtime.lpar', size=10, sha256=pipeline.digest(payload))
+        if defect == 'bounds': asset['length'] = 3
+        if defect == 'kind': asset['kind'] = 'texture'
+        if defect == 'hash': pack['sha256'] = 'a'*64
+        index = dict(schema='loveplus-rom-index-v1', packs=[pack], entries=[] if defect == 'missing' else [asset])
+        path = folder / 'rom/rom-index.json'; path.write_text(json.dumps(index))
+        files = {'rom/rom-index.json': path, 'rom/packs/runtime.lpar': payload}
+        manifest = build_manifest(files, 'rom-fixture', requirements_root=self.old)
+        source = folder / 'manifest.json'; source.write_text(json.dumps(manifest))
+        return source, manifest
+
+    def test_rom_metadata_proof_freezes_and_reverifies_without_payload(self):
+        source, manifest = self.rom_baseline()
+        (source.parent / 'rom/packs/runtime.lpar').unlink()
+        contract, files = self.inspect(source, manifest)
+        proof = contract['compatibility']
+        self.assertEqual(proof['schema'], 'loveplus-code-only-compatibility-v3')
+        self.assertFalse(proof['payloadVerified']); self.assertIsNone(contract['manifest'])
+        self.assertEqual(len(proof['requiredAssets']), 1)
+        artifact = self.root / 'rom-artifact'; artifact.mkdir()
+        pipeline.freeze_code_only_proof(artifact, files)
+        pipeline.verify_code_only_proof(artifact, contract)
+        (artifact / 'content-compatibility/rom-index.json').write_text('{}')
+        with self.assertRaisesRegex(ValueError, 'index differs'):
+            pipeline.verify_code_only_proof(artifact, contract)
+
+    def test_rom_required_assets_and_pack_contracts_are_checked(self):
+        for defect in ('bounds', 'kind', 'hash', 'missing'):
+            with self.subTest(defect=defect):
+                source, manifest = self.rom_baseline(name=defect, defect=defect)
+                with self.assertRaises(ValueError): self.inspect(source, manifest)
+
+    def test_rom_contract_requires_runtime_reader(self):
+        source, manifest = self.rom_baseline()
+        (self.worker / 'Assets/LovePlusRuntime/Runtime/LovePlusRomDirectStore.cs').unlink()
+        with self.assertRaisesRegex(ValueError, 'ROM-direct'):
+            self.inspect(source, manifest)
+
     def test_old_index_cannot_be_proved_compatible_with_new_consumer(self):
         source, manifest = self.baseline(capsule=False)
         with self.assertRaisesRegex(ValueError, 'required resource'): self.inspect(source, manifest)

@@ -27,14 +27,15 @@ class ReleaseDebugPolicyTests(unittest.TestCase):
         cls.bootstrap = (ROOT / 'Assets/LovePlusDemo/Scripts/LovePlusDemoBootstrap.cs').read_text()
         cls.builder = (ROOT / 'Assets/LovePlusDemo/Editor/LovePlusDemoBuilder.cs').read_text()
 
-    def test_title_gallery_opens_playable_gallery_and_communication_guards_debug(self):
+    def test_title_gallery_and_ai_communication_have_distinct_playable_entries(self):
         body = method(self.bootstrap, 'private void DispatchTitleSelection(')
-        gallery = body.split('case 2:')[1].split('case 3:')[0]
+        gallery = body.split('if (dispatch.Selection == 2)')[1].split('if (dispatch.Selection == 3)')[0]
         self.assertIn('ShowEventGallery();', gallery)
         self.assertNotIn('ShowInstructionDebug', gallery)
-        communication = body.split('case 4:')[1].split('case 5:')[0]
-        self.assertIn('ShouldOpenTitleInstructionDebug(dispatch.Selection, Application.isEditor, Debug.isDebugBuild)', communication)
-        self.assertIn('else\n                        ShowTitleUnavailableProcess("通信", dispatch.ProcessId);', communication)
+        communication = body.split('case 4:')[1].split('default:')[0]
+        self.assertIn('StartAiGirlfriend();', communication)
+        self.assertNotIn('ShowInstructionDebug', communication)
+        self.assertNotIn('ShowTitleUnavailableProcess', communication)
 
     def test_direct_debug_entry_checks_build_before_mutating_session(self):
         body = method(self.bootstrap, 'private void ShowInstructionDebug()').strip()

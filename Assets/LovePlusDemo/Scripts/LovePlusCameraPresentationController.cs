@@ -541,6 +541,15 @@ namespace LovePlus.Demo
             transitionIsScriptTask = false;
         }
 
+        private bool aiActionFraming;
+
+        public void SetAiActionFraming(bool enabled)
+        {
+            if (aiActionFraming == enabled) return;
+            aiActionFraming = enabled;
+            RefreshViewport();
+        }
+
         private void RenderPose(OriginalCameraPose pose)
         {
             GetWorldPosePoints(pose, out var position, out var lookAt);
@@ -621,6 +630,17 @@ namespace LovePlus.Demo
                 ApplyShiftOnlySeatedTableFraming(ref position, ref lookAt, rotation, fieldOfView, seatedTarget);
             }
             FrameLplusTable(ref position, ref lookAt, rotation, ref fieldOfView);
+            if (aiActionFraming)
+            {
+                // Keep feet and extended arms in view during standalone AI actions.
+                lookAt = originalCharacterRoot.TransformPoint(new Vector3(0, .82f, 0));
+                var heading = Vector3.ProjectOnPlane(rotation * Vector3.forward, originalCharacterRoot.up).normalized;
+                fieldOfView = 45;
+                var aspect = Mathf.Max(.25f, worldCamera.aspect);
+                var distance = Mathf.Max(2.5f, 1.75f / (2 * Mathf.Tan(22.5f * Mathf.Deg2Rad) * aspect));
+                position = lookAt - heading * distance + originalCharacterRoot.up * .12f;
+                rotation = Quaternion.LookRotation(lookAt - position, originalCharacterRoot.up);
+            }
             SetWorldPose(position, lookAt, fieldOfView, rotation * storyPhotographyRotation);
         }
 

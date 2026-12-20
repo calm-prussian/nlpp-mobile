@@ -62,6 +62,20 @@ namespace LovePlus.Demo
                 toolsButton = Footer("Lplus Tools", "菜单", true, () =>
                 { if (!disposed && toolsButton.interactable && pendingGuide == null) tools(); });
         }
+        // Independent AI host reuses the L+ chrome without creating a task6c owner.
+        public void RefreshAi(DateTime clock, string heroine)
+        {
+            if (disposed) return;
+            activity.enabled = true;
+            activity.text = "AI · " + heroine;
+            date.text = clock.ToString("MM/dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+            keywords.gameObject.SetActive(false);
+            hud.Refresh(false, false, false, false, 0);
+            exitButton.interactable = true;
+            ((LovePlusTexturedButton)exitButton).Label.text = "返回";
+            if (toolsButton != null) ((LovePlusTexturedButton)toolsButton).Label.text = "切换女友";
+        }
+
         public void Refresh(LovePlusLplusHomeSession session)
         {
             if(disposed) return;

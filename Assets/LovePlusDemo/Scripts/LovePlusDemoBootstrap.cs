@@ -71,7 +71,8 @@ namespace LovePlus.Demo
             LoverTravel,
             LoverArchiveReplay,
             LoverDeferredEvent,
-            StoryRecovery
+            StoryRecovery,
+            AiGirlfriend
         }
 
         private enum ProfilePickerMode
@@ -1471,6 +1472,7 @@ namespace LovePlus.Demo
                 if (LovePlusNavigationInput.BackPressed) loverScriptStatus.HideImmediately();
                 return;
             }
+            if (aiPanel != null) { TickAiGirlfriend(); return; }
             if (friendProgressPanel != null && friendProgressPanel.IsVisible)
             {
                 if (LovePlusNavigationInput.BackPressed) friendProgressPanel.Hide();
@@ -3843,10 +3845,7 @@ namespace LovePlus.Demo
             switch (dispatch.Selection)
             {
                 case 4: // CommunicationHome (0x09)
-                    if (ShouldOpenTitleInstructionDebug(dispatch.Selection, Application.isEditor, Debug.isDebugBuild))
-                        ShowInstructionDebug();
-                    else
-                        ShowTitleUnavailableProcess("通信", dispatch.ProcessId);
+                    StartAiGirlfriend();
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(dispatch));
@@ -7918,6 +7917,7 @@ namespace LovePlus.Demo
 
         private void StopOriginalScenarioCore(bool preserveScheduledExecution, bool preserveLoverDate)
         {
+            StopAiGirlfriend();
             if (capsulePlayback != null && !capsuleStopping &&
                 !FinishCapsulePlayback(LovePlusCapsulePlaybackSession.ExitKind.StartStop, returnToList: false))
                 throw new IOException("Capsule common save is still pending; retry its exit before changing scenes.");
@@ -8916,11 +8916,6 @@ namespace LovePlus.Demo
         private static bool ShouldAllowDeveloperTools(bool isEditor, bool isDebugBuild) =>
             isEditor || isDebugBuild;
 
-        // Keep the portable command console on Communication in development
-        // builds. GalleryHome now owns its original event-gallery navigation.
-        private static bool ShouldOpenTitleInstructionDebug(int selection, bool isEditor, bool isDebugBuild) =>
-            selection == 4 && ShouldAllowDeveloperTools(isEditor, isDebugBuild);
-
         private static bool ShouldAllowScenarioDebugUi(
             bool isEditor,
             bool isDebugBuild,
@@ -9290,6 +9285,7 @@ namespace LovePlus.Demo
 
         private void OnFashionCommitted(LovePlusCommittedFashionState state)
         {
+            if (aiPanel != null) return; // AI awaits its own explicit actor publication.
             if (state != null)
                 characterPresentation?.SetAutomaticFashionItems(state.StoryGirlAxis, state.NativeActiveItemOrder);
             if (state != null && characterPresentation != null &&
@@ -9310,6 +9306,7 @@ namespace LovePlus.Demo
         private void OnFashionAppearanceChanged(
             LovePlusFashionAppearanceState state)
         {
+            if (aiPanel != null) return;
             if (!IsExternalFashionSurfaceActive() || state == null ||
                 scenarioFashionSession == null)
             {
@@ -15634,6 +15631,7 @@ namespace LovePlus.Demo
 
         private void OnDestroy()
         {
+            StopAiGirlfriend();
             FinishWeatherDebugTest(showMenu: false);
             DisposeStandaloneLplusTable();
             loverScriptStatus?.HideImmediately();

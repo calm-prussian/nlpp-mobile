@@ -39,8 +39,9 @@ internal static class ValidateLovePlusReleaseDebugIl
                     il[4].OpCode == OpCodes.Ret && ReferenceEquals(il[3].Operand, il[5]),
                     "Denied debug-page entry does not immediately return");
                 var title = bootstrap.Methods.Single(item => item.Name == "DispatchTitleSelection");
-                Require(title.Body.Instructions.Any(item => Calls(item, bootstrap.FullName, "ShouldOpenTitleInstructionDebug")),
-                    "Title dispatch omitted developer gate");
+                Require(title.Body.Instructions.Any(item => Calls(item, bootstrap.FullName, "StartAiGirlfriend")) &&
+                    !title.Body.Instructions.Any(item => Calls(item, bootstrap.FullName, "ShowInstructionDebug")),
+                    "Title dispatch unexpectedly exposes instruction debug");
                 var registry = assembly.MainModule.Types.Single(type => type.FullName == "LovePlus.Scenario.NativeCommandRegistry");
                 var constructor = registry.Methods.Single(item => item.IsConstructor && !item.IsStatic);
                 Require(constructor.Body.Instructions.Any(item => item.OpCode == OpCodes.Ldstr &&

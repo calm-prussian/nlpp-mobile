@@ -57,6 +57,10 @@ node_modules/
 .env.*
 !.env.example
 /config.local.json
+**/ai-demo.local.json
+**/ai-demo.local.json.meta
+**/config.local.json
+**/config.local.json.meta
 /.local-signing/
 **/keystore-password.txt
 

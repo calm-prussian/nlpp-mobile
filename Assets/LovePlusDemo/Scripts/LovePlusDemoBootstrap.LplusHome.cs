@@ -73,7 +73,7 @@ namespace LovePlus.Demo
             foreach (var widgets in scenarioHudInstances)
             {
                 var dialogueOnly = GalleryReplayOwnsDialogue || activePlayMode == DemoPlayMode.StoryRecovery || TravelDreamHidesChrome;
-                var visible = !LplusOwnsChrome && !(dialogueOnly && widgets == dialogueHud);
+                var visible = !LplusOwnsChrome && aiPanel == null && !(dialogueOnly && widgets == dialogueHud);
                 if (widgets.TopBarRoot != null)
                     widgets.TopBarRoot.SetActive(visible);
                 if (widgets.StatusBarRoot != null)
