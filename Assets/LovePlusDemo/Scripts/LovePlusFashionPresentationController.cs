@@ -1221,6 +1221,15 @@ namespace LovePlus.Demo
             }
         }
 
+        // Take a read-only snapshot for a separate actor. Do not reroll the
+        // coordinate or republish a change to the live story presentation.
+        internal LovePlusCommittedFashionState CaptureTwinOutfit(uint girl)
+        {
+            var state=RequireState(girl);
+            var cloth=EffectiveClothResolutions(girl,state);
+            return cloth.Count==0 ? null : BuildCommittedState(girl,state,cloth[0],cloth);
+        }
+
         private void PublishCommittedVisualState(uint storyGirl, CharacterState state)
         {
             if (!state.HasCloth || !state.HasCommittedFashion ||

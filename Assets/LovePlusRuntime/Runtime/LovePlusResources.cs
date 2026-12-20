@@ -68,7 +68,7 @@ namespace LovePlus.Content
     }
 
     /// <summary>Resource IDs retain their existing meaning in Editor, loose folders, ROM direct stores and installed packs.</summary>
-    public static class LovePlusResources
+    public static partial class LovePlusResources
     {
         private static readonly Dictionary<string, AssetBundle> bundles = new Dictionary<string, AssetBundle>();
         private static readonly Dictionary<string, string> deferredBundlePaths = new Dictionary<string, string>(StringComparer.Ordinal);

@@ -282,6 +282,31 @@ namespace LovePlus.Demo
             {
                 session.CompleteStage(runtime);
                 DisposeLoverRenewalSkinship();
+            }
+            catch (Exception error)
+            {
+                loverDateAdvancing = false;
+                AbortLoverDate(error.ToString());
+                yield break;
+            }
+            // Command 602 selects the application controller, not a VM value.
+            // Wait before ResolveNextToken advances 21 -> 22 and command 1045 retires it.
+            if (!session.Date.IsReplay && session.Date.Stage == 21 &&
+                LovePlusMiniGameControllerState.Application.ReadType() == 1)
+            {
+                Bee.TwinHost flight = null;
+                try { flight = OpenTwinFlight(session.Progression.LoverMode.GirlId); }
+                catch (Exception error) { Debug.LogWarning(error); }
+                while (flight && !flight.Closed && ReferenceEquals(loverDateSession, session)) yield return null;
+                if (!ReferenceEquals(loverDateSession, session) || !ReferenceEquals(scenarioDriver?.Runtime, runtime))
+                {
+                    if (flight) Destroy(flight.gameObject);
+                    loverDateAdvancing = false;
+                    yield break;
+                }
+            }
+            try
+            {
                 if (session.AtReturnBoundary)
                 {
                     if (session.Entry.IsSkip)
