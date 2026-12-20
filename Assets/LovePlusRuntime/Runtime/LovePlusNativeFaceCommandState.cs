@@ -86,6 +86,23 @@ namespace LovePlus.Scenario
             return Apply(command.Selector, strength, 100f);
         }
 
+        public LovePlusFaceApplication? RequestWithBlend(uint selector, float strength, float blendMilliseconds,
+            bool ready, bool bodyPending)
+        {
+            if (selector >= 64) return null;
+            var clamped = Math.Max(0f, Math.Min(1f, strength));
+            Array.Clear(queuedSelectors, 0, queuedSelectors.Length);
+            PendingSelector = null;
+            PendingStrength = clamped;
+            DelayRemainingMilliseconds = 0;
+            if (!ready || bodyPending)
+            {
+                PendingSelector = selector;
+                return null;
+            }
+            return Apply(selector, clamped, Math.Max(50f, blendMilliseconds));
+        }
+
         public LovePlusFaceApplication? Tick(int milliseconds, bool ready, bool bodyPending)
         {
             if (!ready || bodyPending) return null;

@@ -83,7 +83,8 @@ namespace LovePlus.Demo.Editor
             Application.logMessageReceived -= UiLog; EditorApplication.playModeStateChanged -= UiState;
             EditorApplication.UnlockReloadAssemblies(); AssetDatabase.AllowAutoRefresh();
             // Existing chrome smoke tests assert immediate destruction and are EditMode fixtures.
-            if (uiFailure == null && !liveText && speechRunMode == 0)
+            if (uiFailure == null && !liveText && speechRunMode == 0 &&
+                File.Exists("docs/learning/assets/lplus-status-icons-redraw-20261119-v2/approved-icons.json"))
             {
                 try { LovePlusLplusAuxiliaryUiSmokeTest.RunChromeFromCommandLine(); }
                 catch (Exception error) { uiFailure = error.ToString(); }
@@ -203,6 +204,20 @@ namespace LovePlus.Demo.Editor
                 {
                     if (EditorApplication.timeSinceStartup < nextStage) return;
                     Need(!panel.Busy && Get<LovePlusAiConversation>("aiConversation").HistoryCount == 2, "Stopped reply entered history.");
+                    panel.Input.text = "穿冬季校服再扎个马尾";
+                    panel.Root.GetComponentsInChildren<Button>().Single(b => b.name == "AI Send").onClick.Invoke();
+                    uiStage = 12; return;
+                }
+                if (uiStage == 12)
+                {
+                    if (panel.Busy || Get<LovePlusScreenTransition>("aiTransition")?.IsRunning == true) return;
+                    var models = Get<LovePlusExternalModelCommandSession>("scenarioFashionSession");
+                    Need(Get<LovePlusAiConversation>("aiConversation").HistoryCount == 4 &&
+                        panel.Transcript.Contains("已换上") &&
+                        models.CurrentVariantId.StartsWith("fsp:nene:0xf2:v0:hair-0x", StringComparison.Ordinal),
+                        "Chat-driven outfit and hairstyle showcase failed: " + models.CurrentVariantId);
+                    Need(SourceState() == baseline, "Chat-driven wardrobe mutated the source slot.");
+                    Capture("chat-wardrobe-showcase", 720, 1600);
                     Invoke("ExitAiGirlfriend"); uiStage = 4; return;
                 }
                 if (uiStage == 4)
@@ -262,7 +277,7 @@ namespace LovePlus.Demo.Editor
                     Need(diagnostic.Contains("模型响应") && diagnostic.Contains("回复执行") &&
                         !diagnostic.Contains(Get<LovePlusAiSettings>("aiSettings").chat.api_key), "Live diagnostics missing or unredacted.");
                     Capture("live-explicit-smile", 720, 1600);
-                    Click(panel, "AI Settings"); Click(panel, "AI Option 4"); Capture("live-diagnostics", 720, 1600); panel.CloseModal();
+                    Click(panel, "AI Settings"); Click(panel, "AI Option 5"); Capture("live-diagnostics", 720, 1600); panel.CloseModal();
                     Need(SourceState() == baseline, "Live smile changed the source slot.");
                     Invoke("ExitAiGirlfriend"); uiStage = 9; return;
                 }

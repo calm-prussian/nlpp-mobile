@@ -39,7 +39,7 @@ namespace LovePlus.Demo
             title.Label.rectTransform.anchoredPosition = new Vector2(74, 0);
             title.Label.rectTransform.sizeDelta = new Vector2(80, 27); title.Label.alignment = TextAnchor.MiddleRight;
             date = Label(title.transform, "AI Date", 11);
-            date.rectTransform.anchoredPosition = new Vector2(-43, 0); date.rectTransform.sizeDelta = new Vector2(144, 27);
+            date.rectTransform.anchoredPosition = new Vector2(-37, 0); date.rectTransform.sizeDelta = new Vector2(156, 27);
             date.alignment = TextAnchor.MiddleLeft;
             back = LovePlusTexturedButton.Create(root, font, "AI Back", "返回", Vector2.zero, new Vector2(46, 25), exit, fontSize: 11);
             Anchor((RectTransform)back.transform, new Vector2(0, 1), new Vector2(31, -43));
@@ -95,12 +95,24 @@ namespace LovePlus.Demo
             if (disposed) return;
             lines.Add((string.IsNullOrEmpty(speaker) ? "" : speaker + "：") + value);
             if (lines.Count > 26) lines.RemoveAt(0);
-            transcript.text = string.Join("\n", lines); Canvas.ForceUpdateCanvases(); scroll.verticalNormalizedPosition = 0;
+            transcript.text = string.Join("\n", lines);
+            LayoutRebuilder.ForceRebuildLayoutImmediate(transcript.rectTransform);
+            Canvas.ForceUpdateCanvases();
+            scroll.verticalNormalizedPosition = 0;
+            LayoutRebuilder.ForceRebuildLayoutImmediate(transcript.rectTransform);
+            scroll.verticalNormalizedPosition = 0;
         }
+        public LovePlusAiTouchSurface AttachTouchSurface(Func<Vector2, byte> regionResolver,
+            Action<LovePlusAiTouchKind, byte> handler) =>
+            disposed ? null : LovePlusAiTouchSurface.Attach(Root.transform, regionResolver, handler);
+
         public void ShowOptions(string caption, IReadOnlyList<(string label, Action select)> choices, Action returnTo = null,
             int page = 0, Func<string, IReadOnlyList<(string label, Action select)>> lookup = null, string query = "")
         {
-            var frame = OpenModal(caption, lookup == null ? 285 : 330);
+            var singlePageSeven = lookup == null && choices.Count == 7 && page == 0;
+            var pageSize = singlePageSeven ? 7 : 6;
+            var modalH = lookup != null ? 330 : singlePageSeven ? 318 : 285;
+            var frame = OpenModal(caption, modalH);
             if (lookup != null)
             {
                 var search = Rect(frame, "AI Performance Search");
@@ -129,23 +141,27 @@ namespace LovePlus.Demo
                 LovePlusTexturedButton.Create(frame, font, "AI Search Apply", "搜索",
                     new Vector2(91, 113), new Vector2(47, 24), Filter, fontSize: 10);
             }
-            var count = Mathf.Min(6, choices.Count - page * 6);
+            var count = Mathf.Min(pageSize, choices.Count - page * pageSize);
+            var startY = singlePageSeven ? 96f : 82f;
+            var stepY = singlePageSeven ? 28f : 29f;
+            var btnH = singlePageSeven ? 24f : 25f;
             for (var i = 0; i < count; i++)
             {
-                var choice = choices[page * 6 + i];
-                LovePlusTexturedButton.Create(frame, font, "AI Option " + (page * 6 + i), choice.label,
-                    new Vector2(0, 82 - i * 29), new Vector2(228, 25), () => { CloseModal(); choice.select?.Invoke(); }, fontSize: 11);
+                var choice = choices[page * pageSize + i];
+                LovePlusTexturedButton.Create(frame, font, "AI Option " + (page * pageSize + i), choice.label,
+                    new Vector2(0, startY - i * stepY), new Vector2(228, btnH), () => { CloseModal(); choice.select?.Invoke(); }, fontSize: 11);
             }
             if (choices.Count == 0) ModalLabel(frame, "当前没有可用项目", new Vector2(0, 40), new Vector2(220, 40), 11);
-            if (choices.Count > 6)
+            if (choices.Count > pageSize)
             {
                 var prev = LovePlusTexturedButton.Create(frame, font, "AI Previous", "上一页", new Vector2(-80, -103), new Vector2(64, 24),
                     () => ShowOptions(caption, choices, returnTo, page - 1, lookup, query), fontSize: 10); prev.interactable = page > 0;
-                ModalLabel(frame, (page + 1) + "/" + ((choices.Count + 5) / 6), new Vector2(0, -103), new Vector2(60, 20), 10);
+                ModalLabel(frame, (page + 1) + "/" + ((choices.Count + pageSize - 1) / pageSize), new Vector2(0, -103), new Vector2(60, 20), 10);
                 var next = LovePlusTexturedButton.Create(frame, font, "AI Next", "下一页", new Vector2(80, -103), new Vector2(64, 24),
-                    () => ShowOptions(caption, choices, returnTo, page + 1, lookup, query), fontSize: 10); next.interactable = (page + 1) * 6 < choices.Count;
+                    () => ShowOptions(caption, choices, returnTo, page + 1, lookup, query), fontSize: 10); next.interactable = (page + 1) * pageSize < choices.Count;
             }
-            LovePlusTexturedButton.Create(frame, font, "AI Modal Close", returnTo == null ? "关闭" : "返回", new Vector2(0, -125), new Vector2(84, 25),
+            LovePlusTexturedButton.Create(frame, font, "AI Modal Close", returnTo == null ? "关闭" : "返回",
+                new Vector2(0, singlePageSeven ? -136 : -125), new Vector2(84, 25),
                 () => { CloseModal(); returnTo?.Invoke(); }, fontSize: 11);
         }
         public void ShowLog(Func<string> source, Action returnTo)
@@ -190,12 +206,17 @@ namespace LovePlus.Demo
         {
             composer.anchorMin = history.anchorMin = Vector2.zero; composer.anchorMax = history.anchorMax = new Vector2(1, 0);
             composer.offsetMin = new Vector2(8, 7 + lift); composer.offsetMax = new Vector2(-8, 39 + lift);
-            history.offsetMin = new Vector2(10, 46 + lift); history.offsetMax = new Vector2(-10, 92 + lift);
+            history.offsetMin = new Vector2(10, 46 + lift); history.offsetMax = new Vector2(-10, 104 + lift);
         }
-        public void Tick(DateTime now, int girl)
+        public void Tick(DateTime now, int girl, string scheduleTag = null)
         {
             if (disposed) return;
-            title.Label.text = "AI · " + new[] { "爱花", "凛子", "宁宁" }[girl]; date.text = now.ToString("MM/dd HH:mm");
+            title.Label.text = "AI · " + new[] { "爱花", "凛子", "宁宁" }[girl];
+            var compactTag = string.IsNullOrEmpty(scheduleTag) ? null :
+                scheduleTag.Length <= 6 ? scheduleTag : scheduleTag.Substring(0, 5) + "…";
+            date.text = string.IsNullOrEmpty(compactTag)
+                ? now.ToString("MM/dd HH:mm")
+                : now.ToString("MM/dd HH:mm") + " · " + compactTag;
             var rect = (RectTransform)Root.transform; var canvas = rect.GetComponentInParent<Canvas>().rootCanvas;
             var camera = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
             var safeBottom = RectTransformUtility.WorldToScreenPoint(camera, rect.TransformPoint(new Vector3(0, rect.rect.yMin, 0))).y;

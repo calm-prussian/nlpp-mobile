@@ -9942,7 +9942,7 @@ namespace LovePlus.Demo
             safeArea.AddComponent<LovePlusSafeArea>();
             debugFrameRate = LovePlusDebugFrameRate.Attach(safeAreaRoot, IsFpsOverlayEnabled);
 #if UNITY_ANDROID || UNITY_EDITOR
-            debugFrameRate.RequestedSamples = () => gameSettings.WorldSamples;
+            debugFrameRate.RequestedSamples = () => gameSettings == null ? 1 : gameSettings.WorldSamples;
             debugFrameRate.WorldSamples = () => worldResolution == null ? 1 : worldResolution.ActiveSamples;
             debugFrameRate.WorldSize = () =>
             {

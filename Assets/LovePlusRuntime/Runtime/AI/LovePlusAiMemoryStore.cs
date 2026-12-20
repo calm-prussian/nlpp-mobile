@@ -1,0 +1,253 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using Newtonsoft.Json;
+using UnityEngine;
+
+namespace LovePlus.AI
+{
+    [UnityEngine.Scripting.Preserve]
+    [JsonObject(MemberSerialization.OptOut)]
+    public sealed class LovePlusAiHeroineMemory
+    {
+        public int visit_count;
+        public string last_visit_utc;
+        public string last_mood = LovePlusAiMoodState.Calm;
+        public int? saved_hair_family;
+        public int? saved_hair_style;
+        public byte? saved_hair_color;
+        public string last_outfit_label;
+        public List<string> notes = new List<string>();
+        public List<string> recent_topics = new List<string>();
+    }
+
+    [UnityEngine.Scripting.Preserve]
+    [JsonObject(MemberSerialization.OptOut)]
+    public sealed class LovePlusAiMemoryDocument
+    {
+        public string schema = "loveplus-ai-memory-v1";
+        public LovePlusAiHeroineMemory[] heroines =
+        {
+            new LovePlusAiHeroineMemory(),
+            new LovePlusAiHeroineMemory(),
+            new LovePlusAiHeroineMemory()
+        };
+    }
+
+    /// <summary>
+    /// Isolated per-heroine persistent memory for the AI Girlfriend Demo.
+    /// Stored strictly outside LovePlusSaves/save01..save06 so original game saves remain untouched.
+    /// </summary>
+    public sealed class LovePlusAiMemoryStore
+    {
+        public const int MaxNotes = 16;
+        public const int MaxRecentTopics = 4;
+
+        private readonly string filePath;
+        private LovePlusAiMemoryDocument document;
+
+        public string FilePath => filePath;
+
+        public LovePlusAiMemoryStore(string explicitPath = null)
+        {
+            filePath = !string.IsNullOrWhiteSpace(explicitPath) ? explicitPath : ResolveDefaultPath();
+            document = LoadOrCreate(filePath);
+        }
+
+        public static string ResolveDefaultPath()
+        {
+            var envSaveRoot = Environment.GetEnvironmentVariable("LOVEPLUS_DEMO_SAVE_ROOT");
+            if (!string.IsNullOrWhiteSpace(envSaveRoot))
+            {
+                var fullRoot = Path.GetFullPath(envSaveRoot);
+                var parent = Path.GetDirectoryName(fullRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                return Path.Combine(string.IsNullOrEmpty(parent) ? fullRoot : parent, "ai-girlfriend-memory.json");
+            }
+            return Path.Combine(Application.persistentDataPath, "ai-girlfriend-memory.json");
+        }
+
+        public LovePlusAiHeroineMemory ForGirl(int girl)
+        {
+            if (girl < 0 || girl > 2) throw new ArgumentOutOfRangeException(nameof(girl));
+            EnsureValidDocument();
+            return document.heroines[girl];
+        }
+
+        public LovePlusAiHeroineMemory RecordVisit(int girl, DateTime utcNow)
+        {
+            var mem = ForGirl(girl);
+            mem.visit_count = Math.Max(0, mem.visit_count) + 1;
+            if (string.IsNullOrEmpty(mem.last_visit_utc))
+                mem.last_visit_utc = utcNow.ToUniversalTime().ToString("O");
+            Save();
+            return mem;
+        }
+
+        public void TouchLastVisitTimestamp(int girl, DateTime utcNow, string currentMood = null)
+        {
+            var mem = ForGirl(girl);
+            mem.last_visit_utc = utcNow.ToUniversalTime().ToString("O");
+            if (!string.IsNullOrEmpty(currentMood))
+                mem.last_mood = LovePlusAiMoodState.NormalizeMood(currentMood);
+            Save();
+        }
+
+        public void RecordTurn(int girl, string userInput, string replyText, string memoryNote, string mood)
+        {
+            var mem = ForGirl(girl);
+            mem.last_visit_utc = DateTime.UtcNow.ToString("O");
+            if (!string.IsNullOrEmpty(mood))
+                mem.last_mood = LovePlusAiMoodState.NormalizeMood(mood);
+
+            var candidateNote = SanitizeNote(memoryNote) ?? TryExtractHeuristicNote(userInput);
+            if (!string.IsNullOrEmpty(candidateNote))
+                AddNoteInternal(mem, candidateNote);
+
+            var cleanUser = TrimCompact(userInput, 36);
+            var cleanReply = TrimCompact(replyText, 42);
+            if (!string.IsNullOrEmpty(cleanUser) && !cleanUser.StartsWith("（动作互动：", StringComparison.Ordinal))
+            {
+                var topic = "玩家：「" + cleanUser + "」→ 她：「" + cleanReply + "」";
+                mem.recent_topics.RemoveAll(t => string.Equals(t, topic, StringComparison.Ordinal));
+                mem.recent_topics.Add(topic);
+                while (mem.recent_topics.Count > MaxRecentTopics)
+                    mem.recent_topics.RemoveAt(0);
+            }
+
+            Save();
+        }
+
+        public void UpdateAppearanceMemory(int girl, (int family, int style)? hairOverride, byte? hairColorOverride, string outfitLabel)
+        {
+            var mem = ForGirl(girl);
+            mem.saved_hair_family = hairOverride?.family;
+            mem.saved_hair_style = hairOverride?.style;
+            mem.saved_hair_color = hairColorOverride;
+            if (!string.IsNullOrWhiteSpace(outfitLabel))
+                mem.last_outfit_label = TrimCompact(outfitLabel, 40);
+            Save();
+        }
+
+        public bool AddNote(int girl, string note)
+        {
+            var clean = SanitizeNote(note);
+            if (string.IsNullOrEmpty(clean)) return false;
+            var mem = ForGirl(girl);
+            AddNoteInternal(mem, clean);
+            Save();
+            return true;
+        }
+
+        public void ClearGirl(int girl)
+        {
+            if (girl < 0 || girl > 2) throw new ArgumentOutOfRangeException(nameof(girl));
+            EnsureValidDocument();
+            document.heroines[girl] = new LovePlusAiHeroineMemory
+            {
+                visit_count = 1,
+                last_visit_utc = DateTime.UtcNow.ToString("O")
+            };
+            Save();
+        }
+
+        public void Save()
+        {
+            try
+            {
+                EnsureValidDocument();
+                var dir = Path.GetDirectoryName(filePath);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                var tmp = filePath + ".tmp";
+                File.WriteAllText(tmp, JsonConvert.SerializeObject(document, Formatting.Indented));
+                if (File.Exists(filePath)) File.Delete(filePath);
+                File.Move(tmp, filePath);
+            }
+            catch (Exception error)
+            {
+                Debug.LogWarning("AI memory save skipped: " + error.GetType().Name);
+            }
+        }
+
+        private static void AddNoteInternal(LovePlusAiHeroineMemory mem, string clean)
+        {
+            mem.notes ??= new List<string>();
+            mem.notes.RemoveAll(existing =>
+                string.Equals(existing, clean, StringComparison.OrdinalIgnoreCase) ||
+                existing.Contains(clean) && existing.Length <= clean.Length + 4);
+            mem.notes.Add(clean);
+            while (mem.notes.Count > MaxNotes)
+                mem.notes.RemoveAt(0);
+        }
+
+        public static string SanitizeNote(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return null;
+            var s = raw.Replace("\r", "").Replace("\n", " ").Trim();
+            if (s.Length < 2 || string.Equals(s, "null", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(s, "none", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(s, "无", StringComparison.Ordinal))
+                return null;
+            return s.Length <= 80 ? s : s.Substring(0, 80);
+        }
+
+        public static string TryExtractHeuristicNote(string userInput)
+        {
+            if (string.IsNullOrWhiteSpace(userInput)) return null;
+            var text = userInput.Trim();
+            if (text.Contains("?") || text.Contains("？") || text.StartsWith("（动作互动：", StringComparison.Ordinal))
+                return null;
+            var match = Regex.Match(text,
+                @"(?:请记住|你要记住|记住哦|我最喜欢|我喜欢吃|我不喜欢|我养了[^，。！？]{1,20}|起名叫[^，。！？]{1,12}|我叫[^，。！？]{1,10}|叫我[^，。！？]{1,10}|我的生日是[^，。！？]{1,16})([^。！？]{0,24})",
+                RegexOptions.CultureInvariant);
+            if (!match.Success) return null;
+            return SanitizeNote("玩家曾提到：" + TrimCompact(text, 60));
+        }
+
+        private static string TrimCompact(string s, int maxLen)
+        {
+            if (string.IsNullOrWhiteSpace(s)) return "";
+            var clean = s.Replace("\r", "").Replace("\n", " ").Trim();
+            return clean.Length <= maxLen ? clean : clean.Substring(0, maxLen) + "…";
+        }
+
+        private void EnsureValidDocument()
+        {
+            document ??= new LovePlusAiMemoryDocument();
+            document.schema = "loveplus-ai-memory-v1";
+            if (document.heroines == null || document.heroines.Length != 3)
+            {
+                var next = new LovePlusAiHeroineMemory[3];
+                for (var i = 0; i < 3; i++)
+                    next[i] = document.heroines != null && i < document.heroines.Length && document.heroines[i] != null
+                        ? document.heroines[i]
+                        : new LovePlusAiHeroineMemory();
+                document.heroines = next;
+            }
+            for (var i = 0; i < 3; i++)
+            {
+                document.heroines[i] ??= new LovePlusAiHeroineMemory();
+                document.heroines[i].notes ??= new List<string>();
+                document.heroines[i].recent_topics ??= new List<string>();
+            }
+        }
+
+        private static LovePlusAiMemoryDocument LoadOrCreate(string path)
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(path) && File.Exists(path))
+                {
+                    var parsed = JsonConvert.DeserializeObject<LovePlusAiMemoryDocument>(File.ReadAllText(path));
+                    if (parsed?.heroines?.Length == 3) return parsed;
+                }
+            }
+            catch
+            {
+                // Corrupt or unreadable AI memory falls back to a clean in-memory document.
+            }
+            return new LovePlusAiMemoryDocument();
+        }
+    }
+}

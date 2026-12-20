@@ -40,7 +40,45 @@ namespace LovePlus.AI
             (690, "低头把手带到脸侧，随后收回。用于认真道谢或因别人的支持而感动。"),
             (1083, "歪头后轻轻点一下，手臂略松开。用于听懂对方的理由后，对其认真或执着表示认可。"),
             (1324, "抱臂俯身打量，再站直。用于仔细评价对方刚展示的事物，或认真琢磨一个细节。"),
+            (45, "双手抬到脸侧并歪头。用于开心欣喜、充满期待地回应。"),
+            (51, "双臂轻摆并歪头。用于心情雀跃、轻快撒娇或俏皮互动。"),
+            (65, "双手轻抬再放下并歪头。用于温柔请求、展示新装扮或期待对方评价。"),
+            (688, "双臂轻摆并抬头。用于元气满满地鼓励对方或精神振奋地答应。"),
+            (702, "侧身抱臂并低头再抬起。用于假装生气、轻微闹别扭或表达一点小委屈。"),
         };
+
+        // Expressive upper-body response actions available when the player asks her to perform an action or pose.
+        // Every clip here keeps head and shoulders cleanly framed in the locked L+ upper-body conversation camera.
+        private static readonly (uint Selector, string Use)[] ShowcaseActionMotions = {
+            (594, "双手抬到脸侧。用于玩家要她捧脸、捂脸害羞。"),
+            (751, "双手轻抬并左右转头。用于玩家要她摇摇头或左右看看。"),
+            (275, "双手合到下巴前再放下。用于玩家要她双手合十拜托或撒娇。"),
+            (307, "单手抬到额前再放下。用于玩家要她敬个礼、扶额或眺望。"),
+            (231, "双手轻抬并轻轻侧身回正。用于玩家要她侧转展示上半身效果。"),
+            (641, "抱臂站立并侧头轻晃。用于玩家要她抱起手臂思考。"),
+        };
+
+        public static readonly uint[] ThinkingMotionSelectors = { 48, 519, 23 };
+        public static readonly uint[] WardrobeShowcaseSelectors = { 65, 46, 51, 6 };
+
+        public static uint[] GetAmbientIdleSelectors(string mood)
+        {
+            switch (mood)
+            {
+                case LovePlusAiMoodState.Happy:
+                case LovePlusAiMoodState.Playful:
+                    return new uint[] { 51, 25, 700 };
+                case LovePlusAiMoodState.Affectionate:
+                case LovePlusAiMoodState.Shy:
+                    return new uint[] { 46, 700, 50 };
+                case LovePlusAiMoodState.Worried:
+                    return new uint[] { 407, 23, 700 };
+                case LovePlusAiMoodState.Sulky:
+                    return new uint[] { 702, 23 };
+                default:
+                    return new uint[] { 48, 700, 428 };
+            }
+        }
 
         [UnityEngine.Scripting.Preserve]
         [JsonObject(MemberSerialization.OptOut)]
@@ -138,16 +176,34 @@ namespace LovePlus.AI
             .Where(motion => Motion(girl, motion.Selector).CanSuggest)
             .Select(motion => motion.Selector).ToArray();
 
-        public string Prompt(int girl, IReadOnlyCollection<uint> motionCandidates, string requestedFace, string requestedMotion)
+        public uint[] GetShowcaseMotions(int girl) => ShowcaseActionMotions
+            .Where(motion => Motion(girl, motion.Selector).CanSuggest)
+            .Select(motion => motion.Selector).ToArray();
+
+        public uint[] GetSelectableMotions(int girl) => GetConversationMotions(girl)
+            .Concat(GetShowcaseMotions(girl)).Distinct().ToArray();
+
+        public string Prompt(int girl, IReadOnlyCollection<uint> motionCandidates, string requestedFace, string requestedMotion,
+            IReadOnlyList<string> recentMotions = null)
         {
             var text = new StringBuilder(
-                "\n先写女主这一句回复，再根据她自己此刻的语气选择表情和一个动作。表情和动作只描述这一句，上一轮的脸红或动作已经结束。\n" +
-                "日常可以用 face_005 浅笑；轻松调侃可用 face_022；安抚可用 face_021；认真疑问可用 face_040；" +
-                "被当面夸得不好意思可用 face_012。只有语气平静无明显情绪时用 face_000。别因为玩家提到一种情绪就让她表现那种情绪。\n" +
-                "近景动作：按她这句在做什么来选，比如赞叹、解释、婉拒、打趣或道别。优先选用途最贴合的一项，平静倾听时用 idle。相近的动作轮换使用。\n");
+                "\n先结合她当前的心情连续性与玩家的话写出回复，再选择她此刻的心情 mood（calm/happy/affectionate/shy/playful/curious/worried/sulky）、" +
+                "情绪浓度 mood_intensity（0.2~1.0 数值）、表情 expression 和主动作 motion；若台词较长且后半句有语气转折，可选填 secondary_motion（另一动作编号或 null）。\n" +
+                "日常开心或温和接话可用 face_005 浅笑；轻松调侃可用 face_022；安抚关切可用 face_021；认真疑问可用 face_040；小委屈或不满可用 face_002；" +
+                "被当面夸得不好意思可用 face_012 或 face_010。语气平静时用 face_000。别因为玩家提到一种情绪就机械模仿玩家的情绪。\n" +
+                "近景动作：按她这句在做什么来选，比如赞叹、解释、婉拒、打趣、开心、闹小别扭或道别。平静倾听时用 idle。避免连续重复最近刚做过的动作。\n");
+            if (recentMotions != null && recentMotions.Count > 0)
+                text.Append("最近已使用过的动作（尽量换用其他动作或 idle）：").Append(string.Join(", ", recentMotions)).Append('\n');
             foreach (var motion in ConversationMotions)
                 if (motionCandidates.Contains(motion.Selector))
                     text.Append(MotionId(motion.Selector)).Append(' ').Append(motion.Use).Append('\n');
+            if (ShowcaseActionMotions.Any(motion => motionCandidates.Contains(motion.Selector)))
+            {
+                text.Append("特色上半身动作（玩家主动要求做动作/摆姿势时优先选用，全程保持上半身特写）：\n");
+                foreach (var motion in ShowcaseActionMotions)
+                    if (motionCandidates.Contains(motion.Selector))
+                        text.Append(MotionId(motion.Selector)).Append(' ').Append(motion.Use).Append('\n');
+            }
             text.Append("表情候选：\n");
             var groups = new HashSet<int>();
             for (var id = 0; id < FaceCount; id++)

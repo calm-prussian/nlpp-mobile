@@ -1758,6 +1758,13 @@ namespace LovePlus.Demo
             if (command.Queued && command.Selector < 64) SetStatus($"表情已排队: {command.Selector}");
         }
 
+        public void ApplyFaceWithBlend(uint selector, float strength, float blendMilliseconds)
+        {
+            ThrowIfDisposed();
+            ApplyFaceApplication(faceCommands.RequestWithBlend(selector, strength, blendMilliseconds,
+                loaded != null && !IsAppearanceLoading, delayedMotion != null));
+        }
+
         private void ApplyFaceApplication(LovePlusFaceApplication? application)
         {
             if (!application.HasValue || loaded == null) return;
@@ -1998,6 +2005,20 @@ namespace LovePlus.Demo
             }
             return false;
         }
+
+        public bool TryResolveLoadableHair(uint style, uint family, int storyGirl, out LovePlusFashionResolution resolution)
+        {
+            resolution = null;
+            if (performanceLibrary == null) return false;
+            var character = CharacterForStoryGirl(storyGirl);
+            if (!performanceLibrary.Fashion.TryResolveHair(character.character_axis, style, family, out resolution))
+                return false;
+            return ResolveHairAsset(resolution, character.id) != null &&
+                   ResolveFixedHairAsset(checked((uint)storyGirl), character.id) != null;
+        }
+
+        public bool CanLoadHair(uint style, uint family, int storyGirl) =>
+            TryResolveLoadableHair(style, family, storyGirl, out _);
 
         public string DescribeCloth(uint selector, uint variant, int storyGirl)
         {

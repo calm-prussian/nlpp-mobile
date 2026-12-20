@@ -80,12 +80,40 @@ namespace LovePlus.Demo.Editor
                 if (!Get<bool>("aiReady")) return false;
                 Need(!panel.Status.Contains("失败"), "Restoring the original outfit failed.");
                 Need(SourceState() == baseline, "Manual controls mutated the source slot.");
+                // Verify hairstyle picker and restoration.
                 Click(panel, "AI Settings"); Click(panel, "AI Option 4");
+                Click(panel, "AI Option 0"); Click(panel, "AI Option 2");
+                controlsStage = 7; return false;
+            }
+            if (controlsStage == 7)
+            {
+                if (!Get<bool>("aiReady")) return false;
+                Need(!panel.Status.Contains("失败"), "Hairstyle selection failed.");
+                Need(models.CurrentVariantId.Contains(":hair-0x"), "Hairstyle did not change on visible actor.");
+                Capture("controls-" + heroine + "-changed-hair", 720, 1600);
+                Click(panel, "AI Settings"); Click(panel, "AI Option 4"); Click(panel, "AI Option 3");
+                controlsStage = 8; return false;
+            }
+            if (controlsStage == 8)
+            {
+                if (!Get<bool>("aiReady")) return false;
+                Need(!panel.Status.Contains("失败"), "Restoring the original hairstyle failed.");
+                Need(SourceState() == baseline, "Hairstyle controls mutated the source slot.");
+                Click(panel, "AI Settings"); Click(panel, "AI Option 5");
                 Need(panel.Root.GetComponentsInChildren<Text>().Single(t => t.name == "AI Log Details").text.Contains("表情控制"), "No actual control diagnostics.");
                 Capture("controls-" + heroine + "-log", 720, 1600); panel.CloseModal();
-                Invoke("PlayAiMotion", "idle", true); controlsStage = 7;
+                // Verify 7th option (L+ Routine & Memory) and non-conversation showcase action upper-body lock.
+                Click(panel, "AI Settings"); Click(panel, "AI Option 6"); Click(panel, "AI Option 1");
+                Need(panel.Root.GetComponentsInChildren<Text>().Single(t => t.name == "AI Log Details").text.Contains("当前 L+ 作息"),
+                    "L+ routine and memory inspector did not render.");
+                panel.CloseModal();
+                Invoke("PlayAiMotion", "motion_0594", true, (uint?)420u);
+                var camera = Get<LovePlusCameraPresentationController>("cameraPresentation");
+                Need(!(bool)camera.GetType().GetField("aiActionFraming", Private).GetValue(camera),
+                    "Showcase action pulled the camera out of upper-body close-up framing.");
+                Invoke("PlayAiMotion", "idle", true, (uint?)480u); controlsStage = 9;
             }
-            return controlsStage == 7;
+            return controlsStage == 9;
         }
 
         public static void RunCloseUpMotionsFromCommandLine()
@@ -102,7 +130,7 @@ namespace LovePlus.Demo.Editor
             if (closeUpGirl != heroine)
             {
                 closeUpGirl = heroine;
-                closeUpSelectors = catalog.GetConversationMotions(heroine);
+                closeUpSelectors = catalog.GetSelectableMotions(heroine);
                 closeUpIndex = 0;
                 closeUpDeadline = 0;
             }
@@ -115,7 +143,7 @@ namespace LovePlus.Demo.Editor
             {
                 if (models.IsMotionStartPending || models.MotionOwner?.Blending == true) return false;
                 var motion = LovePlusAiPerformanceCatalog.MotionId(selector);
-                Invoke("PlayAiMotion", motion, true);
+                Invoke("PlayAiMotion", motion, true, (uint?)480u);
                 Need(Get<string>("aiMotion") == motion, $"Girl {heroine} could not start close-up motion {selector}.");
                 closeUpDeadline = now + duration + 3;
                 closeUpReturning = false;

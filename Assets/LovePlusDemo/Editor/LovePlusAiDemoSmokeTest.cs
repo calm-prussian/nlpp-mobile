@@ -24,7 +24,10 @@ namespace LovePlus.Demo.Editor
             try
             {
                 SpeechContracts();
+                MoodContracts();
                 await PerformanceCatalogContracts();
+                WardrobeCatalogContracts();
+                DailyRoutineAndMemoryContracts();
                 var provider = new LovePlusAiChatSettings { base_url = "http://localhost:1234/v1", model = "another-model",
                     json_output = false, extra_body = JObject.Parse("{\"temperature\":0.4,\"max_completion_tokens\":200}") };
                 new LovePlusAiSettings { chat = provider }.Validate();
@@ -97,7 +100,7 @@ namespace LovePlus.Demo.Editor
                 Need(performance.Face(girl, 63).use.Length > 0 && performance.Motion(girl, 1369).seconds > 0,
                     "The full face or body selector range is incomplete.");
                 var gestures = performance.GetConversationMotions(girl);
-                Need(gestures.Length == 21 && gestures.Distinct().Count() == 21 &&
+                Need(gestures.Length == 26 && gestures.Distinct().Count() == 26 &&
                     gestures.All(LovePlusAiPerformanceCatalog.IsConversationMotion),
                     "The close-up whitelist is incomplete or allows a wide shot.");
             }
@@ -132,6 +135,141 @@ namespace LovePlus.Demo.Editor
             chat.Replies.Enqueue(Task.FromResult(new LovePlusAiReply { text = "嗯。", text_ja = "うん。" }));
             Need(!(await conversation.SendAsync("不要点点头", DateTime.Now)).ExplicitMotion,
                 "Negated speech triggered a direct gesture.");
+            Need(LovePlusAiConversation.RequestedGesture("叉个腰看看") == "motion_0702" &&
+                LovePlusAiConversation.RequestedGesture("伸个懒腰吧") == "motion_0688" &&
+                LovePlusAiConversation.RequestedGesture("转个圈给我看看") == "motion_0231" &&
+                LovePlusAiConversation.RequestedGesture("捂住脸") == "motion_0594" &&
+                LovePlusAiConversation.RequestedGesture("不要叉个腰") == null,
+                "Expanded upper-body action requests or negation guard failed.");
+            for (var girl = 0; girl < 3; girl++)
+            {
+                var selectable = performance.GetSelectableMotions(girl);
+                Need(!selectable.Contains(834u) && !selectable.Contains(826u) &&
+                    !selectable.Contains(770u) && !selectable.Contains(536u),
+                    "Out-of-frame full-body motion remained in upper-body AI candidate list.");
+            }
+        }
+
+        private static void MoodContracts()
+        {
+            var mood = new LovePlusAiMoodState();
+            Need(mood.Mood == LovePlusAiMoodState.Calm && mood.GetBaselineFace().Selector == 0, "Initial mood should be calm.");
+            mood.ApplyTurn("shy", 0.85f, "face_012", "motion_0046", 10.0);
+            Need(mood.Mood == LovePlusAiMoodState.Shy && mood.RecentMotions.Contains("motion_0046") &&
+                mood.ScaleTurnFaceStrength(12, false) >= 0.80f, "Shy turn did not record motion or blush strength.");
+            // Transient blush decays into warm affection after quiet idle time, then to calm.
+            mood.TickDecay(14.0, false);
+            Need(mood.Mood == LovePlusAiMoodState.Affectionate && mood.GetBaselineFace().Selector == 5,
+                "Shy blush did not soften into warm affection.");
+            for (var t = 15.0; t <= 30.0; t += 1.0)
+                mood.TickDecay(t, false);
+            Need(mood.Mood == LovePlusAiMoodState.Calm && mood.GetBaselineFace().Selector == 0,
+                "Idle mood did not relax back to calm.");
+        }
+
+        private static void WardrobeCatalogContracts()
+        {
+            var asset = LovePlus.Content.LovePlusResources.Load<TextAsset>("LovePlusAiWardrobeCatalog");
+            Need(asset != null, "The wardrobe catalogue was not imported.");
+            var wardrobe = LovePlusAiWardrobeCatalog.Load(asset.text);
+            for (var girl = 0; girl < 3; girl++)
+            {
+                Need(wardrobe.Outfits(girl).Count > 100 && wardrobe.Hairstyles(girl).Count >= 45,
+                    "Wardrobe or hairstyle catalogue is incomplete for girl " + girl);
+                var school = wardrobe.ResolveOutfit(girl, "冬季校服", null, null);
+                Need(school.Matched && !school.IsReset && school.Selected.category == "校服",
+                    "School uniform query did not resolve.");
+                var sleep = wardrobe.ResolveOutfit(girl, "睡衣", null, null);
+                Need(sleep.Matched && sleep.Selected.category == "居家睡衣",
+                    "Nightwear query did not resolve.");
+                var random = wardrobe.ResolveOutfit(girl, "random", null, school.Selected.selector);
+                Need(random.Matched && random.Selected.category != "泳装" && random.Selected.selector != school.Selected.selector,
+                    "Random everyday outfit picked swimsuit or repeated current selector.");
+                var ponytail = wardrobe.ResolveHair(girl, null, "马尾", null, (null, null), 2);
+                Need(ponytail.Matched && ponytail.Selected.group == "马尾",
+                    "Single ponytail query matched wrong hair group.");
+                var twin = wardrobe.ResolveHair(girl, "长发", "双马尾", null, (null, null), 2);
+                Need(twin.Matched && twin.Selected.family == 2 && twin.Selected.group == "双马尾",
+                    "Long twintail query failed.");
+            }
+            var tea = wardrobe.ResolveHairColor("茶色");
+            Need(tea.Matched && !tea.IsReset && tea.Selected.kind == 8, "Tea hair color did not resolve.");
+            var parsed = LovePlusAiReply.Parse(
+                "{\"text_zh\":\"等我一下\",\"text_ja\":\"待ってて\",\"mood\":\"happy\",\"mood_intensity\":0.8," +
+                "\"expression\":\"face_005\",\"motion\":\"motion_0070\",\"secondary_motion\":\"motion_0700\"," +
+                "\"memory_note\":\"玩家喜欢夏季校服与高马尾\"," +
+                "\"wardrobe\":{\"outfit\":\"夏季校服\",\"hair_style\":\"马尾\",\"after_text_zh\":\"换好啦\",\"after_text_ja\":\"着替えたよ\"}}");
+            Need(parsed.mood == "happy" && parsed.secondary_motion == "motion_0700" &&
+                parsed.memory_note == "玩家喜欢夏季校服与高马尾" &&
+                parsed.wardrobe != null && parsed.wardrobe.outfit == "夏季校服" && parsed.wardrobe.hair_style == "马尾",
+                "Extended mood/secondary_motion/memory_note/wardrobe JSON failed parsing.");
+        }
+
+        private static void DailyRoutineAndMemoryContracts()
+        {
+            var wardrobeAsset = LovePlus.Content.LovePlusResources.Load<TextAsset>("LovePlusAiWardrobeCatalog");
+            var wardrobe = LovePlusAiWardrobeCatalog.Load(wardrobeAsset.text);
+            // Regular autumn Wednesday (non-holiday).
+            var weekdayBase = new DateTime(2026, 10, 14, 10, 0, 0);
+            for (var girl = 0; girl < 3; girl++)
+            {
+                var schoolNoon = LovePlusAiDailyRoutine.Evaluate(girl, weekdayBase, LovePlusAiTimePreset.Noon, _ => null);
+                Need(schoolNoon.DayKind == 0 && schoolNoon.OutfitKind == LovePlusAiOutfitScheduleKind.SchoolUniform,
+                    "Weekday noon did not select L+ school uniform routine for girl " + girl);
+                var uniformSel = LovePlusAiDailyRoutine.SelectRoutineClothSelector(schoolNoon, wardrobe, null);
+                Need(uniformSel.HasValue && wardrobe.FindOutfit(girl, uniformSel.Value)?.category == "校服",
+                    "Weekday noon uniform selector failed for girl " + girl);
+
+                var nightwear = LovePlusAiDailyRoutine.Evaluate(girl, weekdayBase, LovePlusAiTimePreset.Nightwear, _ => null);
+                Need(nightwear.OutfitKind == LovePlusAiOutfitScheduleKind.Nightwear && !string.IsNullOrEmpty(nightwear.ActivityTitle),
+                    "Night preset did not select L+ nightwear routine for girl " + girl);
+                var sleepSel = LovePlusAiDailyRoutine.SelectRoutineClothSelector(nightwear, wardrobe, null);
+                Need(sleepSel.HasValue && wardrobe.FindOutfit(girl, sleepSel.Value)?.category == "居家睡衣",
+                    "Nightwear selector failed for girl " + girl);
+
+                var lateNight = LovePlusAiDailyRoutine.Evaluate(girl, weekdayBase, LovePlusAiTimePreset.LateNight, _ => null);
+                Need(lateNight.OutfitKind == LovePlusAiOutfitScheduleKind.Nightwear && lateNight.WelcomeExpression == "face_054",
+                    "Late-night routine did not select sleepy expression.");
+            }
+
+            // Isolated persistent memory store contracts.
+            var tmpDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "lp-ai-mem-" + Guid.NewGuid().ToString("N"));
+            var memPath = System.IO.Path.Combine(tmpDir, "ai-girlfriend-memory.json");
+            try
+            {
+                var store = new LovePlusAiMemoryStore(memPath);
+                var visit1 = store.RecordVisit(0, DateTime.UtcNow.AddHours(-2));
+                Need(visit1.visit_count == 1, "First visit count mismatch.");
+                store.RecordTurn(0, "我养了一只小猫起名叫糯米", "糯米这个名字真可爱！", "玩家养了一只叫糯米的小猫", "happy");
+                store.UpdateAppearanceMemory(0, (2, 1), 8, "冬季校服");
+
+                var reloaded = new LovePlusAiMemoryStore(memPath);
+                var m0 = reloaded.ForGirl(0);
+                Need(m0.visit_count == 1 && m0.notes.Contains("玩家养了一只叫糯米的小猫") &&
+                    m0.saved_hair_family == 2 && m0.saved_hair_style == 1 && m0.saved_hair_color == 8 &&
+                    m0.recent_topics.Count == 1,
+                    "AI memory failed round-trip persistence.");
+                for (var i = 0; i < 24; i++)
+                    reloaded.AddNote(0, "测试记忆条目 " + i);
+                Need(reloaded.ForGirl(0).notes.Count == LovePlusAiMemoryStore.MaxNotes,
+                    "AI memory notes exceeded cap.");
+                reloaded.ClearGirl(0);
+                Need(reloaded.ForGirl(0).notes.Count == 0 && !reloaded.ForGirl(0).saved_hair_family.HasValue,
+                    "ClearGirl did not reset heroine memory.");
+            }
+            finally
+            {
+                if (System.IO.Directory.Exists(tmpDir))
+                    System.IO.Directory.Delete(tmpDir, true);
+            }
+
+            // 3D touch classification contracts.
+            Need(LovePlusAiTouchSurface.ClassifyGesture(1, 5f, 1, 3f) == LovePlusAiTouchKind.HeadTap &&
+                LovePlusAiTouchSurface.ClassifyGesture(1, 42f, 3, 20f) == LovePlusAiTouchKind.HeadStroke &&
+                LovePlusAiTouchSurface.ClassifyGesture(10, 4f, 0, 4f) == LovePlusAiTouchKind.FaceTouch &&
+                LovePlusAiTouchSurface.ClassifyGesture(14, 4f, 0, 4f) == LovePlusAiTouchKind.ShoulderTap &&
+                LovePlusAiTouchSurface.ClassifyGesture(10, 120f, 0, 110f) == LovePlusAiTouchKind.None,
+                "3D MCB touch gesture classification failed.");
         }
 
         private static void Reject(Action action)

@@ -2,6 +2,14 @@
   <assembly fullname="Assembly-CSharp">
     <type fullname="LovePlus.AI.LovePlusAiPerformanceCatalog" preserve="all" />
     <type fullname="LovePlus.AI.LovePlusAiPerformanceCatalog/Choice" preserve="all" />
+    <type fullname="LovePlus.AI.LovePlusAiWardrobeCatalog" preserve="all" />
+    <type fullname="LovePlus.AI.LovePlusAiWardrobeCatalog/Outfit" preserve="all" />
+    <type fullname="LovePlus.AI.LovePlusAiWardrobeCatalog/Hairstyle" preserve="all" />
+    <type fullname="LovePlus.AI.LovePlusAiWardrobeCatalog/HairColor" preserve="all" />
+    <type fullname="LovePlus.AI.LovePlusAiWardrobeAction" preserve="all" />
+    <type fullname="LovePlus.AI.LovePlusAiReply" preserve="all" />
+    <type fullname="LovePlus.AI.LovePlusAiHeroineMemory" preserve="all" />
+    <type fullname="LovePlus.AI.LovePlusAiMemoryDocument" preserve="all" />
     <type fullname="LovePlus.Scenario.LovePlusGuideSnapshot" preserve="all" />
     <type fullname="LovePlus.Demo.LovePlusTutorialPopupPanel/Catalog" preserve="all" />
     <type fullname="LovePlus.Demo.LovePlusTutorialPopupPanel/ImageEntry" preserve="all" />

@@ -4,7 +4,7 @@ using LovePlus.AI;
 
 namespace LovePlus.Demo
 {
-    // Deliberately approximate amplitude lip-sync for new TTS audio, isolated from original voice tracks.
+    // Synthesized speech lip-sync player for the AI Girlfriend Demo only, isolated from original voice tracks.
     public sealed class LovePlusAiAudioPlayer : MonoBehaviour
     {
         private AudioSource source;
@@ -20,13 +20,13 @@ namespace LovePlus.Demo
             source.outputAudioMixerGroup = template.outputAudioMixerGroup;
             source.volume = template.volume; source.mute = template.mute;
         }
-        public void Play(LovePlusAiSpeechAudio audio)
+        public void Play(LovePlusAiSpeechAudio audio, string spokenTextJa = null)
         {
             Stop();
             var samples = audio.Samples;
             clip = AudioClip.Create("AI synthesized speech", samples.Length / audio.Channels, audio.Channels, audio.SampleRate, false);
             clip.SetData(samples, 0);
-            mouthTrack = new LovePlusAiLipSyncTrack(audio);
+            mouthTrack = new LovePlusAiLipSyncTrack(audio, spokenTextJa);
             source.clip = clip; source.Play();
         }
         private void LateUpdate()

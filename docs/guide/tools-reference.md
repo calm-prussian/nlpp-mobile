@@ -74,6 +74,7 @@
 | `tools/LovePlusAiPerformanceAnnotate.py` | 根据运动采样生成动作初标 |
 | `tools/LovePlusAiPerformanceVideoAudit.py` | 检测预览视频动态变化并输出检查证据 |
 | `tools/LovePlusAiPerformanceExport.py` | 将审阅数据导出为运行时 AI 表现目录 |
+| `tools/LovePlusAiWardrobeExport.py` | 从 FSP 选择器与原版分类表导出零版权 AI 语义衣橱与发型/发色目录 |
 
 ### 3D 模型与骨骼/材质动画
 | 脚本 | 说明 |
