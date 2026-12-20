@@ -291,11 +291,11 @@ namespace LovePlus.Demo
             }
             // Command 602 selects the application controller, not a VM value.
             // Wait before ResolveNextToken advances 21 -> 22 and command 1045 retires it.
-            if (!session.Date.IsReplay && session.Date.Stage == 21 &&
-                LovePlusMiniGameControllerState.Application.ReadType() == 1)
+            var arcadeKind = LovePlusMiniGameControllerState.Application.ReadType();
+            if (!session.Date.IsReplay && session.Date.Stage == 21 && (arcadeKind == 1 || arcadeKind == 2))
             {
                 Bee.TwinHost flight = null;
-                try { flight = OpenTwinFlight(session.Progression.LoverMode.GirlId); }
+                try { flight = OpenArcadeGame(session.Progression.LoverMode.GirlId, kungFu: arcadeKind == 2); }
                 catch (Exception error) { Debug.LogWarning(error); }
                 while (flight && !flight.Closed && ReferenceEquals(loverDateSession, session)) yield return null;
                 if (!ReferenceEquals(loverDateSession, session) || !ReferenceEquals(scenarioDriver?.Runtime, runtime))

@@ -19,7 +19,8 @@ namespace LovePlus.Demo.Bee
         int testLook=1;
         string testWarning;
         // A date already knows its partner before the first instruction page.
-        bool PortraitIntro=>game==null && partner>=0 && (!testing || previewIntro);
+        bool InRound=>game!=null || duel!=null;
+        bool PortraitIntro=>!InRound && partner>=0 && (!testing || previewIntro);
         bool PortraitLayout=>PortraitIntro || Vertical;
         int firstStage=1;
         static readonly string[] TestPilots={"单人","爱花","凛子","宁宁"};
@@ -30,7 +31,7 @@ namespace LovePlus.Demo.Bee
         string error;
         string PathOnDevice=>Path.Combine(Application.persistentDataPath,"TwinBee.zip");
         string NameOfPartner=>partner==0?"爱花":partner==1?"凛子":"宁宁";
-        bool Over=>game!=null && (game.State==TwinFlight.Phase.Lost || game.State==TwinFlight.Phase.Won);
+        bool Over=>kung ? duel!=null && duel.Over : game!=null && (game.State==TwinFlight.Phase.Lost || game.State==TwinFlight.Phase.Won);
         internal bool Closed=>closed;
         int page;
         const string TopKey="MiniGames.Twin.Top.";
@@ -72,9 +73,9 @@ namespace LovePlus.Demo.Bee
         Vector2 fire=>Vertical?new Vector2(102,491):new Vector2(184,148);
         Vector2 bomb=>Vertical?new Vector2(48,525):new Vector2(147,197);
 
-        internal void Open(Canvas owner,Font uiFont,UnityScenarioAudioSink audio,Vector3 volumes,int girl,bool testMode)
+        internal void Open(Canvas owner,Font uiFont,UnityScenarioAudioSink audio,Vector3 volumes,int girl,bool testMode,bool kungFu=false)
         {
-            partner=girl; testing=testMode; font=uiFont;
+            kung=kungFu; partner=girl; testing=testMode; font=uiFont;
             previous=Screen.orientation;
             changed=true;
             if(owner && owner.enabled){canvas=owner;canvas.enabled=false;}
@@ -87,12 +88,13 @@ namespace LovePlus.Demo.Bee
             }
             if(Application.isMobilePlatform)
                 Screen.orientation=PortraitLayout?ScreenOrientation.Portrait:ScreenOrientation.LandscapeLeft;
-            sound=new TwinSound(gameObject,volumes);
+            sound=new TwinSound(gameObject,volumes,kung);
             voices=GetComponentInParent<LovePlusExternalScenarioVoiceLoader>();
             dialogue=gameObject.AddComponent<AudioSource>();
             dialogue.playOnAwake=false;
             dialogue.volume=volumes.z;
-            if(File.Exists(PathOnDevice)) Load(PathOnDevice);
+            if(kung) LoadKung();
+            else if(File.Exists(PathOnDevice)) Load(PathOnDevice);
         }
 
         void Load(string file)
@@ -155,9 +157,17 @@ namespace LovePlus.Demo.Bee
         {
             ranking=false; rank=0;
             ReleaseControls();
-            game=new TwinFlight(art.Stages,partner,Environment.TickCount,firstStage,protect);
-            game.Sound=sound.Cue; game.Music=sound.Track;
-            sound.Track(game.StageMusic);
+            if(kung)
+            {
+                duel=new KungMatch(firstStage,partner,protect,Environment.TickCount)
+                    { Sound=sound.Cue, Music=sound.Track, Dialogue=Speak };
+            }
+            else
+            {
+                game=new TwinFlight(art.Stages,partner,Environment.TickCount,firstStage,protect);
+                game.Sound=sound.Cue; game.Music=sound.Track;
+                sound.Track(game.StageMusic);
+            }
             accumulator=0; paused=false;
             if(Application.isMobilePlatform)
                 Screen.orientation=Vertical?ScreenOrientation.Portrait:ScreenOrientation.LandscapeLeft;
@@ -174,7 +184,7 @@ namespace LovePlus.Demo.Bee
             if(Application.isMobilePlatform) Screen.orientation=ScreenOrientation.LandscapeLeft;
             sound.Pause(false);
             sound.Track(1);
-            game=null;
+            game=null; duel=null;
             paused=false;
             ReleaseControls();
         }
@@ -191,7 +201,7 @@ namespace LovePlus.Demo.Bee
                 if(Application.isMobilePlatform) Screen.orientation=previous;
             }
             RemoveCompanion();
-            art?.Dispose(); sound?.Dispose();
+            ReleaseKung(); art?.Dispose(); sound?.Dispose();
         }
 
         void Exit(){Close(); Destroy(gameObject);}
@@ -199,7 +209,7 @@ namespace LovePlus.Demo.Bee
         void OnDisable(){ if(changed && !closed) Exit(); }
         void Pause(bool active)
         {
-            if(game==null || Over) return;
+            if(!InRound || Over) return;
             ReleaseControls();
             paused=active; sound.Pause(paused);
             dressed?.SetPlaybackPaused(paused);
@@ -226,6 +236,7 @@ namespace LovePlus.Demo.Bee
         {
             stickOwner=null;
             pad=default;
+            buffered=default; takeBack=false;
         }
 
         // Finger IDs survive changes in the order of the touch array.
@@ -246,6 +257,8 @@ namespace LovePlus.Demo.Bee
             Frame(out float s,out var origin);
             var point=(new Vector2(pos.x,Screen.height-pos.y)-origin)/s;
             // The joystick may already own the primary IMGUI pointer.
+            if(began && Vertical && kung && CanTakeBack && TakeBackArea.Contains(point))
+            { takeBack=true; return; }
             if(began && Vertical && chat.Asking && !lending && speaking?.Options.Length==3)
                 for(int i=0;i<3;i++)
                     if(AnswerRect(i).Contains(point)){Reply(i);return;}
@@ -268,13 +281,13 @@ namespace LovePlus.Demo.Bee
             if(closed || picking) return;
             if(Input.GetKeyDown(KeyCode.Escape))
             {
-                if(testing && PortraitIntro) ResetTest(); else if(game==null || Over) Exit(); else Pause(!paused);
+                if(testing && PortraitIntro) ResetTest(); else if(!InRound || Over) Exit(); else Pause(!paused);
                 return;
             }
             if(art==null) return;
-            if(Input.GetKeyDown(KeyCode.Return) && game==null){ Next(); return; }
+            if(Input.GetKeyDown(KeyCode.Return) && !InRound && error==null){ Next(); return; }
             CompanionUpdate();
-            if(game==null || paused || Over || (Vertical && !ready)) return;
+            if(!InRound || paused || Over || (Vertical && !ready)) return;
             pad=new TwinFlight.Pad{
                 X=(Input.GetKey(KeyCode.RightArrow)?1:0)-(Input.GetKey(KeyCode.LeftArrow)?1:0),
                 Y=(Input.GetKey(KeyCode.DownArrow)?1:0)-(Input.GetKey(KeyCode.UpArrow)?1:0),
@@ -290,6 +303,7 @@ namespace LovePlus.Demo.Bee
             }
             if(count==0 && Input.GetMouseButton(0)) Pointer(Input.mousePosition,MousePointer,Input.GetMouseButtonDown(0));
             accumulator+=Mathf.Min(.15f,Time.unscaledDeltaTime);
+            if(kung) { UpdateKung(); return; }
             while(accumulator>=1f/60)
             {
                 game.Step(pad);

@@ -17,12 +17,14 @@ namespace LovePlus.Demo
         private RectTransform componentDetailArea;
         private LovePlusTitleBar componentDetailTitleBar;
         private GameObject debugUiComponentsEntry;
-        private GameObject twinTestEntry;
-        private System.Action twinTestStart;
+        private GameObject twinTestEntry, kungTestEntry;
+        private System.Action twinTestStart, kungTestStart;
 
-        public void ConfigureTwinTest(System.Action start)
+        public void ConfigureTwinTest(System.Action start, System.Action kung = null)
         {
             twinTestStart = start;
+            kungTestStart = kung;
+            if (kungTestEntry != null) kungTestEntry.SetActive(kung != null);
             if (twinTestEntry != null) twinTestEntry.SetActive(start != null);
             LayoutDebugMenuEntries();
         }
@@ -184,6 +186,7 @@ namespace LovePlus.Demo
                 debugUiComponentsEntry,
                 scriptBankEntry,
                 twinTestEntry,
+                kungTestEntry,
                 cameraTestEntry,
                 interactionTestEntry,
                 quickEntry,
@@ -410,6 +413,9 @@ namespace LovePlus.Demo
             twinTestEntry = LovePlusOptionMenuItem.Create(debugMenuPanel, font, "Debug Twin Flight", "兵蜂测试",
                 Vector2.zero, () => twinTestStart?.Invoke(), width: 202, alignment: TextAnchor.MiddleCenter, height: debugItemHeight).gameObject;
             twinTestEntry.SetActive(false);
+            kungTestEntry = LovePlusOptionMenuItem.Create(debugMenuPanel, font, "Debug Kung Fu", "功夫测试",
+                Vector2.zero, () => kungTestStart?.Invoke(), width: 202, alignment: TextAnchor.MiddleCenter, height: debugItemHeight).gameObject;
+            kungTestEntry.SetActive(false);
             cameraTestEntry = LovePlusOptionMenuItem.Create(debugMenuPanel, font, "Debug Camera Test", "相机测试",
                 Vector2.zero, () => cameraTestStart?.Invoke(), width: 202, alignment: TextAnchor.MiddleCenter, height: debugItemHeight).gameObject;
             interactionTestEntry = LovePlusOptionMenuItem.Create(debugMenuPanel, font, "Debug Interaction Test", "抚摸＋接吻",

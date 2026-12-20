@@ -49,17 +49,18 @@ namespace LovePlus.Demo.Bee
         void Controls()
         {
             Disk(stick,40,Navy); Disk(stick,38,new Color32(118,159,182,220)); Disk(stick,37,Navy);
-            for(int a=0;a<4;a++)
+            int directions=kung?8:4;
+            for(int a=0;a<directions;a++)
             {
-                float t=Mathf.PI*a/2;
+                float t=2*Mathf.PI*a/directions;
                 Disk(stick+new Vector2(Mathf.Sin(t),Mathf.Cos(t))*30,2,Color.white);
             }
             var pos=stick+Vector2.ClampMagnitude(new Vector2(pad.X,pad.Y),1)*19;
             Disk(pos,18,Color.white); Disk(pos,16,Blue); Disk(pos-Vector2.one*4,6,new Color(1,1,1,.3f));
             Key(fire,Red,"B",pad.Shoot,26);
             Key(bomb,Blue,"A",pad.Bomb,22);
-            Text(fire.x,fire.y+33,"射击",9,Color.white);
-            Text(bomb.x,bomb.y+29,"投弹",9,Color.white);
+            Text(fire.x,fire.y+33,kung?"拳":"射击",9,Color.white);
+            Text(bomb.x,bomb.y+29,kung?"踢":"投弹",9,Color.white);
         }
 
         void Plane(Pilot p,int index)
@@ -128,24 +129,26 @@ namespace LovePlus.Demo.Bee
 
         void TestSetup()
         {
-            Text(0,22,"兵蜂测试",17,Gold);
+            Text(0,22,kung?"功夫测试":"兵蜂测试",17,Gold);
             Text(0,44,"无需解锁，不影响恋爱存档和排行榜",10,Mint);
             Text(-155,79,"搭档",12,Color.white);
             for(int i=0;i<4;i++)
                 if(Button(-84+i*75,79,68,TestPilots[i],partner==i-1)) partner=i-1;
             Text(-155,115,"起始关卡",12,Color.white);
-            for(int i=1;i<=5;i++)
-                if(Button(-91+(i-1)*60,115,53,i.ToString(),firstStage==i)) firstStage=i;
+            int count=kung?12:5;
+            float spacing=300f/count;
+            for(int i=1;i<=count;i++)
+                if(Button(-121+(i-.5f)*spacing,115,spacing-3,i.ToString(),firstStage==i)) firstStage=i;
             Text(-155,151,"无敌模式",12,Color.white);
             if(Button(-84,151,68,protect?"开启":"关闭",protect)) protect=!protect;
-            Text(74,151,partner<0?"开启后玩家免伤":"开启后双方飞机免伤",10,Mint);
+            Text(74,151,kung?"所控拳手免伤":partner<0?"开启后玩家免伤":"开启后双方飞机免伤",10,Mint);
             if(partner>=0)
             {
                 Text(-155,181,"试穿",12,Color.white);
                 for(int i=0;i<TestLooks.Length;i++)
                     if(Button(-84+i*75,181,68,TestLooks[i],testLook==i)) testLook=i;
             }
-            else Text(0,178,"左侧移动    B 射击    A 投弹    暂停可重新选关",10,Color.white);
+            else Text(0,178,kung?"单按 B 前拳、A 前踢    配合方向变招    斜上长跳":"左侧移动    B 射击    A 投弹    暂停可重新选关",10,Color.white);
             if(Button(-85,214,125,"返回调试菜单")) Exit();
             else if(Button(85,214,125,"开始测试",true)) Next();
         }
@@ -156,10 +159,21 @@ namespace LovePlus.Demo.Bee
         {
             // Keep the original square playfield. The portrait, captions and
             // controls each have their own hit region below it.
+            PortraitPanel();
+            BeeHud();
+            CompanionCaption();
+        }
+
+        void PortraitPanel()
+        {
             Box(new Rect(-150,240,300,206),Color.white);
             if(picture && actor && ready)
                 GUI.DrawTexture(new Rect(-137,240,274,206),picture,ScaleMode.ScaleToFit,false);
             else Text(0,306,actorStatus??NameOfPartner,12,Navy);
+        }
+
+        void BeeHud()
+        {
             Box(new Rect(-150,0,300,16),new Color(0,0,0,.70f));
             Text(-102,8,"1P  × "+Mathf.Max(0,game.Players[0].Stock),10,Mint);
             Text(0,8,game.TeamScore.ToString("D8"),11,Color.white);
@@ -169,6 +183,10 @@ namespace LovePlus.Demo.Bee
             if(testing && testWarning!=null) Text(0,31,testWarning,9,Gold);
             if(!paused && !Over && testing && ready && talk!=null && !chat.Asking && !lending &&
                 game.State==Phase.Flying && Button(-111,257,65,"问答测试")) Ask(true);
+        }
+
+        void CompanionCaption()
+        {
             if(!string.IsNullOrEmpty(speaking?.Text))
             {
                 Box(new Rect(-148,399,296,45),new Color(.04f,.09f,.18f,.88f));
@@ -336,6 +354,7 @@ namespace LovePlus.Demo.Bee
                 Frame(out float scale,out var origin);
                 GUI.matrix=Matrix4x4.TRS(origin,Quaternion.identity,new Vector3(scale,scale,1));
                 Box(PortraitLayout?new Rect(-150,0,300,578):new Rect(-224,0,448,240),Navy);
+                if(kung){DrawKung();return;}
                 if(PortraitIntro){DateIntro();return;}
                 if(art==null)
                 {
