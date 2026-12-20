@@ -13,6 +13,7 @@ namespace LovePlus.Demo
             {
                 if (currentSubpage == null) return new[] { graphicsPage.activeSelf ? graphicsArea : soundPanelArea };
                 if (currentSubpage == fontSettingsRoot) return new[] { fontPanelArea };
+                if (currentSubpage == voiceMicSettingsRoot) return new[] { voiceMicPanelArea };
                 if (currentSubpage == tutorialBrowserRoot) return new[] { tutorialPanelArea };
                 if (currentSubpage == aboutPageRoot) return new[] { aboutPanelArea };
                 var items = currentSubpage.GetComponentsInChildren<LovePlusOptionMenuItem>();
@@ -55,6 +56,7 @@ namespace LovePlus.Demo
 
         private void OnDisable()
         {
+            StopSettingsMeterLease();
 #if UNITY_ANDROID || UNITY_EDITOR
             StopLab();
 #endif
@@ -77,6 +79,7 @@ namespace LovePlus.Demo
             FitSettingsPanel(diagnosticPanel, diagnosticArea);
 #endif
             FitSettingsPanel(fontPanel, fontPanelArea);
+            if (voiceMicPanel != null && voiceMicPanelArea != null) FitSettingsPanel(voiceMicPanel, voiceMicPanelArea);
             FitSettingsPanel(tutorialPanel, tutorialPanelArea);
             if (aboutPanel != null && aboutPanelArea != null) FitSettingsPanel(aboutPanel, aboutPanelArea);
             if (aboutDialogArea != null)
@@ -228,6 +231,10 @@ namespace LovePlus.Demo
             {
                 pendingFontId = null;
                 fontPreviewVersion++;
+            }
+            if (currentSubpage == voiceMicSettingsRoot)
+            {
+                StopSettingsMeterLease();
             }
             if (currentSubpage == aboutPageRoot)
             {

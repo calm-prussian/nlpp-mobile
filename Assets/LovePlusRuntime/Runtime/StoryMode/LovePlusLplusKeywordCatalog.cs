@@ -75,7 +75,7 @@ namespace LovePlus.Scenario
         };
         private readonly Dictionary<short, Keyword> byId = new();
         private readonly Dictionary<short, ushort> queryGroups = new();
-        private readonly string[] readingKeys, captions, answerReadingKeys, answerCaptions;
+        private readonly string[] readingKeys, captions, japaneseCaptions, answerReadingKeys, answerCaptions, japaneseAnswerCaptions;
         public int Girl { get; }
         public IReadOnlyList<Keyword> Keywords { get; }
         public IReadOnlyList<Feedback> FeedbackRows { get; }
@@ -106,9 +106,11 @@ namespace LovePlus.Scenario
                 if (!queryGroups.ContainsKey(id)) queryGroups.Add(id, BitConverter.ToUInt16(groups, at+2));
             }
             readingKeys = Strings(LovePlusLplusKeywordRows.Readings[girl], false);
-            captions = ChineseCaptions(LovePlusLplusKeywordRows.Captions[girl], girl);
+            japaneseCaptions = Strings(LovePlusLplusKeywordRows.Captions[girl], true);
+            captions = ChineseCaptions(japaneseCaptions, girl);
             answerReadingKeys = Strings(LovePlusLplusKeywordRows.CategoryReadings[0], false);
-            answerCaptions = ChineseCaptions(LovePlusLplusKeywordRows.CategoryCaptions[0], 3);
+            japaneseAnswerCaptions = Strings(LovePlusLplusKeywordRows.CategoryCaptions[0], true);
+            answerCaptions = ChineseCaptions(japaneseAnswerCaptions, 3);
             raw = LovePlusLplusKeywordRows.Feedback[girl];
             var feedback = new Feedback[raw.Length/6];
             for (var i = 0; i < feedback.Length; i++) feedback[i] = new Feedback(raw, i*6);
@@ -124,14 +126,17 @@ namespace LovePlus.Scenario
         public Keyword Find(short id) => byId.TryGetValue(id, out var row) ? row : null;
         internal ushort QueryGroup(short id) => queryGroups.TryGetValue(id, out var group) ? group : (ushort)0;
         internal string ReadingKey(short id) => At(readingKeys, id);
+        public string DecodedReading(short id) => LovePlus.Content.LovePlusBilingualSpeechMatcher.DecodeBase64ShiftJisReading(At(readingKeys, id));
         internal string Caption(short id) => At(captions, id);
+        public string JapaneseCaption(short id) => At(japaneseCaptions, id);
         internal string AnswerReadingKey(short id) => At(answerReadingKeys, id);
+        public string DecodedAnswerReading(short id) => LovePlus.Content.LovePlusBilingualSpeechMatcher.DecodeBase64ShiftJisReading(At(answerReadingKeys, id));
         internal string AnswerCaption(short id) => At(answerCaptions, id);
+        public string JapaneseAnswerCaption(short id) => At(japaneseAnswerCaptions, id);
         private static string At(string[] table, short id) => id >= 0 && id < table.Length
             ? table[id] : throw new NotSupportedException("Original L+ string index has no resource: "+id);
-        private static string[] ChineseCaptions(byte[] original, int table)
+        private static string[] ChineseCaptions(string[] source, int table)
         {
-            var source = Strings(original, true);
             var localized = Strings(LovePlusLplusKeywordChineseRows.Captions[table], true);
             if (source.Length != localized.Length)
                 throw new FormatException("Chinese L+ caption indices differ from original.");

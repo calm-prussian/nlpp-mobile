@@ -400,6 +400,8 @@ def main() -> None:
     if args.command == "build":
         subprocess.run([sys.executable, "-m", "tools.LovePlusBuildVorbis", "--platform", "macos",
                         "--platform", args.platform], cwd=args.root, check=True)
+        subprocess.run([sys.executable, "-m", "tools.LovePlusBuildAsr", "--platform", "macos",
+                        "--platform", args.platform], cwd=args.root, check=True)
         if not content.exists() and args.content is None:
             subprocess.run([sys.executable, "-m", "tools.LovePlusVorbisRelease"], cwd=args.root, check=True)
         args.output.mkdir(parents=True, exist_ok=True)

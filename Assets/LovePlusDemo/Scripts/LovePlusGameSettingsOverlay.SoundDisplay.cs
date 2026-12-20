@@ -7,7 +7,7 @@ namespace LovePlus.Demo
 {
     public sealed partial class LovePlusGameSettingsOverlay
     {
-        private static readonly Vector2 SoundPanelSize = new Vector2(226, 450);
+        private static readonly Vector2 SoundPanelSize = new Vector2(226, 486);
         private static readonly Color32 SettingLabelInk = new Color32(50, 52, 52, 255);
         private RectTransform soundPanel;
         private RectTransform soundPanelArea;
@@ -41,13 +41,13 @@ namespace LovePlus.Demo
             soundPanel = frame.rectTransform;
             var panel = frame.transform;
 
-            SectionLabel("Help View Label", "帮助视图", 204);
+            SectionLabel("Help View Label", "帮助视图", 222);
             everyTimeButton = HelpChoice("Every Time Button", "每次", -51, true);
             onceButton = HelpChoice("Once Button", "仅一次", 51, false);
-            Divider("Help Divider", 159);
+            Divider("Help Divider", 177);
 
-            SectionLabel("Text Speed Label", "文字显示速度", 138);
-            textSpeedSlider = CreateSoundDisplaySlider(panel, "Text Speed Slider", 138, 4);
+            SectionLabel("Text Speed Label", "文字显示速度", 156);
+            textSpeedSlider = CreateSoundDisplaySlider(panel, "Text Speed Slider", 156, 4);
             textSpeedSlider.onValueChanged.AddListener(value =>
             {
                 var speed = Mathf.RoundToInt(value);
@@ -57,7 +57,7 @@ namespace LovePlus.Demo
                 CommitChange();
             });
             BindSettingsSliderSound(textSpeedSlider);
-            var previewBar = RoundedSurface(panel, "Text Speed Preview", new Vector2(0, 112),
+            var previewBar = RoundedSurface(panel, "Text Speed Preview", new Vector2(0, 130),
                 new Vector2(198, 23), 4, new Color32(88, 93, 95, 255));
             textSpeedPreview = AddText("Preview Text", previewBar.transform, string.Empty, 11, Color.white,
                 Vector2.zero, new Vector2(182, 19), TextAnchor.MiddleLeft);
@@ -65,25 +65,35 @@ namespace LovePlus.Demo
             textSpeedPreview.GetComponent<Shadow>().enabled = false;
             textSpeedPreview.raycastTarget = false;
 
-            storyFontName = FontRow("Story", "剧情字体", LovePlusFontRole.Story, 84);
-            interfaceFontName = FontRow("Interface", "UI 字体", LovePlusFontRole.Interface, 61);
-            Divider("Display Sound Divider", 44);
+            storyFontName = FontRow("Story", "剧情字体", LovePlusFontRole.Story, 102);
+            interfaceFontName = FontRow("Interface", "UI 字体", LovePlusFontRole.Interface, 79);
+            Divider("Display Sound Divider", 62);
 
-            bgmSlider = Volume("BGM", "BGM", 25, 0);
-            soundEffectSlider = Volume("Sound Effect", "音量", 1, 1);
-            voiceSlider = Volume("Voice", "语音", -23, 2);
-            Divider("Sound Quality Divider", -42);
+            bgmSlider = Volume("BGM", "BGM", 43, 0);
+            soundEffectSlider = Volume("Sound Effect", "音量", 19, 1);
+            voiceSlider = Volume("Voice", "语音", -5, 2);
+            Divider("Sound Quality Divider", -24);
 
-            SectionLabel("Picture Quality Heading", "高清素材", -61);
-            SectionLabel("CG Quality Label", "CG图", -84, 10);
-            cgHd = Choice("CG Redrawn", "重绘版", -51, -104, () => SetPictureQuality(false, true));
-            cgOriginal = Choice("CG Original", "原版", 51, -104, () => SetPictureQuality(false, false));
-            SectionLabel("Background Quality Label", "背景图", -128, 10);
-            backgroundHd = Choice("Background Redrawn", "重绘版", -51, -148, () => SetPictureQuality(true, true));
-            backgroundOriginal = Choice("Background Original", "原版", 51, -148, () => SetPictureQuality(true, false));
-            SectionLabel("Background Blur Label", "背景虚化", -172, 10);
-            backgroundBlurOn = Choice("Background Blur On", "开", -51, -192, () => SetBackgroundBlur(true));
-            backgroundBlurOff = Choice("Background Blur Off", "关", 51, -192, () => SetBackgroundBlur(false));
+            SectionLabel("Picture Quality Heading", "高清素材", -43);
+            SectionLabel("CG Quality Label", "CG图", -66, 10);
+            cgHd = Choice("CG Redrawn", "重绘版", -51, -86, () => SetPictureQuality(false, true));
+            cgOriginal = Choice("CG Original", "原版", 51, -86, () => SetPictureQuality(false, false));
+            SectionLabel("Background Quality Label", "背景图", -110, 10);
+            backgroundHd = Choice("Background Redrawn", "重绘版", -51, -130, () => SetPictureQuality(true, true));
+            backgroundOriginal = Choice("Background Original", "原版", 51, -130, () => SetPictureQuality(true, false));
+            SectionLabel("Background Blur Label", "背景虚化", -154, 10);
+            backgroundBlurOn = Choice("Background Blur On", "开", -51, -174, () => SetBackgroundBlur(true));
+            backgroundBlurOff = Choice("Background Blur Off", "关", 51, -174, () => SetBackgroundBlur(false));
+            Divider("Voice Mic Divider", -195);
+            SettingsLabel(panel, "Voice Mic Label", "语音与吹气", 11, new Vector2(-62, -215),
+                new Vector2(74, 20), TextAnchor.MiddleLeft);
+            voiceMicSummaryText = SettingsLabel(panel, "Voice Mic Summary", string.Empty, 10,
+                new Vector2(18, -215), new Vector2(86, 20), TextAnchor.MiddleLeft);
+            voiceMicSummaryText.resizeTextForBestFit = true;
+            voiceMicSummaryText.resizeTextMinSize = 8;
+            voiceMicSummaryText.resizeTextMaxSize = 10;
+            LovePlusTexturedButton.Create(panel, font, "Voice Mic Settings", "设置",
+                new Vector2(81, -215), new Vector2(38, 20), ShowVoiceMicSettings, fontSize: 10);
 
             var back = LovePlusTexturedButton.CreateArced(root, font, "Settings Back Button", "返回",
                 Vector2.zero, arcOnRight: true, onClick: BackFromCategory, height: 29);
@@ -147,7 +157,7 @@ namespace LovePlus.Demo
 
             LovePlusTexturedButton HelpChoice(string name, string value, float x, bool everyTime)
             {
-                var button = Choice(name, value, x, 180, () => SetHelpFrequency(everyTime));
+                var button = Choice(name, value, x, 198, () => SetHelpFrequency(everyTime));
                 // Lyt_Opt_Scene changes the selected help option on touch-down (6c8ab0).
                 LovePlusButtonPressSound.Bind(button, () => SetHelpFrequency(everyTime));
                 return button;

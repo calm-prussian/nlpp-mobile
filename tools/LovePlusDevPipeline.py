@@ -180,6 +180,7 @@ def preflight(config: dict) -> list[str]:
             problems.append(f"Missing or unexpected import link: {imported}")
     required = [
         "Assets/Plugins/Android/arm64-v8a/libloveplus_vorbis.so",
+        "Assets/Plugins/Android/arm64-v8a/libloveplus_asr.so",
         "Assets/LovePlusDemo/Scenes/LovePlusDemo.unity",
         "Assets/LovePlusDemo/Editor/LovePlusDeveloperBuilder.cs",
         "build/dream-p3/native-bindings.json", "tools/data/dream_presentation_bindings.json",

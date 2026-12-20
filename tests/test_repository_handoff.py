@@ -40,9 +40,14 @@ class RepositoryHandoffTests(unittest.TestCase):
             "Assets/Plugins/Android/arm64-v8a/libloveplus_vorbis.so.meta",
             "Assets/Plugins/macOS/libloveplus_vorbis.dylib.meta",
             "Assets/Plugins/iOS/libloveplus_vorbis.a.meta",
+            "Assets/Plugins/Android/arm64-v8a/libloveplus_asr.so.meta",
+            "Assets/Plugins/macOS/libloveplus_asr.dylib.meta",
+            "Assets/Plugins/iOS/libloveplus_asr.a.meta",
             "Assets/Plugins/iOS/LovePlusContentPicker.mm",
             "Assets/Plugins/iOS/LovePlusContentPicker.mm.meta",
             "runtime/audio/loveplus_vorbis.c",
+            "runtime/asr/loveplus_asr.cpp",
+            "runtime/asr/loveplus_asr.h",
         ]
         for path in paths:
             with self.subTest(path=path):
@@ -71,6 +76,9 @@ class RepositoryHandoffTests(unittest.TestCase):
             "Assets/Plugins/Android/arm64-v8a/libloveplus_vorbis.so",
             "Assets/Plugins/macOS/libloveplus_vorbis.dylib",
             "Assets/Plugins/iOS/libloveplus_vorbis.a",
+            "Assets/Plugins/Android/arm64-v8a/libloveplus_asr.so",
+            "Assets/Plugins/macOS/libloveplus_asr.dylib",
+            "Assets/Plugins/iOS/libloveplus_asr.a",
             "release.jks", "signing/release.keystore", "signing/release.p12",
             "signing/release.pfx", "signing/private.key", "signing/keystore-password.txt",
             ".env", ".env.local", ".local-signing/config.json",

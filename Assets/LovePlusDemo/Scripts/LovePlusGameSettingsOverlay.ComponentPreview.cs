@@ -21,6 +21,8 @@ namespace LovePlus.Demo
         private System.Action scriptBankStart;
         private GameObject travelDreamTestEntry;
         private System.Action travelDreamTestStart;
+        private GameObject voiceBlowTestEntry;
+        private System.Action voiceBlowTestStart;
         private LovePlusOptionMenuItem clockDebugButton, playerDebugButton;
 
         public void ConfigureLoverDebugEntries(System.Action editClock, System.Action editPlayer)
@@ -49,6 +51,13 @@ namespace LovePlus.Demo
         {
             travelDreamTestStart = onOpen;
             if (travelDreamTestEntry != null) travelDreamTestEntry.SetActive(onOpen != null);
+            LayoutDebugMenuEntries();
+        }
+
+        public void ConfigureVoiceBlowEntry(System.Action onOpen)
+        {
+            voiceBlowTestStart = onOpen;
+            if (voiceBlowTestEntry != null) voiceBlowTestEntry.SetActive(onOpen != null);
             LayoutDebugMenuEntries();
         }
 
@@ -132,6 +141,7 @@ namespace LovePlus.Demo
             ConfigureLoverDebugEntries(null, null);
             ConfigureScriptBankEntry(null);
             ConfigureTravelDreamEntry(null);
+            ConfigureVoiceBlowEntry(null);
             ConfigureExtraResourcesToggle(null, null);
             RefreshDebugFpsToggle();
             RefreshDebugGalleryUnlockToggle();
@@ -175,6 +185,7 @@ namespace LovePlus.Demo
                 interactionTestEntry,
                 dateTravelTestEntry,
                 travelDreamTestEntry,
+                voiceBlowTestEntry,
                 weatherTestEntry,
                 fpsToggleItem != null ? fpsToggleItem.gameObject : null,
                 galleryUnlockToggleItem != null ? galleryUnlockToggleItem.gameObject : null,
@@ -211,6 +222,7 @@ namespace LovePlus.Demo
             if (currentSubpage == optimizationPage || currentSubpage == toolsPage) { CloseSubpage(); return; }
 #endif
             if (currentSubpage == fontSettingsRoot) BackFromFontSettings();
+            else if (voiceMicSettingsRoot != null && currentSubpage == voiceMicSettingsRoot) BackFromVoiceMicSettings();
             else if (currentSubpage == componentPreviewRoot)
             {
                 if (componentDetailHost != null && componentDetailHost.activeSelf)
@@ -401,6 +413,9 @@ namespace LovePlus.Demo
             travelDreamTestEntry = LovePlusOptionMenuItem.Create(debugMenuPanel, font, "Debug Travel Dream", "旅行梦境／过夜",
                 Vector2.zero, () => travelDreamTestStart?.Invoke(), width: 202, alignment: TextAnchor.MiddleCenter, height: debugItemHeight).gameObject;
             travelDreamTestEntry.SetActive(false);
+            voiceBlowTestEntry = LovePlusOptionMenuItem.Create(debugMenuPanel, font, "Debug Voice Blow Test", "语音／吹气测试",
+                Vector2.zero, () => voiceBlowTestStart?.Invoke(), width: 202, alignment: TextAnchor.MiddleCenter, height: debugItemHeight).gameObject;
+            voiceBlowTestEntry.SetActive(false);
             weatherTestEntry = LovePlusOptionMenuItem.Create(debugMenuPanel, font, "Debug Weather Test", "天气测试",
                 Vector2.zero, () => weatherTestStart?.Invoke(), width: 202, alignment: TextAnchor.MiddleCenter, height: debugItemHeight).gameObject;
             fpsToggleItem = LovePlusOptionMenuItem.Create(debugMenuPanel, font, "Debug FPS Toggle", "FPS 显示：开启",

@@ -55,13 +55,13 @@ namespace LovePlus.Scenario
         internal sealed class CandidateGroup
         {
             internal int Kind;
-            internal string ReadingKey, Caption;
+            internal string ReadingKey, DecodedReading, Caption, JapaneseCaption;
             internal readonly List<Candidate> Items = new();
         }
         private sealed class AnswerGroup
         {
             internal int Kind;
-            internal string ReadingKey, Caption;
+            internal string ReadingKey, DecodedReading, Caption, JapaneseCaption;
             internal byte TimeoutSeconds;
             internal readonly List<short> Categories = new();
         }

@@ -698,6 +698,7 @@ namespace LovePlus.Demo
             try
             {
                 if (travelDreamDebugOriginal != null) { FinishTravelDreamDebugTest(); yield break; }
+                if (voiceBlowDebugOriginal != null) { FinishVoiceBlowDebugTest(); yield break; }
                 if (session.IsReplay) { ReturnFromTravelReplay(); yield break; }
                 session.CompleteScript(LoverLocalNow);
                 if (!PublishTravelBoundary("travel-script")) yield break;
@@ -822,6 +823,11 @@ namespace LovePlus.Demo
             if (travelDreamDebugOriginal != null)
             {
                 FinishTravelDreamDebugTest(detail);
+                return true;
+            }
+            if (voiceBlowDebugOriginal != null)
+            {
+                FinishVoiceBlowDebugTest(detail);
                 return true;
             }
             if (loverTravelSession.IsReplay)

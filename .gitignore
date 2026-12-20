@@ -92,6 +92,9 @@ node_modules/
 /Assets/Plugins/Android/arm64-v8a/libloveplus_vorbis.so
 /Assets/Plugins/macOS/libloveplus_vorbis.dylib
 /Assets/Plugins/iOS/libloveplus_vorbis.a
+/Assets/Plugins/Android/arm64-v8a/libloveplus_asr.so
+/Assets/Plugins/macOS/libloveplus_asr.dylib
+/Assets/Plugins/iOS/libloveplus_asr.a
 /Assets/Plugins/x86_64
 /Assets/Plugins/x86_64.meta
 

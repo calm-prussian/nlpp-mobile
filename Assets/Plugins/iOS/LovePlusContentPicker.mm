@@ -12,6 +12,7 @@ extern "C" UIViewController *UnityGetGLViewController(void);
 @property(atomic) BOOL cancelled;
 @property(nonatomic) BOOL copying;
 @property(nonatomic) BOOL saveArchive;
+@property(nonatomic) BOOL modelBinary;
 @property(nonatomic) BOOL exportArchive;
 @end
 
@@ -93,21 +94,25 @@ static void sendUnityMessageOnMainThread(NSString *receiver, NSString *method, N
     NSString *rawName = url ? url.lastPathComponent : @"";
     NSString *trimmedName = [rawName stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     NSString *pickedExt = trimmedName.length > 0 ? trimmedName.pathExtension.lowercaseString : @"";
-    BOOL validExt = self.saveArchive
-        ? [pickedExt isEqualToString:@"zip"]
-        : ([pickedExt isEqualToString:@"lpk"] || [pickedExt isEqualToString:@"lpcontent"]);
+    BOOL validExt = self.modelBinary
+        ? [pickedExt isEqualToString:@"bin"]
+        : (self.saveArchive
+            ? [pickedExt isEqualToString:@"zip"]
+            : ([pickedExt isEqualToString:@"lpk"] || [pickedExt isEqualToString:@"lpcontent"]));
     if (!url || !validExt)
     {
         NSString *shownName = trimmedName.length > 0 ? trimmedName : @"未知文件";
-        NSString *message = self.saveArchive
-            ? [NSString stringWithFormat:@"请选择存档 .zip 文件（当前选择：%@）。", shownName]
-            : [NSString stringWithFormat:@"请选择 .lpk 完整资源包（当前选择：%@）。", shownName];
+        NSString *message = self.modelBinary
+            ? [NSString stringWithFormat:@"请选择 Whisper GGML .bin 语音模型文件（当前选择：%@）。", shownName]
+            : (self.saveArchive
+                ? [NSString stringWithFormat:@"请选择存档 .zip 文件（当前选择：%@）。", shownName]
+                : [NSString stringWithFormat:@"请选择 .lpk 完整资源包（当前选择：%@）。", shownName]);
         [self finish:nil error:[NSError errorWithDomain:@"LovePlus" code:1
             userInfo:@{NSLocalizedDescriptionKey: message}]];
         return;
     }
 
-    NSString *extension = self.saveArchive ? @"zip" : @"lpk";
+    NSString *extension = self.modelBinary ? @"bin" : (self.saveArchive ? @"zip" : @"lpk");
     self.copying = YES;
     NSString *destination = [self.cache stringByAppendingPathComponent:
         [NSString stringWithFormat:@"selected-%@.%@", NSUUID.UUID.UUIDString, extension]];
@@ -250,7 +255,9 @@ static UIDocumentPickerViewController *createDocumentPicker(BOOL saveArchive)
         // Explicitly query all system-registered UTTypes for our extensions without
         // supertype constraints, so third-party apps hijacking .lpk with non-data or
         // package UTIs can never grey out the resource pack.
-        NSArray<NSString *> *extensions = saveArchive ? @[@"zip"] : @[@"lpk", @"lpcontent"];
+        NSArray<NSString *> *extensions = picker.modelBinary
+            ? @[@"bin"]
+            : (saveArchive ? @[@"zip"] : @[@"lpk", @"lpcontent"]);
         for (NSString *ext in extensions)
         {
             NSArray<UTType *> *matched = [UTType typesWithTag:ext
@@ -291,7 +298,7 @@ static UIViewController *findTopPresenter(void)
     return presenter;
 }
 
-static void presentPickerOnMainThread(NSString *receiver, NSString *cache, BOOL saveArchive)
+static void presentPickerOnMainThread(NSString *receiver, NSString *cache, BOOL saveArchive, BOOL modelBinary)
 {
     if (!picker) picker = [LovePlusContentPicker new];
     if (picker.controller || picker.copying) return;
@@ -302,6 +309,7 @@ static void presentPickerOnMainThread(NSString *receiver, NSString *cache, BOOL 
     picker.cache = cache;
     picker.cancelled = NO;
     picker.saveArchive = saveArchive;
+    picker.modelBinary = modelBinary;
     picker.exportArchive = NO;
 
     UIDocumentPickerViewController *controller = createDocumentPicker(saveArchive);
@@ -367,30 +375,35 @@ static void presentExportPickerOnMainThread(NSString *receiver, NSString *filePa
     }];
 }
 
-static void chooseFile(const char *receiver, const char *cache, BOOL saveArchive)
+static void chooseFile(const char *receiver, const char *cache, BOOL saveArchive, BOOL modelBinary)
 {
     NSString *receiverStr = receiver ? [NSString stringWithUTF8String:receiver] : @"";
     NSString *cacheStr = cache ? [NSString stringWithUTF8String:cache] : @"";
     if (NSThread.isMainThread)
     {
-        presentPickerOnMainThread(receiverStr, cacheStr, saveArchive);
+        presentPickerOnMainThread(receiverStr, cacheStr, saveArchive, modelBinary);
     }
     else
     {
         dispatch_async(dispatch_get_main_queue(), ^{
-            presentPickerOnMainThread(receiverStr, cacheStr, saveArchive);
+            presentPickerOnMainThread(receiverStr, cacheStr, saveArchive, modelBinary);
         });
     }
 }
 
 extern "C" void lp_content_choose(const char *receiver, const char *cache)
 {
-    chooseFile(receiver, cache, NO);
+    chooseFile(receiver, cache, NO, NO);
 }
 
 extern "C" void lp_save_choose(const char *receiver, const char *cache)
 {
-    chooseFile(receiver, cache, YES);
+    chooseFile(receiver, cache, YES, NO);
+}
+
+extern "C" void lp_model_choose(const char *receiver, const char *cache)
+{
+    chooseFile(receiver, cache, NO, YES);
 }
 
 extern "C" void lp_save_export(const char *receiver, const char *sourcePath)

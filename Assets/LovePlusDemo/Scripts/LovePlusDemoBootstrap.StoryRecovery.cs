@@ -169,8 +169,20 @@ namespace LovePlus.Demo
                 8 => "再次表达喜欢",
                 _ => throw new ArgumentOutOfRangeException(nameof(group))
             };
+            var resolved = false;
+            void CompleteOnce(uint code)
+            {
+                if (resolved) return;
+                resolved = true;
+                StopStoryRecoveryVoiceListener();
+                finish(code);
+            }
             dialoguePresenter.ShowTextChoices(new[] { reply, "暂不回答" },
-                index => finish(index == 0 ? 1u : 0xffu), keepDialogueVisible: true);
+                index => CompleteOnce(index == 0 ? 1u : 0xffu), keepDialogueVisible: true);
+            var activeGirl = persistentSession?.Progression?.LoverMode?.IsActive == true
+                ? persistentSession.Progression.LoverMode.GirlId
+                : 0;
+            StartStoryRecoveryVoiceListener(activeGirl, group, CompleteOnce);
         }
 
         private void RestoreStoryRecoveryFileSelect()

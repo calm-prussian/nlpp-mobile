@@ -27,6 +27,26 @@ namespace LovePlus.Scenario
                 (NativeState == 13 || NativeState == 15) && step == 1);
         public bool CanTouchKeywords => !HasPendingKeywordTouch && KeywordInputWindow &&
             Shared.ReadBits(0x30, 0x1000000) == 0;
+        public bool CanListenVoiceKeywords => !HasPendingKeywordTouch && KeywordInputWindow;
+
+        public bool SubmitRecognizedVoiceKeyword(int index, int revision, bool answer)
+        {
+            if (!CanListenVoiceKeywords || revision != Conversation.ChoiceRevision || answer != ShowingKeywordAnswers)
+                return false;
+            if (answer)
+            {
+                if (!Conversation.CanRecognizeVoiceAnswer(index))
+                    return false;
+                var selected = Conversation.ChooseRecognizedVoiceAnswer(index);
+                ConversationStep(selected && Conversation.CurrentId != -1 ? 2 : 4);
+                return selected;
+            }
+            if (!Conversation.CanRecognizeVoiceChoice(index) || !Conversation.ChooseRecognizedVoice(index))
+                return false;
+            if (NativeState == 9) FadeTo(false, 12);
+            else Go(14);
+            return true;
+        }
 
         public bool RequestKeywordTouch(int index, int revision, bool answer)
         {

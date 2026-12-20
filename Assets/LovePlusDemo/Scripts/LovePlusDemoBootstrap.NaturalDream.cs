@@ -111,6 +111,7 @@ namespace LovePlus.Demo
             var root = CreateRectObject("Natural Dream Playback", canvas.transform);
             Stretch((RectTransform)root.transform);
             dreamGalleryPlayback = root.AddComponent<LovePlusDreamGalleryPlayback>();
+            dreamGalleryPlayback.BindMicrophoneService(EnsureMicrophoneService());
             dreamGalleryPlayback.Play(entry, loaded, uiFont, audioPresentation.Document,
                 scenarioPresentation.VoiceResolver, gameSettings,
                 () => persistentSession.BeginEvent(eventState.StableEventId),

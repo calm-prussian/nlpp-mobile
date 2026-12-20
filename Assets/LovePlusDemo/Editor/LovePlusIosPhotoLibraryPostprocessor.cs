@@ -17,6 +17,7 @@ namespace LovePlus.Demo.Editor
     public sealed class LovePlusIosPhotoLibraryPostprocessor : IPostprocessBuildWithReport
     {
         private const string PhotoUsageDescription = "需要访问您的相册以保存导出的游戏照片。";
+        private const string MicrophoneUsageDescription = "需要使用麦克风以支持吹气互动与本地离线语音识别（音频仅在本地设备处理，不会上传）。";
         public const string ResourcePackUti = "dev.yseternal.loveplus.lpk";
         public const string ResourcePackTypeName = "LovePlus Resource Package";
 
@@ -46,6 +47,7 @@ namespace LovePlus.Demo.Editor
 
             SetStringKey(dict, "NSPhotoLibraryAddUsageDescription", PhotoUsageDescription);
             SetStringKey(dict, "NSPhotoLibraryUsageDescription", PhotoUsageDescription);
+            SetStringKey(dict, "NSMicrophoneUsageDescription", MicrophoneUsageDescription);
 
             // Expose Documents/ in iOS Files ("On My iPhone -> NLPP") and Finder/iTunes File Sharing,
             // while forcing copy-into-sandbox semantics for external "Open In" / AirDrop transfers.

@@ -45,11 +45,13 @@ python3 -m tools.LovePlusOfflineRelease organize
 运行时通过 [`runtime/audio/loveplus_vorbis.c`](../../runtime/audio/loveplus_vorbis.c) 封装官方 `libogg 1.3.6` / `libvorbis 1.3.7`，从 `.lpar` 分片按偏移流式解码 Ogg Vorbis 语音（单条独立解码并校验采样帧数，内置 LRU 上限缓存）。
 
 ```sh
-# 编译 macOS Editor (Universal) 与 Android ARM64 原生音频插件
+# 编译 macOS Editor (Universal) 与 Android ARM64 原生音频及离线语音识别插件
 python3 -m tools.LovePlusBuildVorbis
+python3 -m tools.LovePlusBuildAsr
 
 # 如需编译 iOS ARM64 静态库（仅 macOS + Xcode）
 python3 -m tools.LovePlusBuildVorbis --platform ios
+python3 -m tools.LovePlusBuildAsr --platform ios
 ```
 
 生成的 `.dylib` / `.so` / `.a` 二进制文件均在 `.gitignore` 中忽略，仅对应的 Unity `.meta` 与许可证保留在版本控制内。

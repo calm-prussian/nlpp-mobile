@@ -1,0 +1,681 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+#if UNITY_ANDROID && !UNITY_EDITOR
+using UnityEngine.Android;
+#endif
+
+namespace LovePlus.Content
+{
+    /// <summary>
+    /// Pure, deterministic reproduction of 3DS RecognitionVoiceThread (FUN_006bdb2c):
+    /// - 16 ms tick cadence (256 samples @ 16 kHz)
+    /// - tickLevel = mean(|trunc(sample_i16 / 96)|) in [0..341]
+    /// - 10-frame ring buffer ReadVolume10() = abs((int)(sum10 * 0.1f)) (FUN_006be8f4)
+    /// - 3-frame ring buffer ReadVolume3() = abs(sum3 / 3) (FUN_006be960)
+    /// Plus sensitivity scaling (1..4) and optional mobile anti-AGC breath turbulence sustain assist.
+    /// </summary>
+    public sealed class LovePlus3dsMicProcessor
+    {
+        public const int TargetSampleRate = 16000;
+        public const int FrameSamples16k = 256; // 16 ms @ 16,000 Hz
+        public const int MaxNativeVolume = 341;
+        public const int BlowThreshold = 20;
+
+        private readonly int[] ring10 = new int[10];
+        private readonly int[] ring3 = new int[3];
+        private readonly int[] historyChronological = new int[10];
+        private readonly float[] partialFrame = new float[FrameSamples16k];
+
+        private int partialCount;
+        private int cursor10;
+        private int cursor3;
+        private int breathSustainFramesRemaining;
+        private int sensitivity = 2;
+
+        public bool EnableMobileBreathSustainAssist { get; set; } = true;
+
+        public int Sensitivity
+        {
+            get => sensitivity;
+            set => sensitivity = Mathf.Clamp(value, 1, 4);
+        }
+
+        public int LastTickVolume { get; private set; }
+        public long ProcessedFrames { get; private set; }
+
+        public event Action<float[], int, int> FrameProcessed;
+
+        public static float GainForSensitivity(int level)
+        {
+            switch (Mathf.Clamp(level, 1, 4))
+            {
+                case 1: return 0.65f;
+                case 2: return 1.00f;
+                case 3: return 1.55f;
+                case 4: return 2.30f;
+                default: return 1.00f;
+            }
+        }
+
+        public void Reset()
+        {
+            Array.Clear(ring10, 0, ring10.Length);
+            Array.Clear(ring3, 0, ring3.Length);
+            Array.Clear(historyChronological, 0, historyChronological.Length);
+            partialCount = 0;
+            cursor10 = 0;
+            cursor3 = 0;
+            breathSustainFramesRemaining = 0;
+            LastTickVolume = 0;
+            ProcessedFrames = 0;
+        }
+
+        public void PushSamples(float[] samples, int offset, int count)
+        {
+            if (samples == null || count <= 0)
+                return;
+
+            var end = Math.Min(samples.Length, offset + count);
+            var idx = Math.Max(0, offset);
+            while (idx < end)
+            {
+                var space = FrameSamples16k - partialCount;
+                var take = Math.Min(space, end - idx);
+                Array.Copy(samples, idx, partialFrame, partialCount, take);
+                partialCount += take;
+                idx += take;
+
+                if (partialCount == FrameSamples16k)
+                {
+                    ProcessFullFrame(partialFrame, FrameSamples16k);
+                    partialCount = 0;
+                }
+            }
+        }
+
+        public void PushRawTickVolume(int tickVolume)
+        {
+            var clamped = Mathf.Clamp(tickVolume, 0, MaxNativeVolume);
+            RecordTickVolume(clamped);
+        }
+
+        private void ProcessFullFrame(float[] frame, int count)
+        {
+            var gain = GainForSensitivity(sensitivity);
+            long absQuotientSum = 0;
+            int zeroCrossings = 0;
+            float prev = frame[0];
+            double diffEnergy = 0.0;
+            double totalEnergy = 0.0;
+
+            for (var i = 0; i < count; i++)
+            {
+                var scaled = frame[i] * gain * 32767f;
+                int pcm16;
+                if (scaled >= 32767f) pcm16 = 32767;
+                else if (scaled <= -32768f) pcm16 = -32768;
+                else pcm16 = (int)Math.Round(scaled);
+
+                // Exact 3DS RecognitionVoiceThread integer division toward zero by 96.
+                var q = pcm16 / 96;
+                absQuotientSum += q >= 0 ? q : -q;
+
+                var cur = frame[i];
+                totalEnergy += cur * cur;
+                if (i > 0)
+                {
+                    if ((cur >= 0f && prev < 0f) || (cur < 0f && prev >= 0f))
+                        zeroCrossings++;
+                    var d = cur - prev;
+                    diffEnergy += d * d;
+                }
+                prev = cur;
+            }
+
+            var rawTick = (int)(absQuotientSum / count);
+            var effectiveTick = ApplyBreathSustainAssist(rawTick, zeroCrossings, count, diffEnergy, totalEnergy);
+            RecordTickVolume(effectiveTick);
+            FrameProcessed?.Invoke(frame, count, rawTick);
+        }
+
+        private int ApplyBreathSustainAssist(int rawTick, int zeroCrossings, int count, double diffEnergy, double totalEnergy)
+        {
+            if (!EnableMobileBreathSustainAssist)
+                return rawTick;
+
+            if (rawTick < 5)
+            {
+                breathSustainFramesRemaining = 0;
+                return rawTick;
+            }
+
+            var zcr = count > 1 ? (float)zeroCrossings / (count - 1) : 0f;
+            var hfRatio = totalEnergy > 1e-8 ? (float)(diffEnergy / totalEnergy) : 0f;
+            var looksLikeTurbulentBreath = zcr >= 0.11f && zcr <= 0.62f && hfRatio >= 0.18f;
+
+            if (rawTick >= 18 && looksLikeTurbulentBreath)
+            {
+                // Arm up to ~2.2 seconds (138 x 16ms frames) while continuous airflow persists.
+                breathSustainFramesRemaining = 138;
+                return rawTick;
+            }
+
+            if (breathSustainFramesRemaining > 0)
+            {
+                breathSustainFramesRemaining--;
+                if (looksLikeTurbulentBreath && rawTick >= 6)
+                {
+                    var boosted = Mathf.RoundToInt(rawTick * 2.5f);
+                    return Mathf.Clamp(Math.Max(rawTick, Math.Min(boosted, 26)), 0, MaxNativeVolume);
+                }
+            }
+
+            return rawTick;
+        }
+
+        private void RecordTickVolume(int tickVolume)
+        {
+            var clamped = Mathf.Clamp(tickVolume, 0, MaxNativeVolume);
+            LastTickVolume = clamped;
+
+            ring10[cursor10] = clamped;
+            cursor10 = (cursor10 + 1) % ring10.Length;
+
+            ring3[cursor3] = clamped;
+            cursor3 = (cursor3 + 1) % ring3.Length;
+
+            Array.Copy(historyChronological, 1, historyChronological, 0, historyChronological.Length - 1);
+            historyChronological[historyChronological.Length - 1] = clamped;
+            ProcessedFrames++;
+        }
+
+        /// <summary>FUN_006be8f4: 10-frame (~160 ms) moving average used by Dream, Travel Dream, and Photography.</summary>
+        public int ReadVolume10()
+        {
+            var sum = 0;
+            for (var i = 0; i < ring10.Length; i++)
+                sum += ring10[i];
+            return Math.Abs((int)(sum * 0.1f));
+        }
+
+        /// <summary>FUN_006be960: 3-frame (~48 ms) moving average used by the Sound Test meter.</summary>
+        public int ReadVolume3()
+        {
+            var sum = 0;
+            for (var i = 0; i < ring3.Length; i++)
+                sum += ring3[i];
+            return Math.Abs(sum / 3);
+        }
+
+        public int[] CopyAmplitudeHistory10()
+        {
+            var copy = new int[10];
+            Array.Copy(historyChronological, copy, 10);
+            return copy;
+        }
+    }
+
+    /// <summary>
+    /// Lightweight 16 kHz utterance VAD segmenter with 240 ms pre-roll and 350 ms trailing silence pad.
+    /// </summary>
+    public sealed class LovePlusSpeechVadSegmenter
+    {
+        private const int FrameSize = LovePlus3dsMicProcessor.FrameSamples16k; // 256 samples = 16 ms
+        private const int PreRollFrames = 15;       // 240 ms pre-roll so initial plosives are kept
+        private const int OnsetConfirmFrames = 3;   // 48 ms above threshold to enter speech
+        private const int MinSpeechFrames = 14;     // 224 ms minimum voiced duration
+        private const int TrailingSilenceFrames = 22; // 352 ms silence closes utterance
+        private const int MaxUtteranceFrames = 220; // 3.52 s maximum utterance window
+
+        private readonly float[][] preRoll = new float[PreRollFrames][];
+        private readonly List<float> activeUtterance = new List<float>(FrameSize * MaxUtteranceFrames);
+
+        private int preRollWrite;
+        private int preRollFilled;
+        private bool inSpeech;
+        private int consecutiveActive;
+        private int consecutiveQuiet;
+        private int voicedFramesInUtterance;
+        private int totalFramesInUtterance;
+        private float adaptiveNoiseFloor = 3.5f;
+
+        public event Action<float[], int> UtteranceCompleted;
+
+        public bool IsInSpeech => inSpeech;
+
+        public LovePlusSpeechVadSegmenter()
+        {
+            for (var i = 0; i < PreRollFrames; i++)
+                preRoll[i] = new float[FrameSize];
+        }
+
+        public void Reset()
+        {
+            preRollWrite = 0;
+            preRollFilled = 0;
+            inSpeech = false;
+            consecutiveActive = 0;
+            consecutiveQuiet = 0;
+            voicedFramesInUtterance = 0;
+            totalFramesInUtterance = 0;
+            activeUtterance.Clear();
+            adaptiveNoiseFloor = 3.5f;
+        }
+
+        public void ProcessFrame(float[] frame256, int count, int rawTickVolume)
+        {
+            if (frame256 == null || count <= 0)
+                return;
+
+            var onsetThreshold = Mathf.Clamp(Math.Max(8f, adaptiveNoiseFloor * 2.35f), 8f, 28f);
+            var sustainThreshold = Mathf.Max(5.5f, onsetThreshold * 0.68f);
+
+            if (!inSpeech)
+            {
+                if (rawTickVolume < onsetThreshold)
+                    adaptiveNoiseFloor = Mathf.Lerp(adaptiveNoiseFloor, rawTickVolume, 0.04f);
+
+                Array.Copy(frame256, 0, preRoll[preRollWrite], 0, Math.Min(count, FrameSize));
+                preRollWrite = (preRollWrite + 1) % PreRollFrames;
+                if (preRollFilled < PreRollFrames)
+                    preRollFilled++;
+
+                if (rawTickVolume >= onsetThreshold)
+                {
+                    consecutiveActive++;
+                    if (consecutiveActive >= OnsetConfirmFrames)
+                    {
+                        BeginUtteranceFromPreRoll();
+                    }
+                }
+                else
+                {
+                    consecutiveActive = 0;
+                }
+                return;
+            }
+
+            AppendSamples(frame256, count);
+            totalFramesInUtterance++;
+
+            if (rawTickVolume >= sustainThreshold)
+            {
+                voicedFramesInUtterance++;
+                consecutiveQuiet = 0;
+            }
+            else
+            {
+                consecutiveQuiet++;
+            }
+
+            if (consecutiveQuiet >= TrailingSilenceFrames || totalFramesInUtterance >= MaxUtteranceFrames)
+            {
+                FinishUtterance();
+            }
+        }
+
+        public void FlushIfSpeaking()
+        {
+            if (inSpeech)
+                FinishUtterance();
+        }
+
+        private void BeginUtteranceFromPreRoll()
+        {
+            inSpeech = true;
+            consecutiveQuiet = 0;
+            voicedFramesInUtterance = consecutiveActive;
+            totalFramesInUtterance = preRollFilled;
+            activeUtterance.Clear();
+
+            var start = (preRollWrite - preRollFilled + PreRollFrames) % PreRollFrames;
+            for (var i = 0; i < preRollFilled; i++)
+            {
+                var slot = (start + i) % PreRollFrames;
+                AppendSamples(preRoll[slot], FrameSize);
+            }
+            preRollFilled = 0;
+            preRollWrite = 0;
+            consecutiveActive = 0;
+        }
+
+        private void FinishUtterance()
+        {
+            var valid = voicedFramesInUtterance >= MinSpeechFrames && activeUtterance.Count >= FrameSize * MinSpeechFrames;
+            float[] payload = null;
+            if (valid)
+            {
+                // Pad 0.25s silence on front and 0.35s silence on tail so Whisper has clean word boundaries.
+                const int frontPad = 4000;
+                const int backPad = 5600;
+                payload = new float[frontPad + activeUtterance.Count + backPad];
+                activeUtterance.CopyTo(0, payload, frontPad, activeUtterance.Count);
+            }
+
+            inSpeech = false;
+            consecutiveActive = 0;
+            consecutiveQuiet = 0;
+            voicedFramesInUtterance = 0;
+            totalFramesInUtterance = 0;
+            activeUtterance.Clear();
+
+            if (payload != null)
+                UtteranceCompleted?.Invoke(payload, payload.Length);
+        }
+
+        private void AppendSamples(float[] src, int count)
+        {
+            for (var i = 0; i < count; i++)
+                activeUtterance.Add(src[i]);
+        }
+    }
+
+    /// <summary>
+    /// Demand-driven Unity microphone capture + offline ASR coordinator.
+    /// Hardware Microphone.Start is only active while at least one gameplay/settings lease is open.
+    /// </summary>
+    public sealed class LovePlusMicrophoneService : IDisposable
+    {
+        public sealed class Lease : IDisposable
+        {
+            private LovePlusMicrophoneService owner;
+            public bool NeedBlow { get; set; }
+            public bool NeedSpeech { get; set; }
+            public string JapanesePrompt { get; set; }
+            public string ChinesePrompt { get; set; }
+            public string Tag { get; }
+
+            internal Lease(LovePlusMicrophoneService owner, string tag, bool needBlow, bool needSpeech, string jaPrompt, string zhPrompt)
+            {
+                this.owner = owner;
+                Tag = tag ?? string.Empty;
+                NeedBlow = needBlow;
+                NeedSpeech = needSpeech;
+                JapanesePrompt = jaPrompt;
+                ChinesePrompt = zhPrompt;
+            }
+
+            public void Dispose()
+            {
+                var target = owner;
+                owner = null;
+                target?.ReleaseLease(this);
+            }
+        }
+
+        private const int ClipLengthSeconds = 4;
+
+        private readonly List<Lease> leases = new List<Lease>();
+        private readonly float[] readScratch = new float[LovePlus3dsMicProcessor.TargetSampleRate];
+
+        private AudioClip recordingClip;
+        private string activeDeviceName;
+        private int lastSamplePosition;
+        private bool hardwareCapturing;
+        private bool applicationPaused;
+        private bool androidPermissionRequested;
+        private int? syntheticBlowOverride;
+
+        public LovePlus3dsMicProcessor Processor { get; } = new LovePlus3dsMicProcessor();
+        public LovePlusSpeechVadSegmenter Vad { get; } = new LovePlusSpeechVadSegmenter();
+        public LovePlusOfflineAsrEngine Asr { get; } = new LovePlusOfflineAsrEngine();
+
+        public bool EnableBlowSetting { get; set; } = true;
+        public bool EnableVoiceSetting { get; set; } = true;
+        public bool DisableHardwareMicrophoneForTests { get; set; }
+
+        public bool IsHardwareCapturing => hardwareCapturing;
+        public bool HasAnySpeechLease => leases.Exists(l => l.NeedSpeech) && EnableVoiceSetting;
+        public bool HasAnyBlowLease => leases.Exists(l => l.NeedBlow) && EnableBlowSetting;
+
+        public LovePlusMicrophoneService()
+        {
+            Processor.FrameProcessed += OnProcessorFrame;
+            Vad.UtteranceCompleted += OnVadUtteranceCompleted;
+        }
+
+        public int Sensitivity
+        {
+            get => Processor.Sensitivity;
+            set => Processor.Sensitivity = value;
+        }
+
+        public Lease AcquireLease(string tag, bool needBlow, bool needSpeech, string japanesePrompt = null, string chinesePrompt = null)
+        {
+            var lease = new Lease(this, tag, needBlow, needSpeech, japanesePrompt, chinesePrompt);
+            leases.Add(lease);
+            if (needSpeech && EnableVoiceSetting)
+                Asr.EnsureLoaded();
+            RefreshHardwareState();
+            return lease;
+        }
+
+        private void ReleaseLease(Lease lease)
+        {
+            if (leases.Remove(lease))
+                RefreshHardwareState();
+        }
+
+        public void SetApplicationPaused(bool paused)
+        {
+            if (applicationPaused == paused)
+                return;
+            applicationPaused = paused;
+            RefreshHardwareState();
+        }
+
+        public void SetSyntheticBlowOverride(int? volume) => syntheticBlowOverride = volume;
+
+        public void InjectSyntheticSamples(float[] pcm16kMono, int count)
+        {
+            if (pcm16kMono == null || count <= 0)
+                return;
+            Processor.PushSamples(pcm16kMono, 0, Math.Min(count, pcm16kMono.Length));
+        }
+
+        public int ReadBlowVolume10()
+        {
+            if (!EnableBlowSetting && !leases.Exists(l => l.Tag == "settings-meter"))
+                return 0;
+            if (syntheticBlowOverride.HasValue)
+                return Mathf.Clamp(syntheticBlowOverride.Value, 0, LovePlus3dsMicProcessor.MaxNativeVolume);
+            return Processor.ReadVolume10();
+        }
+
+        public int ReadMeterVolume3()
+        {
+            if (syntheticBlowOverride.HasValue)
+                return Mathf.Clamp(syntheticBlowOverride.Value, 0, LovePlus3dsMicProcessor.MaxNativeVolume);
+            return Processor.ReadVolume3();
+        }
+
+        public bool HasMicrophonePermission()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            return Permission.HasUserAuthorizedPermission(Permission.Microphone);
+#else
+            return Application.HasUserAuthorization(UserAuthorization.Microphone) || Application.isEditor;
+#endif
+        }
+
+        public void RequestMicrophonePermissionIfNeeded()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (!Permission.HasUserAuthorizedPermission(Permission.Microphone) && !androidPermissionRequested)
+            {
+                androidPermissionRequested = true;
+                Permission.RequestUserPermission(Permission.Microphone);
+            }
+#elif UNITY_IOS && !UNITY_EDITOR
+            if (!Application.HasUserAuthorization(UserAuthorization.Microphone))
+            {
+                Application.RequestUserAuthorization(UserAuthorization.Microphone);
+            }
+#endif
+        }
+
+        public void Tick()
+        {
+            RefreshHardwareState();
+            if (!hardwareCapturing || recordingClip == null)
+                return;
+
+            var currentPos = Microphone.GetPosition(activeDeviceName);
+            if (currentPos < 0 || currentPos == lastSamplePosition)
+                return;
+
+            var clipSamples = recordingClip.samples;
+            if (clipSamples <= 0)
+                return;
+
+            var available = currentPos >= lastSamplePosition
+                ? currentPos - lastSamplePosition
+                : (clipSamples - lastSamplePosition) + currentPos;
+
+            // Cap per-tick catchup to 0.5s to avoid stalls after frame hitches.
+            var maxRead = Math.Min(available, readScratch.Length / 2);
+            if (available > maxRead)
+                lastSamplePosition = (currentPos - maxRead + clipSamples) % clipSamples;
+
+            var remaining = Math.Min(available, maxRead);
+            while (remaining > 0)
+            {
+                var chunk = Math.Min(remaining, Math.Min(readScratch.Length, clipSamples - lastSamplePosition));
+                if (!recordingClip.GetData(readScratch, lastSamplePosition))
+                    break;
+
+                if (recordingClip.channels <= 1)
+                {
+                    Processor.PushSamples(readScratch, 0, chunk);
+                }
+                else
+                {
+                    var ch = recordingClip.channels;
+                    for (var i = 0; i < chunk; i++)
+                        readScratch[i] = readScratch[i * ch];
+                    Processor.PushSamples(readScratch, 0, chunk);
+                }
+
+                lastSamplePosition = (lastSamplePosition + chunk) % clipSamples;
+                remaining -= chunk;
+            }
+        }
+
+        public void RefreshHardwareState()
+        {
+            var wantMeter = leases.Exists(l => l.Tag == "settings-meter");
+            var wantBlow = leases.Exists(l => l.NeedBlow) && (EnableBlowSetting || wantMeter);
+            var wantSpeech = leases.Exists(l => l.NeedSpeech) && EnableVoiceSetting && Asr.IsReady;
+            var shouldCapture = !DisableHardwareMicrophoneForTests && !applicationPaused && (wantBlow || wantSpeech || wantMeter);
+
+            if (!shouldCapture)
+            {
+                StopHardwareCapture();
+                return;
+            }
+
+            if (hardwareCapturing)
+                return;
+
+            RequestMicrophonePermissionIfNeeded();
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (!Permission.HasUserAuthorizedPermission(Permission.Microphone))
+                return;
+#endif
+
+            string[] devices;
+            try
+            {
+                devices = Microphone.devices;
+            }
+            catch
+            {
+                return;
+            }
+
+            if (devices == null || devices.Length == 0)
+                return;
+
+            activeDeviceName = null; // Default system microphone
+            try
+            {
+                recordingClip = Microphone.Start(activeDeviceName, true, ClipLengthSeconds, LovePlus3dsMicProcessor.TargetSampleRate);
+                if (recordingClip != null)
+                {
+                    lastSamplePosition = 0;
+                    Processor.Reset();
+                    Vad.Reset();
+                    hardwareCapturing = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[LovePlusMic] Failed to start microphone: " + ex.Message);
+                StopHardwareCapture();
+            }
+        }
+
+        private void StopHardwareCapture()
+        {
+            if (hardwareCapturing)
+            {
+                try
+                {
+                    if (Microphone.IsRecording(activeDeviceName))
+                        Microphone.End(activeDeviceName);
+                }
+                catch
+                {
+                }
+            }
+            if (recordingClip != null)
+            {
+                UnityEngine.Object.Destroy(recordingClip);
+                recordingClip = null;
+            }
+            hardwareCapturing = false;
+            lastSamplePosition = 0;
+            Processor.Reset();
+            Vad.Reset();
+        }
+
+        private void OnProcessorFrame(float[] frame, int count, int rawTickVolume)
+        {
+            if (!HasAnySpeechLease)
+            {
+                if (Vad.IsInSpeech)
+                    Vad.Reset();
+                return;
+            }
+            Vad.ProcessFrame(frame, count, rawTickVolume);
+        }
+
+        private void OnVadUtteranceCompleted(float[] pcm16k, int count)
+        {
+            if (!HasAnySpeechLease)
+                return;
+
+            string jaPrompt = null;
+            string zhPrompt = null;
+            for (var i = leases.Count - 1; i >= 0; i--)
+            {
+                var l = leases[i];
+                if (!l.NeedSpeech)
+                    continue;
+                if (string.IsNullOrEmpty(jaPrompt) && !string.IsNullOrEmpty(l.JapanesePrompt))
+                    jaPrompt = l.JapanesePrompt;
+                if (string.IsNullOrEmpty(zhPrompt) && !string.IsNullOrEmpty(l.ChinesePrompt))
+                    zhPrompt = l.ChinesePrompt;
+            }
+            Asr.SubmitUtterance(pcm16k, count, jaPrompt, zhPrompt);
+        }
+
+        public void Dispose()
+        {
+            leases.Clear();
+            StopHardwareCapture();
+            Asr.Dispose();
+        }
+    }
+}

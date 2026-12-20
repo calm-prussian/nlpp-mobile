@@ -129,6 +129,23 @@ python3 -m tools.LovePlusBuildVorbis --platform ios
 
 更多细节见 [`runtime/audio/README.md`](../../runtime/audio/README.md)。
 
+### 3.1b 编译原生离线语音识别插件（`libloveplus_asr`）
+
+项目麦克风离线双语（中 / 日）语音识别依赖 [`runtime/asr/loveplus_asr.cpp`](../../runtime/asr/loveplus_asr.cpp) 封装的 `whisper.cpp` 原生插件（`.meta` 已在 Git 中，二进制需本机编译）：
+
+```sh
+# 默认同时编译 macOS (Universal) + Android ARM64 (16 KiB ELF 页对齐) 插件
+python3 -m tools.LovePlusBuildAsr
+
+# 如需构建 iOS ARM64 静态库（仅 macOS + Xcode）
+python3 -m tools.LovePlusBuildAsr --platform ios
+
+# 可选：下载 SHA-256 校验的多语种 Whisper GGML 量化模型用于本机联调
+python3 -m tools.LovePlusBuildAsr --skip-build --download-model tiny-q5_1
+```
+
+产出路径：`Assets/Plugins/macOS/libloveplus_asr.dylib`、`Assets/Plugins/Android/arm64-v8a/libloveplus_asr.so`、`Assets/Plugins/iOS/libloveplus_asr.a`。更多细节见 [`runtime/asr/README.md`](../../runtime/asr/README.md)。
+
 ### 3.2 编译并测试 C++17 原生动画核心（可选）
 
 ```sh
@@ -417,6 +434,7 @@ rm -rf "$STAGE_DIR"
 | **亲密互动测试（Interaction Test）** | 选择三位女主角之一直接进入亲密互动测试流程 |
 | **约会 / 旅行调试** | 快速跳转约会与旅行各类测试分类，无需推进前置日程 |
 | **旅行梦境调试** | 单独回放与排查旅行过夜梦境演出 |
+| **语音／吹气测试** | 选择三位女主角之一，在独立临时副本中直接进入全游戏 8 类含麦克风吹气与中日离线语音识别的代表性实机场景（3D 拍照、温泉吹雾、普通梦境吹气/问答、L+ 实时语音对话、`922` 叫名字、`925` 道歉与告白），并显示实时音量与转写回显浮层 |
 | **天气测试（Weather Debug）** | 切换晴/雨/雪等天气粒子与风场效果 |
 | **UI 组件预览（UI Components）** | 集中预览项目公共按钮、弹窗、菜单行与窗口样式（与 [`ui-components.md`](ui-components.md) 对应） |
 | **恋人实时时钟 / 玩家数据调试** | 仅在读取恋人存档后的**实时房间**中生效，用于修改当前游戏时钟、好感/状态与调试数值 |

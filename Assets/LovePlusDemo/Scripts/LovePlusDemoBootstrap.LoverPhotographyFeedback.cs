@@ -12,6 +12,8 @@ namespace LovePlus.Demo
     {
         private LovePlusPhotographyFeedback loverPhotographyFeedback;
         private LovePlusPhotographyLifecycle loverPhotographyLifecycle;
+        private LovePlusPhotographyInput loverPhotographyMicInput;
+        private LovePlus.Content.LovePlusMicrophoneService.Lease loverPhotographyMicLease;
         private LovePlusNativeGazeController loverPhotographyGaze;
         private Func<Vector3?> loverPhotographyPreviousHeadTarget, loverPhotographyPreviousEyeTarget;
         private Func<Vector3?> loverPhotographyHeadTarget, loverPhotographyEyeTarget;
@@ -37,6 +39,17 @@ namespace LovePlus.Demo
             loverPhotographyFeedback = new LovePlusPhotographyFeedback(owner.Girl,owner.FeedbackPersonality,
                 (int)owner.Difficulty,owner.Pose,owner.DurationSeconds,owner.FeedbackSettings[9],owner.FeedbackSettings[10]);
             loverPhotographyLifecycle = new LovePlusPhotographyLifecycle();
+            loverPhotographyMicInput = new LovePlusPhotographyInput();
+            loverPhotographyMicInput.ObserveRecognitionActive(true);
+            var mic = EnsureMicrophoneService();
+            mic.Asr.ClearPendingTranscripts();
+            loverPhotographyMicLease?.Dispose();
+            loverPhotographyMicLease = mic.AcquireLease(
+                "lover-photography",
+                needBlow: true,
+                needSpeech: true,
+                LovePlusPhotographyTextInput.DefaultJapanesePrompt,
+                LovePlusPhotographyTextInput.DefaultChinesePrompt);
             loverPhotographyPreviousHeadTarget = loverPhotographyGaze.HeadTargetWorld;
             loverPhotographyPreviousEyeTarget = loverPhotographyGaze.EyeTargetWorld;
             loverPhotographyGaze.HeadTargetWorld = () => loverPhotographyHeadTarget?.Invoke();
@@ -78,6 +91,35 @@ namespace LovePlus.Demo
                     nativeMotion != null && !nativeMotion.Blending && !nativeMotion.HasPrevious && nativeMotion.Phase != 0 &&
                     (nativeMotion.PropertyRaw==1 || nativeMotion.PropertyRaw==2&&nativeMotion.Phase==2 || nativeMotion.PropertyRaw==4));
                 var settings = owner.FeedbackSettings;
+                var hasLiveRec = false;
+                var liveRecId = -1;
+                var sustainedBlow = false;
+                var event15WithAmp = false;
+                if (loverPhotographyMicInput != null && microphoneService != null && !loverPhotographyFeedback.Suspended)
+                {
+                    while (microphoneService.Asr.TryDequeueTranscript(out var transcript))
+                    {
+                        if (LovePlusPhotographyTextInput.TryMatchTranscript(transcript, out var matchedId))
+                        {
+                            hasLiveRec = true;
+                            liveRecId = matchedId;
+                            break;
+                        }
+                    }
+                    var amp10 = gameSettings != null && gameSettings.EnableMicrophoneBlow
+                        ? microphoneService.Processor.CopyAmplitudeHistory10()
+                        : new int[10];
+                    loverPhotographyMicInput.Update(
+                        recognizerPresent: true,
+                        hasRecognitionResult: hasLiveRec,
+                        recognitionId: liveRecId,
+                        amplitudeSamples: amp10,
+                        seconds: seconds);
+                    if (hasLiveRec)
+                        loverPhotographyFeedback.Recognize(liveRecId);
+                    sustainedBlow = loverPhotographyMicInput.SustainedAmplitude;
+                    event15WithAmp = loverPhotographyMicInput.EventFifteenWithAmplitude;
+                }
                 var input = new LovePlusPhotographyFeedback.Input
                 {
                     Seconds=seconds, HeadMatrix=Values(Bone(0x21)), HipPosition=Point(Bone(0x0c).GetColumn(3)),
@@ -87,7 +129,8 @@ namespace LovePlus.Demo
                     HeadHit=loverPhotographyHeadHit,ChestHit=loverPhotographyChestHit,HipHit=loverPhotographyHipHit,
                     LoadedDateRecordCount=owner.Pose<6?(byte?)owner.FeedbackDateRecordCount:null,
                     ZoomChanging=cameraPresentation.PhotographyZoomChanged,DetectionLevel=cameraPresentation.PhotographyNoticeLevel,
-                    Shutter=loverPhotographyShutterObserved,Cone=settings[6],ShutterReduction=settings[7]
+                    Shutter=loverPhotographyShutterObserved,Cone=settings[6],ShutterReduction=settings[7],
+                    SustainedAmplitude=sustainedBlow,EventFifteenWithAmplitude=event15WithAmp
                 };
                 RefreshLoverPhotographyZoomLabel();
                 var result = loverPhotographyFeedback.Step(input);
@@ -152,6 +195,9 @@ namespace LovePlus.Demo
         {
             if(loverPhotographyFeedback==null)return;
             ReleaseLoverPhotographySpeechPanel();
+            loverPhotographyMicLease?.Dispose();
+            loverPhotographyMicLease = null;
+            loverPhotographyMicInput = null;
             if(loverPhotographyGaze!=null)
             {
                 loverPhotographyGaze.HeadTargetWorld=loverPhotographyPreviousHeadTarget;
@@ -177,6 +223,9 @@ namespace LovePlus.Demo
         {
             if (recognizedText == null) throw new ArgumentNullException(nameof(recognizedText));
             ReleaseLoverPhotographySpeechPanel();
+            loverPhotographyMicLease?.Dispose();
+            loverPhotographyMicLease = null;
+            loverPhotographyMicInput = null;
             loverPhotographyRecognizedText = GuardLoverPhotographyCallback<int>(recognizedText);
             loverPhotographySpeechPanel = CreateRectObject("Photography Speech", loverPhotographyRoot.transform);
             var panelRect = (RectTransform)loverPhotographySpeechPanel.transform;
@@ -187,7 +236,7 @@ namespace LovePlus.Demo
             background.color = new Color(1f, .985f, .96f, .97f);
             AddText("Title", panelRect, "对她说", 15, Ink, new Vector2(0, 91), new Vector2(250, 26), TextAnchor.MiddleCenter);
             loverPhotographySpeechInput = CreateScriptBankInput(panelRect, "Photography Speech Input",
-                "输入呼唤，例如：こっち", 32, InputField.ContentType.Standard);
+                "输入中日呼唤，如：看这边 / こっち", 32, InputField.ContentType.Standard);
             var inputRect = (RectTransform)loverPhotographySpeechInput.transform;
             inputRect.anchorMin = inputRect.anchorMax = new Vector2(.5f, .5f);
             inputRect.anchoredPosition = new Vector2(-29, 53);
@@ -227,7 +276,7 @@ namespace LovePlus.Demo
         {
             if (!LovePlusPhotographyTextInput.TryRecognize(loverPhotographySpeechInput.text, out var id))
             {
-                loverPhotographySpeechStatus.text = "试试下方的呼唤，或输入相应的日语。";
+                loverPhotographySpeechStatus.text = "试试下方的呼唤，或输入中文 / 日语指令。";
                 return;
             }
             SubmitLoverPhotographyRecognition(id);
