@@ -10,30 +10,37 @@ namespace LovePlus.Demo
     {
         private readonly Font font;
         private readonly LovePlusTitleBar title;
-        private readonly Text date, transcript, status;
+        private readonly Text date, transcript, status, subtitleText;
         private readonly ScrollRect scroll;
-        private readonly RectTransform history, composer;
-        private readonly LovePlusTexturedButton send, back, settings;
+        private readonly RectTransform history, composer, subtitleBar;
+        private readonly CanvasGroup chromeGroup, historyGroup, subtitleGroup;
+        private readonly LovePlusTexturedButton send, back, settings, historyToggle, immersionBtn, voiceHoldBtn;
         private readonly List<string> lines = new List<string>();
         private readonly Action submit, cancel;
+        private Action onInputFocused;
         private GameObject modal;
         private RectTransform modalFrame;
         private float modalHeight;
         private Text logText;
         private Func<string> logSource;
-        private bool busy, ready, disposed;
+        private bool busy, ready, disposed, historyExpanded, immersionHidden, voiceHolding;
         public InputField Input { get; }
         public GameObject Root { get; }
         public bool Busy => busy;
         public bool HasModal => modal != null;
+        public bool IsImmersionHidden => immersionHidden;
         public string Transcript => transcript.text;
         public string Status => status.text;
 
         public LovePlusAiPanel(RectTransform parent, Transform titleParent, Font font,
-            Action submit, Action cancel, Action exit, Action configure)
+            Action submit, Action cancel, Action exit, Action configure,
+            Action voiceHoldStart = null, Action voiceHoldRelease = null, Action inputFocused = null)
         {
-            this.font = font; this.submit = submit; this.cancel = cancel;
+            this.font = font; this.submit = submit; this.cancel = cancel; this.onInputFocused = inputFocused;
             var root = Rect(parent, "AI Page"); Stretch(root, Vector2.zero, Vector2.zero); Root = root.gameObject;
+            var chromeRoot = Rect(root, "AI Chrome Layer"); Stretch(chromeRoot, Vector2.zero, Vector2.zero);
+            chromeGroup = chromeRoot.gameObject.AddComponent<CanvasGroup>();
+
             title = LovePlusTitleBar.Create(titleParent ?? root, font, "AI Title Bar", "AI");
             title.ShowShadow = false; title.ThinShadowPixels = 2;
             title.Label.rectTransform.anchoredPosition = new Vector2(74, 0);
@@ -41,16 +48,47 @@ namespace LovePlus.Demo
             date = Label(title.transform, "AI Date", 11);
             date.rectTransform.anchoredPosition = new Vector2(-37, 0); date.rectTransform.sizeDelta = new Vector2(156, 27);
             date.alignment = TextAnchor.MiddleLeft;
-            back = LovePlusTexturedButton.Create(root, font, "AI Back", "返回", Vector2.zero, new Vector2(46, 25), exit, fontSize: 11);
-            Anchor((RectTransform)back.transform, new Vector2(0, 1), new Vector2(31, -43));
-            settings = LovePlusTexturedButton.Create(root, font, "AI Settings", "配置", Vector2.zero, new Vector2(46, 25), configure, fontSize: 11);
-            Anchor((RectTransform)settings.transform, Vector2.one, new Vector2(-31, -43));
-            status = Label(root, "AI Status", 8);
-            Anchor(status.rectTransform, new Vector2(.5f, 1), new Vector2(0, -43));
-            status.rectTransform.sizeDelta = new Vector2(128, 22); status.alignment = TextAnchor.MiddleCenter; Outline(status);
 
-            history = Rect(root, "AI Conversation");
-            var viewport = Rect(history, "AI Conversation Viewport"); Stretch(viewport, Vector2.zero, Vector2.zero);
+            back = LovePlusTexturedButton.Create(chromeRoot, font, "AI Back", "返回", Vector2.zero, new Vector2(42, 24), exit, fontSize: 10);
+            Anchor((RectTransform)back.transform, new Vector2(0, 1), new Vector2(27, -43));
+            immersionBtn = LovePlusTexturedButton.Create(chromeRoot, font, "AI Immersion", "沉浸", Vector2.zero, new Vector2(38, 24),
+                () => SetImmersionHidden(true), fontSize: 10);
+            Anchor((RectTransform)immersionBtn.transform, new Vector2(0, 1), new Vector2(71, -43));
+
+            settings = LovePlusTexturedButton.Create(chromeRoot, font, "AI Settings", "配置", Vector2.zero, new Vector2(42, 24), configure, fontSize: 10);
+            Anchor((RectTransform)settings.transform, Vector2.one, new Vector2(-27, -43));
+            historyToggle = LovePlusTexturedButton.Create(chromeRoot, font, "AI History Toggle", "记录", Vector2.zero, new Vector2(38, 24),
+                () => SetHistoryExpanded(!historyExpanded), fontSize: 10);
+            Anchor((RectTransform)historyToggle.transform, Vector2.one, new Vector2(-71, -43));
+
+            status = Label(chromeRoot, "AI Status", 8);
+            Anchor(status.rectTransform, new Vector2(.5f, 1), new Vector2(0, -62));
+            status.rectTransform.sizeDelta = new Vector2(226, 16); status.alignment = TextAnchor.MiddleCenter; Outline(status);
+
+            // Clean LovePlus-style single-speaker subtitle card (shown by default when history drawer is collapsed).
+            subtitleBar = Rect(chromeRoot, "AI Subtitle Bar");
+            subtitleGroup = subtitleBar.gameObject.AddComponent<CanvasGroup>();
+            var subBg = subtitleBar.gameObject.AddComponent<LovePlusRoundedRectGraphic>();
+            subBg.ConfigureBorder(5, 1, new Color32(169, 213, 214, 235));
+            subBg.color = new Color(1f, 1f, 1f, 0.86f);
+            subBg.raycastTarget = true;
+            var subBtn = subtitleBar.gameObject.AddComponent<Button>();
+            subBtn.targetGraphic = subBg;
+            subBtn.transition = Selectable.Transition.None;
+            subBtn.onClick.AddListener(() => SetHistoryExpanded(true));
+            subtitleText = Label(subtitleBar, "AI Subtitle Text", 10);
+            Stretch(subtitleText.rectTransform, new Vector2(8, 4), new Vector2(-8, -4));
+            subtitleText.alignment = TextAnchor.MiddleLeft;
+            subtitleText.lineSpacing = 1.10f;
+            subtitleText.verticalOverflow = VerticalWrapMode.Truncate;
+
+            // Full scrollable transcript drawer (kept active in hierarchy via CanvasGroup for smoke-test compatibility).
+            history = Rect(chromeRoot, "AI Conversation");
+            historyGroup = history.gameObject.AddComponent<CanvasGroup>();
+            var histBg = history.gameObject.AddComponent<LovePlusRoundedRectGraphic>();
+            histBg.ConfigureBorder(5, 1, new Color32(169, 213, 214, 220));
+            histBg.color = new Color(1f, 1f, 1f, 0.88f);
+            var viewport = Rect(history, "AI Conversation Viewport"); Stretch(viewport, new Vector2(6, 4), new Vector2(-6, -4));
             viewport.gameObject.AddComponent<Image>().color = Color.clear;
             viewport.gameObject.AddComponent<RectMask2D>();
             transcript = Label(viewport, "AI Transcript", 9); Outline(transcript);
@@ -62,8 +100,27 @@ namespace LovePlus.Demo
             scroll = history.gameObject.AddComponent<ScrollRect>(); scroll.viewport = viewport; scroll.content = transcript.rectTransform;
             scroll.horizontal = false; scroll.movementType = ScrollRect.MovementType.Clamped;
 
-            composer = Rect(root, "AI Composer");
-            var input = Rect(composer, "AI Text Input"); Stretch(input, Vector2.zero, new Vector2(-54, 0));
+            composer = Rect(chromeRoot, "AI Composer");
+            voiceHoldBtn = LovePlusTexturedButton.Create(composer, font, "AI Voice Hold", "语音", Vector2.zero, new Vector2(42, 30), null, fontSize: 10);
+            var voiceRect = (RectTransform)voiceHoldBtn.transform;
+            Anchor(voiceRect, new Vector2(0, .5f), Vector2.zero); voiceRect.pivot = new Vector2(0, .5f);
+            var holdTrigger = voiceHoldBtn.gameObject.AddComponent<LovePlusAiHoldButtonTrigger>();
+            holdTrigger.Pressed = () =>
+            {
+                if (disposed || !ready || busy) return;
+                voiceHolding = true;
+                RefreshSend();
+                voiceHoldStart?.Invoke();
+            };
+            holdTrigger.Released = () =>
+            {
+                if (!voiceHolding) return;
+                voiceHolding = false;
+                RefreshSend();
+                if (!disposed) voiceHoldRelease?.Invoke();
+            };
+
+            var input = Rect(composer, "AI Text Input"); Stretch(input, new Vector2(46, 0), new Vector2(-52, 0));
             var border = input.gameObject.AddComponent<LovePlusRoundedRectGraphic>();
             border.ConfigureBorder(4, 1, new Color32(169, 213, 214, 255)); border.color = new Color(1, 1, 1, .94f);
             input.gameObject.AddComponent<RectMask2D>();
@@ -78,40 +135,105 @@ namespace LovePlus.Demo
             send = LovePlusTexturedButton.Create(composer, font, "AI Send", "发送", Vector2.zero, new Vector2(48, 30), () =>
             { if (!disposed) { if (busy) this.cancel(); else if (!string.IsNullOrWhiteSpace(Input.text)) this.submit(); } }, fontSize: 11);
             var sendRect = (RectTransform)send.transform; Anchor(sendRect, new Vector2(1, .5f), Vector2.zero); sendRect.pivot = new Vector2(1, .5f);
+            SetHistoryExpanded(false);
             SetBottom(0); RefreshSend();
         }
         public void SetStatus(string value) { if (!disposed) status.text = value; }
         public void SetReady(bool value) { if (disposed) return; ready = value; RefreshSend(); }
         public void SetBusy(bool value) { if (disposed) return; busy = value; RefreshSend(); }
+        public void SetHistoryExpanded(bool expanded)
+        {
+            if (disposed) return;
+            historyExpanded = expanded;
+            if (historyGroup != null)
+            {
+                historyGroup.alpha = expanded ? 1f : 0f;
+                historyGroup.blocksRaycasts = expanded;
+                historyGroup.interactable = expanded;
+            }
+            if (subtitleGroup != null)
+            {
+                subtitleGroup.alpha = expanded ? 0f : 1f;
+                subtitleGroup.blocksRaycasts = !expanded;
+                subtitleGroup.interactable = !expanded;
+            }
+            if (historyToggle != null)
+                historyToggle.Label.text = expanded ? "字幕" : "记录";
+        }
+
+        public void SetImmersionHidden(bool hidden)
+        {
+            if (disposed) return;
+            if (hidden) { CloseModal(); Input.DeactivateInputField(); }
+            immersionHidden = hidden;
+            if (chromeGroup != null)
+            {
+                chromeGroup.alpha = hidden ? 0f : 1f;
+                chromeGroup.blocksRaycasts = !hidden;
+                chromeGroup.interactable = !hidden;
+            }
+        }
+
         private void RefreshSend()
         {
             if (send == null) return;
             send.Label.text = busy ? "停止" : "发送"; send.interactable = busy || ready && !string.IsNullOrWhiteSpace(Input.text);
-            Input.interactable = ready && !busy;
+            Input.interactable = ready && !busy && !voiceHolding;
+            if (voiceHoldBtn != null)
+            {
+                voiceHoldBtn.Label.text = voiceHolding ? "松开" : "语音";
+                voiceHoldBtn.interactable = ready && !busy;
+            }
         }
-        public void ResetConversation(string greeting) { lines.Clear(); Input.text = string.Empty; Append(null, greeting); }
-        public void Append(string speaker, string value)
+        public void ResetConversation(string greeting)
+        {
+            lines.Clear(); Input.text = string.Empty;
+            SetSubtitle(null, greeting);
+            Append(null, greeting);
+        }
+        public void SetSubtitle(string speaker, string cleanText)
+        {
+            if (disposed || subtitleText == null || string.IsNullOrWhiteSpace(cleanText)) return;
+            // Strip offline notice parenthetical tail on the compact subtitle bar so dialogue stays clean.
+            var mainLine = cleanText.Split('\n')[0].Trim();
+            var shortName = speaker == "高岭爱花" ? "爱花" : speaker == "小早川凛子" ? "凛子" : speaker == "姊崎宁宁" ? "宁宁" : speaker;
+            subtitleText.text = string.IsNullOrEmpty(shortName) ? mainLine : shortName + "：" + mainLine;
+        }
+        public void Append(string speaker, string value, string cleanSubtitleOverride = null)
         {
             if (disposed) return;
             lines.Add((string.IsNullOrEmpty(speaker) ? "" : speaker + "：") + value);
             if (lines.Count > 26) lines.RemoveAt(0);
             transcript.text = string.Join("\n", lines);
+            if (cleanSubtitleOverride != null)
+                SetSubtitle(speaker, cleanSubtitleOverride);
+            else if (speaker != "系统")
+                SetSubtitle(speaker, StripLeadingStageAnnotation(value));
             LayoutRebuilder.ForceRebuildLayoutImmediate(transcript.rectTransform);
             Canvas.ForceUpdateCanvases();
             scroll.verticalNormalizedPosition = 0;
             LayoutRebuilder.ForceRebuildLayoutImmediate(transcript.rectTransform);
             scroll.verticalNormalizedPosition = 0;
         }
+        private static string StripLeadingStageAnnotation(string text)
+        {
+            if (string.IsNullOrEmpty(text) || text[0] != '（') return text;
+            var close = text.IndexOf('）');
+            return close > 0 && close + 1 < text.Length && text.Substring(0, close).Contains(" · ")
+                ? text.Substring(close + 1).TrimStart()
+                : text;
+        }
         public LovePlusAiTouchSurface AttachTouchSurface(Func<Vector2, byte> regionResolver,
-            Action<LovePlusAiTouchKind, byte> handler) =>
-            disposed ? null : LovePlusAiTouchSurface.Attach(Root.transform, regionResolver, handler);
+            Action<LovePlusAiTouchKind, byte> handler, Action backgroundTapHandler = null) =>
+            disposed ? null : LovePlusAiTouchSurface.Attach(Root.transform, regionResolver, handler, backgroundTapHandler);
 
         public void ShowOptions(string caption, IReadOnlyList<(string label, Action select)> choices, Action returnTo = null,
             int page = 0, Func<string, IReadOnlyList<(string label, Action select)>> lookup = null, string query = "")
         {
+            var singlePageEight = lookup == null && choices.Count == 8 && page == 0;
             var singlePageSeven = lookup == null && choices.Count == 7 && page == 0;
-            var pageSize = singlePageSeven ? 7 : 6;
-            var modalH = lookup != null ? 330 : singlePageSeven ? 318 : 285;
+            var pageSize = singlePageEight ? 8 : singlePageSeven ? 7 : 6;
+            var modalH = lookup != null ? 330 : singlePageEight ? 344 : singlePageSeven ? 318 : 285;
             var frame = OpenModal(caption, modalH);
             if (lookup != null)
             {
@@ -142,9 +264,9 @@ namespace LovePlus.Demo
                     new Vector2(91, 113), new Vector2(47, 24), Filter, fontSize: 10);
             }
             var count = Mathf.Min(pageSize, choices.Count - page * pageSize);
-            var startY = singlePageSeven ? 96f : 82f;
-            var stepY = singlePageSeven ? 28f : 29f;
-            var btnH = singlePageSeven ? 24f : 25f;
+            var startY = singlePageEight ? 109f : singlePageSeven ? 96f : 82f;
+            var stepY = singlePageEight ? 27.5f : singlePageSeven ? 28f : 29f;
+            var btnH = (singlePageEight || singlePageSeven) ? 24f : 25f;
             for (var i = 0; i < count; i++)
             {
                 var choice = choices[page * pageSize + i];
@@ -161,7 +283,7 @@ namespace LovePlus.Demo
                     () => ShowOptions(caption, choices, returnTo, page + 1, lookup, query), fontSize: 10); next.interactable = (page + 1) * pageSize < choices.Count;
             }
             LovePlusTexturedButton.Create(frame, font, "AI Modal Close", returnTo == null ? "关闭" : "返回",
-                new Vector2(0, singlePageSeven ? -136 : -125), new Vector2(84, 25),
+                new Vector2(0, singlePageEight ? -149 : singlePageSeven ? -136 : -125), new Vector2(84, 25),
                 () => { CloseModal(); returnTo?.Invoke(); }, fontSize: 11);
         }
         public void ShowLog(Func<string> source, Action returnTo)
@@ -204,13 +326,18 @@ namespace LovePlus.Demo
         }
         private void SetBottom(float lift)
         {
-            composer.anchorMin = history.anchorMin = Vector2.zero; composer.anchorMax = history.anchorMax = new Vector2(1, 0);
+            composer.anchorMin = history.anchorMin = subtitleBar.anchorMin = Vector2.zero;
+            composer.anchorMax = history.anchorMax = subtitleBar.anchorMax = new Vector2(1, 0);
             composer.offsetMin = new Vector2(8, 7 + lift); composer.offsetMax = new Vector2(-8, 39 + lift);
-            history.offsetMin = new Vector2(10, 46 + lift); history.offsetMax = new Vector2(-10, 104 + lift);
+            subtitleBar.offsetMin = new Vector2(8, 43 + lift); subtitleBar.offsetMax = new Vector2(-8, 83 + lift);
+            history.offsetMin = new Vector2(8, 43 + lift); history.offsetMax = new Vector2(-8, 128 + lift);
         }
+        private bool wasInputFocused;
         public void Tick(DateTime now, int girl, string scheduleTag = null)
         {
             if (disposed) return;
+            if (Input.isFocused && !wasInputFocused) onInputFocused?.Invoke();
+            wasInputFocused = Input.isFocused;
             title.Label.text = "AI · " + new[] { "爱花", "凛子", "宁宁" }[girl];
             var compactTag = string.IsNullOrEmpty(scheduleTag) ? null :
                 scheduleTag.Length <= 6 ? scheduleTag : scheduleTag.Substring(0, 5) + "…";

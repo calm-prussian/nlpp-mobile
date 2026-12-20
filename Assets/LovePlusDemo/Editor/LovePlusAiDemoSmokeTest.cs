@@ -28,6 +28,7 @@ namespace LovePlus.Demo.Editor
                 await PerformanceCatalogContracts();
                 WardrobeCatalogContracts();
                 DailyRoutineAndMemoryContracts();
+                ImmersionSuiteContracts();
                 var provider = new LovePlusAiChatSettings { base_url = "http://localhost:1234/v1", model = "another-model",
                     json_output = false, extra_body = JObject.Parse("{\"temperature\":0.4,\"max_completion_tokens\":200}") };
                 new LovePlusAiSettings { chat = provider }.Validate();
@@ -267,9 +268,68 @@ namespace LovePlus.Demo.Editor
             Need(LovePlusAiTouchSurface.ClassifyGesture(1, 5f, 1, 3f) == LovePlusAiTouchKind.HeadTap &&
                 LovePlusAiTouchSurface.ClassifyGesture(1, 42f, 3, 20f) == LovePlusAiTouchKind.HeadStroke &&
                 LovePlusAiTouchSurface.ClassifyGesture(10, 4f, 0, 4f) == LovePlusAiTouchKind.FaceTouch &&
+                LovePlusAiTouchSurface.ClassifyGesture(22, 4f, 0, 4f) == LovePlusAiTouchKind.HandTouch &&
                 LovePlusAiTouchSurface.ClassifyGesture(14, 4f, 0, 4f) == LovePlusAiTouchKind.ShoulderTap &&
                 LovePlusAiTouchSurface.ClassifyGesture(10, 120f, 0, 110f) == LovePlusAiTouchKind.None,
                 "3D MCB touch gesture classification failed.");
+        }
+
+        private static void ImmersionSuiteContracts()
+        {
+            // 1. Sentence-level pipelined Japanese splitting.
+            var singleShort = LovePlusAiLipSyncTrack.SplitJapaneseSentences("おはよう、今日も元気？");
+            Need(singleShort.Count == 1, "Short single sentence was unnecessarily split.");
+            var multi = LovePlusAiLipSyncTrack.SplitJapaneseSentences(
+                "うん！今日もお疲れさま。少し肩の力を抜いて、ゆっくり休んでね。ずっとそばにいるから！");
+            Need(multi.Count >= 2 && multi.Count <= 3 && multi[0].StartsWith("うん！今日もお疲れさま。"),
+                "Multi-sentence Japanese text did not split into clean 2..3 pipelined clauses.");
+
+            // 2. Multi-location scene catalog & travel detection.
+            Need(LovePlusAiSceneCatalog.All.Count == 13, "Unexpected scene spot count.");
+            Need(LovePlusAiSceneCatalog.DetectSceneRequestFromInput("我们一起去海边走走吧")?.Id == "coast" &&
+                LovePlusAiSceneCatalog.DetectSceneRequestFromInput("去学校天台看看")?.Id == "rooftop" &&
+                LovePlusAiSceneCatalog.DetectSceneRequestFromInput("今天不想去海边") == null &&
+                LovePlusAiSceneCatalog.DetectSceneRequestFromInput("海边的风很凉爽") == null,
+                "Natural-language scene travel intent or negation guard failed.");
+            var herRoom = LovePlusAiSceneCatalog.FindById("her_room");
+            Need(herRoom.ResolveSelector(0) == 483u && herRoom.ResolveSelector(1) == 484u && herRoom.ResolveSelector(2) == 485u,
+                "Per-heroine room selector mapping failed.");
+
+            // 3. Focus timer detection & extended reply JSON parsing.
+            Need(LovePlusAiConversation.DetectFocusMinutesFromInput("陪我专注学习 25 分钟") == 25 &&
+                LovePlusAiConversation.DetectFocusMinutesFromInput("陪我看书半小时") == 30 &&
+                LovePlusAiConversation.DetectFocusMinutesFromInput("开个番茄钟") == 25 &&
+                LovePlusAiConversation.DetectFocusMinutesFromInput("取消专注计时") == null,
+                "Focus timer intent parsing failed.");
+            var sceneAndFocus = LovePlusAiReply.Parse(
+                "{\"text_zh\":\"好呀，去咖啡馆陪你专注看书\",\"text_ja\":\"うん、カフェで一緒に集中しよう\"," +
+                "\"scene\":\"cafe\",\"focus_minutes\":25}");
+            Need(sceneAndFocus.scene == "cafe" && sceneAndFocus.focus_minutes == 25,
+                "Scene or focus_minutes JSON fields failed parsing.");
+            Need(LovePlusAiReply.Parse("{\"text_zh\":\"好\",\"text_ja\":\"はい\",\"scene\":\"../../invalid\",\"focus_minutes\":999}").scene == null,
+                "Invalid scene escaped catalog whitelist.");
+
+            // 4. 3DS microphone blow detector & PCM16 WAV encoder round-trip.
+            const int sr = 16000;
+            var blowSamples = new float[sr / 2]; // 0.5s broadband turbulent breath
+            var rng = new System.Random(42);
+            for (var i = 0; i < blowSamples.Length; i++)
+                blowSamples[i] = (float)(rng.NextDouble() * 2.0 - 1.0) * 0.18f;
+            Need(LovePlusAiVoiceInput.IsMicrophoneBlow(blowSamples, sr),
+                "Broadband breath puff was not recognized as a microphone blow.");
+
+            var vowelSamples = new float[sr / 2]; // 0.5s 220Hz periodic voiced speech
+            for (var i = 0; i < vowelSamples.Length; i++)
+                vowelSamples[i] = 0.25f * Mathf.Sin(2f * Mathf.PI * 220f * i / sr);
+            Need(!LovePlusAiVoiceInput.IsMicrophoneBlow(vowelSamples, sr),
+                "Periodic tonal speech triggered a false-positive microphone blow.");
+            Need(!LovePlusAiVoiceInput.IsMicrophoneBlow(new float[sr / 2], sr),
+                "Silence triggered a false-positive microphone blow.");
+
+            var wav = LovePlusAiVoiceInput.EncodeMonoPcm16Wav(vowelSamples, sr);
+            var decoded = LovePlusAiSpeechAudio.FromWave(wav);
+            Need(decoded.SampleRate == sr && decoded.Channels == 1 && decoded.Samples.Length == vowelSamples.Length,
+                "Voice input WAV encoding failed round-trip decoding.");
         }
 
         private static void Reject(Action action)

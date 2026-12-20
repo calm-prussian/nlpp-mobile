@@ -12,6 +12,7 @@ namespace LovePlus.AI
     {
         public string Mood = LovePlusAiMoodState.Calm;
         public float MoodIntensity = 0.35f;
+        public string CurrentLocation = "我的房间";
         public string CurrentOutfit = "房间初始穿搭";
         public string CurrentHairstyle = "角色默认发型";
         public string CurrentHairColor = "自然原色";
@@ -34,6 +35,8 @@ namespace LovePlus.AI
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public float? mood_intensity;
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public string secondary_motion;
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public string memory_note;
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public string scene;
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public int? focus_minutes;
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public LovePlusAiWardrobeAction wardrobe;
         [JsonIgnore] public string ModelExpression;
         [JsonIgnore] public string ModelMotion;
@@ -62,6 +65,14 @@ namespace LovePlus.AI
             var secondary = rawSecondary != null && rawSecondary != "idle" &&
                             LovePlusAiPerformanceCatalog.TryMotion(rawSecondary, out _) ? rawSecondary : null;
             var memoryNote = LovePlusAiMemoryStore.SanitizeNote(CleanShort(root["memory_note"], 80));
+            var rawScene = CleanShort(root["scene"], 40);
+            var resolvedScene = LovePlusAiSceneCatalog.Resolve(rawScene)?.Id;
+            int? focusMinutes = null;
+            if (root["focus_minutes"]?.Type == JTokenType.Integer || root["focus_minutes"]?.Type == JTokenType.Float)
+            {
+                var mins = (int)Math.Round((double)root["focus_minutes"]);
+                if (mins >= 1 && mins <= 180) focusMinutes = mins;
+            }
 
             LovePlusAiWardrobeAction wardrobe = null;
             if (root["wardrobe"]?.Type == JTokenType.Object)
@@ -100,6 +111,8 @@ namespace LovePlus.AI
                 mood_intensity = moodIntensity,
                 secondary_motion = secondary,
                 memory_note = memoryNote,
+                scene = resolvedScene,
+                focus_minutes = focusMinutes,
                 wardrobe = wardrobe
             };
         }
@@ -165,7 +178,7 @@ namespace LovePlus.AI
                     relationship = Relationship,
                     native_personality = Personality,
                     local_time = now.ToString("yyyy-MM-dd HH:mm"),
-                    location = "爱相随房间",
+                    location = string.IsNullOrWhiteSpace(state.CurrentLocation) ? "我的房间" : state.CurrentLocation,
                     current_mood = state.Mood,
                     mood_intensity = Math.Round(state.MoodIntensity, 2),
                     current_outfit = state.CurrentOutfit,
@@ -180,11 +193,16 @@ namespace LovePlus.AI
 
             var capabilityRule = Wardrobe == null
                 ? "你可以聊天、选择表情和动作；对话不能换衣服、发放物品、推进时间或改存档。玩家要求这些功能时自然说明本演示暂不支持，不能声称已经执行。"
-                : "你可以聊天、根据日常作息与心情流露自然反应、回应玩家的轻触互动（如摸头、碰脸颊、轻拍肩膀）、选择表情与动作，也可以根据玩家的请求换衣服、换发型或换发色；对话不能发放物品、推进时间或改正式存档。";
+                : "你可以聊天、根据日常作息与心情流露自然反应、回应玩家的轻触与吹气互动、陪玩家一起换约会地点（scene）、开启专注陪伴计时（focus_minutes），也可以换衣服、换发型或换发色；对话不能发放物品、推进时间或改正式存档。";
 
             var schemaRule = Wardrobe == null
                 ? "仅输出一个 json 对象，包含字符串字段 text_zh、text_ja、expression、motion（可选 mood、mood_intensity、secondary_motion、memory_note）。"
-                : "仅输出一个 json 对象，必含 text_zh、text_ja、expression、motion，推荐填写 mood（calm/happy/affectionate/shy/playful/curious/worried/sulky）、mood_intensity（0.2~1.0），可选填 secondary_motion、wardrobe 与 memory_note。";
+                : "仅输出一个 json 对象，必含 text_zh、text_ja、expression、motion，推荐填写 mood（calm/happy/affectionate/shy/playful/curious/worried/sulky）、mood_intensity（0.2~1.0），可选填 secondary_motion、wardrobe、scene、focus_minutes 与 memory_note。";
+
+            var focusGuidance = Wardrobe == null
+                ? ""
+                : LovePlusAiSceneCatalog.BuildPromptGuidance() +
+                  "\n专注陪伴（可选整数 focus_minutes，1~120）：仅当玩家明确希望你陪他专注工作、学习、看书或设番茄钟时填写分钟数（如 25），并在台词中温柔答应安静陪伴；若玩家说取消专注则不填。";
 
             var immersionRule = state != null && (!string.IsNullOrEmpty(state.DailyActivity) ||
                 (state.MemoryNotes != null && state.MemoryNotes.Count > 0))
@@ -201,7 +219,8 @@ namespace LovePlus.AI
                 "不要把自己编造的共同经历当成已发生的游戏事件。" + schemaRule +
                 (Performance?.Prompt(Girl, motions ?? Array.Empty<uint>(), requestedFace, requestedMotion, state?.RecentMotions) ??
                     "expression仅允许neutral、smile、shy。motion仅允许idle或stand。") +
-                (Wardrobe?.BuildPromptGuidance(Girl, userInput) ?? "");
+                (Wardrobe?.BuildPromptGuidance(Girl, userInput) ?? "") +
+                focusGuidance;
         }
     }
 
@@ -282,15 +301,26 @@ namespace LovePlus.AI
                         reply.secondary_motion = null;
                 }
                 if (Context.Wardrobe == null)
-                    reply.wardrobe = null;
-                else if (reply.wardrobe != null)
                 {
-                    if (LovePlusAiPerformanceCatalog.TryFace(reply.wardrobe.after_expression, out var afterFace) &&
-                        performance != null && !performance.Face(Context.Girl, afterFace).CanSuggest)
-                        reply.wardrobe.after_expression = "face_005";
-                    if (!LovePlusAiPerformanceCatalog.TryMotion(reply.wardrobe.after_motion, out var afterMot) ||
-                        (performance != null && !motionCandidates.Contains(afterMot)))
-                        reply.wardrobe.after_motion = motionCandidates.Contains(65u) ? "motion_0065" : "idle";
+                    reply.wardrobe = null;
+                    reply.scene = null;
+                    reply.focus_minutes = null;
+                }
+                else
+                {
+                    if (reply.scene == null)
+                        reply.scene = LovePlusAiSceneCatalog.DetectSceneRequestFromInput(input)?.Id;
+                    if (!reply.focus_minutes.HasValue)
+                        reply.focus_minutes = DetectFocusMinutesFromInput(input);
+                    if (reply.wardrobe != null)
+                    {
+                        if (LovePlusAiPerformanceCatalog.TryFace(reply.wardrobe.after_expression, out var afterFace) &&
+                            performance != null && !performance.Face(Context.Girl, afterFace).CanSuggest)
+                            reply.wardrobe.after_expression = "face_005";
+                        if (!LovePlusAiPerformanceCatalog.TryMotion(reply.wardrobe.after_motion, out var afterMot) ||
+                            (performance != null && !motionCandidates.Contains(afterMot)))
+                            reply.wardrobe.after_motion = motionCandidates.Contains(65u) ? "motion_0065" : "idle";
+                    }
                 }
                 history.Add(new LovePlusAiMessage("user", input));
                 history.Add(new LovePlusAiMessage("assistant", JsonConvert.SerializeObject(reply)));
@@ -374,6 +404,23 @@ namespace LovePlus.AI
             }
         }
 
+        public static int? DetectFocusMinutesFromInput(string input)
+        {
+            if (string.IsNullOrWhiteSpace(input)) return null;
+            var text = input.Trim();
+            if (text.Contains("不要") || text.Contains("取消") || text.Contains("停止")) return null;
+            var hasIntent = text.Contains("番茄钟") || text.Contains("专注") ||
+                            ((text.Contains("陪我") || text.Contains("计时")) &&
+                             (text.Contains("学习") || text.Contains("工作") || text.Contains("看书") || text.Contains("写作业") || text.Contains("分钟")));
+            if (!hasIntent) return null;
+            if (text.Contains("半小时") || text.Contains("半个小时")) return 30;
+            if (text.Contains("一小时") || text.Contains("一个小时")) return 60;
+            var m = System.Text.RegularExpressions.Regex.Match(text, @"([0-9]{1,3})\s*分钟");
+            if (m.Success && int.TryParse(m.Groups[1].Value, out var mins) && mins >= 1 && mins <= 180)
+                return mins;
+            return text.Contains("番茄钟") ? 25 : (int?)null;
+        }
+
         private static string TrimCommand(string input) => (input ?? "").Trim().TrimEnd('。', '！', '!', '？', '?', '～', '~');
 
         public void Cancel() { var old = pending; pending = null; old?.Cancel(); }
@@ -391,6 +438,54 @@ namespace LovePlus.AI
 
             if (input.StartsWith("（动作互动：", StringComparison.Ordinal))
             {
+                if (input.Contains("吹了一口气") || input.Contains("吹气"))
+                {
+                    return new LovePlusAiReply
+                    {
+                        text = "呀啊！？等、等一下……突然对着耳边吹气也太犯规了吧，心跳都变快了……",
+                        text_ja = "きゃっ！？ちょ、ちょっと……急に耳に息を吹きかけるなんて反則だよ……",
+                        mood = LovePlusAiMoodState.Shy,
+                        mood_intensity = 0.94f,
+                        expression = "face_039",
+                        motion = "motion_0594"
+                    };
+                }
+                if (input.Contains("连续戳") || input.Contains("别老戳"))
+                {
+                    return new LovePlusAiReply
+                    {
+                        text = "唔……别一直戳我的脸啦，再戳我真的要鼓起脸生气咯！",
+                        text_ja = "もう……ほっぺばかりつつかないでよ、本当に怒っちゃうからね！",
+                        mood = LovePlusAiMoodState.Sulky,
+                        mood_intensity = 0.78f,
+                        expression = "face_039",
+                        motion = "motion_0702"
+                    };
+                }
+                if (input.Contains("连续") && (input.Contains("抚摸") || input.Contains("摸了")))
+                {
+                    return new LovePlusAiReply
+                    {
+                        text = "嗯……被你这样一直温柔地顺着头发，感觉整个人都安心下来了……",
+                        text_ja = "ん……こうしてずっと優しく頭をなでてもらうと、すごく安心するな……",
+                        mood = LovePlusAiMoodState.Affectionate,
+                        mood_intensity = 0.90f,
+                        expression = "face_045",
+                        motion = "motion_0050"
+                    };
+                }
+                if (input.Contains("牵") || input.Contains("手"))
+                {
+                    return new LovePlusAiReply
+                    {
+                        text = "嘻嘻……你的手好温暖呀，就这样再多牵一会儿吧。",
+                        text_ja = "えへへ……あなたの手、あったかいね。もう少しこのままでいようよ。",
+                        mood = LovePlusAiMoodState.Affectionate,
+                        mood_intensity = 0.82f,
+                        expression = "face_010",
+                        motion = "motion_0065"
+                    };
+                }
                 if (input.Contains("抚摸") || input.Contains("摸了摸你的头"))
                 {
                     return new LovePlusAiReply
@@ -424,6 +519,39 @@ namespace LovePlus.AI
                     expression = "face_005",
                     motion = "motion_0048"
                 };
+            }
+
+            if (wardrobeEnabled)
+            {
+                var focusMins = LovePlusAiConversation.DetectFocusMinutesFromInput(input);
+                if (focusMins.HasValue)
+                {
+                    return new LovePlusAiReply
+                    {
+                        text = "好呀，接下来的 " + focusMins.Value + " 分钟我就在这儿安安静静陪着你，到时间了我再叫你休息哦。",
+                        text_ja = "うん、これからの" + focusMins.Value + "分、ここで静かにそばにいるね。時間になったら声をかけるよ。",
+                        mood = LovePlusAiMoodState.Affectionate,
+                        mood_intensity = 0.68f,
+                        expression = "face_005",
+                        motion = "motion_0700",
+                        focus_minutes = focusMins.Value
+                    };
+                }
+
+                var targetSpot = LovePlusAiSceneCatalog.DetectSceneRequestFromInput(input);
+                if (targetSpot != null)
+                {
+                    return new LovePlusAiReply
+                    {
+                        text = "好呀！我们一起去" + targetSpot.Title + "走走吧，走咯～",
+                        text_ja = "うん！一緒に" + targetSpot.Title + "へ行こう、楽しみだね！",
+                        mood = LovePlusAiMoodState.Happy,
+                        mood_intensity = 0.80f,
+                        expression = "face_001",
+                        motion = "motion_0070",
+                        scene = targetSpot.Id
+                    };
+                }
             }
 
             if (wardrobeEnabled && TryBuildOfflineWardrobe(input, out var wardrobeAction))

@@ -161,6 +161,12 @@ namespace LovePlus.Demo.Editor
                 {
                     if (panel.Busy) return;
                     Need(Get<LovePlusAiConversation>("aiConversation").HistoryCount == 2 && (liveText || panel.Transcript.Contains("不好意思")), "Input/reply did not complete.");
+                    if (!liveText)
+                    {
+                        var cleanSub = panel.Root.GetComponentsInChildren<Text>().Single(t => t.name == "AI Subtitle Text").text;
+                        Need(cleanSub.Contains("不好意思") && !cleanSub.Contains(" · "),
+                            "Clean subtitle bar leaked internal expression/motion debug tags: " + cleanSub);
+                    }
                     if (liveText) Capture("girl-" + heroine + "-reply", 720, 1600);
                     Need(SourceState() == baseline, "AI reply mutated the source slot.");
                     if (liveText)
@@ -218,6 +224,19 @@ namespace LovePlus.Demo.Editor
                         "Chat-driven outfit and hairstyle showcase failed: " + models.CurrentVariantId);
                     Need(SourceState() == baseline, "Chat-driven wardrobe mutated the source slot.");
                     Capture("chat-wardrobe-showcase", 720, 1600);
+                    panel.Input.text = "我们一起去学校天台看看吧";
+                    panel.Root.GetComponentsInChildren<Button>().Single(b => b.name == "AI Send").onClick.Invoke();
+                    uiStage = 13; return;
+                }
+                if (uiStage == 13)
+                {
+                    if (panel.Busy || Get<LovePlusScreenTransition>("aiTransition")?.IsRunning == true) return;
+                    Need(Get<string>("aiSceneId") == "rooftop" &&
+                        panel.Transcript.Contains("已来到 学校天台") &&
+                        Get<LovePlusBackgroundPresentationController>("backgroundPresentation").HasPublishedBackground,
+                        "Chat-driven multi-location scene transition failed.");
+                    Need(SourceState() == baseline, "Chat-driven scene transition mutated the source slot.");
+                    Capture("chat-scene-rooftop", 720, 1600);
                     Invoke("ExitAiGirlfriend"); uiStage = 4; return;
                 }
                 if (uiStage == 4)

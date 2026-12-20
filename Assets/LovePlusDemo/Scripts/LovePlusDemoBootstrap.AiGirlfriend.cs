@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -57,11 +58,19 @@ namespace LovePlus.Demo
             activeOpeningProfile = aiSnapshot.Progression.OpeningProfile;
             aiGirl = aiSnapshot.Progression.LoverMode.IsActive ? aiSnapshot.Progression.LoverMode.GirlId : 0;
             aiTimePreset = LovePlusAiTimePreset.RealTime;
+            aiSceneId = LovePlusAiSceneCatalog.DefaultSceneId;
+            aiFocusEndsAt = 0;
+            aiFocusTotalMinutes = 0;
+            aiTouchStreak = 0;
+            aiLastTouchAt = 0;
+            aiInActivityGazePose = false;
             aiMemory = new LovePlusAiMemoryStore();
             aiPanel = new LovePlusAiPanel((RectTransform)safeAreaRoot, canvas.transform, uiFont,
-                SendAiInput, CancelAiTurn, ExitAiGirlfriend, ShowAiConfiguration);
-            aiPanel.AttachTouchSurface(ResolveScenarioTouchRegion, OnAiCharacterTouch);
+                SendAiInput, CancelAiTurn, ExitAiGirlfriend, ShowAiConfiguration,
+                OnAiVoiceHoldStart, OnAiVoiceHoldRelease, OnAiUserAttentionEngaged);
+            aiPanel.AttachTouchSurface(ResolveScenarioTouchRegion, OnAiCharacterTouch, OnAiBackgroundTap);
             aiPanel.SetReady(false);
+            StartAiGyroParallax();
             aiOriginalLip = GetComponent<LovePlusVoiceLipSync>();
             aiOldLipEnabled = aiOriginalLip != null && aiOriginalLip.enabled;
             if (aiOriginalLip != null) aiOriginalLip.enabled = false;
@@ -119,16 +128,7 @@ namespace LovePlus.Demo
                 fashionPresentation.ResetCharacter((uint)aiGirl);
                 ConfigureOpeningCharacter(aiGirl);
                 aiAppearanceMode = fashionPresentation.BeginActivityAppearanceMode((uint)aiGirl, 2);
-                ConfigureScenarioBackgroundOwner(activeOpeningProfile, false, aiRoutine.EffectiveClock);
-                var roomStyle = activeOpeningProfile.RoomStyle;
-                // A player who has not started a save has no room owner yet.
-                // Only this standalone view uses the first built-in room in that case.
-                backgroundPresentation.ConfigureRoomStyle(roomStyle >= 0 && roomStyle < 3 ? roomStyle : 0);
-                backgroundPresentation.SetScriptWeather(aiRoutine.WeatherCode);
-                // 489 is the existing player-room selector. The original L+ initializer's
-                // 0x2b61 is a cleared scene until its activity script supplies a background.
-                backgroundPresentation.SetBackground(489, 0);
-                backgroundPresentation.SetBackgroundVisible(true); fullBleedBackdrop.SetActive(false);
+                ApplyAiBackgroundForCurrentScene(aiRoutine.EffectiveClock, aiRoutine.WeatherCode);
                 aiLastRoomTimeBucket = aiRoutine.RoomTimeBucket;
                 aiNextRoutineCheckAt = Time.realtimeSinceStartupAsDouble + 20.0;
 
@@ -144,7 +144,7 @@ namespace LovePlus.Demo
                         ? LovePlusGirlFeelingRules.Level(selectedLover.CharacterType.Value, selectedLover.Feeling.Value)
                         : LovePlusGirlFeelingRules.Level(aiSnapshot.Progression.Relationship(girl).CharacterType,
                             aiSnapshot.Progression.Relationship(girl).Feeling),
-                    CurrentBackground = () => 489,
+                    CurrentBackground = () => checked((int)CurrentAiSceneSpot.ResolveSelector(aiGirl)),
                     CurrentResolvedBackground = () => backgroundPresentation.Current == null ? -1 :
                         checked((int)backgroundPresentation.Current.Resource.background_id),
                     CurrentLoverGirl = () => selectedLover.IsActive ? selectedLover.GirlId : -1,
@@ -229,6 +229,7 @@ namespace LovePlus.Demo
                 aiReady = true; aiPanel.SetReady(true); aiPanel.SetStatus(AiReadyStatus);
                 if (!SetAiExpression(aiRoutine.WelcomeExpression, "作息问候", 2.1, 0.58f, 340f, useAfterglow: false))
                     SetAiExpression("neutral", "房间准备", 0, 0.50f, 300f);
+                StartOrRefreshAiRoomBgm();
                 ScheduleNextAiAmbientIdle(Time.realtimeSinceStartupAsDouble);
                 aiDiagnostics?.Add("房间就绪", new
                 {
@@ -282,6 +283,7 @@ namespace LovePlus.Demo
             {
                 Mood = aiMood.Mood,
                 MoodIntensity = aiMood.Intensity,
+                CurrentLocation = CurrentAiSceneSpot.Title,
                 CurrentOutfit = CurrentAiOutfitLabel(),
                 CurrentHairstyle = CurrentAiHairLabel(),
                 CurrentHairColor = CurrentAiHairColorLabel(),
@@ -332,9 +334,16 @@ namespace LovePlus.Demo
                 var now = Time.realtimeSinceStartupAsDouble;
                 aiMood.ApplyTurn(reply.mood, reply.mood_intensity, reply.expression, reply.motion, now);
                 aiMemory?.RecordTurn(aiGirl, input, reply.text, reply.memory_note, aiMood.Mood);
-                var wardrobePlan = ResolveAiWardrobePlan(reply.wardrobe);
+                var destinationSpot = !string.IsNullOrEmpty(reply.scene) ? LovePlusAiSceneCatalog.FindById(reply.scene) : null;
+                var changingScene = destinationSpot != null && !string.Equals(destinationSpot.Id, aiSceneId, StringComparison.OrdinalIgnoreCase);
+                var effectiveWardrobe = changingScene ? CoordinateOutfitForSceneTravel(destinationSpot, reply.wardrobe) : reply.wardrobe;
+                var wardrobePlan = ResolveAiWardrobePlan(effectiveWardrobe);
+                if (reply.focus_minutes.HasValue)
+                    StartAiFocusTimer(reply.focus_minutes.Value);
 
-                LovePlusAiSpeechAudio primarySpeech = null;
+                IReadOnlyList<string> speechChunks = Array.Empty<string>();
+                Task<LovePlusAiSpeechAudio>[] speechTasks = Array.Empty<Task<LovePlusAiSpeechAudio>>();
+                LovePlusAiSpeechAudio firstSpeech = null;
                 Task<LovePlusAiSpeechAudio> afterSpeechTask = null;
                 LovePlusAiServiceException speechError = null;
 
@@ -342,22 +351,28 @@ namespace LovePlus.Demo
                 {
                     panel.SetStatus("正在准备语音……");
                     // Kick off follow-up showcase TTS in parallel if a wardrobe change will follow.
-                    if (wardrobePlan.HasChanges && !string.IsNullOrWhiteSpace(reply.wardrobe?.after_text_ja))
-                        afterSpeechTask = TrySynthesizeOptionalAsync(aiGirl, reply.wardrobe.after_text_ja, turn.Token);
+                    if (wardrobePlan.HasChanges && !string.IsNullOrWhiteSpace(effectiveWardrobe?.after_text_ja))
+                        afterSpeechTask = TrySynthesizeOptionalAsync(aiGirl, effectiveWardrobe.after_text_ja, turn.Token);
 
-                    try
+                    speechChunks = LovePlusAiLipSyncTrack.SplitJapaneseSentences(reply.text_ja);
+                    speechTasks = StartPipelinedAiSpeechSynthesis(speechChunks, reply.text_ja, turn.Token);
+                    if (speechTasks.Length > 0)
                     {
-                        primarySpeech = await aiServices.SynthesizeAsync(aiGirl, reply.text_ja, turn.Token);
-                    }
-                    catch (LovePlusAiServiceException ttsError)
-                    {
-                        speechError = ttsError;
+                        try
+                        {
+                            firstSpeech = await speechTasks[0];
+                        }
+                        catch (LovePlusAiServiceException ttsError)
+                        {
+                            speechError = ttsError;
+                        }
                     }
                     if (!IsCurrentAi(generation) || !ReferenceEquals(aiTurn, turn)) return;
                 }
 
                 // Cancel thinking micro-pose right before synchronized performance starts.
                 thinkingCts.Cancel();
+                aiInActivityGazePose = false;
                 RestoreCameraEyeGaze();
 
                 // Synchronize text, expression, gesture, and voice onset on the exact same frame.
@@ -366,7 +381,7 @@ namespace LovePlus.Demo
                 var faceStrength = aiMood.ScaleTurnFaceStrength(
                     LovePlusAiPerformanceCatalog.TryFace(reply.expression, out var parsedFace) ? parsedFace : 0u,
                     reply.ExplicitExpression);
-                var faceHold = primarySpeech != null
+                var faceHold = firstSpeech != null
                     ? double.PositiveInfinity
                     : Mathf.Clamp(1.45f + reply.text.Length * .04f, 1.9f, 3.2f);
                 var faceAvailable = SetAiExpression(
@@ -392,6 +407,8 @@ namespace LovePlus.Demo
                     applied_motion = aiMotion,
                     explicit_expression = reply.ExplicitExpression,
                     explicit_motion = reply.ExplicitMotion,
+                    scene = changingScene ? destinationSpot.Id : null,
+                    focus_minutes = reply.focus_minutes,
                     has_wardrobe = wardrobePlan.HasChanges,
                     memory_note = reply.memory_note
                 });
@@ -400,31 +417,48 @@ namespace LovePlus.Demo
                     panel.Append("系统", "（当前外观缺少请求的表现资源）");
 
                 panel.Append(LovePlusAiContext.Names[aiGirl],
-                    "（" + AiExpressionName(aiExpression) + " · " + AiMotionName(aiMotion) + "）" + reply.text);
+                    "（" + AiExpressionName(aiExpression) + " · " + AiMotionName(aiMotion) + "）" + reply.text,
+                    cleanSubtitleOverride: reply.text);
                 replyPublished = true;
 
-                if (primarySpeech != null)
+                if (firstSpeech != null)
                 {
-                    await PlaySynchronizedAiSpeechAsync(
-                        primarySpeech,
-                        reply.text_ja,
+                    await PlayPipelinedAiSpeechAsync(
+                        speechChunks,
+                        firstSpeech,
+                        speechTasks,
                         panel,
                         generation,
                         turn.Token,
-                        allowSecondaryBeat: !wardrobePlan.HasChanges,
+                        allowSecondaryBeat: !wardrobePlan.HasChanges && !changingScene,
                         preferredSecondaryMotion: reply.secondary_motion);
                     if (!IsCurrentAi(generation) || !ReferenceEquals(aiTurn, turn)) return;
                 }
-                else if (wardrobePlan.HasChanges)
+                else if (wardrobePlan.HasChanges || changingScene)
                 {
-                    // Brief reading pause in text-only/offline mode before fading into the outfit change.
+                    // Brief reading pause in text-only/offline mode before fading into the scene/outfit transition.
                     await DelaySecondsCancelableAsync(0.45f, generation, turn.Token);
                     if (!IsCurrentAi(generation) || !ReferenceEquals(aiTurn, turn)) return;
                 }
 
-                if (wardrobePlan.HasChanges)
+                if (changingScene)
                 {
-                    await PerformWardrobeShowcaseTurnAsync(reply.wardrobe, wardrobePlan, afterSpeechTask, panel, generation, turn.Token);
+                    await PerformAiSceneTravelAsync(destinationSpot.Id, wardrobePlan, generation, turn.Token);
+                    if (!IsCurrentAi(generation) || !ReferenceEquals(aiTurn, turn)) return;
+                    if (wardrobePlan.HasChanges && !string.IsNullOrWhiteSpace(effectiveWardrobe?.after_text_zh))
+                    {
+                        await PresentWardrobeAftermathAsync(effectiveWardrobe, null, afterSpeechTask, panel, generation, turn.Token);
+                        if (!IsCurrentAi(generation) || !ReferenceEquals(aiTurn, turn)) return;
+                    }
+                    else
+                    {
+                        PlayAiMotion("motion_0070", force: true, blendMs: 460u);
+                        SetAiExpression("face_001", "到达地点", 2.3, 0.72f, 380f, useAfterglow: true);
+                    }
+                }
+                else if (wardrobePlan.HasChanges)
+                {
+                    await PerformWardrobeShowcaseTurnAsync(effectiveWardrobe, wardrobePlan, afterSpeechTask, panel, generation, turn.Token);
                     if (!IsCurrentAi(generation) || !ReferenceEquals(aiTurn, turn)) return;
                 }
                 else if (!string.IsNullOrWhiteSpace(reply.wardrobe?.outfit) ||
@@ -555,7 +589,12 @@ namespace LovePlus.Demo
             var appliedSummary = await ApplyAiWardrobePlanWithTransitionAsync(plan, generation, token);
             if (!IsCurrentAi(generation) || token.IsCancellationRequested || string.IsNullOrEmpty(appliedSummary))
                 return;
+            await PresentWardrobeAftermathAsync(action, appliedSummary, afterSpeechTask, panel, generation, token);
+        }
 
+        private async Task PresentWardrobeAftermathAsync(LovePlusAiWardrobeAction action, string appliedSummary,
+            Task<LovePlusAiSpeechAudio> afterSpeechTask, LovePlusAiPanel panel, int generation, CancellationToken token)
+        {
             var afterMotion = !string.IsNullOrEmpty(action?.after_motion) ? action.after_motion : "motion_0065";
             if (!PlayAiMotion(afterMotion, force: true, blendMs: 460u))
                 PlayAiMotion("motion_0070", force: true, blendMs: 460u);
@@ -579,9 +618,11 @@ namespace LovePlus.Demo
             if (!SetAiExpression(afterFace, "换装展示", hold, afterStrength, 420f, useAfterglow: true))
                 SetAiExpression("face_005", "换装展示", hold, 0.65f, 420f, useAfterglow: true);
 
-            panel.Append("系统", "（" + appliedSummary + "）");
+            if (!string.IsNullOrEmpty(appliedSummary))
+                panel.Append("系统", "（" + appliedSummary + "）");
             panel.Append(LovePlusAiContext.Names[aiGirl],
-                "（" + AiExpressionName(aiExpression) + " · " + AiMotionName(aiMotion) + "）" + afterText);
+                "（" + AiExpressionName(aiExpression) + " · " + AiMotionName(aiMotion) + "）" + afterText,
+                cleanSubtitleOverride: afterText);
 
             if (afterSpeech != null)
                 await PlaySynchronizedAiSpeechAsync(afterSpeech, action?.after_text_ja, panel, generation, token,
@@ -601,10 +642,14 @@ namespace LovePlus.Demo
 
         private void CancelAiTurn()
         {
-            var retired = aiTurn; aiTurn = null; retired?.Cancel(); aiConversation?.Cancel(); aiAudio?.Stop();
+            var retired = aiTurn; aiTurn = null; retired?.Cancel();
+            aiVoiceTranscribeCts?.Cancel();
+            if (aiVoiceInput?.IsRecording == true) aiVoiceInput.StopAndClassify();
+            aiConversation?.Cancel(); aiAudio?.Stop();
             aiPanel?.SetBusy(false);
             if (aiReady)
             {
+                aiInActivityGazePose = false;
                 RestoreCameraEyeGaze();
                 if (aiMotionDuration > 0) PlayAiMotion("idle", blendMs: 620u);
                 if (aiFace.GetValueOrDefault() != 0) SetAiExpression("neutral", "停止回复", 0, 0.50f, 520f);
@@ -620,6 +665,13 @@ namespace LovePlus.Demo
                 return;
 
             var now = Time.realtimeSinceStartupAsDouble;
+            var sameGroup = kind == aiLastTouchKind ||
+                            ((kind == LovePlusAiTouchKind.HeadTap || kind == LovePlusAiTouchKind.HeadStroke) &&
+                             (aiLastTouchKind == LovePlusAiTouchKind.HeadTap || aiLastTouchKind == LovePlusAiTouchKind.HeadStroke));
+            aiTouchStreak = now - aiLastTouchAt <= 9.0 && sameGroup ? aiTouchStreak + 1 : 1;
+            aiLastTouchKind = kind;
+            aiLastTouchAt = now;
+            aiInActivityGazePose = false;
             RestoreCameraEyeGaze();
             ScheduleNextAiAmbientIdle(now + 14.0);
 
@@ -632,20 +684,57 @@ namespace LovePlus.Demo
                 case LovePlusAiTouchKind.HeadStroke:
                     touchFace = "face_045";
                     touchMotion = "motion_0050";
-                    promptLine = "（动作互动：玩家温柔地抚摸了你的头发）";
-                    visibleLine = "（轻轻抚摸了她的头）";
+                    promptLine = aiTouchStreak >= 2
+                        ? "（动作互动：玩家连续温柔地抚摸了你的头发好几次）"
+                        : "（动作互动：玩家温柔地抚摸了你的头发）";
+                    visibleLine = aiTouchStreak >= 2
+                        ? "（连续温柔地抚摸了她的头发）"
+                        : "（轻轻抚摸了她的头）";
                     break;
                 case LovePlusAiTouchKind.HeadTap:
-                    touchFace = "face_010";
-                    touchMotion = "motion_0046";
-                    promptLine = "（动作互动：玩家轻轻摸了摸你的头）";
-                    visibleLine = "（轻轻摸了摸她的头）";
+                    if (aiTouchStreak >= 2)
+                    {
+                        touchFace = "face_045";
+                        touchMotion = "motion_0050";
+                        promptLine = "（动作互动：玩家连续温柔地抚摸了你的头发好几次）";
+                        visibleLine = "（又温柔地摸了摸她的头）";
+                    }
+                    else
+                    {
+                        touchFace = "face_010";
+                        touchMotion = "motion_0046";
+                        promptLine = "（动作互动：玩家轻轻摸了摸你的头）";
+                        visibleLine = "（轻轻摸了摸她的头）";
+                    }
                     break;
                 case LovePlusAiTouchKind.FaceTouch:
-                    touchFace = "face_012";
-                    touchMotion = "motion_0594";
-                    promptLine = "（动作互动：玩家轻轻碰了碰你的脸颊）";
-                    visibleLine = "（轻轻碰了碰她的脸颊）";
+                    if (aiTouchStreak >= 3)
+                    {
+                        touchFace = "face_039";
+                        touchMotion = "motion_0702";
+                        promptLine = "（动作互动：玩家连续戳了你的脸颊好几次，别老戳我脸啦）";
+                        visibleLine = "（又戳了戳她的脸颊）";
+                    }
+                    else if (aiTouchStreak == 2)
+                    {
+                        touchFace = "face_028";
+                        touchMotion = "motion_0594";
+                        promptLine = "（动作互动：玩家又轻轻捏了捏你的脸颊）";
+                        visibleLine = "（轻轻捏了捏她的脸颊）";
+                    }
+                    else
+                    {
+                        touchFace = "face_012";
+                        touchMotion = "motion_0594";
+                        promptLine = "（动作互动：玩家轻轻碰了碰你的脸颊）";
+                        visibleLine = "（轻轻碰了碰她的脸颊）";
+                    }
+                    break;
+                case LovePlusAiTouchKind.HandTouch:
+                    touchFace = "face_010";
+                    touchMotion = "motion_0065";
+                    promptLine = "（动作互动：玩家轻轻牵起了你的手）";
+                    visibleLine = "（轻轻牵了牵她的手）";
                     break;
                 default:
                     touchFace = "face_005";
@@ -655,7 +744,7 @@ namespace LovePlus.Demo
                     break;
             }
 
-            aiDiagnostics?.Add("触屏互动", new { kind = kind.ToString(), region });
+            aiDiagnostics?.Add("触屏互动", new { kind = kind.ToString(), region, streak = aiTouchStreak });
 
             if (aiPanel.Busy || aiAudio?.IsPlaying == true)
             {
@@ -682,10 +771,9 @@ namespace LovePlus.Demo
             if (aiRoutine.RoomTimeBucket != aiLastRoomTimeBucket && aiPanel?.Busy != true && !backgroundPresentation.IsLoading)
             {
                 aiLastRoomTimeBucket = aiRoutine.RoomTimeBucket;
-                ConfigureScenarioBackgroundOwner(activeOpeningProfile, false, aiRoutine.EffectiveClock);
-                backgroundPresentation.SetScriptWeather(aiRoutine.WeatherCode);
-                backgroundPresentation.SetBackground(489, 0);
-                aiDiagnostics?.Add("房间时段光照更新", new { period = aiRoutine.PeriodLabel, bucket = aiRoutine.RoomTimeBucket });
+                ApplyAiBackgroundForCurrentScene(aiRoutine.EffectiveClock, aiRoutine.WeatherCode);
+                StartOrRefreshAiRoomBgm();
+                aiDiagnostics?.Add("房间时段光照更新", new { period = aiRoutine.PeriodLabel, bucket = aiRoutine.RoomTimeBucket, scene = aiSceneId });
             }
         }
 
@@ -697,9 +785,17 @@ namespace LovePlus.Demo
             TickAiFace();
             TickAiAmbientAutonomy();
             TickAiRoutineClock();
+            TickAiRoomBgmDucking();
+            TickAiFocusTimer();
+            TickAiGyroParallax();
             UpdateScenarioViewportLayout(); UpdateActorShadow();
-            aiPanel.Tick(CurrentAiEffectiveClock, aiGirl, aiRoutine?.ActivityTitle);
-            if (LovePlusNavigationInput.BackPressed) { if (aiPanel.HasModal) aiPanel.CloseModal(); else ExitAiGirlfriend(); }
+            aiPanel.Tick(CurrentAiEffectiveClock, aiGirl, CurrentAiTopScheduleBadge);
+            if (LovePlusNavigationInput.BackPressed)
+            {
+                if (aiPanel.IsImmersionHidden) aiPanel.SetImmersionHidden(false);
+                else if (aiPanel.HasModal) aiPanel.CloseModal();
+                else ExitAiGirlfriend();
+            }
         }
 
         private void ExitAiGirlfriend() { StopOriginalScenario(); ShowTitleMenu(); }
@@ -708,6 +804,13 @@ namespace LovePlus.Demo
         {
             if (aiPanel == null) return;
             ++aiGeneration; aiReady = false; CancelAiTurn();
+            StopAiRoomBgm();
+            StopAiGyroParallax();
+            aiVoiceTranscribeCts?.Cancel(); aiVoiceTranscribeCts = null;
+            aiVoiceInput?.Dispose(); aiVoiceInput = null;
+            aiFocusEndsAt = 0; aiFocusTotalMinutes = 0;
+            aiTouchStreak = 0; aiLastTouchAt = 0; aiInActivityGazePose = false;
+            aiSceneId = LovePlusAiSceneCatalog.DefaultSceneId;
             aiConversation?.Dispose(); aiConversation = null;
             aiAudio?.Stop(); if (aiAudio != null) Destroy(aiAudio.gameObject); aiAudio = null;
             aiAppearanceMode?.Dispose(); aiAppearanceMode = null;

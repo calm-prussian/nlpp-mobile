@@ -92,6 +92,73 @@ namespace LovePlus.AI
             BuildHybridJapaneseTrack(levels, zcrs, reference, clauses);
         }
 
+        /// <summary>
+        /// Splits Japanese spoken text into at most 2–3 natural sentence chunks so the first short
+        /// sentence can begin TTS playback immediately while remaining sentences synthesize in parallel.
+        /// </summary>
+        public static IReadOnlyList<string> SplitJapaneseSentences(string textJa)
+        {
+            if (string.IsNullOrWhiteSpace(textJa)) return Array.Empty<string>();
+            var trimmed = textJa.Trim();
+            if (trimmed.Length <= 18) return new[] { trimmed };
+
+            var raw = new List<string>();
+            var start = 0;
+            for (var i = 0; i < trimmed.Length; i++)
+            {
+                var c = trimmed[i];
+                var isEnd = c == '。' || c == '！' || c == '？' || c == '!' || c == '?' || c == '\n';
+                if (!isEnd) continue;
+                // Consume consecutive trailing punctuation / closing quotes.
+                while (i + 1 < trimmed.Length &&
+                       (trimmed[i + 1] == '。' || trimmed[i + 1] == '！' || trimmed[i + 1] == '？' ||
+                        trimmed[i + 1] == '!' || trimmed[i + 1] == '?' || trimmed[i + 1] == '」' ||
+                        trimmed[i + 1] == '』' || trimmed[i + 1] == '…' || trimmed[i + 1] == '〜' || trimmed[i + 1] == '～'))
+                {
+                    i++;
+                }
+                var piece = trimmed.Substring(start, i - start + 1).Trim();
+                if (piece.Length > 0) raw.Add(piece);
+                start = i + 1;
+            }
+            if (start < trimmed.Length)
+            {
+                var rest = trimmed.Substring(start).Trim();
+                if (rest.Length > 0) raw.Add(rest);
+            }
+
+            if (raw.Count <= 1) return new[] { trimmed };
+
+            // Merge tiny 1–3 char interjections into the following sentence, and cap total chunks at 3.
+            var merged = new List<string>();
+            var carry = "";
+            foreach (var part in raw)
+            {
+                var candidate = carry.Length == 0 ? part : carry + part;
+                if (candidate.Length < 5)
+                {
+                    carry = candidate;
+                }
+                else
+                {
+                    merged.Add(candidate);
+                    carry = "";
+                }
+            }
+            if (carry.Length > 0)
+            {
+                if (merged.Count > 0) merged[merged.Count - 1] += carry;
+                else merged.Add(carry);
+            }
+
+            while (merged.Count > 3)
+            {
+                merged[merged.Count - 2] += merged[merged.Count - 1];
+                merged.RemoveAt(merged.Count - 1);
+            }
+            return merged;
+        }
+
         private void BuildPureAmplitudeTrack(double[] levels, double reference)
         {
             var openThreshold = Math.Max(.001, reference * .5);

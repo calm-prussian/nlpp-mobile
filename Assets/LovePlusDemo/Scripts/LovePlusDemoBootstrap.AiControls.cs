@@ -132,7 +132,8 @@ namespace LovePlus.Demo
                 ("切换衣服 · " + ShortMenuValue(CurrentAiOutfitLabel(), 9), ShowAiClothes),
                 ("发型与发色 · " + ShortMenuValue(CurrentAiHairLabel(), 8), ShowAiHairMenu),
                 ("日志信息（心情：" + aiMood.DisplayName + "）", () => aiPanel.ShowLog(() => aiDiagnostics?.Text ?? "暂无日志", ShowAiConfiguration)),
-                ("作息与记忆 · " + ShortMenuValue(routineTag, 8), ShowAiRoutineAndMemoryMenu)
+                ("作息与沉浸 · " + ShortMenuValue(routineTag, 7), ShowAiRoutineAndMemoryMenu),
+                ("切换地点 · " + ShortMenuValue(CurrentAiSceneSpot.Title, 7), ShowAiScenesMenu)
             };
             aiPanel.ShowOptions("AI 配置", options);
         }
@@ -148,6 +149,21 @@ namespace LovePlus.Demo
                 ("切换时段情境 · " + LovePlusAiDailyRoutine.PresetShortName(aiTimePreset), ShowAiTimePresets),
                 ("查看作息与女友记忆（" + noteCount + " 条 · 来访 " + visitCount + " 次）", () =>
                     aiPanel.ShowLog(FormatAiRoutineAndMemorySummary, ShowAiRoutineAndMemoryMenu)),
+                ("专注陪伴与桌面时钟" + (aiFocusEndsAt > 0 ? " · " + CurrentAiTopScheduleBadge : ""), ShowAiFocusMenu),
+                ("背景音乐 · " + (aiBgmEnabled ? "开启（语音自动压低）" : "已关闭"), () =>
+                {
+                    if (!CanConfigureAi()) return;
+                    aiBgmEnabled = !aiBgmEnabled;
+                    StartOrRefreshAiRoomBgm();
+                    ShowAiRoutineAndMemoryMenu();
+                }),
+                ("陀螺仪微视角 · " + (aiGyroEnabled ? "开启" : "已关闭"), () =>
+                {
+                    if (!CanConfigureAi()) return;
+                    aiGyroEnabled = !aiGyroEnabled;
+                    if (aiGyroEnabled) StartAiGyroParallax(); else StopAiGyroParallax();
+                    ShowAiRoutineAndMemoryMenu();
+                }),
                 ("镜头距离 · " + (aiWiderMidShot ? "适中半身（推荐）" : "标准近景"), () =>
                 {
                     if (!CanConfigureAi()) return;
@@ -173,7 +189,7 @@ namespace LovePlus.Demo
                     aiPanel.Append("系统", "（已清空 " + LovePlusAiContext.Names[aiGirl] + " 的持久记忆与发型偏好）");
                 })
             };
-            aiPanel.ShowOptions("L+ 作息与记忆", options, ShowAiConfiguration);
+            aiPanel.ShowOptions("L+ 作息与沉浸设置", options, ShowAiConfiguration);
         }
 
         private void ShowAiTimePresets()
@@ -202,6 +218,7 @@ namespace LovePlus.Demo
             sb.Append("【").Append(girlName).Append(" · 当前 L+ 作息】\n");
             if (aiRoutine != null)
             {
+                sb.Append("地点：").Append(CurrentAiSceneSpot.Title).Append('\n');
                 sb.Append("时间：").Append(aiRoutine.EffectiveClock.ToString("yyyy-MM-dd HH:mm"))
                   .Append("（").Append(LovePlusAiDailyRoutine.PresetShortName(aiRoutine.Preset)).Append(" · ")
                   .Append(aiRoutine.DayKindLabel).Append(" · ").Append(aiRoutine.WeatherLabel).Append("）\n");
@@ -231,7 +248,7 @@ namespace LovePlus.Demo
                 foreach (var topic in mem.recent_topics)
                     sb.Append("· ").Append(topic).Append('\n');
             }
-            sb.Append("\n【触屏互动提示】\n轻点或轻抚她的头顶头发、脸颊或肩膀，她会做出不同的表情与动作回应。");
+            sb.Append("\n【互动与语音提示】\n· 轻点或轻抚头顶头发、脸颊、肩膀或手部会触发不同亲密反应，连续轻抚或连续戳脸还会触发递进反应。\n· 按住左下角【语音】说话松开发送，或对着麦克风轻轻吹一口气还原 3DS 吹气害羞反应。\n· 点击左上角【沉浸】可隐藏全部界面静静陪伴，轻触空白背景即可恢复。");
             return sb.ToString();
         }
 
@@ -797,20 +814,23 @@ namespace LovePlus.Demo
             var step = ++aiAmbientSeed;
             var presentation = scenarioFashionSession.ActivePresentation;
 
-            // Alternate between a gentle eye glance/mood smile and a subtle mood-aware body micro-gesture.
+            // Alternate between a gentle eye glance/mood smile and a subtle activity-or-mood body micro-gesture.
             if ((step & 1) == 1 && presentation != null)
             {
-                var glanceDir = (step % 4) < 2 ? 1 : 2;
+                var readingFocus = aiFocusEndsAt > 0 ||
+                                   (aiRoutine?.ActivityId == 16 && aiSceneId == LovePlusAiSceneCatalog.DefaultSceneId);
+                var glanceDir = readingFocus ? 4 : ((step % 4) < 2 ? 1 : 2);
                 presentation.SetEyesTowardCamera(false, 220);
                 presentation.SetEyeDirection(glanceDir);
-                aiGazeResetAt = now + 1.6;
+                aiInActivityGazePose = true;
+                aiGazeResetAt = now + (readingFocus ? 4.2 : 1.7);
                 var moodFace = aiMood.GetBaselineFace();
                 if (moodFace.Selector != 0)
                     SetAiExpression(LovePlusAiPerformanceCatalog.FaceId(moodFace.Selector), "待机心情流露", 2.4, moodFace.Strength, 560f);
                 return;
             }
 
-            var pool = LovePlusAiPerformanceCatalog.GetAmbientIdleSelectors(aiMood.Mood);
+            var pool = GetAiActivityAmbientSelectors();
             if (pool.Length == 0) return;
             var picked = pool[step % pool.Length];
             if (scenarioFashionSession.CanPlayMotion(picked, aiGirl))
