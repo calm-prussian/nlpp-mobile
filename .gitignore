@@ -74,6 +74,8 @@ node_modules/
 *.rom
 *.lpk
 *.lpcontent
+TwinBee.zip
+PrismDuel*.zip
 
 /docs/others/
 /docs/project/

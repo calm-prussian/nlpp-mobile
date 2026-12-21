@@ -21,6 +21,9 @@ namespace LovePlus.Scenario.Editor
             for (var girl = 0; girl < 3; girl++)
             {
                 TouchCaption(girl);
+                foreach (var row in LovePlusLplusKeywordCatalog.ForGirl(girl).FeedbackRows)
+                    if (row.Type == 31 || row.Type == 60 || row.Type == 61)
+                        GameInvitation(girl, row.KeywordId, row.Type == 31 ? 0u : row.Type == 60 ? 1u : 2u);
                 EndConversation(girl, false); EndConversation(girl, true);
                 TimedMenuRequest(girl, 9, 0x161, 0x162);
                 TimedMenuRequest(girl, 10, 0x155, 0x156);
@@ -258,6 +261,33 @@ namespace LovePlus.Scenario.Editor
             f.Host.PlaybackWait.Complete = true; f.Session.Tick(100);
             Need(saved == JsonConvert.SerializeObject(f.State.CaptureSnapshot()) && f.Host.Releases == 1 && f.AfterFeedback == 2,
                 "Exited task accepted a late playback completion.");
+        }
+
+        private static void GameInvitation(int girl, short word, uint expected)
+        {
+            using var f = new Fixture(girl);
+            var game = new Wait { Complete = false };
+            var opens = 0;
+            f.Session.OpenConversationMinigame = kind =>
+            {
+                Need(kind == expected, "Wrong L+ game for keyword " + word);
+                opens++;
+                return game;
+            };
+            f.MenuRequest(9); f.ReleaseMenu();
+            // Select a real invitation at the VM boundary, independent of random availability.
+            typeof(LovePlusLplusKeywordSession).GetProperty(nameof(LovePlusLplusKeywordSession.CurrentId))
+                .SetValue(f.Session.Conversation, word);
+            f.WaitForPlayback(1);
+            Need(opens == 0, "Game opened before invitation playback ended.");
+            f.CompletePlayback();
+            f.Session.Tick(0);
+            Need(opens == 1 && !f.Session.Conversation.MinigameRequested && f.Session.NativeState == 14 &&
+                f.AfterFeedback == 1, "Invitation was not consumed exactly once.");
+            game.Complete = true;
+            f.Session.Tick(0);
+            Need(opens == 1 && f.AfterFeedback == 1 && !f.Session.Complete && f.Host.Releases == 0 &&
+                f.Session.NativeState != 14, "Game exit repeated feedback or closed L+.");
         }
 
         private static void AlternateAppearance()

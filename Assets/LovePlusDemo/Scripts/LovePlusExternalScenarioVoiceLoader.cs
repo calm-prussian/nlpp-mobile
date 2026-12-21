@@ -135,6 +135,12 @@ namespace LovePlus.Demo
             });
         }
 
+        internal AudioClip ResolveCompanionVoice(uint voiceId)
+        {
+            if (packedVoices.Count == 0) LoadFullVoiceIndex();
+            return Resolve(voiceId);
+        }
+
         private AudioClip Resolve(uint voiceId)
         {
             if (clips.TryGetValue(voiceId, out var clip))

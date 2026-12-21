@@ -1,0 +1,163 @@
+#if UNITY_EDITOR
+using System;
+using System.Linq;
+using LovePlus.Content;
+using LovePlus.Scenario;
+using UnityEngine;
+
+namespace LovePlus.Demo.Bee
+{
+    public sealed partial class TwinHost
+    {
+        public static void RunKungSmoke()
+        {
+            KungSmoke.RunRules();
+            var state=new ScenarioGameState();
+            var items=new LovePlusLoverSpecialItemState(state);
+            items.InitializeNewSave();
+            if(LovePlusLoverMiniGameMenu.Read(state,out _).Contains(2)) throw new Exception("Premature unlock");
+            items.Acquire(0x93);
+            if(!LovePlusLoverMiniGameMenu.Read(state,out _).Contains(2)) throw new Exception("No menu entry");
+            string path=Environment.GetEnvironmentVariable("KUNG_TEST_ROOT");
+            if(string.IsNullOrEmpty(path)) throw new Exception("Set KUNG_TEST_ROOT to the private content root");
+            var mount=LovePlusResources.Mount(path);
+            while(mount.MoveNext()) {}
+            var host=new GameObject("Kung Fu smoke").AddComponent<TwinHost>();
+            try
+            {
+                host.LoadKung();
+                if(host.error!=null) throw new Exception(host.error);
+                if(host.kungImages.Count!=211) throw new Exception("Incomplete image set");
+                for(int stage=1;stage<=12;stage++)
+                {
+                    var game=KungSmoke.Ready(stage);
+                    for(int i=0;i<240;i++)
+                    {
+                        game.Step(default);
+                        foreach(var enemy in game.Enemies)
+                            if(!host.kungImages.ContainsKey((game.Stage+140)*1000+enemy.Pose))
+                                throw new Exception("Missing enemy pose");
+                    }
+                }
+                foreach(int g in new[]{0,1,2})
+                {
+                    var bank=new TwinTalk(LovePlusResources.ActiveRomDirectoryPath,g);
+                    foreach(int selector in new[]{41,42,43,44,45,251,261,262,263,271,272,273,281,282,283,291,292,293})
+                        if(bank.Get(selector)?.Voice==null || bank.Get(selector).Voice==0) throw new Exception("Selector "+selector);
+                }
+                var sequences=System.IO.Path.Combine(LovePlusResources.ActiveRomDirectoryPath,"audio/portable/sequences");
+                var files=System.IO.Directory.GetFiles(System.IO.Path.Combine(sequences,"LP2_CTR"),"*BGM_MG3_*.ogg")
+                    .Concat(System.IO.Directory.GetFiles(System.IO.Path.Combine(sequences,"LP2_CTR_MG3_YieAr"),"*SAR_*_MG3_*.ogg")).ToArray();
+                if(files.Length<34) throw new Exception("Incomplete MG3 sound bank");
+                foreach(var file in files) LovePlusVorbisDecoder.DecodeToPcm(System.IO.File.ReadAllBytes(file));
+                Debug.Log("KUNG_SMOKE_OK images="+host.kungImages.Count+" audio="+files.Length);
+            }
+            finally { DestroyImmediate(host.gameObject); }
+            if(!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("TWIN_TEST_PACK"))) TwinFlightSmoke.Run();
+        }
+    }
+}
+#endif
+
+#if UNITY_EDITOR || KUNG_TEST
+namespace LovePlus.Demo.Bee
+{
+    internal static class KungSmoke
+    {
+        static void Check(bool ok,string message)
+        {
+            if(!ok) throw new System.InvalidOperationException(message);
+        }
+
+        internal static KungMatch Ready(int stage=1,int girl=-1,bool protect=true)
+        {
+            var match=new KungMatch(stage,girl,protect,23);
+            for(int i=0;i<30;i++) match.Step(default);
+            Check(match.State==KungMatch.Phase.Fight,"Intro");
+            return match;
+        }
+
+        internal static void RunRules()
+        {
+            int[] x={0,1,1,1,0,-1,-1,-1}, y={-1,-1,0,1,1,1,0,-1};
+            for(int i=0;i<8;i++)
+            {
+                Check(KungMatch.Direction(x[i],y[i],1)==i+1,"Octant");
+                Check(KungMatch.Direction(-x[i],y[i],-1)==i+1,"Mirror");
+                for(int b=0;b<2;b++)
+                {
+                    var m=Ready();
+                    m.Step(new TwinFlight.Pad{X=x[i],Y=y[i],Shoot=b==0,Bomb=b==1});
+                    Check(m.Player.Active>0 && m.Player.Pose>=7 && m.Player.Pose<28,"Attack");
+                    for(int j=0;j<13;j++) m.Step(default);
+                    Check(m.Player.Active==0 && m.Player.Lift==0,"Recovery");
+                }
+            }
+            var jump=Ready();
+            jump.Step(new TwinFlight.Pad{Y=-1});
+            for(int i=0;i<3;i++) jump.Step(new TwinFlight.Pad{Y=-1,Shoot=true});
+            Check(jump.Player.Lift==52 && jump.Player.Active==0,"No late jump attack");
+            foreach(int facing in new[]{-1,1})
+            foreach(bool punch in new[]{true,false})
+            {
+                var m=Ready();
+                m.Player.X=120;
+                m.Enemies[0].X=120+facing*64;
+                var pad=new TwinFlight.Pad{Shoot=punch,Bomb=!punch};
+                m.Step(pad);
+                Check(m.Player.Active==3 && m.Player.Pose==(punch?19:10) &&
+                    m.Player.X==120+12*facing,"Neutral button faces rival");
+                for(int i=0;i<5;i++) m.Step(pad);
+                Check(m.Player.Active==0 && m.Player.X==120,"No auto-repeat or drift");
+                pad.Y=1;
+                m.Step(pad);
+                Check(m.Player.Pose==(punch?21:12),"Held button and fresh direction");
+                for(int i=0;i<3;i++) m.Step(pad);
+                pad.Y=0;
+                m.Step(pad);
+                Check(m.Player.Active==0,"Centring does not attack");
+                m.Step(default);
+                m.Step(pad);
+                Check(m.Player.Active==3 && m.Player.Pose==(punch?19:10),"Second tap");
+            }
+            Check(KungMatch.NextStage(10,199999,false)==11 && KungMatch.NextStage(10,200000,false)==12 &&
+                KungMatch.NextStage(10,200000,true)==11,"Last round selection");
+
+            for(int stage=1;stage<=12;stage++)
+            {
+                var m=Ready(stage);
+                for(int i=0;i<1500 && m.State==KungMatch.Phase.Fight;i++)
+                {
+                    int dx=m.Enemies[0].X-m.Player.X;
+                    m.Step(new TwinFlight.Pad{X=dx>=0?1:-1,Shoot=System.Math.Abs(dx)<41 && i%2==0});
+                }
+                Check(m.Rival==0 && m.Health==8,"Protected battle "+stage);
+                int score=m.Score;
+                for(int i=0;i<36;i++) m.Step(default);
+                Check(m.Score-score==8*2400+stage*10000,"Perfect bonus");
+                Check(stage<11?m.Stage==stage+1:m.State==KungMatch.Phase.Won,"Progress");
+            }
+            for(int g=0;g<3;g++)
+            {
+                var m=Ready(1,g);
+                for(int i=0;i<450;i++) m.Step(default);
+                for(int i=0;i<260 && m.State!=KungMatch.Phase.Change;i++) m.Step(default);
+                Check(m.State==KungMatch.Phase.Change && !m.Assisted,"Handoff");
+                int px=m.Player.X,h=m.Health;
+                for(int i=0;i<120;i++) m.Step(default);
+                Check(m.Assisted && m.Health==h && m.Player.X==px,"Continuity");
+                for(int i=0;i<1600 && m.State!=KungMatch.Phase.Change;i++) m.Step(default);
+                Check(m.State==KungMatch.Phase.Change && m.Assisted,"Request player");
+                for(int i=0;i<120;i++) m.Step(default);
+                Check(m.Assisted,"Timeout");
+                for(int i=0;i<1600 && m.State!=KungMatch.Phase.Change;i++) m.Step(default);
+                m.Step(default,true);
+                Check(!m.Assisted,"Return");
+            }
+            var loss=Ready(1,-1,false);
+            for(int i=0;i<4000 && !loss.Over;i++) loss.Step(default);
+            Check(loss.State==KungMatch.Phase.Lost && loss.Stock==0,"Game over");
+        }
+    }
+}
+#endif
