@@ -225,10 +225,11 @@ namespace LovePlus.Demo
                 context.IsModelMotionPlaying = () => scenarioFashionSession.PollMotionCompletion(true);
                 context.IsVoicePlaying = () => scenarioPresentation.IsVoiceSequencePlaying;
                 var ticket = loverRenewalParent.PendingTicket;
+                var umbrellaBackground = CaptureUmbrellaQueryBackground();
                 var enter = ordinaryDialogueEntry.TryPrepareTap(input.Region, nativeY, context, conditions,
                     () => LovePlusScriptUmbrella.IsAllowed(loverRenewalParent.ScriptWeather ??
                         throw new InvalidOperationException("Missing ScriptProcess weather."), process.UmbrellaMode,
-                        isDate ? (byte?)((date.Date.UmbrellaFlags & 2) != 0 ? 1 : 0) : null, false, background,
+                        isDate ? (byte?)((date.Date.UmbrellaFlags & 2) != 0 ? 1 : 0) : null, false, umbrellaBackground,
                         visible.Cloth[0], LovePlusFashionDisplayCommands.ReadSpecialItemMask(loverRenewalParent,
                             (uint)lover.GirlId)), out var route);
                 if (ordinaryDialogueEntry.FaceStrengthSamplingRequested.HasValue)

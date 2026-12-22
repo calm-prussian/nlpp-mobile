@@ -22,8 +22,10 @@ namespace LovePlus.Demo
         private LovePlusLegacySkinshipSession travelLegacySession;
         private LovePlusRenewalResourceAssets travelRenewalResources;
         private LovePlusOrdinaryDialogueCache travelDialogueCache;
+        // 0x3ef050 / 0x3ef740 indexes NativeUmbrella's allowed_backgrounds table by
+        // the resolved resource background_id (10000+), not the logical selector.
         private int? CaptureUmbrellaQueryBackground() => backgroundPresentation?.Current?.Resource == null
-            ? null : (int?)backgroundPresentation.CurrentScriptBackground;
+            ? null : (int?)backgroundPresentation.CurrentRawBackground;
         private static uint ReadLegacyCharacterType(LovePlusProgressionState progression,int girl) =>
             progression.LoverMode.IsActive&&progression.LoverMode.GirlId==girl ?
                 unchecked((uint)progression.LoverMode.CharacterType.Value) : unchecked((uint)progression.Relationship((uint)girl).CharacterType);
