@@ -1122,7 +1122,7 @@ namespace LovePlus.Demo
             // Render the loading heart after the copyright pages before setup begins.
             yield return null;
             BeginStartupPreparation();
-            InitializePersistentSession();
+            yield return InitializePersistentSessionCoroutine();
             if (!synchronousLoading && persistentSession?.HasLoadedSave == true)
             {
                 var openingGirl = persistentSession.Progression.OpeningProfile.Character;
@@ -1650,12 +1650,38 @@ namespace LovePlus.Demo
             }
         }
 
+        private IEnumerator InitializePersistentSessionCoroutine()
+        {
+            BeginInitializePersistentSession(out var saveRoot, out var canLoad);
+            if (!canLoad) yield break;
+            if (synchronousLoading)
+            {
+                FinishInitializePersistentSession(saveRoot, persistentSession.TryLoad());
+                yield break;
+            }
+            var session = persistentSession;
+            var loadTask = Task.Run(() => session.TryPrepareLoad(out var doc, out var loaded)
+                ? (doc, loaded)
+                : ((LovePlusSaveDocument, LovePlusLoadedSave)?)null);
+            while (!loadTask.IsCompleted) yield return null;
+            var prepared = loadTask.GetAwaiter().GetResult();
+            var hasSave = prepared.HasValue;
+            if (hasSave) session.ApplyLoadedSave(prepared.Value.Item1, prepared.Value.Item2);
+            FinishInitializePersistentSession(saveRoot, hasSave);
+        }
+
         private void InitializePersistentSession()
+        {
+            BeginInitializePersistentSession(out var saveRoot, out var canLoad);
+            if (canLoad) FinishInitializePersistentSession(saveRoot, persistentSession.TryLoad());
+        }
+
+        private void BeginInitializePersistentSession(out string saveRoot, out bool canLoad)
         {
             using var profile = new Unity.Profiling.ProfilerMarker("LovePlus.Loading.InitializePersistentSession").Auto();
             friendModeDebugTracker.Reset();
             gameSettings = LovePlusGameSettingsStore.Load();
-            var saveRoot = Path.Combine(Application.persistentDataPath, "LovePlusSaves");
+            saveRoot = Path.Combine(Application.persistentDataPath, "LovePlusSaves");
 #if UNITY_ANDROID && !UNITY_EDITOR
             if (Debug.isDebugBuild)
             {
@@ -1712,9 +1738,19 @@ namespace LovePlus.Demo
             if (profilePreviewOnly)
             {
                 Debug.Log("LOVEPLUS_PROFILE_PREVIEW_SESSION: save load skipped");
+                canLoad = false;
                 return;
             }
-            if (persistentSession.TryLoad())
+            canLoad = titleSlot != null;
+            if (!canLoad)
+            {
+                Debug.Log($"LOVEPLUS_MOBILE_SAVE_NEW_SESSION: root={saveRoot}");
+            }
+        }
+
+        private void FinishInitializePersistentSession(string saveRoot, bool loaded)
+        {
+            if (loaded)
             {
                 ObserveLoadedLoginDate();
                 Debug.Log(
@@ -1959,7 +1995,22 @@ namespace LovePlus.Demo
                 ResetLoverHomeScriptContext();
                 persistentSession = new LovePlusPersistentSession(
                     saveStore, SaveSlotName(selectedSaveSlot), localNowProvider: () => LoverDeviceNow, processRandom: ProcessRandom);
-                var hasData = persistentSession.TryLoad();
+                bool hasData;
+                if (synchronousLoading)
+                {
+                    hasData = persistentSession.TryLoad();
+                }
+                else
+                {
+                    var session = persistentSession;
+                    var loadTask = Task.Run(() => session.TryPrepareLoad(out var doc, out var loaded)
+                        ? (doc, loaded)
+                        : ((LovePlusSaveDocument, LovePlusLoadedSave)?)null);
+                    while (!loadTask.IsCompleted) yield return null;
+                    var prepared = loadTask.GetAwaiter().GetResult();
+                    hasData = prepared.HasValue;
+                    if (hasData) session.ApplyLoadedSave(prepared.Value.Item1, prepared.Value.Item2);
+                }
                 if (hasData)
                 {
                     var lover = persistentSession.Progression.LoverMode;

@@ -52,6 +52,7 @@ namespace LovePlus.Demo
             var runtime = scenarioDriver.Runtime;
             session.Configure(commands, runtime);
             ConfigureHomeSceneBackup(commands);
+            var lookKind = -1;
             commands.Register(43, context =>
             {
                 var completed = ScenarioCommandResult.Completed((uint)context.Arguments.Count);
@@ -65,16 +66,49 @@ namespace LovePlus.Demo
                 if (fashionPresentation.IsCoordinateLocked(girl)) return completed;
                 var clock = runtime.ScriptInputClock ??
                     throw new InvalidOperationException("Meeting coordinate requires the actual Process clock.");
-                var lover = session.Progression.LoverMode; var appearance = lover.Appearance.Copy();
+                if (kind == 9 || kind > 32) kind = 1;
+                var lover = session.Progression.LoverMode;
+                if (kind > 2 && kind != 23 && (kind < 16 || kind > 18))
+                {
+                    ComposeScriptFashion(runtime, lover, kind, girl);
+                    callingDateCasual = fashionPresentation.CaptureLplusCasual(girl) ?? callingDateCasual;
+                    return completed;
+                }
+                var appearance = lover.Appearance.Copy();
                 var relation = lover.FashionRelationship.Copy();
+                Func<int, bool> owns = item => lover.Inventory.TryReadSecondaryOwned(item, out var owned) ? owned :
+                    throw new NotSupportedException("Meeting clothing inventory is unavailable.");
+                var background = LovePlusReviewedStateQueryCommands.EffectiveBackground(runtime);
+                var equipment = fashionPresentation.CaptureEquipment(girl);
+                var charm = unchecked((short)new LovePlusPlayerAbilityState(session.State).Get(3));
+                var specialEvent = session.State.ReadU8Flag(0x0400083b) != 0;
+                if (kind >= 16 && kind <= 18)
+                {
+                    var look = LovePlusLoverMeetingCoordinate.PrepareLook(girl, kind, clock,
+                        background, lover.CharacterType.Value, lover.Feeling.Value, appearance, relation,
+                        owns, lover.Inventory.ReadDateAccessoryOwnership, session.State.NextRandom,
+                        equipment, charm, ref lookKind, callingDateCasual, specialEvent);
+                    lover.ApplyPreparedDateAppearance(new LovePlusLoverDateCoordinate.PreparedOutfit { Owner = appearance, Relationship = relation });
+                    callingDateCasual = look.Casual;
+                    fashionPresentation.ApplyMeetingOutfit(girl, look);
+                    return completed;
+                }
+                if (kind == 2 || kind == 23)
+                {
+                    var privateOutfit = LovePlusLoverCasualCoordinate.Prepare(girl, kind, clock,
+                        lover.CharacterType.Value, lover.Feeling.Value, appearance, relation,
+                        owns, lover.Inventory.ReadDateAccessoryOwnership, session.State.NextRandom,
+                        equipment, charm, callingDateCasual, specialEvent);
+                    lover.ApplyPreparedDateAppearance(new LovePlusLoverDateCoordinate.PreparedOutfit { Owner = appearance, Relationship = relation });
+                    callingDateCasual = privateOutfit.Casual;
+                    fashionPresentation.ApplyScheduledCasualOutfit(girl, kind, privateOutfit);
+                    return completed;
+                }
                 var prepared = LovePlusLoverMeetingCoordinate.Prepare(girl, kind, clock,
-                    LovePlusReviewedStateQueryCommands.EffectiveBackground(runtime),
-                    lover.CharacterType.Value, lover.Feeling.Value, appearance, relation,
-                    item => lover.Inventory.TryReadSecondaryOwned(item, out var owned) ? owned :
-                        throw new NotSupportedException("Meeting clothing inventory is unavailable."),
-                    lover.Inventory.ReadDateAccessoryOwnership, session.State.NextRandom,
-                    fashionPresentation.CaptureEquipment(girl), unchecked((short)new LovePlusPlayerAbilityState(session.State).Get(3)),
-                    session.State, LovePlusOriginalSchoolHolidayResolver.IsSchoolHoliday(clock), callingDateCasual);
+                    background, lover.CharacterType.Value, lover.Feeling.Value, appearance, relation,
+                    owns, lover.Inventory.ReadDateAccessoryOwnership, session.State.NextRandom,
+                    equipment, charm, session.State, LovePlusOriginalSchoolHolidayResolver.IsSchoolHoliday(clock),
+                    callingDateCasual, specialEvent);
                 lover.ApplyPreparedDateAppearance(new LovePlusLoverDateCoordinate.PreparedOutfit { Owner = appearance, Relationship = relation });
                 callingDateCasual = prepared.Casual;
                 fashionPresentation.ApplyMeetingOutfit(girl, prepared);

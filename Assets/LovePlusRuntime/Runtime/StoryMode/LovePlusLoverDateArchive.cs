@@ -42,7 +42,33 @@ namespace LovePlus.Scenario
             [JsonProperty(Required = Required.Always)] public byte enabled;
         }
 
+        private static readonly byte[] DefaultSemantic = CreateDefaultSemantic();
+
+        private static byte[] CreateDefaultSemantic()
+        {
+            var empty = new byte[42];
+            for (var i = 0; i < 4; i++) { empty[i * 3] = 255; empty[i * 3 + 1] = 255; }
+            for (var i = 12; i < 34; i++) empty[i] = 255;
+            return empty;
+        }
+
+        private static bool IsDefaultEvent(Event e) =>
+            e.used == 0 && e.token == 0 && e.background == None && e.descriptor == None &&
+            e.word == None && e.ordinal == 0 && e.next == None && e.weather == int.MaxValue &&
+            e.lighting == 0 && !e.wind.HasValue;
+
+        private static bool IsDefaultWord(Word w) =>
+            w.sequence == None && w.value == 0 && w.next == None;
+
+        private static bool IsDefaultSemantic(byte[] semantic)
+        {
+            if (semantic == null || semantic.Length != 42) return false;
+            for (var i = 0; i < 42; i++) if (semantic[i] != DefaultSemantic[i]) return false;
+            return true;
+        }
+
         [Serializable]
+        [JsonConverter(typeof(SnapshotConverter))]
         public sealed class Snapshot
         {
             [JsonProperty(Required = Required.Always)] public Event[] events;
@@ -51,20 +77,363 @@ namespace LovePlus.Scenario
             [JsonProperty(Required = Required.Always)] public Cursor event_cursor, word_cursor;
         }
 
+        private sealed class SnapshotConverter : JsonConverter<Snapshot>
+        {
+            public override void WriteJson(JsonWriter writer, Snapshot value, JsonSerializer serializer)
+            {
+                if (value == null) { writer.WriteNull(); return; }
+                if (value.events?.Length != 192 || value.words?.Length != 1024 || value.descriptors?.Length != 32 ||
+                    value.event_cursor == null || value.word_cursor == null)
+                    throw new JsonSerializationException("Incomplete original archive pools.");
+
+                writer.WriteStartObject();
+                writer.WritePropertyName("v"); writer.WriteValue(2);
+
+                writer.WritePropertyName("e");
+                writer.WriteStartArray();
+                for (var i = 0; i < 192; i++)
+                {
+                    var ev = value.events[i] ?? throw new JsonSerializationException("Null archive event entry.");
+                    if (IsDefaultEvent(ev)) continue;
+                    writer.WriteStartArray();
+                    writer.WriteValue(i);
+                    writer.WriteValue(ev.used);
+                    writer.WriteValue(ev.token);
+                    writer.WriteValue(ev.background);
+                    writer.WriteValue(ev.descriptor);
+                    writer.WriteValue(ev.word);
+                    writer.WriteValue(ev.ordinal);
+                    writer.WriteValue(ev.next);
+                    writer.WriteValue(ev.weather);
+                    writer.WriteValue(ev.lighting);
+                    if (ev.wind.HasValue) writer.WriteValue(ev.wind.Value);
+                    writer.WriteEndArray();
+                }
+                writer.WriteEndArray();
+
+                writer.WritePropertyName("w");
+                writer.WriteStartArray();
+                for (var i = 0; i < 1024; i++)
+                {
+                    var wd = value.words[i] ?? throw new JsonSerializationException("Null archive word entry.");
+                    if (IsDefaultWord(wd)) continue;
+                    writer.WriteStartArray();
+                    writer.WriteValue(i);
+                    writer.WriteValue(wd.sequence);
+                    writer.WriteValue(wd.value);
+                    writer.WriteValue(wd.next);
+                    writer.WriteEndArray();
+                }
+                writer.WriteEndArray();
+
+                writer.WritePropertyName("d");
+                writer.WriteStartArray();
+                for (var i = 0; i < 32; i++)
+                {
+                    var ds = value.descriptors[i] ?? throw new JsonSerializationException("Null archive descriptor entry.");
+                    if (ds.semantic?.Length != 42) throw new JsonSerializationException("Invalid archive descriptor semantic length.");
+                    if (ds.references == 0 && IsDefaultSemantic(ds.semantic)) continue;
+                    writer.WriteStartArray();
+                    writer.WriteValue(i);
+                    writer.WriteValue(ds.references);
+                    writer.WriteValue(Convert.ToBase64String(ds.semantic));
+                    writer.WriteEndArray();
+                }
+                writer.WriteEndArray();
+
+                writer.WritePropertyName("ec"); WriteCompactCursor(writer, value.event_cursor);
+                writer.WritePropertyName("wc"); WriteCompactCursor(writer, value.word_cursor);
+                writer.WriteEndObject();
+            }
+
+            public override Snapshot ReadJson(JsonReader reader, Type objectType, Snapshot existingValue,
+                bool hasExistingValue, JsonSerializer serializer)
+            {
+                if (reader.TokenType == JsonToken.Null) return null;
+                if (reader.TokenType != JsonToken.StartObject)
+                    throw new JsonSerializationException("Expected object for typed_archive.");
+
+                int? version = null;
+                Event[] events = null;
+                Word[] words = null;
+                Descriptor[] descriptors = null;
+                Cursor eventCursor = null, wordCursor = null;
+                var hasV2Events = false;
+                var hasV2Words = false;
+                var hasV2Descriptors = false;
+                var hasV2EventCursor = false;
+                var hasV2WordCursor = false;
+                var hasV1Field = false;
+
+                while (reader.Read())
+                {
+                    if (reader.TokenType == JsonToken.EndObject) break;
+                    if (reader.TokenType != JsonToken.PropertyName)
+                        throw new JsonSerializationException("Unexpected token in typed_archive.");
+                    var name = (string)reader.Value;
+                    if (!reader.Read()) throw new JsonSerializationException("Unexpected EOF in typed_archive.");
+
+                    switch (name)
+                    {
+                        case "v":
+                            if (reader.TokenType != JsonToken.Integer)
+                                throw new JsonSerializationException("Invalid typed_archive version.");
+                            version = Convert.ToInt32(reader.Value);
+                            if (version != 2) throw new JsonSerializationException("Unsupported typed_archive version: " + version);
+                            break;
+                        case "e":
+                            events = ReadCompactEvents(reader);
+                            hasV2Events = true;
+                            break;
+                        case "w":
+                            words = ReadCompactWords(reader);
+                            hasV2Words = true;
+                            break;
+                        case "d":
+                            descriptors = ReadCompactDescriptors(reader);
+                            hasV2Descriptors = true;
+                            break;
+                        case "ec":
+                            eventCursor = ReadCompactCursor(reader);
+                            hasV2EventCursor = true;
+                            break;
+                        case "wc":
+                            wordCursor = ReadCompactCursor(reader);
+                            hasV2WordCursor = true;
+                            break;
+                        case "events":
+                            hasV1Field = true;
+                            if (reader.TokenType == JsonToken.Null)
+                                throw new JsonSerializationException("Null typed_archive.events.");
+                            events = serializer.Deserialize<Event[]>(reader);
+                            break;
+                        case "words":
+                            hasV1Field = true;
+                            if (reader.TokenType == JsonToken.Null)
+                                throw new JsonSerializationException("Null typed_archive.words.");
+                            words = serializer.Deserialize<Word[]>(reader);
+                            break;
+                        case "descriptors":
+                            hasV1Field = true;
+                            if (reader.TokenType == JsonToken.Null)
+                                throw new JsonSerializationException("Null typed_archive.descriptors.");
+                            descriptors = serializer.Deserialize<Descriptor[]>(reader);
+                            break;
+                        case "event_cursor":
+                            hasV1Field = true;
+                            if (reader.TokenType == JsonToken.Null)
+                                throw new JsonSerializationException("Null typed_archive.event_cursor.");
+                            eventCursor = serializer.Deserialize<Cursor>(reader);
+                            break;
+                        case "word_cursor":
+                            hasV1Field = true;
+                            if (reader.TokenType == JsonToken.Null)
+                                throw new JsonSerializationException("Null typed_archive.word_cursor.");
+                            wordCursor = serializer.Deserialize<Cursor>(reader);
+                            break;
+                        default:
+                            reader.Skip();
+                            break;
+                    }
+                }
+
+                if (version == 2)
+                {
+                    if (hasV1Field || !hasV2Events || !hasV2Words || !hasV2Descriptors || !hasV2EventCursor || !hasV2WordCursor)
+                        throw new JsonSerializationException("Incomplete v2 typed_archive.");
+                }
+                else
+                {
+                    if (hasV2Events || hasV2Words || hasV2Descriptors || hasV2EventCursor || hasV2WordCursor ||
+                        events == null || words == null || descriptors == null || eventCursor == null || wordCursor == null)
+                        throw new JsonSerializationException("Incomplete legacy typed_archive.");
+                }
+
+                return new Snapshot
+                {
+                    events = events,
+                    words = words,
+                    descriptors = descriptors,
+                    event_cursor = eventCursor,
+                    word_cursor = wordCursor
+                };
+            }
+
+            private static void WriteCompactCursor(JsonWriter writer, Cursor c)
+            {
+                writer.WriteStartArray();
+                writer.WriteValue(c.previous);
+                writer.WriteValue(c.current);
+                writer.WriteValue(c.search);
+                writer.WriteValue(c.ordinal);
+                writer.WriteValue(c.enabled);
+                writer.WriteEndArray();
+            }
+
+            private static Cursor ReadCompactCursor(JsonReader reader)
+            {
+                if (reader.TokenType != JsonToken.StartArray)
+                    throw new JsonSerializationException("Expected compact cursor array.");
+                var prev = ReadU16(reader);
+                var cur = ReadU16(reader);
+                var search = ReadU16(reader);
+                var ord = ReadU16(reader);
+                var enabled = ReadU8(reader);
+                ExpectEndArray(reader);
+                return new Cursor { previous = prev, current = cur, search = search, ordinal = ord, enabled = enabled };
+            }
+
+            private static Event[] ReadCompactEvents(JsonReader reader)
+            {
+                if (reader.TokenType != JsonToken.StartArray)
+                    throw new JsonSerializationException("Expected compact events array.");
+                var events = new Event[192];
+                for (var i = 0; i < 192; i++) events[i] = new Event();
+                while (reader.Read())
+                {
+                    if (reader.TokenType == JsonToken.EndArray) return events;
+                    if (reader.TokenType != JsonToken.StartArray)
+                        throw new JsonSerializationException("Expected event tuple.");
+                    var idx = ReadIndex(reader, 192);
+                    var ev = events[idx];
+                    ev.used = ReadU8(reader);
+                    ev.token = ReadU64(reader);
+                    ev.background = ReadU16(reader);
+                    ev.descriptor = ReadU16(reader);
+                    ev.word = ReadU16(reader);
+                    ev.ordinal = ReadU16(reader);
+                    ev.next = ReadU16(reader);
+                    ev.weather = ReadU32(reader);
+                    ev.lighting = ReadU32(reader);
+                    if (!reader.Read()) throw new JsonSerializationException("Unexpected EOF in event tuple.");
+                    if (reader.TokenType == JsonToken.EndArray)
+                    {
+                        ev.wind = null;
+                    }
+                    else
+                    {
+                        ev.wind = reader.TokenType == JsonToken.Null ? (uint?)null : ConvertU32(reader);
+                        ExpectEndArray(reader);
+                    }
+                }
+                throw new JsonSerializationException("Unterminated compact events array.");
+            }
+
+            private static Word[] ReadCompactWords(JsonReader reader)
+            {
+                if (reader.TokenType != JsonToken.StartArray)
+                    throw new JsonSerializationException("Expected compact words array.");
+                var words = new Word[1024];
+                for (var i = 0; i < 1024; i++) words[i] = new Word();
+                while (reader.Read())
+                {
+                    if (reader.TokenType == JsonToken.EndArray) return words;
+                    if (reader.TokenType != JsonToken.StartArray)
+                        throw new JsonSerializationException("Expected word tuple.");
+                    var idx = ReadIndex(reader, 1024);
+                    var wd = words[idx];
+                    wd.sequence = ReadU16(reader);
+                    wd.value = ReadU16(reader);
+                    wd.next = ReadU16(reader);
+                    ExpectEndArray(reader);
+                }
+                throw new JsonSerializationException("Unterminated compact words array.");
+            }
+
+            private static Descriptor[] ReadCompactDescriptors(JsonReader reader)
+            {
+                if (reader.TokenType != JsonToken.StartArray)
+                    throw new JsonSerializationException("Expected compact descriptors array.");
+                var descriptors = new Descriptor[32];
+                for (var i = 0; i < 32; i++)
+                    descriptors[i] = new Descriptor { semantic = (byte[])DefaultSemantic.Clone() };
+                while (reader.Read())
+                {
+                    if (reader.TokenType == JsonToken.EndArray) return descriptors;
+                    if (reader.TokenType != JsonToken.StartArray)
+                        throw new JsonSerializationException("Expected descriptor tuple.");
+                    var idx = ReadIndex(reader, 32);
+                    var refs = ReadU32(reader);
+                    if (!reader.Read() || reader.TokenType != JsonToken.String)
+                        throw new JsonSerializationException("Expected base64 semantic string.");
+                    byte[] semantic;
+                    try { semantic = Convert.FromBase64String((string)reader.Value); }
+                    catch (FormatException ex) { throw new JsonSerializationException("Invalid base64 semantic.", ex); }
+                    if (semantic.Length != 42)
+                        throw new JsonSerializationException("Invalid semantic length: " + semantic.Length);
+                    ExpectEndArray(reader);
+                    descriptors[idx].references = refs;
+                    descriptors[idx].semantic = semantic;
+                }
+                throw new JsonSerializationException("Unterminated compact descriptors array.");
+            }
+
+            private static int ReadIndex(JsonReader reader, int bound)
+            {
+                if (!reader.Read() || reader.TokenType != JsonToken.Integer)
+                    throw new JsonSerializationException("Expected integer index.");
+                var value = Convert.ToInt64(reader.Value);
+                if (value < 0 || value >= bound)
+                    throw new JsonSerializationException("Archive index out of range: " + value);
+                return (int)value;
+            }
+
+            private static byte ReadU8(JsonReader reader)
+            {
+                if (!reader.Read() || reader.TokenType != JsonToken.Integer)
+                    throw new JsonSerializationException("Expected byte value.");
+                try { return Convert.ToByte(reader.Value); }
+                catch (OverflowException ex) { throw new JsonSerializationException("Byte overflow.", ex); }
+            }
+
+            private static ushort ReadU16(JsonReader reader)
+            {
+                if (!reader.Read() || reader.TokenType != JsonToken.Integer)
+                    throw new JsonSerializationException("Expected ushort value.");
+                try { return Convert.ToUInt16(reader.Value); }
+                catch (OverflowException ex) { throw new JsonSerializationException("UInt16 overflow.", ex); }
+            }
+
+            private static uint ReadU32(JsonReader reader)
+            {
+                if (!reader.Read()) throw new JsonSerializationException("Unexpected EOF reading uint.");
+                return ConvertU32(reader);
+            }
+
+            private static uint ConvertU32(JsonReader reader)
+            {
+                if (reader.TokenType != JsonToken.Integer)
+                    throw new JsonSerializationException("Expected uint value.");
+                try { return Convert.ToUInt32(reader.Value); }
+                catch (OverflowException ex) { throw new JsonSerializationException("UInt32 overflow.", ex); }
+            }
+
+            private static ulong ReadU64(JsonReader reader)
+            {
+                if (!reader.Read() || reader.TokenType != JsonToken.Integer)
+                    throw new JsonSerializationException("Expected ulong value.");
+                try { return Convert.ToUInt64(reader.Value); }
+                catch (OverflowException ex) { throw new JsonSerializationException("UInt64 overflow.", ex); }
+            }
+
+            private static void ExpectEndArray(JsonReader reader)
+            {
+                if (!reader.Read() || reader.TokenType != JsonToken.EndArray)
+                    throw new JsonSerializationException("Expected end of compact tuple array.");
+            }
+        }
+
         private readonly Snapshot state;
         private LovePlusLoverDateArchive(Snapshot state) { this.state = state; }
 
         //3a905c/3a8e8c/412ddc constructors. An absent old save does not call this.
         public static LovePlusLoverDateArchive CreateNew()
         {
-            var empty = new byte[42];
-            for (var i = 0; i < 4; i++) { empty[i * 3] = 255; empty[i * 3 + 1] = 255; }
-            for (var i = 12; i < 34; i++) empty[i] = 255;
             return new LovePlusLoverDateArchive(new Snapshot
             {
                 events = Enumerable.Range(0,192).Select(_ => new Event()).ToArray(),
                 words = Enumerable.Range(0,1024).Select(_ => new Word()).ToArray(),
-                descriptors = Enumerable.Range(0,32).Select(_ => new Descriptor { semantic = (byte[])empty.Clone() }).ToArray(),
+                descriptors = Enumerable.Range(0,32).Select(_ => new Descriptor { semantic = (byte[])DefaultSemantic.Clone() }).ToArray(),
                 event_cursor = new Cursor(), word_cursor = new Cursor { search = None }
             });
         }

@@ -16,6 +16,14 @@ namespace LovePlus.Demo.Editor
         private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
         private static int checks;
 
+        public static void RunCallingCoordinateFromCommandLine()
+        {
+            checks = 0;
+            for (var girl = 0; girl < 3; girl++) VerifyCallingDateCoordinateContexts(girl);
+            Debug.Log("LOVEPLUS_CALLING_DATE_COORDINATE_OK girls=3 checks=" + checks +
+                " contexts=2,0,1,23,17 transaction-isolated");
+        }
+
         public static void RunHostsFromCommandLine() => Debug.Log(RunHostChecks(
             Path.GetFullPath(Path.Combine(Application.dataPath, ".."))));
 
@@ -52,9 +60,83 @@ namespace LovePlus.Demo.Editor
             {
                 VerifyTelephoneParameterPublication(girl, true);
                 VerifyTelephoneParameterPublication(girl, false);
+                VerifyCallingDateCoordinateContexts(girl);
             }
             return "LOVEPLUS_TELEPHONE_CALLING_QUIZ_HOSTS_OK checks=" + checks +
-                " original144 FIFO/NewSave/legacy-unknown/actual Bootstrap Friend text/phone89-87-110-119/publication/cancel";
+                " original144 FIFO/NewSave/legacy-unknown/actual Bootstrap Friend text/phone89-87-110-119/publication/cancel/calling43-contexts";
+        }
+
+        private static void VerifyCallingDateCoordinateContexts(int girl)
+        {
+            var holder = new GameObject("CallingDate coordinate contexts"); holder.SetActive(false);
+            var folder = Path.Combine(Path.GetTempPath(), "calling-coordinate-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var fashionAsset = LovePlus.Content.LovePlusResources.Load<TextAsset>("LovePlusDemo/Runtime/unity_fashion_v1")
+                    ?? throw new InvalidOperationException("Missing staged unity_fashion_v1.");
+                var fashion = holder.AddComponent<LovePlusFashionPresentationController>();
+                fashion.Initialize(LovePlusFashionDocument.FromJson(fashionAsset.text));
+
+                var host = holder.AddComponent<LovePlusDemoBootstrap>();
+                var driver = holder.AddComponent<ScenarioRuntimeDriver>();
+                Set(host, "scenarioDriver", driver);
+                Set(host, "fashionPresentation", fashion);
+                Set(host, "scenarioPresentation", holder.AddComponent<UnityScenarioPresentationSink>());
+                Set(host, "dialogueTextResolver", new LovePlusDialogueTextResolver(LovePlusDialogueProfile.CreateDemo()));
+
+                var now = new DateTime(2026, 12, 22, 11, 35, 0);
+                var live = new LovePlusPersistentSession(new LovePlusJsonSaveStore(folder), localNowProvider: () => now);
+                live.StartNewGame();
+                live.StoryMode.BeginOpening(); live.StoryMode.CompleteOpening();
+                live.Progression.FriendMode.Complete(girl);
+                live.Progression.LoverMode.CompleteConfession(girl, live.Progression.Relationship((uint)girl), live.Progression.Calendar.OriginalDate);
+                live.StoryMode.CompleteFriendMode();
+                var story = new LovePlusStoryModeSession(live.Progression, live.ScenarioState, live.StoryMode, LovePlusStoryModeDemoContent.Create())
+                    { CurrentNativeTime = () => now };
+                story.InitializeLoverHome(observedTime: now, enterHome: false);
+                live.Progression.LoverMode.Appointments.BeginDraft(2, initiatedByGirl: true);
+                live.Progression.LoverMode.Appointments.SelectDate(now.Date.AddDays(-1)); // Midnight immediate meeting sentinel
+                live.Progression.LoverMode.Appointments.SelectSpot(12);
+                live.Progression.LoverMode.Appointments.CommitDraft(false);
+
+                Set(host, "persistentSession", live);
+                Set(host, "storyModeSession", story);
+
+                var baseline = LovePlusSaveCodec.Capture(live.Progression, live.ScenarioState, live.Revision, storyMode: live.StoryMode);
+                var liveAppearanceBefore = JsonConvert.SerializeObject(live.Progression.LoverMode.Appearance);
+                var transaction = LovePlusSaveCodec.Restore(baseline);
+                using var session = new LovePlusLoverCallingDateSession(transaction.ScenarioState, transaction.Progression, now);
+                session.ConfigureConditions(transaction.StoryMode.Profile, transaction.StoryMode.LoverCurrentDay);
+                using var freeTime = new LovePlusLoverFreeTimeSession((_, __) => { }, _ => { });
+
+                var registry = LovePlusNativeCommands.CreateDefault(null, fashion: fashion);
+                driver.Initialize(session.State, registry);
+                var runtime = driver.Runtime;
+                var mode = typeof(LovePlusDemoBootstrap).GetField("activePlayMode", Private);
+                mode.SetValue(host, Enum.Parse(mode.FieldType, "CallingDate"));
+                Set(host, "callingDateSession", session);
+                Set(host, "callingDateFreeTime", freeTime);
+                Set(host, "activeScenarioState", session.State);
+                Invoke(host, "ConfigureCallingDateRuntime", registry);
+
+                // Spot 12 in a940 invokes native 43 with context 2 (private casual outfit), while t940/k940 use 0/1.
+                foreach (var kind in new uint[] { 2, 0, 1, 23, 17 })
+                {
+                    Need(Execute(runtime, Call(43, kind, (uint)girl)) == 2,
+                        "Calling-date native 43 did not complete 2-argument call for context " + kind);
+                    var state = fashion.CaptureState((uint)girl);
+                    Need(state.HasCloth && state.CoordinateContext == kind,
+                        $"Calling-date native 43 did not publish clothing for girl={girl} context={kind}.");
+                }
+                Need(JsonConvert.SerializeObject(live.Progression.LoverMode.Appearance) == liveAppearanceBefore,
+                    "Calling-date native 43 mutated live Lover appearance before return publication.");
+                Invoke(host, "StopCallingDateSession");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(holder);
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            }
         }
 
         private static void VerifyStartHistory(string root)

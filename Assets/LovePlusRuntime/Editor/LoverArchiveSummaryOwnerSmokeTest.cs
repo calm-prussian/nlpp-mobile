@@ -265,16 +265,8 @@ namespace LovePlus.Scenario.Editor
             document.story_mode.lover_diary_separated = true;
             var baseline = ParseSaveJson(LovePlusSaveCodec.Serialize(document));
             var baselineText = baseline.ToString(Formatting.None);
-            var paths = new[] { "events", "words", "descriptors", "event_cursor", "word_cursor" }
-                .Concat(new[] { "used", "token", "background", "descriptor", "word", "ordinal", "next", "weather", "lighting" }
-                    .Select(field => "events[0]." + field))
-                .Concat(new[] { "sequence", "value", "next" }.Select(field => "words[0]." + field))
-                .Concat(new[] { "references", "semantic" }.Select(field => "descriptors[0]." + field))
-                .Concat(new[] { "event_cursor", "word_cursor" }.SelectMany(cursor =>
-                    new[] { "previous", "current", "search", "ordinal", "enabled" }.Select(field => cursor + "." + field)))
-                .ToArray();
-            Require(paths.Length == 29, "Typed JSON required-member matrix changed.");
-            foreach (var path in paths)
+            var compactPaths = new[] { "v", "e", "w", "d", "ec", "wc" };
+            foreach (var path in compactPaths)
                 foreach (var explicitNull in new[] { false, true })
                 {
                     var damaged = (JObject)baseline.DeepClone();
@@ -283,9 +275,41 @@ namespace LovePlus.Scenario.Editor
                     var rejected = false;
                     try { LovePlusSaveCodec.Restore(LovePlusSaveCodec.Deserialize(damaged.ToString(Formatting.None))); }
                     catch (FormatException exception) { rejected = exception.InnerException is JsonException; }
-                    Require(rejected, "Present typed owner accepted " + path + (explicitNull ? "=null." : " missing."));
+                    Require(rejected, "Present v2 typed owner accepted " + path + (explicitNull ? "=null." : " missing."));
                     Require(baseline.ToString(Formatting.None) == baselineText,
-                        "Rejected typed JSON mutated independent known save fields.");
+                        "Rejected v2 typed JSON mutated independent known save fields.");
+                }
+            // Legacy v1 full-pool format must remain readable and still reject missing/null required fields.
+            var legacyFull = (JObject)baseline.DeepClone();
+            var legacyTyped = new JObject
+            {
+                ["events"] = JArray.FromObject(day.typed_archive.events),
+                ["words"] = JArray.FromObject(day.typed_archive.words),
+                ["descriptors"] = JArray.FromObject(day.typed_archive.descriptors),
+                ["event_cursor"] = JObject.FromObject(day.typed_archive.event_cursor),
+                ["word_cursor"] = JObject.FromObject(day.typed_archive.word_cursor)
+            };
+            legacyFull["story_mode"]["lover_current_diary"]["typed_archive"] = legacyTyped;
+            CheckKnownTypedSiblings(RestoreCurrentDay(legacyFull).CaptureSnapshot());
+            var legacyPaths = new[] { "events", "words", "descriptors", "event_cursor", "word_cursor" }
+                .Concat(new[] { "used", "token", "background", "descriptor", "word", "ordinal", "next", "weather", "lighting" }
+                    .Select(field => "events[0]." + field))
+                .Concat(new[] { "sequence", "value", "next" }.Select(field => "words[0]." + field))
+                .Concat(new[] { "references", "semantic" }.Select(field => "descriptors[0]." + field))
+                .Concat(new[] { "event_cursor", "word_cursor" }.SelectMany(cursor =>
+                    new[] { "previous", "current", "search", "ordinal", "enabled" }.Select(field => cursor + "." + field)))
+                .ToArray();
+            Require(legacyPaths.Length == 29, "Legacy typed JSON required-member matrix changed.");
+            foreach (var path in legacyPaths)
+                foreach (var explicitNull in new[] { false, true })
+                {
+                    var damaged = (JObject)legacyFull.DeepClone();
+                    var target = (JProperty)damaged["story_mode"]["lover_current_diary"]["typed_archive"].SelectToken(path).Parent;
+                    if (explicitNull) target.Value = JValue.CreateNull(); else target.Remove();
+                    var rejected = false;
+                    try { LovePlusSaveCodec.Restore(LovePlusSaveCodec.Deserialize(damaged.ToString(Formatting.None))); }
+                    catch (FormatException exception) { rejected = exception.InnerException is JsonException; }
+                    Require(rejected, "Present legacy typed owner accepted " + path + (explicitNull ? "=null." : " missing."));
                 }
             var known = RestoreCurrentDay(baseline);
             Require(known.TryGetArchiveOwners(out var summaries, out var pools, out var indices) &&
@@ -339,5 +363,156 @@ namespace LovePlus.Scenario.Editor
 
         private static void Require(bool value, string message)
         { checks++; if (!value) throw new InvalidOperationException(message); }
+
+        public static void RunCompactArchiveRoundTripFromCommandLine()
+        {
+            checks = 0;
+            CheckDailyOwners();
+            CheckCapturedContext();
+            CheckTypedJsonRequired();
+
+            // Verify synthetic populated typed_archive (including wind=null vs wind!=null,
+            // non-default events/words/descriptors, cursors) round-trips bit-for-bit via
+            // LovePlusJsonSaveStore + LovePlusPersistentSession (TryLoad and TryPrepareLoad/ApplyLoadedSave).
+            var tempRoot = Path.Combine(Path.GetTempPath(), "LovePlusCompactArchiveTest_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var store = new LovePlusJsonSaveStore(tempRoot);
+                var date = new LovePlusOriginalCalendarDate(2012, 4, 9, LovePlusOriginalCalendarDateSeed.Id);
+                var prog = new LovePlusProgressionState(originalDate: date);
+                prog.LoverMode.CompleteConfession(1, prog.Relationship(1), date,
+                    new LovePlusLoverTransitionSource { character_type = 0, byte_40 = 19 });
+                var day = LovePlusLoverDiaryDay.Create(new DateTime(2026, 4, 19)).CaptureSnapshot();
+                day.typed_archive.events[0].used = 1;
+                day.typed_archive.events[0].token = 0x0103a90007010002UL;
+                day.typed_archive.events[0].background = 85;
+                day.typed_archive.events[0].descriptor = 0;
+                day.typed_archive.events[0].word = 0;
+                day.typed_archive.events[0].ordinal = 1;
+                day.typed_archive.events[0].next = 2;
+                day.typed_archive.events[0].weather = 2;
+                day.typed_archive.events[0].lighting = 0x11223344u;
+                day.typed_archive.events[0].wind = 3u;
+                day.typed_archive.events[2].used = 1;
+                day.typed_archive.events[2].wind = null;
+                day.typed_archive.words[0].sequence = 0;
+                day.typed_archive.words[0].value = 0xf002;
+                day.typed_archive.words[0].next = 1;
+                day.typed_archive.descriptors[0].references = 2;
+                day.typed_archive.descriptors[0].semantic[0] = 0x42;
+                day.typed_archive.descriptors[0].semantic[41] = 0x99;
+                day.typed_archive.event_cursor = new LovePlusLoverDateArchive.Cursor
+                    { previous = 0, current = 2, search = 3, ordinal = 1, enabled = 1 };
+                day.typed_archive.word_cursor = new LovePlusLoverDateArchive.Cursor
+                    { previous = 0, current = 1, search = 2, ordinal = 1, enabled = 1 };
+
+                var doc = LovePlusSaveCodec.Capture(prog, new ScenarioGameState(), 5);
+                doc.story_mode.phase = (int)LovePlusStoryModePhase.LoverHome;
+                doc.story_mode.opening_completed = true;
+                doc.story_mode.lover_current_day = LovePlusLoverDayState.CreateFreshClock(new DateTime(2026, 4, 19)).CaptureSnapshot();
+                doc.story_mode.lover_current_diary = day;
+                doc.story_mode.lover_diary = new[] { day };
+                doc.story_mode.lover_diary_separated = true;
+                store.Save("save01", doc);
+
+                var savedText = File.ReadAllText(Path.Combine(tempRoot, "save01.json"));
+                Require(!savedText.Contains("\n  "), "Save JSON should use compact Formatting.None.");
+                Require(savedText.Contains("\"v\":2"), "Save JSON should use v2 compact typed_archive.");
+
+                var s1 = new LovePlusPersistentSession(store, "save01");
+                Require(s1.TryLoad(), "Single-pass TryLoad failed on compact v2 save.");
+                var s2 = new LovePlusPersistentSession(store, "save01");
+                Require(s2.TryPrepareLoad(out var prepDoc, out var prepLoaded), "TryPrepareLoad failed on compact v2 save.");
+                s2.ApplyLoadedSave(prepDoc, prepLoaded);
+
+                CompareTypedArchive(day.typed_archive, s1.StoryMode.LoverDiary.Current.CaptureSnapshot().typed_archive, "synthetic-current-TryLoad");
+                CompareTypedArchive(day.typed_archive, s2.StoryMode.LoverDiary.Current.CaptureSnapshot().typed_archive, "synthetic-current-TryPrepareLoad");
+
+                var legacyPath = Environment.GetEnvironmentVariable("LOVEPLUS_TEST_LEGACY_SAVE_PATH");
+                var extra = string.Empty;
+                if (!string.IsNullOrWhiteSpace(legacyPath) && File.Exists(legacyPath))
+                {
+                    var origBytes = new FileInfo(legacyPath).Length;
+                    var swOld = System.Diagnostics.Stopwatch.StartNew();
+                    var origJson = File.ReadAllText(legacyPath);
+                    var origLoaded = LovePlusSaveCodec.DeserializeAndRestore(origJson, out var origDoc);
+                    swOld.Stop();
+
+                    var swWrite = System.Diagnostics.Stopwatch.StartNew();
+                    var compactJson = LovePlusSaveCodec.Serialize(origDoc);
+                    swWrite.Stop();
+
+                    var swNew = System.Diagnostics.Stopwatch.StartNew();
+                    var compactLoaded = LovePlusSaveCodec.DeserializeAndRestore(compactJson, out var compactDoc);
+                    swNew.Stop();
+
+                    var origStory = LovePlusSaveCodec.Capture(origLoaded.Progression, origLoaded.ScenarioState,
+                        origDoc.revision, storyMode: origLoaded.StoryMode).story_mode;
+                    var newStory = LovePlusSaveCodec.Capture(compactLoaded.Progression, compactLoaded.ScenarioState,
+                        compactDoc.revision, storyMode: compactLoaded.StoryMode).story_mode;
+                    var origDays = origStory.lover_diary ?? Array.Empty<LovePlusLoverDiaryDaySnapshot>();
+                    var newDays = newStory.lover_diary ?? Array.Empty<LovePlusLoverDiaryDaySnapshot>();
+                    Require(origDays.Length == newDays.Length, "Diary day count mismatch after compact roundtrip.");
+                    for (var i = 0; i < origDays.Length; i++)
+                        CompareTypedArchive(origDays[i].typed_archive, newDays[i].typed_archive, "legacy-day-" + i);
+                    CompareTypedArchive(
+                        origStory.lover_current_diary?.typed_archive,
+                        newStory.lover_current_diary?.typed_archive,
+                        "legacy-current");
+                    Require(JsonConvert.SerializeObject(origDoc.progression) == JsonConvert.SerializeObject(compactDoc.progression),
+                        "Progression changed during compact roundtrip.");
+                    Require(JsonConvert.SerializeObject(origDoc.scenario_state) == JsonConvert.SerializeObject(compactDoc.scenario_state),
+                        "ScenarioState changed during compact roundtrip.");
+
+                    extra = $" legacyBytes={origBytes} compactBytes={compactJson.Length} days={origDays.Length} oldMs={swOld.ElapsedMilliseconds} writeMs={swWrite.ElapsedMilliseconds} newMs={swNew.ElapsedMilliseconds}";
+                }
+
+                UnityEngine.Debug.Log("LOVEPLUS_COMPACT_ARCHIVE_ROUNDTRIP_OK checks=" + checks + extra);
+            }
+            finally
+            {
+                if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, true);
+            }
+        }
+
+        private static void CompareTypedArchive(LovePlusLoverDateArchive.Snapshot expected,
+            LovePlusLoverDateArchive.Snapshot actual, string label)
+        {
+            if (expected == null && actual == null) return;
+            Require(expected != null && actual != null, label + ": null mismatch.");
+            Require(expected.events.Length == 192 && actual.events.Length == 192, label + ": events length.");
+            for (var i = 0; i < 192; i++)
+            {
+                var a = expected.events[i]; var b = actual.events[i];
+                if (a.used != b.used || a.token != b.token || a.background != b.background ||
+                    a.descriptor != b.descriptor || a.word != b.word || a.ordinal != b.ordinal ||
+                    a.next != b.next || a.weather != b.weather || a.lighting != b.lighting || a.wind != b.wind)
+                    throw new InvalidOperationException($"{label}: event[{i}] mismatch.");
+            }
+            Require(expected.words.Length == 1024 && actual.words.Length == 1024, label + ": words length.");
+            for (var i = 0; i < 1024; i++)
+            {
+                var a = expected.words[i]; var b = actual.words[i];
+                if (a.sequence != b.sequence || a.value != b.value || a.next != b.next)
+                    throw new InvalidOperationException($"{label}: word[{i}] mismatch.");
+            }
+            Require(expected.descriptors.Length == 32 && actual.descriptors.Length == 32, label + ": descriptors length.");
+            for (var i = 0; i < 32; i++)
+            {
+                var a = expected.descriptors[i]; var b = actual.descriptors[i];
+                if (a.references != b.references || !a.semantic.SequenceEqual(b.semantic))
+                    throw new InvalidOperationException($"{label}: descriptor[{i}] mismatch.");
+            }
+            CompareCursor(expected.event_cursor, actual.event_cursor, label + ".event_cursor");
+            CompareCursor(expected.word_cursor, actual.word_cursor, label + ".word_cursor");
+            checks++;
+        }
+
+        private static void CompareCursor(LovePlusLoverDateArchive.Cursor a, LovePlusLoverDateArchive.Cursor b, string label)
+        {
+            if (a.previous != b.previous || a.current != b.current || a.search != b.search ||
+                a.ordinal != b.ordinal || a.enabled != b.enabled)
+                throw new InvalidOperationException(label + " mismatch.");
+        }
     }
 }

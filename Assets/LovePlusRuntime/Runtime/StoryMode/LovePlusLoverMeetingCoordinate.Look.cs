@@ -8,7 +8,8 @@ namespace LovePlus.Scenario
             int personality, int feeling, LovePlusLoverAppearanceState owner,
             LovePlusLoverFashionRelationship relationship, Func<int, bool> owns,
             Func<int, bool> ownsSpecial, Func<uint, uint> random, byte equipment, int charm,
-            ref int lookKind, LovePlusCoordinateAppearance previousCasual = null, bool specialEvent = false)
+            ref int lookKind, LovePlusCoordinateAppearance previousCasual = null, bool specialEvent = false,
+            LovePlusCoordinateAppearance temporary = null)
         {
             if (girl >= 3 || context < 16 || context > 18) throw new ArgumentOutOfRangeException();
             if (owner == null || relationship == null || owns == null || ownsSpecial == null || random == null)
@@ -21,18 +22,33 @@ namespace LovePlus.Scenario
             var casual = (previousCasual ?? owner.casual_descriptor_0c ?? new LovePlusCoordinateAppearance()).Copy();
             var selected = LovePlusLoverOrdinaryAppearance.Rebuild(girl, owner, relationship, equipment).Appearance;
             //419320 creates Fashion+44 from the saved descriptor before41ec18.
-            //That pointer is authoritative even when its clothes are all -1.
-            Array.Copy(casual.Cloth, selected.Cloth, 4);
-            Array.Copy(casual.Variants, selected.Variants, 4);
+            //When active, Fashion+40 supplies clothes/hair/color instead.
+            if (temporary != null)
+            {
+                Array.Copy(temporary.Cloth, selected.Cloth, 4);
+                Array.Copy(temporary.Variants, selected.Variants, 4);
+                selected.Hair = temporary.Hair;
+                selected.Color = (uint[])temporary.Color.Clone();
+                selected.ColorKind = temporary.ColorKind;
+            }
+            else
+            {
+                Array.Copy(casual.Cloth, selected.Cloth, 4);
+                Array.Copy(casual.Variants, selected.Variants, 4);
+            }
             var initialHair = selected.Hair;
             var body = LookBodies[((int)girl * 3 + context - 16) * 12 + clock.Month - 1][lookKind];
             var bodyStyle = SetBody(girl, body, selected, owner, LookSetters);
             var result = LovePlusLoverDateCoordinate.Complete(girl, context, selected, initialHair, bodyStyle,
                 clock.Month, personality, LovePlusFriendModeNativeRules.GirlFeelingFiveLevel(personality, feeling),
-                charm, 0, background, owner, owns, ownsSpecial, random, specialEvent: specialEvent);
+                charm, 0, background, owner, owns, ownsSpecial, random, temporary, specialEvent: specialEvent);
             //The common tail constructs +44 from the saved private descriptor,
-            //retaining its clothes while updating the accessory snapshot.
-            casual.CopyItemsFrom(result.SnapshotItems); owner.casual_descriptor_0c = casual.Copy();
+            //retaining its clothes while updating the accessory snapshot when +40 is absent.
+            if (temporary == null)
+            {
+                casual.CopyItemsFrom(result.SnapshotItems); owner.casual_descriptor_0c = casual.Copy();
+            }
+            result.Temporary = temporary?.Copy();
             return new Prepared { Context = context, BodyStyle = bodyStyle, Visible = result.Appearance,
                 Casual = casual, Coordinate = result };
         }
