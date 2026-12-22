@@ -99,7 +99,7 @@ namespace LovePlus.Scenario
         public static string Serialize(LovePlusSaveDocument document)
         {
             ValidateDocument(document);
-            return JsonConvert.SerializeObject(document, Formatting.Indented) + "\n";
+            return JsonConvert.SerializeObject(document, Formatting.None) + "\n";
         }
 
         public static LovePlusSaveDocument Deserialize(string json)
@@ -159,7 +159,7 @@ namespace LovePlus.Scenario
             information = LovePlusRetrospectState.SelectBank(raw, false, document?.scheduled_event_checkpoint != null);
         }
 
-        internal static LovePlusLoadedSave DeserializeAndRestore(string json, out LovePlusSaveDocument document)
+        public static LovePlusLoadedSave DeserializeAndRestore(string json, out LovePlusSaveDocument document)
         {
             if (string.IsNullOrWhiteSpace(json))
             {
@@ -602,6 +602,18 @@ namespace LovePlus.Scenario
             return TryRead(PathFor(slot, ".bak"), out document);
         }
 
+        internal bool TryLoadAndRestore(string slot, out LovePlusSaveDocument document, out LovePlusLoadedSave loaded)
+        {
+            ValidateSlot(slot);
+            RecoverInterruptedImport(slot);
+            var primary = PathFor(slot, ".json");
+            if (TryReadAndRestore(primary, out document, out loaded))
+            {
+                return true;
+            }
+            return TryReadAndRestore(PathFor(slot, ".bak"), out document, out loaded);
+        }
+
         public void Delete(string slot)
         {
             ValidateSlot(slot);
@@ -844,6 +856,29 @@ namespace LovePlus.Scenario
             }
         }
 
+        private bool TryReadAndRestore(string path, out LovePlusSaveDocument document, out LovePlusLoadedSave loaded)
+        {
+            document = null;
+            loaded = null;
+            if (!File.Exists(path))
+            {
+                return false;
+            }
+            try
+            {
+                loaded = LovePlusSaveCodec.DeserializeAndRestore(File.ReadAllText(path, Encoding.UTF8), out document);
+                return true;
+            }
+            catch (Exception exception) when (
+                exception is IOException || exception is UnauthorizedAccessException ||
+                exception is FormatException || exception is ArgumentException)
+            {
+                document = null;
+                loaded = null;
+                return false;
+            }
+        }
+
         private string PathFor(string slot, string extension) =>
             Path.Combine(rootDirectory, slot + extension);
 
@@ -993,13 +1028,21 @@ namespace LovePlus.Scenario
 
         public bool TryLoad()
         {
-            if (!store.TryLoad(slot, out var document))
+            if (!store.TryLoadAndRestore(slot, out var document, out var loaded))
             {
                 return false;
             }
+            ApplyLoadedSave(document, loaded);
+            return true;
+        }
+
+        public bool TryPrepareLoad(out LovePlusSaveDocument document, out LovePlusLoadedSave loaded) =>
+            store.TryLoadAndRestore(slot, out document, out loaded);
+
+        public void ApplyLoadedSave(LovePlusSaveDocument document, LovePlusLoadedSave loaded)
+        {
             // A pending script resumes from its pre-script boundary, even if
             // an error path saved partially written state after AbortEvent.
-            var loaded = LovePlusSaveCodec.Restore(document);
             scheduledEventCheckpoint = document.scheduled_event_checkpoint;
             Guide = loaded.Guide;
             SlotOwner.legacyAppointmentHelpSeen = document.legacy_appointment_help_seen;
@@ -1013,7 +1056,6 @@ namespace LovePlus.Scenario
             saveDeleted = false;
             PendingPasswordRewardNotifications = LovePlusPasswordReceiptKind.None;
             ApplyPasswordRewards();
-            return true;
         }
 
         /// <summary>Discard the loaded state and block autosaves until a new game is explicitly started.</summary>
