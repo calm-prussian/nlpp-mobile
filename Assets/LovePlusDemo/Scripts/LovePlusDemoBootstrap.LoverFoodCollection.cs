@@ -36,6 +36,7 @@ namespace LovePlus.Demo
         {
             if (!LovePlusFoodCollection.Open(persistentSession.ScenarioState, index, out var item))
             { ShowLoverFoodCollection(page); return; }
+            MarkBrowsingViewFlagDirty("inventory-food-viewed");
             ShowInventoryDetail(loverInventoryText.Resolve(0x6300, item.Food),
                 loverInventoryText.Resolve(0x6301, item.Food), "", null, hasFoodPreview: true);
             InventoryPanelUi().ShowFoodPreview(persistentSession.Progression.LoverMode.Inventory,
