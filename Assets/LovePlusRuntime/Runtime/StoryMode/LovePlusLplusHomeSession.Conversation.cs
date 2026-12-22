@@ -4,6 +4,7 @@ namespace LovePlus.Scenario
 {
     public sealed partial class LovePlusLplusHomeSession
     {
+        public Func<uint, IWait> OpenConversationMinigame { get; set; }
         public interface IToolWait : IWait { int? PendingRequestItem { get; } }
         public interface IContextAppearanceHost { IWait RefreshContextAppearance(Context context); }
         public interface IRecognitionExcludedHost { void LogRecognitionSkipped(byte originalState); }
@@ -193,13 +194,20 @@ namespace LovePlus.Scenario
                 }
                 FinishKeywordPlayback();
             }
-            else if (step == 4) FinishKeywordPlayback();
+            else if (step == 4 || step == 5) FinishKeywordPlayback();
         }
         private void FinishKeywordPlayback()
         {
+                // Consume even when an exit takes precedence. A later keyword
+                // must never replay an earlier invitation.
+                var requested = Conversation.TakeMinigameRequest(out var kind);
                 if ((Shared.Flags & 0x40000) != 0) { FadeTo(false, 6); return; }
-                if (Conversation.MinigameRequested)
-                    throw new NotSupportedException("This original L+ keyword enters a deferred minigame host.");
+                if (requested && OpenConversationMinigame != null)
+                {
+                    wait = Required(OpenConversationMinigame(kind));
+                    ConversationStep(5);
+                    return;
+                }
                 if (Conversation.KeywordMode == 2 && Conversation.PreviousKeywordMode != 2)
                     Conversation.ClearKeywordMode();
                 if (Conversation.KeywordMode == 0 && Conversation.PreviousKeywordMode != 0)

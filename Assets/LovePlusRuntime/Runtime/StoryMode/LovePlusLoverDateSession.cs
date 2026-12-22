@@ -174,8 +174,8 @@ namespace LovePlus.Scenario
             RequireOpen();
             if (activeRuntime != null) throw new InvalidOperationException("Complete the active stage before selecting another script.");
             if (AtReturnBoundary) return 0;
-            // Minigames are excluded from this release; follow original 0x3b20f4 / 0x3b0c58
-            // post-minigame transitions (stage 12 -> 13, stage 21 -> 22) without aborting.
+            // The host waits for supported minigames before requesting the next token.
+            // Follow 0x3b20f4 / 0x3b0c58 for both played and skipped minigames.
             if (Date.Stage == 12) Date.SetPart(13);
             else if (Date.Stage == 21) Date.SetPart(22);
             var token = stages.Resolve(Progression.LoverMode.GirlId,

@@ -82,6 +82,13 @@ namespace LovePlus.Scenario
         public long PlaybackDelayNanoseconds { get; private set; } //1fa804 initializes0.
         public bool MinigameRequested { get; private set; }
         public uint MinigameKind { get; private set; }
+        internal bool TakeMinigameRequest(out uint kind)
+        {
+            kind = MinigameKind;
+            if (!MinigameRequested) return false;
+            MinigameRequested = false;
+            return true;
+        }
         public bool HasNormalCandidates => normal.Count > 0;
         public int ForcedCandidateCount => forced.Count;
         public int AnswerCount => answers.Count;
