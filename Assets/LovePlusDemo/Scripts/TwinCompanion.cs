@@ -6,95 +6,157 @@ using UnityEngine;
 
 namespace LovePlus.Demo.Bee
 {
-    public sealed partial class TwinHost
+    /// <summary>
+    /// Reusable Layer-31 3D partner stage, voice/lip-sync presenter, Q&A, touch,
+    /// neck-turn / gyro look-at-partner controller, CP_Room backdrop, and Miracle overlay.
+    /// Shared across TwinBee+, Yie Ar KUNG-FU+, and PazzleDama Partner VS mode.
+    /// </summary>
+    internal sealed class ArcadeCompanion : IDisposable
     {
-        // A separate camera and skeleton keep the date actor and its queued
-        // scenario commands intact while the shooting game is running.
-        GameObject studio, actor;
+        public static readonly uint[,] TestClothes = { { 89, 101, 113 }, { 172, 184, 196 }, { 254, 266, 278 } };
+        static readonly string[] PartnerNames = { "爱花", "凛子", "宁宁" };
+
+        const float GameYaw = 264f, PlayerYaw = 224f;
+
+        readonly MonoBehaviour host;
+        readonly AudioSource dialogue;
+        readonly LovePlusExternalScenarioVoiceLoader voices;
+
         LovePlusCommittedFashionState outfit;
         LovePlusPerformanceLibrary performance;
         LovePlusContentScanResult scan;
         LovePlusExternalModelCommandSession dressed;
-        internal void SetDateOutfit(LovePlusCommittedFashionState state,LovePlusPerformanceLibrary library,LovePlusContentScanResult resources)
-        {
-            outfit=state; performance=library; scan=resources;
-        }
+        LovePlusPresentationDocument presentation;
 
-        // Story order: Manaka, Rinko, Nene. Only the debug setup uses these selectors.
-        static readonly uint[,] TestClothes={{89,101,113},{172,184,196},{254,266,278}};
-
-        void PrepareTestOutfit()
-        {
-            outfit=null;
-            testWarning=null;
-            if(testLook==0) return;
-            // Keep trial coordinates separate from the live scenario and save.
-            var holder=new GameObject("Twin outfit preview");
-            try
-            {
-                var fashion=holder.AddComponent<LovePlusFashionPresentationController>();
-                var girl=(uint)partner;
-                fashion.Initialize(performance.Fashion);
-                fashion.ResetCharacter(girl);
-                fashion.SetCloth(TestClothes[partner,testLook-1],0,girl);
-                fashion.Commit(girl);
-                outfit=fashion.CaptureTwinOutfit(girl);
-                if(outfit==null) throw new InvalidOperationException("Preview outfit unavailable");
-            }
-            catch(Exception e)
-            {
-                testWarning="试穿失败，使用基础造型";
-                Debug.LogWarning("Twin preview: "+e.Message);
-            }
-            finally
-            {
-                if(Application.isPlaying) Destroy(holder); else DestroyImmediate(holder);
-            }
-        }
-
+        GameObject studio, actor;
         Camera portrait;
         RenderTexture picture;
         LovePlusCharacterPresentationController motion;
         LovePlusVoiceLipSync lips;
-        LovePlusPresentationDocument presentation;
-        LovePlusExternalScenarioVoiceLoader voices;
-        AudioSource dialogue;
-        TwinTalk talk;
-        TwinConversation chat;
-        TwinTalk.Line speaking;
-        System.Random reactions;
-        int loadedGirl=-1, requestId, lastLoan, lastStage, ending, speechId;
-        float remaining, delay, idle, yaw, pendingTime;
-        string actorStatus;
-        bool ready, lending;
-        bool Vertical=>kung ? duel!=null && partner>=0 : game!=null && game.Pair;
+        LovePlusNativeGazeController partnerGaze;
 
-        void StartCompanion()
+        Texture2D roomBackdrop;
+        readonly Texture2D[] miracleTextures = new Texture2D[6];
+        readonly TwinLayout[] miracleLayouts = new TwinLayout[2];
+        readonly Texture2D[] commonUiTextures = new Texture2D[40];
+        TwinLayout commonBtnTouchLayout;
+        TwinLayout commonChoicePlateLayout;
+        float touchRippleTicks = -1f;
+        Vector2 touchRipplePos;
+        bool sharedArtLoaded;
+
+        internal CompanionScriptVm ScriptVm { get; private set; }
+        internal TwinTalk Talk { get; private set; }
+        internal TwinConversation Chat { get; private set; }
+        internal MgCompanionState State { get; private set; }
+        internal TwinTalk.Line Speaking { get; private set; }
+        internal string[] LoanOptions { get; private set; }
+        internal bool HasDialogueBackend => ScriptVm != null || Talk != null;
+        internal int Partner { get; private set; } = -1;
+        internal int Personality { get; private set; }
+        internal bool Ready { get; private set; }
+        internal string ActorStatus { get; private set; }
+        internal RenderTexture Picture => picture;
+        internal bool HasActor => actor != null;
+        internal string Name => Partner >= 0 && Partner < 3 ? PartnerNames[Partner] : "搭档";
+
+        // Neck-turn / gyro focus onto partner ("转头看她")
+        internal bool FocusPartner { get; private set; }
+        internal bool GyroEnabled { get; private set; }
+        float gyroPan;
+
+        int loadedGirl = -1, requestId, speechId, queuedEnding;
+        float remaining, delay, idle, yaw, turnStart, turnTime, turnWait, pendingTime;
+        bool paused, disposed, lending;
+
+        internal ArcadeCompanion(MonoBehaviour owner, LovePlusExternalScenarioVoiceLoader voiceLoader, float voiceVolume)
         {
-            if(!Vertical) return;
-            chat=new TwinConversation(Environment.TickCount);
-            reactions=new System.Random(Environment.TickCount+17);
-            if(!kung) game.Reaction=React;
-            lastLoan=lastStage=ending=speechId=0;
-            remaining=delay=idle=pendingTime=0;
-            lending=false;
-            speaking=null;
-            dialogue.Stop();
-            if(studio && loadedGirl==partner && ready && actor)
+            host = owner;
+            voices = voiceLoader;
+            dialogue = owner.gameObject.AddComponent<AudioSource>();
+            dialogue.playOnAwake = false;
+            dialogue.volume = voiceVolume;
+        }
+
+        internal void SetOutfit(LovePlusCommittedFashionState state, LovePlusPerformanceLibrary library, LovePlusContentScanResult resources)
+        {
+            outfit = state;
+            performance = library;
+            scan = resources;
+        }
+
+        internal static LovePlusCommittedFashionState BuildTestOutfit(int partner, int testLook,
+            LovePlusPerformanceLibrary performance, out string warning)
+        {
+            warning = null;
+            if (testLook <= 0 || partner < 0 || partner > 2 || performance?.Fashion == null) return null;
+            var holder = new GameObject("Arcade outfit preview");
+            try
+            {
+                var fashion = holder.AddComponent<LovePlusFashionPresentationController>();
+                var girl = (uint)partner;
+                fashion.Initialize(performance.Fashion);
+                fashion.ResetCharacter(girl);
+                fashion.SetCloth(TestClothes[partner, Mathf.Clamp(testLook - 1, 0, 2)], 0, girl);
+                fashion.Commit(girl);
+                var captured = fashion.CaptureTwinOutfit(girl);
+                if (captured == null) throw new InvalidOperationException("Preview outfit unavailable");
+                return captured;
+            }
+            catch (Exception e)
+            {
+                warning = "试穿失败，使用基础造型";
+                Debug.LogWarning("Arcade preview: " + e.Message);
+                return null;
+            }
+            finally
+            {
+                if (Application.isPlaying) UnityEngine.Object.Destroy(holder);
+                else UnityEngine.Object.DestroyImmediate(holder);
+            }
+        }
+
+        internal void StartSession(int partner, int personality = 0, int seed = 0)
+        {
+            Partner = partner;
+            Personality = Mathf.Clamp(personality, 0, 4);
+            if (partner < 0) return;
+
+            int s = seed != 0 ? seed : Environment.TickCount;
+            Chat = new TwinConversation(s ^ 0x134);
+            State = new MgCompanionState(partner, Personality, s ^ 0x55aa);
+            queuedEnding = speechId = 0;
+            remaining = delay = idle = pendingTime = 0;
+            lending = false;
+            FocusPartner = false;
+            Speaking = null;
+            if (dialogue) dialogue.Stop();
+            EnsureSharedArt();
+
+            if (studio && loadedGirl == partner && Ready && actor)
             {
                 studio.SetActive(true);
                 Turn(false);
-                Animate(1303,0);
+                Animate(1303, 0);
+                Speak(State.StartGreeting());
                 return;
             }
-            RemoveCompanion();
-            loadedGirl=partner;
-            ready=false;
-            actorStatus="正在准备"+NameOfPartner+"的模型…";
-            try { talk=new TwinTalk(LovePlusResources.ActiveRomDirectoryPath,partner); }
-            catch(Exception e) { Debug.LogWarning("Twin dialogue: "+e.Message); }
-            var ticket=++requestId;
-            if(outfit!=null && outfit.StoryGirlAxis==(uint)partner)
+
+            StopModel();
+            loadedGirl = partner;
+            Ready = false;
+            ActorStatus = "正在准备" + Name + "的模型…";
+            var romDir = LovePlusResources.ActiveRomDirectoryPath;
+            if (!string.IsNullOrEmpty(romDir))
+            {
+                try { ScriptVm = new CompanionScriptVm(romDir, partner); }
+                catch (Exception e) { Debug.LogWarning("Companion VM fallback to TwinTalk: " + e.Message); ScriptVm = null; }
+                try { Talk = new TwinTalk(romDir, partner); }
+                catch (Exception e) { if (ScriptVm == null) Debug.LogWarning("Companion dialogue: " + e.Message); }
+            }
+
+            var ticket = ++requestId;
+            if (outfit != null && outfit.StoryGirlAxis == (uint)partner)
             {
                 LoadDressed(ticket);
                 return;
@@ -102,16 +164,49 @@ namespace LovePlus.Demo.Bee
             LoadDefault(ticket);
         }
 
+        void EnsureSharedArt()
+        {
+            if (sharedArtLoaded) return;
+            sharedArtLoaded = true;
+            try
+            {
+                using var reader = new Experiments.PrismMobileArt(null, false);
+                try { roomBackdrop = reader.LoadTexture(95, 0); }
+                catch { /* optional backdrop */ }
+
+                var bytes = reader.LoadLayout(97, "Miracle");
+                if (bytes != null)
+                {
+                    for (int i = 0; i < 6; i++)
+                        miracleTextures[i] = reader.LoadTexture(97, i);
+                    miracleLayouts[0] = TwinLayout.Parse(bytes, 0);
+                    miracleLayouts[1] = TwinLayout.Parse(bytes, 1);
+                }
+
+                var commonBytes = reader.LoadLayout(138, "Common");
+                if (commonBytes != null)
+                {
+                    for (int i = 11; i < 40; i++)
+                    {
+                        try { commonUiTextures[i] = reader.LoadTexture(138, i); }
+                        catch { /* optional plate */ }
+                    }
+                    try { commonBtnTouchLayout = TwinLayout.Parse(commonBytes, 1); } catch { }
+                    try { commonChoicePlateLayout = TwinLayout.Parse(commonBytes, 6); } catch { }
+                }
+            }
+            catch { /* optional miracle layout */ }
+        }
+
         async void LoadDressed(int ticket)
         {
             try { await InstallDressed(ticket); }
-            catch(Exception e)
+            catch (Exception e)
             {
-                if(!this || closed || ticket!=requestId) return;
-                if(testing) testWarning="试穿失败，使用基础造型";
-                Debug.LogWarning("Twin outfit load: "+e);
+                if (disposed || !host || ticket != requestId) return;
+                Debug.LogWarning("Companion outfit load: " + e);
                 ReleaseStudio();
-                pendingTime=0;
+                pendingTime = 0;
                 LoadDefault(++requestId);
             }
         }
@@ -119,14 +214,14 @@ namespace LovePlus.Demo.Bee
         async System.Threading.Tasks.Task InstallDressed(int ticket)
         {
             CreateStudio();
-            var fallback=actor.AddComponent<LovePlusCharacterAvatarController>();
-            var session=new LovePlusExternalModelCommandSession(actor.transform,fallback,performance,scan);
-            dressed=session;
+            var fallback = actor.AddComponent<LovePlusCharacterAvatarController>();
+            var session = new LovePlusExternalModelCommandSession(actor.transform, fallback, performance, scan);
+            dressed = session;
             session.BindCharacterCamera(portrait);
             await session.ApplyFashionStateAsync(outfit);
-            if(!this || closed || ticket!=requestId || dressed!=session) return;
-            motion=session.ActivePresentation;
-            if(!motion) throw new InvalidOperationException(session.Status);
+            if (disposed || !host || ticket != requestId || dressed != session) return;
+            motion = session.ActivePresentation;
+            if (!motion) throw new InvalidOperationException(session.Status);
             session.SetVisible(true);
             BindPartner();
         }
@@ -135,299 +230,533 @@ namespace LovePlus.Demo.Bee
         {
             try
             {
-                var path=LovePlusDemoBootstrap.OpeningCharacterResources[partner];
-                var request=LovePlusResources.LoadAsync<GameObject>(path);
-                request.completed+=result=>
+                var path = LovePlusDemoBootstrap.OpeningCharacterResources[Partner];
+                var request = LovePlusResources.LoadAsync<GameObject>(path);
+                request.completed += result =>
                 {
-                    if(!this || closed || ticket!=requestId || !Vertical) return;
-                    try { InstallActor(result.asset as GameObject,path); }
-                    catch(Exception e){ ActorFailed(e); }
+                    if (disposed || !host || ticket != requestId || Partner < 0) return;
+                    try { InstallActor(result.asset as GameObject, path); }
+                    catch (Exception e) { ActorFailed(e); }
                 };
             }
-            catch(Exception e){ ActorFailed(e); }
+            catch (Exception e) { ActorFailed(e); }
         }
 
         void ActorFailed(Exception e)
         {
-            Debug.LogWarning("Twin partner: "+e);
-            actorStatus="模型未能载入，请检查 LPK";
-            ready=true;
-            if(studio) studio.SetActive(false);
-            if(actor) Destroy(actor);
-            actor=null; motion=null; lips=null;
+            Debug.LogWarning("Companion actor: " + e);
+            ActorStatus = "模型未能载入，请检查 LPK";
+            Ready = true;
+            if (studio) studio.SetActive(false);
+            if (actor) UnityEngine.Object.Destroy(actor);
+            actor = null; motion = null; lips = null;
         }
 
-        void InstallActor(GameObject prefab,string path)
+        void InstallActor(GameObject prefab, string path)
         {
-            if(!prefab) throw new InvalidOperationException("Missing partner model");
+            if (!prefab) throw new InvalidOperationException("Missing partner model");
             CreateStudio();
-            motion=actor.AddComponent<LovePlusCharacterPresentationController>();
-            motion.MotionCharacterAxis=LovePlusCharacterAxes.PresentationAxisFromStoryGirl((uint)partner);
-            var avatar=actor.AddComponent<LovePlusCharacterAvatarController>();
-            avatar.Initialize(motion,LovePlusDemoBootstrap.ApplyOriginalUnlitMaterials);
-            if(!avatar.LoadBaseVisual(prefab,path,LovePlusResources.LoadAll<AnimationClip>(path)))
+            motion = actor.AddComponent<LovePlusCharacterPresentationController>();
+            motion.MotionCharacterAxis = LovePlusCharacterAxes.PresentationAxisFromStoryGirl((uint)Partner);
+            var avatar = actor.AddComponent<LovePlusCharacterAvatarController>();
+            avatar.Initialize(motion, LovePlusDemoBootstrap.ApplyOriginalUnlitMaterials);
+            if (!avatar.LoadBaseVisual(prefab, path, LovePlusResources.LoadAll<AnimationClip>(path)))
                 throw new InvalidOperationException("Cannot bind partner");
-            if(presentation==null) presentation=LovePlusPresentationDocument.FromJson(
+            if (presentation == null) presentation = LovePlusPresentationDocument.FromJson(
                 LovePlusResources.Load<TextAsset>("LovePlusDemo/Runtime/unity_presentation_v3").text);
             motion.SetDatabase(presentation);
-            foreach(var tr in actor.GetComponentsInChildren<Transform>(true)) tr.gameObject.layer=31;
-            var tint=LovePlusDemoBootstrap.DefaultOriginalHairColor("mrn"[partner]);
-            foreach(var r in actor.GetComponentsInChildren<Renderer>(true))
-            foreach(var m in r.sharedMaterials)
+            foreach (var tr in actor.GetComponentsInChildren<Transform>(true)) tr.gameObject.layer = 31;
+            var tint = LovePlusDemoBootstrap.DefaultOriginalHairColor("mrn"[Partner]);
+            foreach (var r in actor.GetComponentsInChildren<Renderer>(true))
+            foreach (var m in r.sharedMaterials)
             {
-                if(!m || !m.HasProperty("_LovePlusFastTev") || m.GetFloat("_LovePlusFastTev")!=5) continue;
-                LovePlusNativeMaterialState.ApplyConstant1(m,tint);
-                if(m.HasProperty("_HairColor")) m.SetColor("_HairColor",tint);
+                if (!m || !m.HasProperty("_LovePlusFastTev") || m.GetFloat("_LovePlusFastTev") != 5) continue;
+                LovePlusNativeMaterialState.ApplyConstant1(m, tint);
+                if (m.HasProperty("_HairColor")) m.SetColor("_HairColor", tint);
             }
             BindPartner();
         }
 
         void CreateStudio()
         {
-            studio=new GameObject("Twin partner stage");
-            studio.transform.position=new Vector3(140,0,0);
-            actor=new GameObject("Partner");
-            actor.transform.SetParent(studio.transform,false);
-            actor.transform.localPosition=new Vector3(0,0,4);
+            studio = new GameObject("Arcade partner stage");
+            studio.transform.position = new Vector3(140, 0, 0);
+            actor = new GameObject("Partner");
+            actor.transform.SetParent(studio.transform, false);
+            actor.transform.localPosition = new Vector3(0, 0, 4);
             actor.AddComponent<LovePlusNativePresentationSpace>();
-            actor.layer=31;
-            var cameraObject=new GameObject("Twin portrait camera");
-            cameraObject.transform.SetParent(studio.transform,false);
-            cameraObject.transform.localPosition=new Vector3(0,partner==1?1.21f:1.31f,0);
-            portrait=cameraObject.AddComponent<Camera>();
-            portrait.orthographic=true;
-            portrait.orthographicSize=.425f;
-            portrait.clearFlags=CameraClearFlags.SolidColor;
-            portrait.backgroundColor=Color.white;
-            portrait.cullingMask=1<<31;
-            portrait.nearClipPlane=.01f;
-            portrait.farClipPlane=9;
-            portrait.allowHDR=false;
-            portrait.allowMSAA=false;
-            picture=new RenderTexture(720,540,24){name="Twin partner",filterMode=FilterMode.Bilinear};
-            if(!picture.Create()) throw new InvalidOperationException("Partner render texture");
-            portrait.targetTexture=picture;
-            portrait.aspect=4f/3f;
+            actor.layer = 31;
+            var cameraObject = new GameObject("Arcade portrait camera");
+            cameraObject.transform.SetParent(studio.transform, false);
+            cameraObject.transform.localPosition = new Vector3(0, Partner == 1 ? 1.21f : 1.31f, 0);
+            portrait = cameraObject.AddComponent<Camera>();
+            portrait.orthographic = true;
+            portrait.orthographicSize = .425f;
+            portrait.clearFlags = CameraClearFlags.SolidColor;
+            portrait.backgroundColor = new Color(0f, 0f, 0f, 0f);
+            portrait.cullingMask = 1 << 31;
+            portrait.nearClipPlane = .01f;
+            portrait.farClipPlane = 9;
+            portrait.allowHDR = false;
+            portrait.allowMSAA = false;
+            picture = new RenderTexture(720, 540, 24, RenderTextureFormat.ARGB32)
+            { name = "Arcade partner", filterMode = FilterMode.Bilinear };
+            if (!picture.Create()) throw new InvalidOperationException("Partner render texture");
+            portrait.targetTexture = picture;
+            portrait.aspect = 4f / 3f;
         }
 
         void BindPartner()
         {
-            lips=actor.AddComponent<LovePlusVoiceLipSync>();
-            lips.Initialize(dialogue,motion);
-            // This actor lives on a separate stage, far from Camera.main.
-            partnerGaze=actor.GetComponentInChildren<LovePlusNativeGazeController>(true);
-            if(partnerGaze) partnerGaze.TargetCamera=portrait;
-            yaw=GameYaw; turnTime=1; turnWait=0;
-            actor.transform.localRotation=Quaternion.Euler(0,yaw,0);
-            Animate(1303,0);
-            if(dressed!=null){dressed.Tick(0); dressed.Tick(.05f);}
-            else {motion.TickNativePresentation(0);motion.TickNativePresentation(.05f);}
-            actorStatus=null; ready=true;
+            lips = actor.AddComponent<LovePlusVoiceLipSync>();
+            lips.Initialize(dialogue, motion);
+            partnerGaze = actor.GetComponentInChildren<LovePlusNativeGazeController>(true);
+            if (partnerGaze) partnerGaze.TargetCamera = portrait;
+            yaw = GameYaw; turnTime = 1; turnWait = 0;
+            actor.transform.localRotation = Quaternion.Euler(0, yaw, 0);
+            Animate(1303, 0);
+            if (dressed != null) { dressed.Tick(0); dressed.Tick(.05f); }
+            else { motion.TickNativePresentation(0); motion.TickNativePresentation(.05f); }
+            ActorStatus = null; Ready = true;
             dressed?.SetPlaybackPaused(paused);
             motion.SetPlaybackPaused(paused);
+            if (State != null) Speak(State.StartGreeting());
         }
 
-        void RemoveCompanion()
+        internal void SetPaused(bool value)
         {
-            requestId++;
-            if(dialogue) dialogue.Stop();
-            ReleaseStudio();
-            talk=null; speaking=null; ready=false; loadedGirl=-1;
+            paused = value;
+            dressed?.SetPlaybackPaused(paused);
+            if (motion) motion.SetPlaybackPaused(paused);
+            if (dialogue) { if (paused) dialogue.Pause(); else dialogue.UnPause(); }
         }
 
-        void ReleaseStudio()
+        internal void ToggleFocusPartner()
         {
-            partnerGaze=null;
-            dressed?.Dispose();
-            dressed=null;
-            if(portrait) {portrait.enabled=false;portrait.targetTexture=null;}
-            if(picture){picture.Release();Destroy(picture);}
-            if(studio){studio.SetActive(false);Destroy(studio);}
-            picture=null; portrait=null; actor=null; studio=null; motion=null; lips=null;
+            FocusPartner = !FocusPartner;
+            Turn(FocusPartner || IsPlayerFacingSelector(speechId));
         }
 
-        LovePlusNativeGazeController partnerGaze;
-        float turnStart,turnTime,turnWait;
-        // The paired motions already turn the upper body and head. Leave
-        // enough room for the neck to track the player without overshooting.
-        const float GameYaw=264f, PlayerYaw=224f;
-        void Turn(bool player)
+        internal void ToggleGyro()
         {
-            float target=player?PlayerYaw:GameYaw;
-            if(partnerGaze && partnerGaze.State!=null)
+            GyroEnabled = !GyroEnabled;
+            if (SystemInfo.supportsGyroscope) Input.gyro.enabled = GyroEnabled;
+            gyroPan = 0f;
+            if (!GyroEnabled) { FocusPartner = false; Turn(IsPlayerFacingSelector(speechId)); }
+        }
+
+        internal void RecenterGyro()
+        {
+            gyroPan = 0f;
+            if (FocusPartner)
             {
-                partnerGaze.State.SetHead(player,0);
-                partnerGaze.State.SetEyes(player,0);
+                FocusPartner = false;
+                Turn(IsPlayerFacingSelector(speechId));
             }
-            if(yaw==target) return;
-            turnStart=actor?actor.transform.localEulerAngles.y:target;
-            yaw=target;
-            turnTime=0;
-            turnWait=player ? .05f : .28f;
+        }
+
+        static bool IsPlayerFacingSelector(int selector) =>
+            (selector >= 1 && selector <= 3) || (selector >= 21 && selector <= 30) ||
+            (selector >= 81 && selector <= 163) || (selector >= 181 && selector <= 185) || selector >= 221;
+
+        void Turn(bool lookAtPlayer)
+        {
+            bool effective = lookAtPlayer || FocusPartner;
+            float target = effective ? PlayerYaw : GameYaw;
+            if (partnerGaze && partnerGaze.State != null)
+            {
+                partnerGaze.State.SetHead(effective, 0);
+                partnerGaze.State.SetEyes(effective, 0);
+            }
+            if (Mathf.Approximately(yaw, target)) return;
+            turnStart = actor ? actor.transform.localEulerAngles.y : target;
+            yaw = target;
+            turnTime = 0;
+            turnWait = effective ? .05f : .28f;
         }
 
         void AdvanceTurn(float dt)
         {
-            if(!actor || turnTime>=1) return;
-            if(turnWait>0){turnWait-=dt;return;}
-            turnTime=Mathf.Min(1,turnTime+dt/(yaw==PlayerYaw ? .78f : 1.02f));
-            float eased=Mathf.SmoothStep(0,1,turnTime);
-            actor.transform.localRotation=Quaternion.Euler(0,Mathf.LerpAngle(turnStart,yaw,eased),0);
+            if (GyroEnabled && SystemInfo.supportsGyroscope)
+            {
+                float rateY = Input.gyro.rotationRateUnbiased.y;
+                if (Mathf.Abs(rateY) > .06f)
+                    gyroPan = Mathf.Clamp(gyroPan - rateY * dt * 55f, -30f, 30f);
+                else if (Mathf.Abs(gyroPan) < 9.5f)
+                    gyroPan = Mathf.MoveTowards(gyroPan, 0f, dt * 6.5f); // Drift suppression when stationary
+                bool look = gyroPan > 10f;
+                if (look != FocusPartner) { FocusPartner = look; Turn(look || IsPlayerFacingSelector(speechId)); }
+            }
+            if (touchRippleTicks >= 0f)
+            {
+                touchRippleTicks += dt * 60f;
+                if (touchRippleTicks > 60f) touchRippleTicks = -1f;
+            }
+            if (!actor || turnTime >= 1) return;
+            if (turnWait > 0) { turnWait -= dt; return; }
+            turnTime = Mathf.Min(1, turnTime + dt / (Mathf.Approximately(yaw, PlayerYaw) ? .78f : 1.02f));
+            float eased = Mathf.SmoothStep(0, 1, turnTime);
+            actor.transform.localRotation = Quaternion.Euler(0, Mathf.LerpAngle(turnStart, yaw, eased), 0);
         }
-        void Animate(uint move,uint face)
+
+        internal void Animate(uint move, uint face)
         {
-            if(!motion) return;
+            if (!motion || move == 0) return;
             try
             {
-                var args=new uint[]{480,move};
-                if(dressed!=null)
+                var args = new uint[] { 480, move };
+                if (dressed != null)
                 {
-                    dressed.PlayMotion(move,false,args);
-                    dressed.ApplyFace(face,false);
+                    dressed.PlayMotion(move, false, args);
+                    dressed.ApplyFace(face, false);
                 }
                 else
                 {
-                    motion.RequestMotion(move,false,args);
-                    motion.RequestFace(face,false);
+                    motion.RequestMotion(move, false, args);
+                    motion.RequestFace(face, false);
                 }
             }
-            catch(Exception e){Debug.LogWarning("Twin motion "+move+": "+e.Message);}
+            catch (Exception e) { Debug.LogWarning("Companion motion " + move + ": " + e.Message); }
         }
 
-        void Speak(int selector)
+        TwinTalk.Line QuerySelector(int selector, bool force)
         {
-            var line=talk?.Get(selector);
-            if(line==null) return;
-            speaking=line;
-            speechId=selector;
-            bool look=(selector>=21 && selector<=30) || (selector>=81 && selector<=103)
-                || (selector>=141 && selector<=163) || selector>=221;
-            Turn(look);
-            Animate(line.Motion,line.Face);
-            dialogue.Stop();
-            remaining=Mathf.Clamp(.75f+line.Text.Length*.095f,1.2f,3.6f);
-            if(voices && line.Voice>0 && dialogue.volume>0)
+            if (ScriptVm != null && ScriptVm.TryInvokeSelector(selector, force, out var vmLine))
+                return vmLine;
+            return Talk?.Get(selector);
+        }
+
+        internal void Speak(int selector, bool force = true)
+        {
+            if (selector <= 0 || Partner < 0) return;
+            if (!force && (Chat?.Asking == true || lending || State?.Chanting == true || remaining > 0 || delay > 0))
+                return;
+            var line = QuerySelector(selector, force);
+            if (line == null) return;
+            if (selector >= 221 && selector <= 223 && line.Options?.Length >= 2)
+                LoanOptions = line.Options;
+            if (string.IsNullOrWhiteSpace(line.Text))
+            {
+                Animate(line.Motion != 0 ? line.Motion : 1303, line.Face);
+                ScriptVm?.CompleteDialogue();
+                return;
+            }
+            Speaking = line;
+            speechId = selector;
+            Turn(IsPlayerFacingSelector(selector));
+            if (line.Motion != 0) Animate(line.Motion, line.Face);
+            if (dialogue) dialogue.Stop();
+            remaining = Mathf.Clamp(.75f + line.Text.Length * .095f, 1.2f, 3.6f);
+            if (voices && line.Voice > 0 && dialogue && dialogue.volume > 0)
             {
                 try
                 {
-                    var clip=voices.ResolveCompanionVoice(line.Voice);
-                    if(clip)
+                    var clip = voices.ResolveCompanionVoice(line.Voice);
+                    if (clip)
                     {
-                        dialogue.clip=clip;
+                        dialogue.clip = clip;
                         dialogue.Play();
-                        remaining=Mathf.Max(1.15f,clip.length+.12f);
-                        if(lips) lips.StartVoice(line.Voice);
+                        remaining = Mathf.Max(1.15f, clip.length + .12f);
+                        if (lips) lips.StartVoice(line.Voice);
                     }
                 }
-                catch(Exception e){Debug.LogWarning("Twin voice: "+e.Message);}
+                catch (Exception e) { Debug.LogWarning("Companion voice: " + e.Message); }
             }
         }
 
-        void React(int selector)
+        internal void React(int selector) => Speak(selector, force: false);
+
+        internal bool TryTouchPortrait(Vector2? localPos = null)
         {
-            if(!Vertical || !ready || Over || chat.Asking || lending || remaining>0 || delay>0) return;
-            Speak(selector);
+            if (Partner < 0 || !Ready || State == null || Chat.Asking || lending || State.Chanting) return false;
+            touchRippleTicks = 0f;
+            touchRipplePos = localPos ?? new Vector2(0f, 320f);
+            int sel = State.TryTouch();
+            if (sel > 0) Speak(sel, force: true);
+            else Turn(true);
+            return true;
         }
 
-        void Ask(bool force)
+        internal bool TryAskQuestion(bool force)
         {
-            if(talk==null || chat.Asking || lending || Over || paused || game.State!=TwinFlight.Phase.Flying) return;
-            if(!force && (remaining>0 || delay>0)) return;
-            int q=chat.Check(force);
-            if(q==0) return;
-            if(talk.Get(q)?.Options.Length!=3){chat.Answer(-1);return;}
-            Speak(q);
-        }
-
-        void Reply(int index)
-        {
-            if(!chat.Asking) return;
-            Speak(chat.Answer(index));
-        }
-
-        void GivePlane(bool accept)
-        {
-            game.Lend(accept);
-            lending=false; lastLoan=0;
-            Speak(accept?231:232);
-        }
-
-        void ConversationTick()
-        {
-            if(!Vertical || !ready) return;
-            if(game.LoanTime>0)
+            if (!HasDialogueBackend || Chat == null || Chat.Asking || lending || State == null || State.Chanting || paused)
+                return false;
+            if (!force && (remaining > 0 || delay > 0)) return false;
+            int q = Chat.Check(force);
+            if (q == 0) return false;
+            Speak(q, force: true);
+            if (Speaking?.Options == null || Speaking.Options.Length != 3)
             {
-                if(lastLoan==0)
+                ScriptVm?.ReplyChoice(-1);
+                Chat.Answer(-1);
+                Speaking = null;
+                return false;
+            }
+            return true;
+        }
+
+        internal void ReplyQuestion(int option)
+        {
+            if (Chat == null || !Chat.Asking || State == null) return;
+            ScriptVm?.ReplyChoice(option);
+            int baseSel = Chat.Answer(option);
+            Speak(State.ApplyQnaDelta(option, baseSel), force: true);
+        }
+
+        internal void SetLendingPrompt(bool active, int loanAction = -1)
+        {
+            if (active && !lending)
+            {
+                if (Chat?.Asking == true) { ScriptVm?.ReplyChoice(-1); Chat.Answer(-1); }
+                lending = true;
+                LoanOptions = null;
+                if (State != null) Speak(State.TwinAskLoan(), force: true);
+            }
+            else if (!active && lending)
+            {
+                ScriptVm?.ReplyChoice(loanAction > 0 ? 0 : loanAction == 0 ? 1 : -1);
+                lending = false;
+                LoanOptions = null;
+            }
+        }
+
+        internal void StepQuestion60Hz(bool activeGameplay)
+        {
+            if (Partner < 0 || !Ready || Chat == null || State == null || lending || State.Chanting) return;
+            if (Chat.Asking)
+            {
+                int timeout = Chat.TickAnswer();
+                if (timeout > 0)
                 {
-                    if(chat.Asking) chat.Answer(-1);
-                    lending=true;
-                    Speak(221+reactions.Next(3));
+                    ScriptVm?.ReplyChoice(-1);
+                    Speak(State.ApplyQnaDelta(-1, timeout), force: true);
                 }
-                lastLoan=game.LoanTime;
+            }
+            else if (activeGameplay)
+            {
+                TryAskQuestion(false);
+            }
+        }
+
+        internal void FinishMatch(bool won, bool highScore)
+        {
+            if (Partner < 0 || State == null) return;
+            if (Chat?.Asking == true) Chat.Answer(-1);
+            lending = false;
+            Speak(State.MatchEnded(won), force: true);
+            queuedEnding = highScore ? 131 + State.NextRandom(5) : 0;
+        }
+
+        internal void UpdateFrame()
+        {
+            if (Partner < 0 || paused) return;
+            if (!Ready)
+            {
+                pendingTime += Time.unscaledDeltaTime;
+                if (pendingTime > (dressed != null ? 30f : 12f))
+                {
+                    if (dressed != null) { requestId++; ReleaseStudio(); pendingTime = 0; LoadDefault(requestId); }
+                    else { requestId++; ActorFailed(new TimeoutException("Partner loading")); }
+                }
                 return;
             }
-            if(lastLoan>0){lastLoan=0;lending=false;Speak(161+reactions.Next(3));}
-            if(Over) return;
-            if(chat.Asking)
-            {
-                int timeout=chat.TickAnswer();
-                if(timeout>0) Speak(timeout);
-            }
-            else Ask(false);
-        }
-
-        void CompanionUpdate()
-        {
-            if(!Vertical || paused) return;
-            if(!ready)
-            {
-                pendingTime+=Time.unscaledDeltaTime;
-                if(pendingTime>(dressed!=null?30:12))
-                {
-                    if(dressed!=null){requestId++;ReleaseStudio();pendingTime=0;LoadDefault(requestId);}
-                    else {requestId++;ActorFailed(new TimeoutException("Partner loading"));}
-                }
-                return;
-            }
-            float dt=Mathf.Min(Time.unscaledDeltaTime,1f/15);
+            float dt = Mathf.Min(Time.unscaledDeltaTime, 1f / 15f);
             AdvanceTurn(dt);
             dressed?.Tick(dt);
-            if(!kung && lastStage!=game.Stage.Number)
+            if (portrait)
+                portrait.orthographicSize = Mathf.Lerp(portrait.orthographicSize, FocusPartner ? .335f : .425f, dt * 6f);
+
+            if (remaining > 0)
             {
-                lastStage=game.Stage.Number;
-                if(!chat.Asking && !lending) Speak(lastStage==firstStage?71+reactions.Next(3):11+reactions.Next(2));
-            }
-            if(remaining>0)
-            {
-                remaining=Mathf.Max(0,remaining-Time.unscaledDeltaTime);
-                if(remaining==0 && !chat.Asking && !lending)
+                remaining = Mathf.Max(0, remaining - Time.unscaledDeltaTime);
+                if (remaining == 0 && Chat?.Asking != true && !lending)
                 {
+                    ScriptVm?.CompleteDialogue();
                     Turn(false);
-                    uint move=speaking?.ReturnMotion??1303;
-                    Animate(move>=1303 && move<=1305?move:1303,speaking?.ReturnFace??0);
-                    speaking=null;
-                    delay=.45f;
+                    uint move = Speaking?.ReturnMotion ?? 1303;
+                    Animate(move >= 1303 && move <= 1305 ? move : 1303, Speaking?.ReturnFace ?? 0);
+                    Speaking = null;
+                    delay = .45f;
                 }
             }
-            else if(delay>0) delay-=Time.unscaledDeltaTime;
-            else if(ending!=0)
+            else if (delay > 0) delay -= Time.unscaledDeltaTime;
+            else if (queuedEnding != 0)
             {
-                int line=ending; ending=0; Speak(line);
+                int line = queuedEnding;
+                queuedEnding = 0;
+                Speak(line, force: true);
             }
-            else if(!chat.Asking && !lending && (idle+=Time.unscaledDeltaTime)>4)
+            else if (Chat?.Asking != true && !lending && (idle += Time.unscaledDeltaTime) > 4f)
             {
-                idle=0;
-                Animate((uint)(1303+reactions.Next(3)),0);
+                idle = 0;
+                Animate((uint)(1303 + (State?.NextRandom(3) ?? 0)), 0);
             }
         }
 
-        void FinishCompanion(bool highScore)
+        internal void DrawPortraitBox(Rect area, Font font)
         {
-            if(!Vertical) return;
-            if(chat.Asking) chat.Answer(-1);
-            lending=false;
-            Speak((game.State==TwinFlight.Phase.Won?81:91)+reactions.Next(3));
-            ending=highScore?101+reactions.Next(3):0;
+            var old = GUI.color;
+            if (roomBackdrop)
+            {
+                GUI.color = new Color(.86f, .90f, .96f, 1f);
+                GUI.DrawTextureWithTexCoords(area, roomBackdrop, new Rect(0.06f, 0.05f, 0.78f, 0.90f));
+            }
+            else
+            {
+                GUI.color = new Color(.14f, .20f, .32f, 1f);
+                GUI.DrawTexture(area, Texture2D.whiteTexture);
+            }
+            GUI.color = Color.white;
+            if (picture && actor && Ready)
+            {
+                float targetW = area.height * 4f / 3f;
+                var rtRect = new Rect(area.center.x - targetW * .5f, area.y, targetW, area.height);
+                GUI.DrawTexture(rtRect, picture, ScaleMode.ScaleToFit, true);
+            }
+            else
+            {
+                var st = new GUIStyle(GUI.skin.label)
+                {
+                    font = font, fontSize = 12, alignment = TextAnchor.MiddleCenter,
+                    normal = { textColor = Color.white }
+                };
+                GUI.Label(area, ActorStatus ?? Name, st);
+            }
+            if (touchRippleTicks >= 0f && area.Contains(touchRipplePos))
+            {
+                if (commonBtnTouchLayout != null)
+                {
+                    commonBtnTouchLayout.Draw(1, touchRippleTicks * 2f, touchRipplePos.x, touchRipplePos.y, .55f,
+                        idx => idx >= 0 && idx < commonUiTextures.Length ? commonUiTextures[idx] : null);
+                }
+                else
+                {
+                    float r = 10f + touchRippleTicks * .45f;
+                    GUI.color = new Color(1f, .88f, .95f, Mathf.Clamp01(1f - touchRippleTicks / 30f) * .5f);
+                    GUI.DrawTexture(new Rect(touchRipplePos.x - r, touchRipplePos.y - r, r * 2f, r * 2f), Texture2D.whiteTexture);
+                }
+            }
+            GUI.color = old;
+        }
+
+        internal void DrawChoicePlate(Rect rect, bool highlight)
+        {
+            var old = GUI.color;
+            if (commonChoicePlateLayout != null &&
+                commonChoicePlateLayout.Draw(highlight ? 4 : 1, (Time.unscaledTime * 60f) % 40f, rect.center.x, rect.center.y,
+                    rect.width / 246f, idx => idx >= 0 && idx < commonUiTextures.Length ? commonUiTextures[idx] : null))
+            {
+                GUI.color = old;
+                return;
+            }
+            if (commonUiTextures[34] != null)
+            {
+                GUI.color = highlight ? new Color(1f, .96f, .82f, .98f) : new Color(.88f, .96f, 1f, .96f);
+                GUI.DrawTextureWithTexCoords(rect, commonUiTextures[34], new Rect(0.02f, 0.15f, 0.96f, 0.70f));
+                GUI.color = old;
+                return;
+            }
+            GUI.color = highlight ? new Color(.35f, .78f, .68f, .98f) : new Color(.42f, .96f, .77f, .95f);
+            GUI.DrawTexture(rect, Texture2D.whiteTexture);
+            GUI.color = new Color(.06f, .12f, .20f, .96f);
+            GUI.DrawTexture(new Rect(rect.x + 1, rect.y + 1, rect.width - 2, rect.height - 2), Texture2D.whiteTexture);
+            GUI.color = old;
+        }
+
+        internal void DrawMiracleOverlay(Rect playfield, Font font)
+        {
+            if (State == null) return;
+            var old = GUI.color;
+            if (State.IsBlackoutCovered)
+            {
+                GUI.color = new Color(0f, 0f, 0f, .97f);
+                GUI.DrawTexture(playfield, Texture2D.whiteTexture);
+                GUI.color = old;
+            }
+            if (State.Chanting || State.BannerTicks > 0)
+            {
+                if (State.Chanting)
+                {
+                    GUI.color = new Color(0f, 0f, 0f, .48f);
+                    GUI.DrawTexture(playfield, Texture2D.whiteTexture);
+                }
+                GUI.color = Color.white;
+                float elapsed = State.Chanting ? (150 - State.ChantTicks) : (110 - State.BannerTicks);
+                float sc = playfield.width / 256f;
+                bool drawn = false;
+                if (miracleLayouts[1] != null)
+                {
+                    int auraClip = State.Chanting ? (elapsed < 30f ? 0 : 1) : (State.BannerTicks <= 30 ? 2 : 1);
+                    float auraTick = auraClip == 0 ? elapsed : auraClip == 1 ? (elapsed % 40f) : (30f - State.BannerTicks);
+                    drawn |= miracleLayouts[1].Draw(auraClip, auraTick, playfield.center.x, playfield.center.y - 12f,
+                        sc, idx => idx >= 0 && idx < 6 ? miracleTextures[idx] : null);
+                }
+                if (miracleLayouts[0] != null)
+                {
+                    drawn |= miracleLayouts[0].Draw(0, elapsed, playfield.center.x, playfield.center.y - 12f,
+                        sc, idx => idx >= 0 && idx < 6 ? miracleTextures[idx] : null);
+                }
+                if (!drawn)
+                {
+                    var banner = new Rect(playfield.x + 12, playfield.center.y - 26, playfield.width - 24, 52);
+                    GUI.color = State.LastMiracleWasPrank ? new Color(.52f, .08f, .22f, .94f) : new Color(.08f, .36f, .62f, .94f);
+                    GUI.DrawTexture(banner, Texture2D.whiteTexture);
+                }
+                if (!State.Chanting && !string.IsNullOrEmpty(State.LastMiracleTitle))
+                {
+                    var strip = new Rect(playfield.x + 10, playfield.center.y + 16, playfield.width - 20, 24);
+                    GUI.color = new Color(0f, 0f, 0f, .82f);
+                    GUI.DrawTexture(strip, Texture2D.whiteTexture);
+                    var st = new GUIStyle(GUI.skin.label)
+                    {
+                        font = font, fontSize = 11, alignment = TextAnchor.MiddleCenter,
+                        normal = { textColor = State.LastMiracleWasPrank ? new Color(1f, .55f, .65f) : new Color(.55f, 1f, .82f) }
+                    };
+                    GUI.color = Color.white;
+                    GUI.Label(strip, State.LastMiracleTitle, st);
+                }
+                GUI.color = old;
+            }
+        }
+
+        internal void StopModel()
+        {
+            requestId++;
+            if (dialogue) dialogue.Stop();
+            if (ScriptVm != null)
+            {
+                ScriptVm.Dispose(); // Dispatches formal exit selector 1000
+                ScriptVm = null;
+            }
+            ReleaseStudio();
+            Talk = null;
+            Speaking = null;
+            LoanOptions = null;
+            Ready = false;
+            loadedGirl = -1;
+        }
+
+        void ReleaseStudio()
+        {
+            partnerGaze = null;
+            dressed?.Dispose();
+            dressed = null;
+            if (portrait) { portrait.enabled = false; portrait.targetTexture = null; }
+            if (picture) { picture.Release(); UnityEngine.Object.Destroy(picture); }
+            if (studio) { studio.SetActive(false); UnityEngine.Object.Destroy(studio); }
+            picture = null; portrait = null; actor = null; studio = null; motion = null; lips = null;
+        }
+
+        public void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+            if (GyroEnabled && SystemInfo.supportsGyroscope) Input.gyro.enabled = false;
+            StopModel();
+            if (roomBackdrop) UnityEngine.Object.Destroy(roomBackdrop);
+            foreach (var t in miracleTextures) if (t) UnityEngine.Object.Destroy(t);
+            foreach (var t in commonUiTextures) if (t) UnityEngine.Object.Destroy(t);
+            if (dialogue) UnityEngine.Object.Destroy(dialogue);
         }
     }
 }

@@ -12269,7 +12269,8 @@ namespace LovePlus.Demo
                 HasNewLoverInventory, () => persistentSession.ScenarioState.ReadBitFlag(0x0400069a) != 0,
                 () => persistentSession?.Progression?.LoverMode?.IsActive == true ? persistentSession.Progression.LoverMode.GirlId : -1,
                 () => persistentSession?.Progression?.LoverMode?.Inventory,
-                () => { try { return PhotoAlbum.CountEntries(); } catch { return -1; } });
+                () => { try { return PhotoAlbum.CountEntries(); } catch { return -1; } },
+                () => persistentSession?.Progression?.LoverMode?.IsActive == true ? persistentSession.Progression.LoverMode.Friendship : null);
         }
 
         private bool pendingBrowsingFlagSave;

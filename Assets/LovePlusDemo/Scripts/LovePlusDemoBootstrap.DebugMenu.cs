@@ -30,6 +30,9 @@ namespace LovePlus.Demo
             }, () =>
             {
                 if (IsDebugModeEnabled) OpenArcadeGame(-1, true, kungFu: true);
+            }, () =>
+            {
+                if (IsDebugModeEnabled) OpenPrismDuelGame(-1, transform, testMode: true);
             });
             settingsOverlay?.ConfigureScriptBankEntry(OpenDebugScriptBank);
             settingsOverlay?.ConfigureTravelDreamEntry(ShowTravelDreamDebugMenu);

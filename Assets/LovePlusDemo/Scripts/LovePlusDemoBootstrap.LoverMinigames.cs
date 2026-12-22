@@ -6,6 +6,74 @@ namespace LovePlus.Demo
 {
     public sealed partial class LovePlusDemoBootstrap
     {
+        private string ResolvePlayerMinigameInitials()
+        {
+            var profile = persistentSession?.StoryMode?.Profile;
+            if (profile != null)
+            {
+                foreach (var candidate in new[] { profile.HandleName, profile.GivenName, profile.FamilyName })
+                {
+                    if (string.IsNullOrWhiteSpace(candidate)) continue;
+                    foreach (var ch in candidate)
+                        if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9'))
+                            return LovePlusLoverMiniGameRecords.NormalizeInitials(candidate);
+                }
+            }
+            return "YOU";
+        }
+
+        private int ResolveActiveLoverPersonality(int girlHint = -1)
+        {
+            var lover = persistentSession?.Progression?.LoverMode;
+            if (lover?.IsActive == true && lover.CharacterType.HasValue)
+                return Mathf.Clamp((int)lover.CharacterType.Value, 0, 4);
+            return 0;
+        }
+
+        private int ResolveActiveLoverGirl()
+        {
+            var lover = persistentSession?.Progression?.LoverMode;
+            return lover?.IsActive == true ? Mathf.Clamp(lover.GirlId, 0, 2) : 0;
+        }
+
+        private Experiments.PrismMobileHost OpenPrismDuelGame(int partnerGirl, Transform parent = null, bool testMode = false)
+        {
+            var host = new GameObject("Prism Duel");
+            host.transform.SetParent(parent != null ? parent : transform, false);
+            var duel = host.AddComponent<Experiments.PrismMobileHost>();
+            try
+            {
+                LovePlusCommittedFashionState outfit = null;
+                if (!testMode && partnerGirl >= 0 && fashionPresentation != null)
+                {
+                    try { outfit = fashionPresentation.CaptureTwinOutfit((uint)partnerGirl); }
+                    catch (System.Exception e) { Debug.LogWarning("Prism outfit: " + e.Message); }
+                }
+                var perf = startupPerformanceLibrary;
+                var scan = startupContentScan?.Status == System.Threading.Tasks.TaskStatus.RanToCompletion
+                    ? startupContentScan.Result : null;
+                duel.SetPartnerContext(
+                    testMode ? null : persistentSession?.ScenarioState,
+                    ResolveActiveLoverGirl(),
+                    partnerGirl,
+                    ResolveActiveLoverPersonality(partnerGirl),
+                    ResolvePlayerMinigameInitials(),
+                    testMode,
+                    () => MarkBrowsingViewFlagDirty("minigame-pazzle-recorded"),
+                    outfit,
+                    perf,
+                    scan);
+                duel.Open(canvas, uiFont, audioPresentation,
+                    new Vector3(gameSettings?.BgmVolume ?? 1f, gameSettings?.SoundEffectVolume ?? 1f, gameSettings?.VoiceVolume ?? 1f));
+                return duel;
+            }
+            catch
+            {
+                Destroy(host);
+                throw;
+            }
+        }
+
         private Bee.TwinHost OpenArcadeGame(int girl, bool testMode = false, bool kungFu = false)
         {
             var host = new GameObject(kungFu ? "Kung Fu" : "Twin Flight");
@@ -23,6 +91,11 @@ namespace LovePlus.Demo
                     }
                     catch (System.Exception e) { Debug.LogWarning("Twin outfit: " + e.Message); }
                 }
+                flight.BindSaveState(
+                    testMode ? null : persistentSession?.ScenarioState,
+                    ResolveActiveLoverPersonality(girl),
+                    ResolvePlayerMinigameInitials(),
+                    () => MarkBrowsingViewFlagDirty(kungFu ? "minigame-kungfu-recorded" : "minigame-twinbee-recorded"));
                 flight.Open(canvas, uiFont, audioPresentation,
                     new Vector3(gameSettings?.BgmVolume ?? 1f, gameSettings?.SoundEffectVolume ?? 1f, gameSettings?.VoiceVolume ?? 1f), girl, testMode, kungFu);
                 return flight;
@@ -38,18 +111,16 @@ namespace LovePlus.Demo
         {
             GameObject game = null;
             var parent = lplusHomePanel.Root.transform;
+            var girl = lplusHomeSession.Current.Girl;
             try
             {
                 if (kind == 0)
                 {
-                    game = new GameObject("Prism Duel");
-                    game.transform.SetParent(parent, false);
-                    game.AddComponent<Experiments.PrismMobileHost>().Open(canvas, uiFont, audioPresentation,
-                        new Vector3(gameSettings?.BgmVolume ?? 1f, gameSettings?.SoundEffectVolume ?? 1f, gameSettings?.VoiceVolume ?? 1f));
+                    game = OpenPrismDuelGame(girl, parent, testMode: false).gameObject;
                 }
-                if (kind == 1 || kind == 2)
+                else if (kind == 1 || kind == 2)
                 {
-                    game = OpenArcadeGame(lplusHomeSession.Current.Girl, kungFu: kind == 2).gameObject;
+                    game = OpenArcadeGame(girl, kungFu: kind == 2).gameObject;
                     game.transform.SetParent(parent, false);
                 }
                 if (game != null) return new LplusWait(() => game == null);
@@ -85,20 +156,16 @@ namespace LovePlus.Demo
                         PlayUiSoundEffect(0x0100031au);
                         if (kind == 0)
                         {
-                            var host = new GameObject("Prism Duel");
-                            host.transform.SetParent(loverInventoryRoot.transform, false);
-                            host.AddComponent<Experiments.PrismMobileHost>().Open(canvas, uiFont, audioPresentation,
-                                new Vector3(gameSettings?.BgmVolume ?? 1f, gameSettings?.SoundEffectVolume ?? 1f, gameSettings?.VoiceVolume ?? 1f));
+                            OpenPrismDuelGame(-1, loverInventoryRoot.transform, testMode: false);
                             return;
                         }
-                        if (kind == 1 || kind == 2) OpenArcadeGame(-1, kungFu: kind == 2);
-                        else ShowLoverMinigameUnavailableDialog(gameName);
+                        OpenArcadeGame(-1, kungFu: kind == 2);
                     });
                 BindRoomSubmenuPressSound(button);
                 if (persistentSession.ScenarioState.ReadBitFlag(LovePlusLoverMiniGameMenu.NewFlag(kind)) != 0)
                     AddText("New", button.transform, "NEW", 10, new Color(.9f, .3f, .45f), new Vector2(92, 16), new Vector2(36, 16), TextAnchor.MiddleCenter);
             }
-            // Original32f378 clears all three NEW flags upon presenting the list.
+            // Original 32f378 clears all three NEW flags upon presenting the list.
             var clearedAny = false;
             for (var kind = 0; kind < 3; kind++)
             {
@@ -117,21 +184,6 @@ namespace LovePlus.Demo
                 });
             });
             BindRoomSubmenuPressSound(back);
-        }
-
-        private void ShowLoverMinigameUnavailableDialog(string gameName)
-        {
-            if (loverInventoryRoot == null) return;
-            var existing = loverInventoryRoot.transform.Find("Minigame Notice Overlay");
-            if (existing != null) Destroy(existing.gameObject);
-            var overlay = CreateSolidPanel("Minigame Notice Overlay", loverInventoryRoot.transform, new Color(0f, 0f, 0f, 0.35f));
-            var dialog = LovePlusInformationDialog.Create(overlay.transform, uiFont, "Minigame Notice Dialog", Vector2.zero);
-            dialog.ShowAcknowledgement("「" + gameName + "」小游戏暂未开放。", () =>
-            {
-                PlayUiSoundEffect(0x0100031au);
-                if (overlay != null) Destroy(overlay);
-            });
-            overlay.transform.SetAsLastSibling();
         }
 
         private void BindRoomSubmenuPressSound(Button button) =>

@@ -7,12 +7,12 @@ namespace LovePlus.Demo.Bee
     {
         static readonly Color Navy=new Color32(12,22,42,255), Blue=new Color32(31,171,242,255),
             Red=new Color32(239,79,107,255), Gold=new Color32(255,208,80,255), Mint=new Color32(106,245,196,255);
-        // Per-stage layout tracks do not follow enemy IDs in stages four and five.
         static readonly int[][] EnemyLayout = {
             new[]{2,3,4,5,6}, new[]{2,3,4,5,6,7}, new[]{2,3,4,5,6,7},
             new[]{2,3,3,4,5,6,7}, new[]{2,4,5,6,7,8,9,10,11,3}
         };
         GUIStyle label;
+
         static void Box(Rect box,Color c,Texture texture=null)
         {
             var old=GUI.color; GUI.color=c;
@@ -48,14 +48,15 @@ namespace LovePlus.Demo.Bee
 
         void Controls()
         {
-            Disk(stick,40,Navy); Disk(stick,38,new Color32(118,159,182,220)); Disk(stick,37,Navy);
+            Vector2 center=stickOwner.HasValue && floatingStick ? activeStickCenter : stick;
+            Disk(center,40,Navy); Disk(center,38,new Color32(118,159,182,220)); Disk(center,37,Navy);
             int directions=kung?8:4;
             for(int a=0;a<directions;a++)
             {
                 float t=2*Mathf.PI*a/directions;
-                Disk(stick+new Vector2(Mathf.Sin(t),Mathf.Cos(t))*30,2,Color.white);
+                Disk(center+new Vector2(Mathf.Sin(t),Mathf.Cos(t))*30,2,Color.white);
             }
-            var pos=stick+Vector2.ClampMagnitude(new Vector2(pad.X,pad.Y),1)*19;
+            var pos=center+Vector2.ClampMagnitude(new Vector2(pad.X,pad.Y),1)*19;
             Disk(pos,18,Color.white); Disk(pos,16,Blue); Disk(pos-Vector2.one*4,6,new Color(1,1,1,.3f));
             Key(fire,Red,"B",pad.Shoot,26);
             Key(bomb,Blue,"A",pad.Bomb,22);
@@ -155,63 +156,114 @@ namespace LovePlus.Demo.Bee
 
         static Rect AnswerRect(int i)=>new Rect(-120,278+39*i,240,32);
 
-        void DrawPartner()
-        {
-            // Keep the original square playfield. The portrait, captions and
-            // controls each have their own hit region below it.
-            PortraitPanel();
-            BeeHud();
-            CompanionCaption();
-        }
-
         void PortraitPanel()
         {
-            Box(new Rect(-150,240,300,206),Color.white);
-            if(picture && actor && ready)
-                GUI.DrawTexture(new Rect(-137,240,274,206),picture,ScaleMode.ScaleToFit,false);
-            else Text(0,306,actorStatus??NameOfPartner,12,Navy);
+            companion?.DrawPortraitBox(new Rect(-150,240,300,206),font);
+            if(companion!=null && !paused && !Over)
+            {
+                if(Button(116,254,58,companion.FocusPartner?"回看街机":"转头看她",companion.FocusPartner))
+                    companion.ToggleFocusPartner();
+                if(SystemInfo.supportsGyroscope && Button(116,279,58,companion.GyroEnabled?"陀螺仪:开":"陀螺仪:关",companion.GyroEnabled))
+                    companion.ToggleGyro();
+                if(SystemInfo.supportsGyroscope && companion.GyroEnabled && Button(116,304,58,"视角归零"))
+                    companion.RecenterGyro();
+            }
         }
 
         void BeeHud()
         {
             Box(new Rect(-150,0,300,16),new Color(0,0,0,.70f));
-            Text(-102,8,"1P  × "+Mathf.Max(0,game.Players[0].Stock),10,Mint);
+            var stockTex=art?.Get(133,65);
+            if(stockTex) GUI.DrawTexture(new Rect(-144,1,14,14),stockTex,ScaleMode.ScaleToFit);
+            Text(-98,8,"1P × "+Mathf.Max(0,game.Players[0].Stock),10,Mint);
             Text(0,8,game.TeamScore.ToString("D8"),11,Color.white);
-            Text(97,8,NameOfPartner+"  × "+Mathf.Max(0,game.Players[1].Stock),10,Gold);
-            Text(-135,31,"S"+game.Stage.Number,10,Gold);
+            Text(97,8,NameOfPartner+" × "+Mathf.Max(0,game.Players[1].Stock),10,Gold);
+            string stgLabel=game.LoopCount>0?$"L{game.LoopCount+1}-S{game.Stage.Number}":"S"+game.Stage.Number;
+            Text(-132,31,stgLabel,10,Gold);
+            if(game.Formation!=JoinFormation.None)
+                Text(118,31,game.Formation==JoinFormation.SideBySide?"火鸟合体":"星弹合体",9,Gold);
             if(protect) Text(-135,51,"无敌",9,Mint);
             if(testing && testWarning!=null) Text(0,31,testWarning,9,Gold);
-            if(!paused && !Over && testing && ready && talk!=null && !chat.Asking && !lending &&
-                game.State==Phase.Flying && Button(-111,257,65,"问答测试")) Ask(true);
+            if(!paused && !Over && testing && companion?.Ready==true && companion.HasDialogueBackend && !companion.Chat.Asking &&
+               game.LoanTime==0 && game.State==Phase.Flying)
+            {
+                if(Button(-111,254,64,"问答测试")) companion.TryAskQuestion(true);
+                if(Button(-111,279,64,"奇迹测试")) OnTwinMiracleCandidate(1);
+            }
         }
 
         void CompanionCaption()
         {
-            if(!string.IsNullOrEmpty(speaking?.Text))
+            var sp=companion?.Speaking;
+            if(!string.IsNullOrEmpty(sp?.Text))
             {
                 Box(new Rect(-148,399,296,45),new Color(.04f,.09f,.18f,.88f));
                 Text(-119,410,NameOfPartner,10,Mint);
-                Text(0,428,speaking.Text,Mathf.Clamp(274/Mathf.Max(1,speaking.Text.Length),8,12),Color.white,288);
+                Text(0,428,sp.Text,Mathf.Clamp(274/Mathf.Max(1,sp.Text.Length),8,12),Color.white,288);
             }
-            if(talk==null && ready) Text(0,564,"当前资源未能读出互动脚本",9,Gold);
-            if(!paused && !Over && chat.Asking && speaking?.Options.Length==3)
+            if(!companion?.HasDialogueBackend==true && companion?.Ready==true) Text(0,564,"当前资源未能读出互动脚本",9,Gold);
+            if(!paused && !Over && companion?.Chat?.Asking==true && sp?.Options.Length==3)
             {
                 for(int i=0;i<3;i++)
                 {
                     var r=AnswerRect(i);
-                    Box(r,Mint);
-                    Box(new Rect(r.x+1,r.y+1,238,30),new Color32(15,29,48,244));
+                    companion.DrawChoicePlate(r,i==0);
                     Text(-105,r.center.y,(i+1).ToString(),11,Mint);
-                    Text(3,r.center.y,speaking.Options[i],11,Color.white,200);
-                    if(GUI.Button(r,GUIContent.none,GUIStyle.none)) {Reply(i);break;}
+                    Text(3,r.center.y,sp.Options[i],11,Color.white,200);
+                    if(GUI.Button(r,GUIContent.none,GUIStyle.none)) {companion.ReplyQuestion(i);break;}
                 }
-                Box(new Rect(-120,393,240f*chat.AnswerTicks/135,3),Blue);
+                Box(new Rect(-120,393,240f*companion.Chat.AnswerTicks/135,3),Blue);
+            }
+        }
+
+        void DrawUnpluggedOverlay()
+        {
+            Box(new Rect(-120,0,240,240),Color.black);
+            Text(0,82,"NO  SIGNAL",18,Red);
+            Text(0,112,NameOfPartner+"赌气关掉了街机电源…",11,Color.white);
+            if(Button(-48,158,88,"重新开机",true)) StartRound();
+            if(Button(48,158,88,"离开机台")) Exit();
+        }
+
+        void DrawRankingOverlay()
+        {
+            Box(new Rect(-114,4,228,232),Navy);
+            Text(0,18,testing?"试算排名 · 不保存":"HIGH  SCORES",13,Gold);
+            for(int i=0;i<RankedPlaces;i++)
+            {
+                int y=36+i*15;
+                bool mine=i+1==rank;
+                if(mine || i%2==0) Box(new Rect(-102,y-7,204,15),mine?Gold:new Color(.12f,.22f,.32f));
+                var ink=mine?Navy:Color.white;
+                Text(-82,y,(i+1).ToString("D2"),9,ink);
+                Text(-46,y,rankNames[i]??"AAA",10,ink);
+                Text(22,y,scores[i].ToString(kung?"D7":"D8"),10,ink);
+                if(mine) Text(82,y,"本局",8,ink);
+            }
+            if(rank>0)
+            {
+                Text(-72,188,"名字:",9,Mint);
+                for(int c=0;c<3;c++)
+                {
+                    float cx=-16+c*38;
+                    if(Button(cx,171,28,"▲")) { initialCursorSlot=c; CycleInitial(c,-1); }
+                    if(Button(cx,188,28,entryInitials[c].ToString(),true)) { initialCursorSlot=c; CycleInitial(c,1); }
+                    if(Button(cx,205,28,"▼")) { initialCursorSlot=c; CycleInitial(c,1); }
+                }
+                if(Button(80,205,52,"返回")) ranking=false;
+            }
+            else
+            {
+                Text(0,184,"本局未入榜",10,Mint);
+                if(Button(0,214,88,"返回")) ranking=false;
             }
         }
 
         void Playfield()
         {
-            art.Sprite(0,0,120,game.Tick,game.Pair?2:1,126);
+            int lampClip=companion?.State!=null && (companion.State.Chanting || companion.State.BannerTicks>0) ? 2 :
+                (game.Players[0].Invincible>120 || game.Enraged ? 3 : game.Pair ? 1 : 0);
+            art.Sprite(0,0,120,game.Tick,lampClip,126);
             GUI.BeginGroup(new Rect(-120,0,240,240));
             try
             {
@@ -226,15 +278,32 @@ namespace LovePlus.Demo.Bee
                 for(int i=0;i<game.Players.Length;i++) Plane(game.Players[i],i);
             }
             finally { GUI.EndGroup(); }
+
+            if(Vertical) companion?.DrawMiracleOverlay(new Rect(-120,0,240,240),font);
+            if(Vertical && companion?.State?.Unplugged==true)
+            {
+                PortraitPanel();
+                CompanionCaption();
+                DrawUnpluggedOverlay();
+                return;
+            }
+
             if(Vertical)
             {
-                DrawPartner();
+                PortraitPanel();
+                BeeHud();
+                CompanionCaption();
                 if(!paused && !Over && game.LoanTime==0)
                 {
                     Controls();
                     if(Button(0,470,62,"暂停")) { Pause(true); return; }
-                    if(game.Players[0].Stock<0 && game.Players[1].Stock>0 && Button(0,500,64,"借一架"))
-                        game.Borrow(0);
+                    if(game.Players[0].Stock<0 && game.Players[1].Stock>0)
+                    {
+                        Box(new Rect(-96,92,192,56),new Color(.03f,.07f,.15f,.92f));
+                        Text(0,108,"自机耗尽！"+NameOfPartner+"还有备机",10,Mint);
+                        if(Button(0,132,110,"向"+NameOfPartner+"借一架",true) || Button(0,502,74,"借一架",true))
+                            game.Borrow(0);
+                    }
                     if(game.State==Phase.Flying) return;
                 }
             }
@@ -254,62 +323,56 @@ namespace LovePlus.Demo.Bee
             }
             if(Over && ranking)
             {
-                Box(new Rect(-106,6,212,228),Navy);
-                Text(0,22,testing?"试算排名 · 不保存":"HIGH  SCORES",13,Gold);
-                for(int i=0;i<RankedPlaces;i++)
-                {
-                    int y=43+i*16;
-                    bool mine=i+1==rank;
-                    if(mine || i%2==0) Box(new Rect(-92,y-8,184,16),mine?Gold:new Color(.12f,.22f,.32f));
-                    var ink=mine?Navy:Color.white;
-                    Text(-65,y,(i+1).ToString("D2"),10,ink);
-                    Text(0,y,scores[i].ToString("D8"),11,ink);
-                    if(mine) Text(65,y,"本局",9,ink);
-                }
-                Text(0,191,rank>0?"本局第 "+rank+" 名":"本局未入榜",10,Mint);
-                if(Button(0,215,88,"返回")) ranking=false;
+                DrawRankingOverlay();
                 return;
             }
             if(Over)
             {
-                Box(new Rect(-111,22,222,196),new Color(.025f,.065f,.14f,.97f));
+                Box(new Rect(-111,16,222,208),new Color(.025f,.065f,.14f,.97f));
                 bool won=game.State==Phase.Won;
-                Text(0,44,won?"ALL CLEAR":"GAME OVER",18,Gold);
-                Text(0,66,"STAGE  "+game.Stage.Number+"     "+(game.Pair?"合作":"单人"),10,Mint);
+                var goSprite=!won?art?.Get(133,37):null;
+                if(goSprite) GUI.DrawTexture(new Rect(-86,28,172,18),goSprite,ScaleMode.ScaleToFit);
+                else Text(0,38,won?"ALL CLEAR":"GAME OVER",18,Gold);
+                string loopTag=game.LoopCount>0?$"  LOOP {game.LoopCount+1}":"";
+                Text(0,58,"STAGE  "+game.Stage.Number+"   "+(game.Pair?"合作":"单人")+loopTag,10,Mint);
                 if(game.Pair)
                 {
-                    Text(-51,85,"1P   "+game.Players[0].Score.ToString("D8"),9,Blue);
-                    Text(51,85,NameOfPartner+"   "+game.Players[1].Score.ToString("D8"),9,Red);
+                    Text(-51,76,"1P   "+game.Players[0].Score.ToString("D8"),9,Blue);
+                    Text(51,76,NameOfPartner+"   "+game.Players[1].Score.ToString("D8"),9,Red);
                 }
-                Text(0,game.Pair?105:94,"SCORE    "+game.TeamScore.ToString("D8"),14,Color.white);
+                Text(0,game.Pair?95:86,"SCORE    "+game.TeamScore.ToString("D8"),14,Color.white);
                 string title=testing?"试算排名（不保存）":"排行榜";
                 if(rank>0) title+="   第 "+rank+" 名";
-                if(Button(0,132,190,title)){ranking=true;return;}
-                if(testing && Button(0,160,190,"重新选关")){ResetTest();return;}
-                int row=testing?190:172;
-                if(Button(-50,row,92,"再来一次",true)){StartRound();return;}
-                if(Button(50,row,92,testing?"退出测试":partner>=0?"继续约会":"返回")) Exit();
+                if(Button(0,119,190,title)){ranking=true;return;}
+                if(won && Button(0,145,190,$"二周目挑战 (LOOP {game.LoopCount+2})",true)){ContinueNextLoop();return;}
+                if(!won && testing && Button(0,147,190,"重新选关")){ResetTest();return;}
+                int row=(won || testing)?174:156;
+                if(Button(-50,row,92,"再来一次",!won)){StartRound();return;}
+                if(Button(50,row,92,testing?"退出测试":partner>=0?"返回同行":"返回")) Exit();
                 return;
             }
             bool transition=!paused && game.LoanTime==0;
-            Box(new Rect(-105,transition?96:58,210,transition?48:124),new Color(.025f,.065f,.14f,.94f));
+            Box(new Rect(-105,transition?96:50,210,transition?48:142),new Color(.025f,.065f,.14f,.94f));
             if(paused)
             {
-                Text(0,80,"暂 停",16,Gold);
-                if(Button(0,116,122,"继续",true)) Pause(false);
+                Text(0,70,"暂 停",16,Gold);
+                if(Button(0,100,136,"继续",true)) Pause(false);
+                if(Button(0,128,136,floatingStick?"摇杆：浮动跟随":"摇杆：固定圆心")) ToggleFloatingStick();
                 if(testing)
                 {
-                    if(Button(-49,148,90,"重新选关")) ResetTest();
-                    else if(Button(49,148,90,"退出测试")) Exit();
+                    if(Button(-49,158,90,"重新选关")) ResetTest();
+                    else if(Button(49,158,90,"退出测试")) Exit();
                 }
-                else if(Button(0,148,122,"退出游戏")) Exit();
+                else if(Button(0,158,136,"退出游戏")) Exit();
             }
             else if(game.LoanTime>0)
             {
                 Text(0,92,"借给"+NameOfPartner+"一架备机？",13,Color.white);
                 Box(new Rect(-88,114,176*game.LoanTime/150f,2),Mint);
-                if(Button(-44,145,76,"借给她",true)) GivePlane(true);
-                if(Button(44,145,76,"保留")) GivePlane(false);
+                string yesText=companion?.LoanOptions?.Length>=2 && !string.IsNullOrEmpty(companion.LoanOptions[0]) ? companion.LoanOptions[0] : "借给她";
+                string noText=companion?.LoanOptions?.Length>=2 && !string.IsNullOrEmpty(companion.LoanOptions[1]) ? companion.LoanOptions[1] : "不借";
+                if(Button(-46,145,84,yesText,true)) GivePlane(true);
+                if(Button(46,145,84,noText)) GivePlane(false);
             }
             else Text(0,120,game.State==Phase.Clear?"STAGE  CLEAR":"STAGE  "+game.Stage.Number,18,Color.white);
         }
@@ -320,7 +383,7 @@ namespace LovePlus.Demo.Bee
             if(art==null)
             {
                 Text(0,188,"兵 蜂 ＋",22,Gold);
-                Text(0,242,error??"首次游玩，请导入自己生成的 TwinBee.zip",10,Color.white,294);
+                Text(0,242,error??"旧版 LPK 缺少兵蜂关卡数据，可导入 TwinBee.zip 或使用新版构建器重打 LPK",10,Color.white,294);
                 if(picking){Text(0,396,"正在读取…",12,Mint);return;}
                 if(Button(0,394,166,"选择补充包",true)) Select();
             }
@@ -336,7 +399,7 @@ namespace LovePlus.Demo.Bee
                 if(Button(0,394,166,page==0?"下一步":"开始游戏",true)){Next();return;}
             }
             if(testing) Text(0,365,testWarning??TestLooks[testLook],10,Gold);
-            if(Button(0,440,166,testing?"返回选关":"返回约会"))
+            if(Button(0,440,166,testing?"返回选关":"返回"))
             {
                 if(testing) ResetTest(); else Exit();
             }
@@ -359,7 +422,7 @@ namespace LovePlus.Demo.Bee
                 if(art==null)
                 {
                     Text(0,51,"兵 蜂 ＋",22,Gold);
-                    Text(0,91,error??"首次游玩，请导入自己生成的 TwinBee.zip",11,Color.white);
+                    Text(0,91,error??"旧版 LPK 缺少兵蜂关卡数据，请选择 TwinBee.zip 或使用新版 LPK",10,Color.white,420);
                     if(!picking && Button(0,134,142,"选择补充包",true)) Select();
                     if(!picking && Button(0,170,142,"返回")) Exit();
                     if(picking) Text(0,138,"正在读取…",12,Mint);
@@ -383,6 +446,11 @@ namespace LovePlus.Demo.Bee
                     if(Button(-181,213,68,"返回")) Exit();
                 }
                 else Playfield();
+                if(transitionFade>.01f)
+                {
+                    GUI.matrix=Matrix4x4.identity;
+                    Box(new Rect(0,0,Screen.width,Screen.height),new Color(0,0,0,transitionFade));
+                }
             }
             finally { GUI.matrix=previousMatrix; GUI.color=oldColor; GUI.depth=oldDepth; }
         }

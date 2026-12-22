@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System;
-
+using LovePlus.Scenario;
 using UnityEngine;
 
 namespace LovePlus.Demo.Experiments
@@ -9,6 +9,22 @@ namespace LovePlus.Demo.Experiments
     public sealed partial class PrismDuelView
     {
         internal PrismAudio Sound;
+        internal Bee.ArcadeCompanion Companion;
+        ScenarioGameState saveState;
+        Action onSaveMutated;
+        int activeHeroine;
+        int partner = -1;
+        int personality;
+        bool testing, forceSecrets;
+        int testStartStage = 1;
+        uint unlockFlags;
+        bool allStagesChain3 = true, anyWaveChain8, shioriQualified, pastelQualified, shioriDefeated, pastelDefeated;
+        int stageClearBonusAwarded;
+        bool stageBonusApplied;
+
+        internal bool PartnerMode => partner >= 0;
+        internal bool Testing => testing;
+
         int resultCue;
         PrismDuel player, rival;
         double accumulator, clock, lastTick;
@@ -27,7 +43,29 @@ namespace LovePlus.Demo.Experiments
             internal int count;
             internal Color color;
         }
+        struct ChainPopup
+        {
+            internal bool mine;
+            internal int chain;
+            internal double start;
+        }
+        struct CutInEffect
+        {
+            internal bool mine;
+            internal int chara;
+            internal int chain;
+            internal double start;
+        }
+        struct MiracleSpark
+        {
+            internal Vector2 pos;
+            internal double start;
+            internal bool prank;
+        }
         readonly List<Shot> shots = new List<Shot>();
+        readonly List<ChainPopup> chainPopups = new List<ChainPopup>();
+        readonly List<CutInEffect> cutIns = new List<CutInEffect>();
+        readonly List<MiracleSpark> miracleSparks = new List<MiracleSpark>();
         bool paused;
         int speedPercent=100;
         bool downHeld;
@@ -38,13 +76,13 @@ namespace LovePlus.Demo.Experiments
             new Color(1,.78f,.18f), new Color(.26f,.84f,.50f)
         };
 
-
         Action repaint;
         Action<Vector2> resize;
         Func<double> editorTime;
         Func<bool> editorFocused;
         double Now => editorTime!=null ? editorTime() : Time.realtimeSinceStartupAsDouble;
         void Repaint() => repaint?.Invoke();
+
         static void Fill(Rect r,Color tint)
         {
             if(Event.current.type!=EventType.Repaint) return;
@@ -53,48 +91,119 @@ namespace LovePlus.Demo.Experiments
             GUI.DrawTexture(r,Texture2D.whiteTexture);
             GUI.color=old;
         }
+
         static void Release(Texture2D texture)
         {
+            if(!texture) return;
             if(Application.isPlaying) UnityEngine.Object.Destroy(texture);
             else UnityEngine.Object.DestroyImmediate(texture);
         }
 
-        enum Page { Instructions, Orientation, Title, Character, Pattern, Route, Duel }
+        enum Page { TestSetup, Instructions, Orientation, Title, Character, Pattern, Route, Duel }
         Page page;
         int cursor, hero, pattern;
+        int secretOverride = -1; // -1 none, 9 Shiori (L on slot 0), 10 Pastel (R on slot 2)
         double remaining, menuTick, ringStart, titleStart;
         bool extra;
-        static readonly string[] Names = { "爱花","凛子","宁宁","莎朗","咪咪","喵咪","迪克西","露琪亚","阳之下光","藤崎诗织","帕斯特尔" };
+        static readonly string[] Names = { "爱花","凛子","宁宁","莎朗","咪咪","喵咪","迪克西","露琪亚","阿蜜","藤崎诗织","帕斯特尔" };
         static readonly int[] Faces = {17,20,23,26,29,32,35,38,41,44,47};
         static readonly int[] Labels = {138,143,140,145,139,141,137,144,147,146,142};
-        static readonly int[] Roster = {3,-1,7,4,0,5,8,6};
+        static readonly int[] BaseRoster = {3,-1,7,4,0,5,8,6};
         static readonly int[] Extras = {1,-1,2,4,0,5,9,10};
-        static readonly int[,] Routes = { {3,5,4,0,6,9,10}, {7,5,4,0,6,9,10} };
-        int Opponent => Routes[courseB ? 1 : 0,stage-1];
-        int[] Choices => extra ? Extras : Roster;
-        int PreviewHero => Choices[cursor] >= 0 ? Choices[cursor] :
-            (int)(Now*8)%Names.Length;
+        readonly int[] currentRoster = {3,-1,7,4,0,5,8,6};
+
+        internal void ConfigureContext(ScenarioGameState state, int activeGirl, int partnerGirl,
+            int partnerPersonality, string defaultInitials, bool testMode, Action onMutated)
+        {
+            saveState = state;
+            activeHeroine = activeGirl >= 0 && activeGirl <= 2 ? activeGirl : 0;
+            partner = partnerGirl;
+            personality = Mathf.Clamp(partnerPersonality, 0, 4);
+            testing = testMode;
+            onSaveMutated = onMutated;
+            fifthBonus = activeHeroine == 1; // FUN_00524260: Rinko gives Stage 5 CPU +1 level
+            var norm = LovePlusLoverMiniGameRecords.NormalizeInitials(defaultInitials);
+            entryInitials[0] = norm[0]; entryInitials[1] = norm[1]; entryInitials[2] = norm[2];
+            RefreshRosterAndUnlocks();
+        }
+
+        void RefreshRosterAndUnlocks()
+        {
+            Array.Copy(BaseRoster, currentRoster, BaseRoster.Length);
+            currentRoster[4] = activeHeroine;
+            if (PartnerMode) currentRoster[1] = activeHeroine; // Random slot disabled in Partner VS (FUN_00517fdc)
+            if (saveState != null)
+                unlockFlags = new LovePlusLoverMiniGameRecords(saveState).PazzleUnlockFlags;
+        }
+
+        internal bool ShioriSelectable => forceSecrets || testing || editorTime != null ||
+            (unlockFlags & LovePlusLoverMiniGameRecords.PazzleFlagShioriUnlocked) != 0;
+        internal bool PastelSelectable => forceSecrets || testing || editorTime != null ||
+            (unlockFlags & LovePlusLoverMiniGameRecords.PazzleFlagPastelUnlocked) != 0;
+        bool HardPreviouslyCleared => forceSecrets ||
+            (unlockFlags & LovePlusLoverMiniGameRecords.PazzleFlagHardCleared) != 0;
+
+        // FUN_00518820: Course 0 (初級) = [3,5,4,girl,8]; Course 1 (上級) = [7,5,4,girl,6,9,10]
+        int StageOpponent(int stg, bool hard)
+        {
+            if (PartnerMode) return partner;
+            int idx = Mathf.Clamp(stg, 1, 7) - 1;
+            if (!hard)
+            {
+                int[] easy = { 3, 5, 4, activeHeroine, 8, 9, 10 };
+                return easy[idx];
+            }
+            int[] adv = { 7, 5, 4, activeHeroine, 6, 9, 10 };
+            return adv[idx];
+        }
+
+        int Opponent => StageOpponent(stage, courseB);
+        int[] Choices => extra ? Extras : currentRoster;
+        int PreviewHero
+        {
+            get
+            {
+                if (secretOverride == 9 || secretOverride == 10) return secretOverride;
+                int c = Choices[cursor];
+                return c >= 0 ? c : (int)(Now * 8) % 9;
+            }
+        }
+
+        internal static bool QualifiesForShiori(bool hard, bool hardClearedBefore, bool allChain3, bool anyChain8) =>
+            hard && hardClearedBefore && (anyChain8 || allChain3);
+
+        internal static bool QualifiesForPastel(bool vsShioriWon, int stage6MaxChain) =>
+            vsShioriWon && stage6MaxChain >= 7;
 
         void Enter(Page next)
         {
-            page=next;
-            if(next==Page.Title) Sound?.Music("BGM2_014");
-            else if(next==Page.Character) Sound?.Music("BGM2_015");
-            else if(next<Page.Title) Sound?.Music(null);
-            if (next!=Page.Duel) remaining=30;
-            menuTick=Now;
-            if (next==Page.Title) titleStart=menuTick;
-            if (next==Page.Orientation) ringStart=menuTick;
-            if (page==Page.Duel)
+            // FUN_00518540: Partner VS skips Route selection and enters Duel directly after Pattern
+            if (next == Page.Route && PartnerMode) next = Page.Duel;
+            page = next;
+            if (next != Page.Character) secretOverride = -1;
+            if (next == Page.Title) Sound?.Music("BGM2_014");
+            else if (next == Page.Character) Sound?.Music("BGM2_015");
+            else if (next < Page.Title) Sound?.Music(null);
+            if (next != Page.Duel) remaining = 30;
+            menuTick = Now;
+            if (next == Page.Title) titleStart = menuTick;
+            if (next == Page.Orientation) ringStart = menuTick;
+            if (page == Page.Duel)
             {
-                resize?.Invoke(new Vector2(660,704));
-                stage=1;
+                resize?.Invoke(new Vector2(660, 704));
+                stage = testing ? Mathf.Clamp(testStartStage, 1, courseB ? 7 : 5) : 1;
+                allStagesChain3 = true;
+                anyWaveChain8 = false;
+                shioriQualified = false;
+                pastelQualified = false;
+                shioriDefeated = false;
+                pastelDefeated = false;
                 StartRound();
             }
             else
             {
-                paused=true;
-                resize?.Invoke(new Vector2(480,320));
+                paused = true;
+                resize?.Invoke(new Vector2(480, 320));
             }
             Repaint();
         }
@@ -102,9 +211,16 @@ namespace LovePlus.Demo.Experiments
         void Confirm()
         {
             Sound?.Cue(5);
-            if (page==Page.Character) hero=PreviewHero;
-            if (page<Page.Duel) Enter(page+1);
-            if (page==Page.Duel) BeginOpening(true);
+            if (page == Page.Character)
+            {
+                if (!extra && cursor == 0 && (Input.GetKey(KeyCode.L) || Input.GetKey(KeyCode.LeftShift)) && ShioriSelectable)
+                    secretOverride = 9;
+                else if (!extra && cursor == 2 && (Input.GetKey(KeyCode.R) || Input.GetKey(KeyCode.RightShift)) && PastelSelectable)
+                    secretOverride = 10;
+                hero = PreviewHero;
+            }
+            if (page < Page.Duel) Enter(page + 1);
+            if (page == Page.Duel) BeginOpening(true);
         }
 
         void Tile(int key, int size, float down = 0f)
@@ -117,8 +233,6 @@ namespace LovePlus.Demo.Experiments
         Color32[] ringSource, ringFrame;
         int ringTick=-1;
 
-        // Keep the disc and both borders at their original pixels. Sample only
-        // the lettering from the immutable source, in bottom-up texture space.
         static void RenderBand(Color32[] source, Color32[] frame, double radians)
         {
             float c=(float)System.Math.Cos(radians), s=(float)System.Math.Sin(radians);
@@ -160,7 +274,6 @@ namespace LovePlus.Demo.Experiments
             }
             if (page==Page.Orientation)
             {
-                // Scroll one 64-pixel repeat in roughly four seconds at 400x240.
                 float down=(float)((Now-ringStart)*16 % 64);
                 Tile(94000,64,down);
                 DrawRing();
@@ -188,7 +301,6 @@ namespace LovePlus.Demo.Experiments
             Sprite(id,new Rect(x,drop,64,64),0,0,64,64);
         }
 
-        // Relative to the white transition at about 1.8 s in the reference recording.
         void DrawTitle(float t)
         {
             Tile(124002,64);
@@ -231,15 +343,15 @@ namespace LovePlus.Demo.Experiments
             if (t<1) Fill(new Rect(0,0,400,240),new Color(1,1,1,1-t));
         }
 
-        void Side(int id,bool right)
+        void Side(int id,bool right,bool silhouette=false)
         {
             float cx=right ? 334 : 66;
             var clip=new Rect(right ? 261 : 0,0,139,219);
             GUI.BeginGroup(clip);
             float local=cx-clip.x;
             Sprite(right ? 119117 : 119116,new Rect(local-128,15,256,256),0,0,256,256);
-            // Mirror the opponent portrait in UV space, leaving the ROM texture intact.
-            if (Event.current.type==EventType.Repaint && art.TryGetValue(120000+id,out var tex))
+            int portraitKey = (silhouette && art.ContainsKey(121000 + id)) ? 121000 + id : 120000 + id;
+            if (Event.current.type==EventType.Repaint && art.TryGetValue(portraitKey,out var tex))
                 GUI.DrawTextureWithTexCoords(new Rect(local-128+(right ? -15 : 15),-8,256,256),tex,
                     right ? new Rect(1,0,-1,1) : new Rect(0,0,1,1));
             int strip=right ? 119148 : 119136;
@@ -263,6 +375,7 @@ namespace LovePlus.Demo.Experiments
 
         void CharacterGrid(int dx,int dy)
         {
+            if (dx!=0 || dy!=0) secretOverride=-1;
             if (dx!=0) cursor=(cursor+dx+8)%8;
             if (dy!=0)
             {
@@ -270,8 +383,9 @@ namespace LovePlus.Demo.Experiments
                 else if (cursor<6) cursor=dy<0 ? cursor-3 : 6+(cursor-3)/2;
                 else cursor=(dy<0 ? 3 : 0)+(cursor-6)*2;
             }
-            Side(PreviewHero,false);
-            Side(3,true);
+            bool lockedPreview = (secretOverride == 9 && !ShioriSelectable) || (secretOverride == 10 && !PastelSelectable);
+            Side(PreviewHero,false,lockedPreview);
+            Side(PartnerMode ? partner : 3, true);
             Countdown();
             for (int i=0;i<8;i++)
             {
@@ -281,6 +395,7 @@ namespace LovePlus.Demo.Experiments
                 Sprite(119000+(id<0 ? 54 : Faces[id]),new Rect(x,y,50,50),7,7,50,50);
                 if (Hit(new Rect(x,y,50,50)))
                 {
+                    secretOverride=-1;
                     if (cursor==i) { Confirm(); return; }
                     cursor=i;
                 }
@@ -339,18 +454,35 @@ namespace LovePlus.Demo.Experiments
         void ApplyStage()
         {
             player.SetStage(stage, courseB, fifthBonus);
-            rival.SetStage(stage, courseB, fifthBonus);
-            rival.SetIncoming(pattern);
-            player.SetCpuIncoming(Opponent);
+            if (PartnerMode)
+            {
+                rival.SetStage(1, true, false);
+                rival.SetLevel(PrismDuel.PartnerLevel(partner));
+                rival.SetIncoming(pattern);
+                player.SetCpuIncoming(partner, personality);
+            }
+            else
+            {
+                rival.SetStage(stage, courseB, fifthBonus);
+                rival.SetIncoming(pattern);
+                player.SetCpuIncoming(Opponent, Opponent <= 2 ? personality : 0);
+            }
         }
 
         int carriedScore;
-        int PlayerTotal => PrismDuel.Rules.Total(carriedScore,player.Score);
+        int PlayerTotal => PrismDuel.Rules.Total(carriedScore, PrismDuel.Rules.Total(player?.Score ?? 0, stageClearBonusAwarded));
         const double ResultDelay=3.5;
+
+        bool dangerWarned;
+        int armedMiracle1Timer;
 
         void StartRound(bool advance=false)
         {
-            carriedScore=advance ? PlayerTotal : 0;
+            carriedScore = advance ? PlayerTotal : 0;
+            stageClearBonusAwarded = 0;
+            stageBonusApplied = false;
+            dangerWarned = false;
+            armedMiracle1Timer = PartnerMode ? 900 : 0;
             int seed = System.Environment.TickCount;
             player = new PrismDuel(seed, cancelAttacks) { AnimateClears=true };
             rival = new PrismDuel(seed, cancelAttacks) { AnimateClears=true };
@@ -358,6 +490,9 @@ namespace LovePlus.Demo.Experiments
             openingTime=OpeningEnd;
             started = false;
             shots.Clear();
+            chainPopups.Clear();
+            cutIns.Clear();
+            miracleSparks.Clear();
             resultAge=0;
             resultCue=0;
             Sound?.Music(null);
@@ -370,10 +505,9 @@ namespace LovePlus.Demo.Experiments
             paused = true;
         }
 
-        bool Finished => player.Lost || rival.Lost;
-        public void LostFocus() { downHeld=false; if (!Opening && (page!=Page.Duel || !Finished)) paused=true; }
+        bool Finished => player != null && rival != null && (player.Lost || rival.Lost);
+        public void LostFocus() { downHeld=false; if (player!=null) player.SoftDrop=false; if (!Opening && (page!=Page.Duel || !Finished)) paused=true; }
 
-        // Seconds from route confirmation. The simulation clock stays at zero until GO clears.
         const float OpeningEnd = 4.2f;
         float openingTime = OpeningEnd;
         bool Opening => openingTime < OpeningEnd;
@@ -458,8 +592,104 @@ namespace LovePlus.Demo.Experiments
         {
             paused = !paused;
             Sound?.Pause(paused);
+            Companion?.SetPaused(paused);
+            if (paused && PartnerMode && Companion?.State != null)
+                Companion.Speak(Companion.State.PauseQuitPrompt(), force: true);
             started = true;
             lastTick = Now;
+        }
+
+        void EvaluateStageProgressionOnFinish()
+        {
+            if (stageBonusApplied || player == null || rival == null) return;
+            stageBonusApplied = true;
+            if (!PartnerMode && !player.Lost && rival.Lost)
+            {
+                stageClearBonusAwarded = PrismDuel.Rules.StageClearBonus(player.StageTicks, player.MaxChain, rival.Pending);
+                if (stage <= 5)
+                {
+                    if (player.MaxChain < 3) allStagesChain3 = false;
+                    if (player.MaxChain >= 8) anyWaveChain8 = true;
+                    if (stage == 5)
+                        shioriQualified = forceSecrets || QualifiesForShiori(courseB, HardPreviouslyCleared, allStagesChain3, anyWaveChain8);
+                }
+                else if (stage == 6)
+                {
+                    shioriDefeated = true;
+                    pastelQualified = forceSecrets || QualifiesForPastel(true, player.MaxChain);
+                }
+                else if (stage == 7)
+                {
+                    pastelDefeated = true;
+                }
+            }
+            if (PartnerMode && Companion != null)
+                Companion.FinishMatch(!player.Lost && rival.Lost, false);
+        }
+
+        internal void TriggerPartnerMiracle(int slot, bool forcePrank = false)
+        {
+            if (!PartnerMode || Companion?.State == null || Finished) return;
+            int chant = Companion.State.TryStartMiracle(slot, forcePrank);
+            if (chant > 0) Companion.Speak(chant, force: true);
+        }
+
+        void ResolvePartnerMiracle(int slot, bool isPrank)
+        {
+            if (player == null || rival == null || Companion?.State == null) return;
+            var st = Companion.State;
+            Sound?.Cue(isPrank ? 22 : 21);
+            if (!isPrank)
+            {
+                switch (slot)
+                {
+                    case 0:
+                        rival.Pending = Math.Min(255, rival.Pending + 40);
+                        for (int i = 0; i < 6; i++)
+                            miracleSparks.Add(new MiracleSpark { pos = Center(430, i, PrismDuel.VisibleHeight - 2), start = clock + i * .03, prank = false });
+                        st.NoteMiracleTitle("奇迹支援：向对手投放 40 颗干扰球！");
+                        break;
+                    case 1:
+                        var changed = new List<(int x, int y)>();
+                        rival.ConvertAllToDormant(changed);
+                        foreach (var c in changed)
+                            if (c.y < PrismDuel.VisibleHeight)
+                                miracleSparks.Add(new MiracleSpark { pos = Center(430, c.x, c.y), start = clock + (c.x + c.y) * .012, prank = false });
+                        st.NoteMiracleTitle("奇迹支援：对手全盘变为小玉！");
+                        break;
+                    default:
+                        player.CancelIncoming();
+                        for (int i = 0; i < 6; i++)
+                            miracleSparks.Add(new MiracleSpark { pos = Center(0, i, PrismDuel.VisibleHeight - 1), start = clock + i * .025, prank = false });
+                        st.NoteMiracleTitle("奇迹支援：消除全部待落干扰球！");
+                        break;
+                }
+                return;
+            }
+
+            int prank = (slot >= 3 && slot <= 6) ? (slot - 3) : st.NextRandom(4);
+            switch (prank)
+            {
+                case 0:
+                    rival.CancelIncoming();
+                    for (int i = 0; i < 6; i++)
+                        miracleSparks.Add(new MiracleSpark { pos = Center(430, i, PrismDuel.VisibleHeight - 1), start = clock + i * .025, prank = true });
+                    st.NoteMiracleTitle("赌气恶作剧：清除了她自己的干扰球！");
+                    break;
+                case 1:
+                    st.TriggerUnplug();
+                    Sound?.Music(null);
+                    break;
+                case 2:
+                    st.TriggerBlackout();
+                    break;
+                default:
+                    rival.SetLevel(15);
+                    for (int i = 0; i < 6; i++)
+                        miracleSparks.Add(new MiracleSpark { pos = Center(430, i, 6), start = clock + i * .03, prank = true });
+                    st.TriggerEnrage(600, "赌气认真模式：女友 AI 升至最高！");
+                    break;
+            }
         }
 
         public void Tick()
@@ -472,7 +702,6 @@ namespace LovePlus.Demo.Experiments
                 if (art.Count==0 || (editorFocused!=null && !editorFocused()) || page<Page.Orientation) return;
                 if (page>=Page.Character)
                 {
-                    // The reference countdown advances two units per real second.
                     remaining-=2*System.Math.Min(dt,.25);
                     if (remaining<=0) Confirm();
                 }
@@ -480,6 +709,7 @@ namespace LovePlus.Demo.Experiments
                 return;
             }
             if (paused) return;
+            if (PartnerMode && Companion?.State?.Unplugged == true) return;
             if (Opening)
             {
                 if ((editorFocused!=null && !editorFocused())) { lastTick=now; return; }
@@ -497,24 +727,31 @@ namespace LovePlus.Demo.Experiments
             if (!Finished) accumulator+=delta;
             clock+=delta;
             lastTick = now;
-            if (shots.Count > 0)
+            if (shots.Count > 0 || chainPopups.Count > 0 || cutIns.Count > 0 || miracleSparks.Count > 0)
             {
                 for (int i = shots.Count - 1; i >= 0; i--)
                     if (clock - shots[i].start >= Flight + Burst) shots.RemoveAt(i);
+                for (int i = chainPopups.Count - 1; i >= 0; i--)
+                    if (clock - chainPopups[i].start >= .78) chainPopups.RemoveAt(i);
+                for (int i = cutIns.Count - 1; i >= 0; i--)
+                    if (clock - cutIns[i].start >= .88) cutIns.RemoveAt(i);
+                for (int i = miracleSparks.Count - 1; i >= 0; i--)
+                    if (clock - miracleSparks[i].start >= .55) miracleSparks.RemoveAt(i);
                 Repaint();
             }
             if (Finished)
             {
+                EvaluateStageProgressionOnFinish();
                 int cue=resultAge<ResultDelay?1:resultAge<ResultDelay+9.45?2:resultAge<ResultDelay+15.5?3:4;
                 if(cue!=resultCue)
                 {
                     resultCue=cue;
                     if(cue==1) { Sound?.Music(null); Sound?.Cue(player.Lost?16:15); }
                     else if(cue==2) Sound?.Music(player.Lost?"BGM2_022":"BGM2_021");
-                    else if(!CanAdvance) Sound?.Music(cue==3?"BGM_004":"BGM2_031");
+                    else if(!CanAdvance && !PartnerMode) Sound?.Music(cue==3?"BGM_004":"BGM2_031");
                     lastTick=Now;
                 }
-                if(!CanAdvance && !recorded) RecordResult();
+                if(!CanAdvance && !recorded) RecordResult(cancelled: false);
                 if(resultAge<ResultDelay+20)
                 {
                     resultAge+=wallDelta;
@@ -526,22 +763,72 @@ namespace LovePlus.Demo.Experiments
             while (accumulator >= Step && !Finished)
             {
                 accumulator -= Step;
+                if (PartnerMode && Companion?.State != null)
+                {
+                    if (Companion.State.StepTimers(1, out int mSlot, out bool mPrank, out int mSpeech))
+                    {
+                        Companion.Speak(mSpeech, force: true);
+                        ResolvePartnerMiracle(mSlot, mPrank);
+                    }
+                    if (Companion.State.Chanting || Companion.State.Unplugged) continue;
+                    Companion.StepQuestion60Hz(true);
+                }
+
+                StepMobileRepeatTick();
                 int pairs=player.Pairs, otherPairs=rival.Pairs;
                 player.Tick(rival,false);
                 rival.Think(player);
                 if(player.Pairs!=pairs || rival.Pairs!=otherPairs) Sound?.Cue(10);
                 ClearSound(player,true);
                 ClearSound(rival,false);
+
+                if (PartnerMode && Companion?.State != null)
+                {
+                    if (player.InDanger && !dangerWarned)
+                    {
+                        dangerWarned = true;
+                        Companion.React(Companion.State.DangerWarning());
+                        TriggerPartnerMiracle(0);
+                    }
+                    else if (!player.InDanger) dangerWarned = false;
+
+                    if (player.Pending > 0 && player.TotalBalls() > 40)
+                        TriggerPartnerMiracle(2);
+                    else if (rival.Pending > 24 && Companion.State.Stress >= 20)
+                        TriggerPartnerMiracle(3 + Companion.State.NextRandom(4), forcePrank: true);
+                    else if (armedMiracle1Timer > 0 && --armedMiracle1Timer == 0 && Companion.State.NextRandom(2) == 0)
+                        TriggerPartnerMiracle(1);
+                }
+
+                if (Finished) EvaluateStageProgressionOnFinish();
             }
             Repaint();
         }
 
+        partial void StepMobileRepeatTick();
+
         void ClearSound(PrismDuel board,bool mine)
         {
             var wave=board.CurrentWave;
-            if(Sound==null || wave==null || wave.Age!=PrismDuel.Wave.Contact) return;
-            Sound.Cue(Math.Min(13,8+wave.Number));
-            if(wave.Number>=2) Sound.Voice(mine,mine?hero:Opponent,Math.Min(7,wave.Number)+1);
+            if(wave==null || wave.Age!=PrismDuel.Wave.Contact) return;
+            int chara = mine ? hero : Opponent;
+            if(Sound!=null)
+            {
+                Sound.Cue(Math.Min(13,8+wave.Number));
+                if(wave.Number>=2) Sound.Voice(mine,chara,Math.Min(7,wave.Number)+1);
+            }
+            if(wave.Number>=2)
+            {
+                chainPopups.RemoveAll(p => p.mine == mine);
+                chainPopups.Add(new ChainPopup { mine = mine, chain = wave.Number, start = clock });
+            }
+            if(wave.Number>=3)
+            {
+                cutIns.RemoveAll(c => c.mine == mine);
+                cutIns.Add(new CutInEffect { mine = mine, chara = chara, chain = wave.Number, start = clock });
+            }
+            if(!mine && PartnerMode && wave.Number>=5 && Companion?.State!=null)
+                Companion.React(Companion.State.PazzleBigChain());
         }
 
         void React(bool left,int pose,double duration)
@@ -624,6 +911,73 @@ namespace LovePlus.Demo.Experiments
                 Fill(new Rect(label.x,label.y,3,22),shot.color);
                 Text(label,"+"+shot.count,Color.white);
             }
+
+            // Miracle board sparkles (GameMain.l2rg 28 / 30 or star fallback)
+            foreach (var sp in miracleSparks)
+            {
+                float age = (float)(clock - sp.start);
+                if (age < 0f || age >= .55f) continue;
+                float tick = age * ResourceHz;
+                var pt = offset + sp.pos;
+                if (!DrawLayout(sp.prank ? 30 : 28, 0, tick, pt.x, pt.y, 1.35f))
+                {
+                    float r = 5f + age * 26f;
+                    var c = sp.prank ? new Color(1f, .35f, .55f, 1f - age / .55f) : new Color(.45f, 1f, .88f, 1f - age / .55f);
+                    Fill(new Rect(pt.x - r, pt.y - 2f, r * 2f, 4f), c);
+                    Fill(new Rect(pt.x - 2f, pt.y - r, 4f, r * 2f), c);
+                }
+            }
+
+            // Character Big-Chain Cut-in (Package_00125 full portrait + Package_00109/Common.l2rg speed-line bars)
+            foreach (var ci in cutIns)
+            {
+                float age = (float)(clock - ci.start);
+                if (age < 0f || age >= .88f) continue;
+                float fieldX = left + (ci.mine ? 105f : 535f) - BoardWidth / 2f;
+                var clipRect = new Rect(fieldX, Top, BoardWidth, Cell * PrismDuel.VisibleHeight);
+                float enter = Mathf.Clamp01(age / .14f);
+                float exit = Mathf.Clamp01((age - .66f) / .22f);
+                float alpha = (ci.chain >= 5 ? .88f : .72f) * enter * (1f - exit);
+                GUI.BeginGroup(clipRect);
+                var oldColor = GUI.color;
+                try
+                {
+                    DrawLayout(109002, ci.mine ? 1 : 3, age * ResourceHz, BoardWidth * .5f, clipRect.height * .46f, 1.05f);
+                    if (art.TryGetValue(125000 + Mathf.Clamp(ci.chara, 0, Names.Length - 1), out var portrait))
+                    {
+                        float slide = (ci.mine ? -1f : 1f) * ((1f - enter) * 90f - exit * 70f);
+                        GUI.color = new Color(1f, 1f, 1f, alpha);
+                        GUI.DrawTextureWithTexCoords(
+                            new Rect(BoardWidth * .5f - 118f + slide, clipRect.height * .5f - 130f, 236f, 236f),
+                            portrait,
+                            ci.mine ? new Rect(0, 0, 1, 1) : new Rect(1, 0, -1, 1));
+                    }
+                }
+                finally
+                {
+                    GUI.color = oldColor;
+                    GUI.EndGroup();
+                }
+            }
+
+            // Original GameMain.l2rg Chain Popups (obj 8/10 blue, obj 9/11 red)
+            foreach (var cp in chainPopups)
+            {
+                float age = (float)(clock - cp.start);
+                if (age < 0f || age >= .78f) continue;
+                float cx = left + (cp.mine ? 105f : 535f);
+                float cy = Top + 128f - age * 22f;
+                int clip = Mathf.Clamp(cp.chain - 1, 0, 9);
+                float ticks = age * ResourceHz;
+                bool drawn = DrawLayout(cp.mine ? 10 : 11, 0, ticks, cx + 22f, cy + 16f, 1.35f)
+                           & DrawLayout(cp.mine ? 8 : 9, clip, ticks, cx - 26f, cy, 1.45f);
+                if (!drawn)
+                {
+                    var pill = new Rect(cx - 58f, cy - 16f, 116f, 32f);
+                    Fill(pill, new Color(.05f, .09f, .18f, .9f * (1f - age / .78f)));
+                    Text(pill, cp.chain + " CHAIN!", cp.mine ? Colors[3] : Colors[2], 20);
+                }
+            }
         }
 
         const string ArtKey = "PrismDuel.LocalArtFolder";
@@ -632,17 +986,18 @@ namespace LovePlus.Demo.Experiments
         double leftUntil, rightUntil;
         GUIStyle caption, heading, buttonText;
 
-        // Preview PNGs and their source layouts can live in parallel extraction trees.
         readonly Dictionary<int,PrismLayout> layouts=new Dictionary<int,PrismLayout>();
-        readonly Matrix4x4[] transforms=new Matrix4x4[512];
-        readonly float[] opacity=new float[512];
         double resultAge;
-        const float ResourceHz=120f; // Estimated from the recorded READY duration.
+        const float ResourceHz=120f;
 
         void LoadLayouts()
         {
-            LoadGroup(115,"GameMain",12,32,19,25,17,18);
+            LoadGroup(115,"GameMain",8,9,10,11,12,17,18,19,25,28,30,32);
+            LoadGroup(109,"Common",2,7,8);
+            LoadGroup(110,"Emphasize_AllStageClear",0,1,2);
             LoadGroup(111,"Emphasize_GameOver",0,1,2);
+            LoadGroup(112,"Emphasize_SpecialClear",0,1,2,3);
+            LoadGroup(113,"Emphasize_SpecialClear_Pastel",0,1,2,3);
             LoadGroup(114,"Emphasize_StageClear",0,1,2,3);
             LoadGroup(118,"Result",0,1,2,3,4,5);
             LoadGroup(117,"Ranking",2,3,4,5,6,7,8,9,10);
@@ -650,7 +1005,6 @@ namespace LovePlus.Demo.Experiments
 
         void LoadGroup(int group,string name,params int[] ids)
         {
-
             byte[] bytes=layoutReader(group,name);
             if(bytes==null) return;
             foreach(int id in ids)
@@ -665,7 +1019,7 @@ namespace LovePlus.Demo.Experiments
                 }
                 catch(Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException)
                 {
-                    Debug.LogWarning($"对战布局 {id} 使用备用显示，{ex.Message}");
+                    Debug.LogWarning($"对战布局 {group}/{id} 使用备用显示，{ex.Message}");
                 }
             }
         }
@@ -673,42 +1027,10 @@ namespace LovePlus.Demo.Experiments
         bool DrawLayout(int id,int clip,float ticks,float x,float y,float scale)
         {
             if(!layouts.TryGetValue(id,out var layout) || clip>=layout.Starts.Length) return false;
-            if(Event.current.type!=EventType.Repaint) return true;
-            layout.Sample(clip,ticks);
-            var root=Matrix4x4.TRS(new Vector3(x,y,0),Quaternion.identity,new Vector3(scale,scale,1));
-            var saved=GUI.matrix;
-            var tint=GUI.color;
-            try
-            {
-                foreach(int i in layout.Order)
-                {
-                    var node=layout.Nodes[i];
-                    var v=node.State;
-                    var parent=node.Parent<0 ? root : transforms[node.Parent];
-                    transforms[i]=parent*Matrix4x4.TRS(new Vector3(v[0],-v[1],0),
-                        Quaternion.Euler(v[2],v[3],-v[4]),new Vector3(v[7],v[8],1));
-                    opacity[i]=(node.Parent<0 ? 1 : opacity[node.Parent])*Mathf.Clamp01(v[10]);
-                    if(node.Texture<0 || opacity[i]<=0) continue;
-                    var tex=art[(id<1000?115000:id/1000*1000)+layout.Textures[(int)v[9]]];
-                    var matrix=transforms[i];
-                    var pivot=new Vector2(matrix.m03,matrix.m13);
-                    // Project the layout plane onto the screen, preserving the reverse side of flips.
-                    float w=v[5]*Mathf.Sqrt(matrix.m00*matrix.m00+matrix.m10*matrix.m10);
-                    float h=v[6]*Mathf.Sqrt(matrix.m01*matrix.m01+matrix.m11*matrix.m11);
-                    bool reverse=matrix.m00*matrix.m11-matrix.m01*matrix.m10<0;
-                    if(w<.5f || h<.5f) continue;
-                    GUI.color=new Color(tint.r,tint.g,tint.b,tint.a*opacity[i]);
-                    float degrees=Mathf.Atan2(matrix.m10,matrix.m00)*Mathf.Rad2Deg;
-                    if(Mathf.Abs(degrees)>.01f) GUIUtility.RotateAroundPivot(degrees,pivot);
-                    var dst=new Rect(pivot.x-w/2,pivot.y-h/2,w,h);
-                    if(id==111000) GUI.DrawTextureWithTexCoords(dst,tex,new Rect(0,0,node.RepeatX,node.RepeatY));
-                    else if(reverse) GUI.DrawTextureWithTexCoords(dst,tex,new Rect(0,1,1,-1));
-                    else GUI.DrawTexture(dst,tex);
-                    GUI.matrix=saved;
-                }
-            }
-            finally { GUI.matrix=saved; GUI.color=tint; }
-            return true;
+            int groupOffset = id < 1000 ? 115000 : (id / 1000) * 1000;
+            return layout.Draw(clip, ticks, x, y, scale,
+                texIdx => art.TryGetValue(groupOffset + texIdx, out var tex) ? tex : null,
+                repeatUv: id == 111000);
         }
 
         bool DrawResult(bool won,Rect field)
@@ -723,6 +1045,8 @@ namespace LovePlus.Demo.Experiments
 
         public void Dispose()
         {
+            if (page == Page.Duel && started && !Finished && !recorded)
+                RecordResult(cancelled: true);
             foreach (var texture in art.Values) Release(texture);
             art.Clear();
             layouts.Clear();
@@ -732,7 +1056,6 @@ namespace LovePlus.Demo.Experiments
             ringTick=-1;
         }
 
-
         Func<int,string,byte[]> layoutReader;
         void Populate(Func<int,int,Texture2D> textures,Func<int,string,byte[]> layoutsSource,bool fallbackSprites=false)
         {
@@ -740,7 +1063,6 @@ namespace LovePlus.Demo.Experiments
             textureReader=textures;
             try
             {
-
                 foreach (int id in new[] {0,3,4,5,6}) ReadArt(94,id);
                 ReadArt(116,0);
                 for (int i=2;i<=11;i++) ReadArt(124,i);
@@ -750,16 +1072,17 @@ namespace LovePlus.Demo.Experiments
                 foreach (int id in new[] {0,1,15,116,117,118,122,123}) ReadArt(119,id);
                 foreach (int id in new[] { 0,1,4,20,45,46,82,85,86,87,88,89,90,91,92,93,94,96 }) ReadArt(115,id);
                 for (int id=0; id<Names.Length; id++) ReadArt(120,id);
+                for (int id=0; id<Names.Length; id++) TryReadOptionalArt(121,id); // Silhouette_White
                 for (int id=2; id<=14; id++) ReadArt(119,id);
                 foreach (int id in Faces) ReadArt(119,id);
                 ReadArt(119,54);
                 foreach (int id in new[]{77,78,79,81,97,98,99,100,101,102,103,104,105,106})
                     ReadArt(115,id);
                 for (int i=0;i<Names.Length;i++) ReadArt(125,i);
+                for (int i=72;i<=107;i++) TryReadOptionalArt(117,i); // pzl_R_Font 0..9, A..Z
                 for (int group=98; group<=108; group++)
                     foreach (int id in new[] {0,1,2,4,6,7}) ReadArt(group,id);
                 LoadLayouts();
-                // Score and ranking screens use sprites even without layout tracks.
                 if(fallbackSprites && !HasEnding)
                 {
                     void Ensure(int group,int first,int last)
@@ -777,11 +1100,21 @@ namespace LovePlus.Demo.Experiments
                     foreach(int id in new[]{83,87,96,108}) Ensure(117,id,id);
                     Ensure(117,113,182);
                 }
-
             }
             finally { layoutReader=null; textureReader=null; }
         }
+
         Func<int,int,Texture2D> textureReader;
+        void TryReadOptionalArt(int group, int id)
+        {
+            try
+            {
+                var tex = textureReader(group, id);
+                if (tex) art[group * 1000 + id] = tex;
+            }
+            catch { /* optional texture */ }
+        }
+
         void ReadArt(int group,int id)
         {
             var tex=textureReader(group,id);
@@ -797,7 +1130,6 @@ namespace LovePlus.Demo.Experiments
                 tex.wrapMode=TextureWrapMode.Repeat;
         }
 
-        // Atlas coordinates are measured from the top left. Inset by half a texel.
         void Sprite(int key, Rect dst, float x, float y, float w, float h)
         {
             if (Event.current.type != EventType.Repaint || !art.TryGetValue(key,out var tex)) return;
@@ -826,12 +1158,9 @@ namespace LovePlus.Demo.Experiments
                 Sprite(115004,rect,(index%2)*64+16*frame,(index/2)*64+16*(row>=0 ? row : value<0 ? 1 : 0),16,16);
                 return;
             }
-
             Fill(rect,Colors[index+2]);
         }
 
-        // Pic_Ball00 UV keys, relative to the colour quadrant of texture 004.
-        // Two layout units per simulation tick is an estimate from the capture.
         static readonly int[] GrowKeys={0,6,14,18,22,24,26,28,32,34,36,38,40,42};
         static readonly int[] GrowTiles={7,8,7,9,10,11,12,13,14,15,2,0,1,0};
 
@@ -919,7 +1248,6 @@ namespace LovePlus.Demo.Experiments
             Ball(new Vector2(cx,cy),color,Mathf.Lerp(Cell,14,(above+.5f)*2),frame);
         }
 
-        // Board art uses a 136 x 240 panel, with three staggered pairs per side.
         const float PanelScale = 1.5f;
         void PreviewPair(float center, float top, float offset, float y, float size, int a, int b)
         {
@@ -962,7 +1290,6 @@ namespace LovePlus.Demo.Experiments
             {
                 var b = i == 0 ? player : rival;
                 float sign = i == 0 ? -1 : 1;
-                // Arrows indicate outgoing pressure. Pending belongs to the receiver.
                 int outgoing=(i==0 ? rival : player).Pending;
                 float pulse=outgoing>0 ? 1+.08f*Mathf.Sin((float)clock*12) : 1;
                 for(int j=2;j>=0;j--,outgoing/=10)
@@ -989,35 +1316,101 @@ namespace LovePlus.Demo.Experiments
                 PanelNumber(center+36,top+336,seconds%60,2,32,Ink);
                 Sprite(115096,new Rect(center-16,top+320,32,32),64,64,32,32);
             }
-
         }
 
-        // Local editor records only. No game save, ROM data or sample scores are written.
-        string BestKey => editorTime==null ? "PrismDuel.ClearRanking.v1." : "PrismDuel.Editor.ClearRanking.v1.";
-        struct Record { internal int points,level; internal bool hard; }
+        string BestKey => "PrismDuel.Editor.ClearRanking.v1.";
+        struct Record { internal string initials; internal int points, level, chara; internal bool hard; }
         readonly List<Record> ranks=new List<Record>();
+        readonly char[] entryInitials = { 'Y', 'O', 'U' };
         bool recorded;
         int place;
-        void RecordResult()
+
+        string CurrentInitials => new string(entryInitials);
+
+        void CycleInitial(int slot, int delta)
         {
-            if(recorded) return;
-            recorded=true;
-            ranks.Clear();
-            for(int i=0;i<5;i++)
+            const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+            int idx = alphabet.IndexOf(entryInitials[slot]);
+            if (idx < 0) idx = 0;
+            entryInitials[slot] = alphabet[(idx + delta + alphabet.Length) % alphabet.Length];
+            if (!testing && place >= 0 && place < ranks.Count)
             {
-                int packed=PlayerPrefs.GetInt(BestKey+i,-1);
-                if(packed<0 || (packed&7)==0 || (packed>>4)>PrismDuel.Rules.ScoreLimit) continue;
-                ranks.Add(new Record {points=packed>>4,level=packed&7,hard=(packed&8)!=0});
+                var r = ranks[place];
+                r.initials = CurrentInitials;
+                ranks[place] = r;
+                if (saveState != null)
+                {
+                    new LovePlusLoverMiniGameRecords(saveState).UpdateTopRankInitials(0, place + 1, CurrentInitials);
+                    onSaveMutated?.Invoke();
+                }
             }
-            place=ranks.FindIndex(r=>r.points<PlayerTotal);
-            if(place<0) place=ranks.Count;
-            if(place>=5) return;
-            ranks.Insert(place,new Record {points=PlayerTotal,level=stage,hard=courseB});
-            if(ranks.Count>5) ranks.RemoveAt(5);
-            for(int i=0;i<ranks.Count;i++)
+        }
+
+        void LoadRanksFromSaveOrPrefs()
+        {
+            ranks.Clear();
+            if (saveState != null)
             {
-                var r=ranks[i];
-                PlayerPrefs.SetInt(BestKey+i,(r.points<<4)|r.level|(r.hard?8:0));
+                var rec = new LovePlusLoverMiniGameRecords(saveState);
+                foreach (var entry in rec.ReadPazzleTop5())
+                    ranks.Add(new Record
+                    {
+                        initials = entry.Initials,
+                        points = entry.Score,
+                        level = Mathf.Clamp(entry.StageNumber, 1, 7),
+                        hard = entry.Hard,
+                        chara = entry.Chara
+                    });
+                unlockFlags = rec.PazzleUnlockFlags;
+                return;
+            }
+            string[] konami = { "KON", "ONA", "NAM", "AMI", "MIK" };
+            int[] defScores = { 2865, 2292, 1719, 1146, 573 };
+            for (int i = 0; i < 5; i++)
+            {
+                int packed = PlayerPrefs.GetInt(BestKey + i, -1);
+                if (packed >= 0 && (packed & 7) != 0 && (packed >> 4) <= PrismDuel.Rules.ScoreLimit)
+                    ranks.Add(new Record { initials = "YOU", points = packed >> 4, level = packed & 7, hard = (packed & 8) != 0, chara = hero });
+            }
+            if (ranks.Count == 0)
+            {
+                for (int i = 0; i < 5; i++)
+                    ranks.Add(new Record { initials = konami[i], points = defScores[i], level = 5 - i, hard = false, chara = i });
+            }
+        }
+
+        void RecordResult(bool cancelled)
+        {
+            if (recorded) return;
+            recorded = true;
+            bool cleared = !PartnerMode && player != null && !player.Lost && rival != null && rival.Lost && !CanAdvance;
+            int maxChain = player?.MaxChain ?? 0;
+
+            if (!testing && saveState != null)
+            {
+                var rec = new LovePlusLoverMiniGameRecords(saveState);
+                int r = rec.RecordPazzleSession(!PartnerMode, courseB, cancelled, cleared,
+                    stage, PlayerTotal, maxChain, hero, shioriDefeated, pastelDefeated, CurrentInitials);
+                place = r > 0 ? r - 1 : -1;
+                LoadRanksFromSaveOrPrefs();
+                onSaveMutated?.Invoke();
+                return;
+            }
+
+            LoadRanksFromSaveOrPrefs();
+            if (cancelled || PartnerMode) { place = -1; return; }
+            place = ranks.FindIndex(r => r.points <= PlayerTotal);
+            if (place < 0) place = ranks.Count;
+            if (place >= 5) { place = -1; return; }
+            ranks.Insert(place, new Record { initials = CurrentInitials, points = PlayerTotal, level = stage, hard = courseB, chara = hero });
+            if (ranks.Count > 5) ranks.RemoveAt(5);
+            if (!testing && editorTime != null)
+            {
+                for (int i = 0; i < ranks.Count; i++)
+                {
+                    var r = ranks[i];
+                    PlayerPrefs.SetInt(BestKey + i, (r.points << 4) | r.level | (r.hard ? 8 : 0));
+                }
             }
         }
 
@@ -1046,6 +1439,8 @@ namespace LovePlus.Demo.Experiments
             Plate(courseB?118001:118000,80,y-14,32,32);
             ScoreDigits(PlayerTotal,118006,105,y-15,30,64);
             Plate(118016+stage,200,y+37,256,32);
+            if(stageClearBonusAwarded>0)
+                Text(new Rect(140, (y+56)*Unit, 376, 26), $"通关奖励 +{stageClearBonusAwarded}（最大连锁 {player?.MaxChain??0}）", Color.yellow, 15);
             if(recorded && place==0 && t>.84f)
             {
                 float z=1+.15f*Mathf.Sin(Mathf.Clamp01((t-.84f)/.3f)*Mathf.PI);
@@ -1055,8 +1450,28 @@ namespace LovePlus.Demo.Experiments
             }
         }
 
+        void RankingInitials(string initials, float x, float y)
+        {
+            string norm = LovePlusLoverMiniGameRecords.NormalizeInitials(initials);
+            bool hasGlyphs = art.ContainsKey(117072) && art.ContainsKey(117082);
+            if (!hasGlyphs)
+            {
+                Text(new Rect((x - 24) * Unit, (y - 14) * Unit, 56 * Unit, 28 * Unit), norm, Ink, 16);
+                return;
+            }
+            for (int c = 0; c < 3; c++)
+            {
+                char ch = norm[c];
+                int glyph = ch >= '0' && ch <= '9' ? 117072 + (ch - '0')
+                          : ch >= 'A' && ch <= 'Z' ? 117082 + (ch - 'A')
+                          : 117082;
+                Plate(glyph, x - 17 + c * 17, y, 24, 24);
+            }
+        }
+
         void RankingPage(float t)
         {
+            if(ranks.Count==0) LoadRanksFromSaveOrPrefs();
             if(art.TryGetValue(117071,out var bg))
                 GUI.DrawTextureWithTexCoords(new Rect(0,0,656,240*Unit),bg,new Rect(0,0,12.5f,7.5f));
             Plate(117108,200,20,256,64);
@@ -1072,17 +1487,32 @@ namespace LovePlus.Demo.Experiments
                 Plate(frame,x-175,y,32,64);
                 Plate(frame,x+175,y,32,64,true);
                 Plate(frame+1,x,y,318,64);
-                Plate(117117+i,x-156,y,64,32);
-                Plate(117087,x-130,y,32,32);
-                Plate(117083,x-114,y,32,32);
-                Plate(117096,x-98,y,32,32);
-                ScoreDigits(row.points,117122+10*i,x-78,y,18,32);
-                Plate(row.hard?117182:117181,x+54,y,32,32);
-                Plate(117171+row.level,x+128,y,128,32);
+                Plate(117117+i,x-158,y,64,32);
+                int charaIdx = Mathf.Clamp(row.chara, 0, Faces.Length - 1);
+                if (art.ContainsKey(119000 + Faces[charaIdx]))
+                    Sprite(119000 + Faces[charaIdx], new Rect((x - 140) * Unit, (y - 14) * Unit, 28 * Unit, 28 * Unit), 7, 7, 50, 50);
+                RankingInitials(row.initials ?? "KON", x - 96, y);
+                ScoreDigits(row.points,117122+10*i,x-58,y,17,30);
+                Plate(row.hard?117182:117181,x+64,y,32,32);
+                Plate(117171+Mathf.Clamp(row.level,1,7),x+132,y,128,32);
             }
         }
 
-        bool CanAdvance => !player.Lost && rival.Lost && stage<7;
+        // FUN_0052082c: Partner VS ends after 1 match; Easy ends at Stage 5;
+        // Hard ends at Stage 5 unless Shiori qualified (Stage 6), and Stage 6 ends unless Pastel qualified (Stage 7).
+        bool CanAdvance
+        {
+            get
+            {
+                if (PartnerMode || player == null || rival == null || player.Lost || !rival.Lost) return false;
+                if (stage < 5) return true;
+                if (!courseB) return false;
+                if (stage == 5) return shioriQualified;
+                if (stage == 6) return pastelQualified;
+                return false;
+            }
+        }
+
         bool HasEnding => layouts.ContainsKey(111000) && layouts.ContainsKey(111001)
             && layouts.ContainsKey(111002) && HasGroup(118000,0,5) && HasGroup(117000,2,10);
 
@@ -1092,7 +1522,6 @@ namespace LovePlus.Demo.Experiments
             return true;
         }
 
-        // Older image-only packs still contain the tiled backdrop and title sprites.
         void DrawGameOverFallback(float tick)
         {
             GUI.DrawTextureWithTexCoords(new Rect(0,0,400*Unit,240*Unit),
@@ -1122,6 +1551,32 @@ namespace LovePlus.Demo.Experiments
         static readonly (int id,int x)[] GameOverGlyphs =
             {(10,-97),(8,-64),(11,-39),(9,-11),(12,15),(14,43),(9,71),(13,97)};
 
+        void DrawSpecialOrStageClear(float tick)
+        {
+            if (!CanAdvance)
+            {
+                if (stage == 7 && HasGroup(113000, 0, 2))
+                {
+                    for (int i = 0; i < 4; i++) DrawLayout(113000 + i, 0, tick, 328, 120 * Unit, Unit);
+                    return;
+                }
+                if (stage == 6 && HasGroup(112000, 0, 2))
+                {
+                    for (int i = 0; i < 4; i++) DrawLayout(112000 + i, 0, tick, 328, 120 * Unit, Unit);
+                    return;
+                }
+                if (stage >= 5 && HasGroup(110000, 0, 2))
+                {
+                    for (int i = 0; i < 3; i++) DrawLayout(110000 + i, 0, tick, 328, 120 * Unit, Unit);
+                    return;
+                }
+            }
+            DrawLayout(114000,0,tick,328,120*Unit,Unit);
+            DrawLayout(114001,0,tick,328,120*Unit,Unit);
+            DrawLayout(114002,0,tick,328,120*Unit,Unit);
+            DrawLayout(114003,stage-1,tick,328,120*Unit,Unit);
+        }
+
         void DrawEnding(float age)
         {
             const float totalAt=9.45f,rankAt=15.5f;
@@ -1133,6 +1588,22 @@ namespace LovePlus.Demo.Experiments
             try
             {
                 float tick=age*ResourceHz;
+                if (PartnerMode)
+                {
+                    Fill(new Rect(0,0,656,240*Unit),matte);
+                    bool won = !player.Lost && rival.Lost;
+                    Sprite((98 + hero) * 1000 + (won ? 6 : 4), new Rect(22, 16, 176, 360), 16, 24, 96, 208);
+                    Sprite((98 + Opponent) * 1000 + (won ? 4 : 6), new Rect(458, 16, 176, 360), 16, 24, 96, 208);
+                    DrawLayout(109008, 0, tick, 328, 118, 1.45f);
+                    bool p1Emblem = DrawLayout(won ? 32 : 12, tick < 100 ? 0 : 1, tick < 100 ? tick : tick - 100, 148, 224, 1.7f);
+                    bool p2Emblem = DrawLayout(won ? 12 : 32, tick < 100 ? 0 : 1, tick < 100 ? tick : tick - 100, 508, 224, 1.7f);
+                    if (!p1Emblem || !p2Emblem)
+                        Text(new Rect(0,85,656,64),won ? "YOU  WIN!" : "YOU  LOSE",won ? Color.yellow : Pink,36);
+                    Fill(new Rect(156, 286, 344, 86), new Color(.03f, .07f, .15f, .92f));
+                    Text(new Rect(156, 294, 344, 36), $"SCORE  {PlayerTotal:D7}   最大连锁 {player.MaxChain}", Color.white, 21);
+                    Text(new Rect(156, 332, 344, 30), "点击 A / 画面结束本局对战", new Color(.6f, .95f, .85f), 17);
+                    return;
+                }
                 if(player.Lost && age<totalAt && !HasGroup(111000,0,2) && art.ContainsKey(111000))
                 {
                     DrawGameOverFallback(tick);
@@ -1142,16 +1613,14 @@ namespace LovePlus.Demo.Experiments
                     !(player.Lost?HasGroup(111000,0,2):HasGroup(114000,0,3)))
                 {
                     Fill(new Rect(0,0,656,240*Unit),matte);
-                    Text(new Rect(0,110,656,80),player.Lost?"GAME OVER":$"STAGE {stage} CLEAR",Color.white,36);
+                    string banner = player.Lost ? "GAME OVER" : (!CanAdvance && stage >= 5 ? "ALL STAGE CLEAR!" : $"STAGE {stage} CLEAR");
+                    Text(new Rect(0,110,656,80),banner,Color.white,36);
                     Text(new Rect(0,202,656,60),$"SCORE  {PlayerTotal:D7}",Color.yellow,28);
                     return;
                 }
                 if(!player.Lost && age<3.5f)
                 {
-                    DrawLayout(114000,0,tick,328,120*Unit,Unit);
-                    DrawLayout(114001,0,tick,328,120*Unit,Unit);
-                    DrawLayout(114002,0,tick,328,120*Unit,Unit);
-                    DrawLayout(114003,stage-1,tick,328,120*Unit,Unit);
+                    DrawSpecialOrStageClear(tick);
                     return;
                 }
                 if(CanAdvance)
@@ -1188,6 +1657,5 @@ namespace LovePlus.Demo.Experiments
             GUI.Label(inner,label,buttonText);
             return GUI.Button(r,GUIContent.none,GUIStyle.none);
         }
-
     }
 }

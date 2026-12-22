@@ -32,7 +32,10 @@ namespace LovePlus.Demo.Bee
             {
                 var boss=Spawn(Kind.Boss,120,level==0?-32:-40,level);
                 if(level==0) for(int k=0;k<6;k++) Satellite(boss,k);
-                boss.Life=Health[level]*(Pair?3:2)/2;
+                int baseHp=Health[level]*(Pair?3:2)/2;
+                boss.Life=baseHp+baseHp*LoopCount/4;
+                bossActive=true;
+                activeMusicTrack=8;
                 Sound?.Invoke(42+level); Music?.Invoke(8);
                 return;
             }
@@ -99,7 +102,7 @@ namespace LovePlus.Demo.Bee
                     if(it.Parent.Dead){it.Dead=true;return;}
                     it.X=it.Parent.X+40*Sin(age*Math.PI/30);
                     it.Y=it.Parent.Y+40*Cos(age*Math.PI/30);
-                    int interval=(10-(Difficulty>>5))*7/2;
+                    int interval=Math.Max(8,(10-(Difficulty>>5))*7/2);
                     if(age%interval==0 && it.Index*32<Difficulty && it.Y>0 && it.Lock!=null &&
                         it.Lock.Active && !it.Close(it.Lock.X,it.Lock.Y,24))
                         Direct(Spawn(Kind.Bullet,it.X,it.Y),it.Lock,2);
@@ -190,7 +193,7 @@ namespace LovePlus.Demo.Bee
                     it.Y=t*.96f+34*Cos(.07*t);
                     break;
             }
-            if(t==75 && Difficulty>(it.Type==0?50:it.Type*2)+32*it.Index &&
+            if((t==75 || (Enraged && t==45)) && Difficulty>(it.Type==0?50:it.Type*2)+32*it.Index &&
                it.X>0 && it.X<240 && it.Y>0 && it.Y<240)
             {
                 Pilot p=Target();
@@ -217,15 +220,15 @@ namespace LovePlus.Demo.Bee
                 case 1:
                     it.X=30+Math.Abs((90+t*1.5f)%360-180);
                     it.Y=80-40*Cos(t*Math.PI/30);
-                    int period=(400-d)/24;
+                    int period=Math.Max(4,(400-d)/24);
                     if(t%period==period/2)
                         Direct(Spawn(Kind.Satellite,rng.Next(30,211),rng.Next(40,121),2),Target(),2);
-                    if(t%(300-d)==0) Aim(it,1,2);
+                    if(t%Math.Max(15,300-d)==0) Aim(it,1,2);
                     break;
                 case 2:
                     it.X=120+90*Sin(t*Math.PI/45);
                     it.Y=30+Math.Abs((130+t*1.5f)%240-120);
-                    if(t%((400-d)/4)==5)
+                    if(t%Math.Max(12,(400-d)/4)==5)
                     {
                         int selected=rng.Next(4);
                         var target=Target();
@@ -241,7 +244,7 @@ namespace LovePlus.Demo.Bee
                     if(it.X>260) it.X-=280;
                     if(it.X< -20) it.X+=280;
                     it.Y=80-40*Cos(t*Math.PI/150);
-                    if(t%((400-d)/15)==0 && Items.FindAll(o=>o.K==Kind.Satellite && !o.Dead).Count<5)
+                    if(t%Math.Max(8,(400-d)/15)==0 && Items.FindAll(o=>o.K==Kind.Satellite && !o.Dead).Count<5)
                     {
                         var child=Spawn(Kind.Satellite,it.X,it.Y,4);
                         child.Parent=it; child.Index=it.Index++%5;
@@ -250,7 +253,7 @@ namespace LovePlus.Demo.Bee
                 case 4:
                     it.X=120+90*Sin(t*Math.PI/60);
                     it.Y=110-90*Cos(t*Math.PI/60);
-                    if(t%((310-d)*2/9)==5)
+                    if(t%Math.Max(12,(310-d)*2/9)==5)
                     {
                         var child=Spawn(Kind.Satellite,rng.Next(0,240),200,5);
                         Direct(child,Target(),1); child.Vy=-3;
@@ -290,6 +293,17 @@ namespace LovePlus.Demo.Bee
             }
         }
 
+        // FUN_00538084 -> FUN_00537fa0: 25-kill deterministic ground bonus cycle.
+        // Pic_Item clips: 0=Apple (+500), 1=Milk (1UP), 2=3-Way Shot, 3=Peach (+500), 4=Miracle Star (Screen Clear).
+        int NextGroundPrizeType(int groundType)
+        {
+            groundKillCycle=(groundKillCycle+1)%25;
+            if(groundKillCycle==0) return 1; // Milk 1UP
+            if(groundKillCycle==6 && Array.Exists(Players,p=>p.Active && p.Gun!=3)) return 2; // 3-Way
+            if(groundKillCycle==15) return 4; // Miracle Ball (Star)
+            return groundType==1 ? 3 : 0; // Mushroom -> Peach, Mole/Bamboo -> Apple
+        }
+
         internal void RingBell(Item bell,int owner,float shotX)
         {
             if(bell.Type==5)
@@ -324,10 +338,10 @@ namespace LovePlus.Demo.Bee
                     continue;
                 float radius=it.K==Kind.Boss?25:it.K==Kind.Cloud?18:bomb?15:10;
                 if(it.Y<0 || shot.Y<0 || !it.Close(shot.X,shot.Y,radius)) continue;
-                shot.Dead=true;
-                if(it.K==Kind.Bell){ RingBell(it,shot.Owner,shot.X); return; }
+                if(it.K==Kind.Bell){ shot.Dead=true; RingBell(it,shot.Owner,shot.X); return; }
                 if(it.K==Kind.Cloud)
                 {
+                    shot.Dead=true;
                     if(it.Type==0)
                     {
                         Spawn(Kind.Bell,it.X,it.Y,0,.6f,-1.8f);
@@ -335,6 +349,8 @@ namespace LovePlus.Demo.Bee
                     }
                     return;
                 }
+                if(!bomb && shot.Life>1) shot.Life--;
+                else shot.Dead=true;
                 it.Life-=shot.Type==0?1:2;
                 it.Flash=3;
                 if(it.Life>0) return;
@@ -342,14 +358,16 @@ namespace LovePlus.Demo.Bee
                 Spawn(Kind.Burst,it.X,it.Y);
                 if(it.K==Kind.Boss)
                 {
+                    bossActive=false;
+                    activeMusicTrack=9;
                     Sound?.Invoke(7); Award(shot.Owner,10000);
                     State=Phase.Clear; Time=0; Music?.Invoke(9);
                     foreach(var obj in Items) if(obj.K==Kind.Bullet || obj.K==Kind.Enemy || obj.K==Kind.Satellite) obj.Dead=true;
                 }
                 else
                 {
-                    Sound?.Invoke(6); Award(shot.Owner,it.K==Kind.Ground?100:50);
-                    if(it.K==Kind.Ground) Spawn(Kind.Prize,it.X,it.Y,0,0,.5f);
+                    Sound?.Invoke(6); Award(shot.Owner,it.K==Kind.Ground?500:50);
+                    if(it.K==Kind.Ground) Spawn(Kind.Prize,it.X,it.Y,NextGroundPrizeType(it.Type),0,.5f);
                 }
                 return;
             }
@@ -362,15 +380,50 @@ namespace LovePlus.Demo.Bee
             {
                 if(!it.Close(p.X,p.Y,14) || it.Type==5) return;
                 it.Dead=true; Sound?.Invoke(9);
-                if(it.K==Kind.Bell && it.Type!=0)
+                if(it.K==Kind.Prize)
                 {
-                    Music?.Invoke(5);
-                    if(index==1) Reaction?.Invoke(it.Type==2?211:it.Type==1?212:210+it.Type);
+                    switch(it.Type)
+                    {
+                        case 1: // Milk Bottle -> +1UP (FUN_0053aa28)
+                            if(p.Stock<10) p.Stock++;
+                            Sound?.Invoke(2);
+                            if(index==0) Reaction?.Invoke(212);
+                            break;
+                        case 2: // 3-Way Ship -> Gun = 3
+                            p.Gun=3;
+                            SyncFlightMusic();
+                            if(index==0) Reaction?.Invoke(211);
+                            break;
+                        case 4: // Miracle Ball (Star) -> Screen-clear (FUN_0053c9ac)
+                            Sound?.Invoke(7);
+                            foreach(var obj in Items)
+                            {
+                                if(obj.Dead) continue;
+                                if(obj.K==Kind.Enemy || obj.K==Kind.Satellite)
+                                {
+                                    obj.Dead=true;
+                                    Spawn(Kind.Burst,obj.X,obj.Y);
+                                    Award(index,100);
+                                }
+                                else if(obj.K==Kind.Bullet) obj.Dead=true;
+                            }
+                            if(index==0) Reaction?.Invoke(201);
+                            break;
+                        default: // Apple (0) / Peach (3) -> +500 pts
+                            Award(index,500);
+                            Spawn(Kind.Points,it.X,it.Y,0,0,-.4f);
+                            break;
+                    }
+                    return;
                 }
-                else if(index==1 && it.K==Kind.Bell && Chain==3) Reaction?.Invoke(201);
-                if(it.K==Kind.Prize) Award(index,500);
-                else if(it.K==Kind.Rescue) p.Arms=2;
-                else switch(it.Type)
+                if(it.K==Kind.Rescue) { p.Arms=2; return; }
+
+                if(it.Type!=0)
+                {
+                    if(index==0) Reaction?.Invoke(it.Type==1?213:it.Type==4?214:201);
+                }
+                else if(index==0 && Chain==3) Reaction?.Invoke(201);
+                switch(it.Type)
                 {
                     case 0: Award(index,Bonus[Chain]); Spawn(Kind.Points,it.X,it.Y,Chain,0,-.4f); Chain=Math.Min(3,Chain+1); break;
                     case 1: p.Gun=1; break;
@@ -378,6 +431,7 @@ namespace LovePlus.Demo.Bee
                     case 3: p.Clone=true; p.Shield=0; break;
                     case 4: p.Shield=16; p.Clone=false; break;
                 }
+                SyncFlightMusic();
                 return;
             }
             if(it.K==Kind.Satellite && it.Type==5 && it.Y>=110 && it.Index==0) return;
@@ -390,12 +444,15 @@ namespace LovePlus.Demo.Bee
             {
                 p.Arms--; p.Invincible=24;
                 if(p.Arms==0) Spawn(Kind.Rescue,p.X,-14,0,0,.85f);
+                if(index==0 && Pair) MiracleCandidate?.Invoke(2);
                 return;
             }
-            if(Pair) Reaction?.Invoke(index==1?43:131);
+            if(Pair) Reaction?.Invoke(index==1?172:171);
             p.Stock--; p.Respawn=65; p.Speed=p.Gun=0; p.Clone=false; p.Arms=2;
             if(index==1){asked=false;waitForLoan=0;}
-            Joined=false; Spawn(Kind.Burst,p.X,p.Y); Sound?.Invoke(11);
+            Formation=JoinFormation.None; Spawn(Kind.Burst,p.X,p.Y); Sound?.Invoke(11);
+            SyncFlightMusic();
+            if(index==0 && p.Stock<0 && Pair && !RefusedLoan) MiracleCandidate?.Invoke(0);
         }
     }
 }

@@ -138,7 +138,7 @@ namespace LovePlus.Demo.Experiments
             {
                 a = new PrismDuel(2);
                 for (int y = 0; y < size; y++) a.Cells[0, y] = 1;
-                int expected = size < 6 ? 0 : size - 3;
+                int expected = PrismDuel.Rules.RawWaveValue(size, 1) / 100;
                 Check(a.Resolve() == expected && a.Chain == 1, "single-wave attack size");
             }
 
@@ -403,6 +403,32 @@ namespace LovePlus.Demo.Experiments
                 }
                 Check(a.Pairs > 0 && b.Pairs > 0, "bot progress for seed " + seed);
             }
+
+            // Stage clear bonus, soft drop, partner levels, secret stage qualification, and Miracle board actions.
+            Check(PrismDuel.Rules.StageClearBonus(600, 4, 5) == (3600 - 10) + 40 + 50, "stage clear bonus formula");
+            Check(PrismDuel.PartnerLevel(0) == 10 && PrismDuel.PartnerLevel(1) == 15 && PrismDuel.PartnerLevel(2) == 9,
+                "partner AI levels");
+            Check(!PrismDuelView.QualifiesForShiori(false, true, true, true) &&
+                  !PrismDuelView.QualifiesForShiori(true, false, true, true) &&
+                  PrismDuelView.QualifiesForShiori(true, true, true, false) &&
+                  PrismDuelView.QualifiesForShiori(true, true, false, true) &&
+                  !PrismDuelView.QualifiesForShiori(true, true, false, false), "Shiori intrusion qualification");
+            Check(PrismDuelView.QualifiesForPastel(true, 7) && !PrismDuelView.QualifiesForPastel(true, 6),
+                "Pastel intrusion qualification");
+
+            var soft = new PrismDuel(11) { SoftDrop = true };
+            var opp = new PrismDuel(12);
+            soft.Tick(opp, false);
+            Check(soft.Y == 12 && !soft.HalfRow, "soft drop advances immediately");
+            soft.SoftDrop = false;
+            soft.Tick(opp, false);
+            Check(soft.Y == 12 && !soft.HalfRow && soft.Pairs == 0, "releasing soft drop restores normal gravity");
+
+            soft.Cells[0, 0] = 2; soft.Cells[1, 0] = -3; soft.Pending = 15;
+            Check(soft.TotalBalls() == 2, "total balls");
+            soft.ConvertAllToDormant();
+            soft.CancelIncoming();
+            Check(soft.Cells[0, 0] == -2 && soft.Cells[1, 0] == -3 && soft.Pending == 0, "Miracle board helpers");
         }
     }
 }

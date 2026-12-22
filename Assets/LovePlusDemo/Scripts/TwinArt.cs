@@ -12,29 +12,37 @@ namespace LovePlus.Demo.Bee
         readonly TwinLayout[,] layouts=new TwinLayout[11,30];
         readonly Texture2D[,] maps=new Texture2D[5,3];
         internal Texture2D Disc;
-        int budget=2000000;
+        internal Texture2D RoomBackdrop;
+        readonly Texture2D[] miracleTextures=new Texture2D[6];
+        readonly TwinLayout[] miracleLayouts=new TwinLayout[2];
+        int budget=4000000;
 
         static void Release(Texture2D t)
         {
+            if(!t) return;
             if(Application.isPlaying) UnityEngine.Object.Destroy(t);
             else UnityEngine.Object.DestroyImmediate(t);
         }
+
         public void Dispose()
         {
             foreach(var t in textures) if(t) Release(t);
             foreach(var t in maps) if(t) Release(t);
+            foreach(var t in miracleTextures) if(t) Release(t);
+            if(RoomBackdrop) Release(RoomBackdrop);
             if(Disc) Release(Disc);
         }
 
         static Texture2D New(int w,int h)=>new Texture2D(w,h,TextureFormat.RGBA32,false)
             {filterMode=FilterMode.Point,wrapMode=TextureWrapMode.Clamp};
         static int Dimension(byte[] b,int i)=>b[i]*256+b[i+1];
-        Texture2D Png(byte[] b)
+
+        Texture2D Png(byte[] b,int maxDim=512)
         {
-            if(b.Length<33 || b[0]!=137 || b[1]!=80 || b[2]!=78 || b[3]!=71 ||
+            if(b==null || b.Length<33 || b[0]!=137 || b[1]!=80 || b[2]!=78 || b[3]!=71 ||
                b[16]!=0 || b[17]!=0 || b[20]!=0 || b[21]!=0) throw new InvalidDataException("Invalid PNG");
             int w=Dimension(b,18),h=Dimension(b,22);
-            if(w<1 || h<1 || w>512 || h>512 || (budget-=w*h)<0) throw new InvalidDataException("Texture dimensions");
+            if(w<1 || h<1 || w>maxDim || h>maxDim || (budget-=w*h)<0) throw new InvalidDataException("Texture dimensions");
             var t=New(2,2);
             try
             {
@@ -44,42 +52,115 @@ namespace LovePlus.Demo.Bee
             catch { Release(t); throw; }
         }
 
+        internal bool TryLoadFromMountedRom()
+        {
+            var romRoot=LovePlusResources.ActiveRomDirectoryPath;
+            if(string.IsNullOrEmpty(romRoot)) return false;
+            var uiRoot=Path.Combine(romRoot,"ui/minigames");
+            if(!File.Exists(Path.Combine(uiRoot,"Package_00132/EventTable_Stage1.twbdat")) ||
+               !File.Exists(Path.Combine(uiRoot,"Package_00135/Map01.png")))
+                return false;
+
+            LoadCore(
+                readLoadedTexture: (group, index) =>
+                {
+                    if(group==135) return Png(File.ReadAllBytes(Path.Combine(uiRoot,$"Package_00135/Map0{index+1}.png")));
+                    var bytes=LovePlusInventoryPanelUi.ReadPicture(romRoot,$"Package_{group:D5}/{index:D3}.l2mgtex.png");
+                    if(bytes==null) throw new FileNotFoundException($"Missing Package_{group:D5}/{index:D3}");
+                    return Png(bytes);
+                },
+                readBinary: rel =>
+                {
+                    var slash=rel.IndexOf('/');
+                    var grp=int.Parse(rel.Substring(0,slash));
+                    var name=rel.Substring(slash+1);
+                    return File.ReadAllBytes(Path.Combine(uiRoot,$"Package_{grp:D5}/{name}"));
+                });
+            LoadCompanionSharedAssets();
+            return true;
+        }
+
         internal void Load(string file)
         {
             using(var pack=new LovePlusResources.TwinResourcePack(file))
             {
-                string[] names={"Cabinet","EnemyStage1","EnemyStage2","EnemyStage3","EnemyStage4","EnemyStage5",
-                    null,"GameMain","InstCard",null,"Title"};
-                int[] counts={11,14,24,24,17,26,0,67,1,0,2};
-                int[] clips={1,7,8,8,8,12,0,30,1,0,1};
-                for(int g=0;g<names.Length;g++)
+                LoadCore(
+                    readLoadedTexture: (group, index) =>
+                        Png(pack.Read(group==135 ? $"135/Map0{index+1}.png" : $"{group}/{index:D3}.png")),
+                    readBinary: pack.Read);
+            }
+            LoadCompanionSharedAssets();
+        }
+
+        void LoadCore(Func<int,int,Texture2D> readLoadedTexture, Func<string,byte[]> readBinary)
+        {
+            string[] names={"Cabinet","EnemyStage1","EnemyStage2","EnemyStage3","EnemyStage4","EnemyStage5",
+                null,"GameMain","InstCard",null,"Title"};
+            int[] counts={11,14,24,24,17,26,0,67,1,0,2};
+            int[] clips={1,7,8,8,8,12,0,30,1,0,1};
+            for(int g=0;g<names.Length;g++)
+            {
+                if(names[g]==null) continue;
+                int groupId=126+g;
+                for(int i=0;i<counts[g];i++) textures[g,i]=readLoadedTexture(groupId,i);
+                var bytes=readBinary($"{groupId}/{names[g]}.l2rg");
+                for(int i=0;i<clips[g];i++)
                 {
-                    if(names[g]==null) continue;
-                    string group=(126+g)+"/";
-                    for(int i=0;i<counts[g];i++) textures[g,i]=Png(pack.Read(group+i.ToString("D3")+".png"));
-                    var bytes=pack.Read(group+names[g]+".l2rg");
-                    for(int i=0;i<clips[g];i++)
-                    {
-                        if(g==7 && (i==4 || i==5 || i==8)) continue; // atlas subrects
-                        var l=TwinLayout.Parse(bytes,i);
-                        if(l.Nodes.Length>8 || Array.Exists(l.Textures,x=>x>=counts[g])) throw new InvalidDataException("Layout");
-                        layouts[g,i]=l;
-                    }
+                    if(g==7 && (i==4 || i==5 || i==8)) continue; // atlas subrects
+                    var l=TwinLayout.Parse(bytes,i);
+                    if(l.Nodes.Length>16 || Array.Exists(l.Textures,x=>x>=counts[g])) throw new InvalidDataException("Layout");
+                    layouts[g,i]=l;
                 }
-                textures[9,0]=Png(pack.Read("135/Map01.png"));
-                textures[9,1]=Png(pack.Read("135/Map02.png"));
-                for(int i=0;i<5;i++)
-                {
-                    var stage=Stages[i]=new TwinStage(i+1,pack.Read);
-                    for(int bottom=0;bottom<stage.Height;bottom+=2048)
-                        maps[i,bottom/2048]=BuildMap(stage,textures[9,i==2?1:0],bottom);
-                }
+            }
+            textures[9,0]=readLoadedTexture(135,0);
+            textures[9,1]=readLoadedTexture(135,1);
+            for(int i=0;i<5;i++)
+            {
+                var stage=Stages[i]=new TwinStage(i+1,readBinary);
+                for(int bottom=0;bottom<stage.Height;bottom+=2048)
+                    maps[i,bottom/2048]=BuildMap(stage,textures[9,i==2?1:0],bottom);
             }
             LoadDisc();
         }
 
+        internal void LoadCompanionSharedAssets()
+        {
+            var romRoot=LovePlusResources.ActiveRomDirectoryPath;
+            if(string.IsNullOrEmpty(romRoot)) return;
+            try
+            {
+                if(!RoomBackdrop)
+                {
+                    var roomBytes=LovePlusInventoryPanelUi.ReadPicture(romRoot,"Package_00095/000.l2mgtex.png");
+                    if(roomBytes!=null) RoomBackdrop=Png(roomBytes);
+                }
+            }
+            catch { /* optional backdrop */ }
+
+            try
+            {
+                var miraclePath=Path.Combine(romRoot,"ui/minigames/Package_00097/Miracle.l2rg");
+                if(File.Exists(miraclePath))
+                {
+                    var bytes=File.ReadAllBytes(miraclePath);
+                    for(int i=0;i<6;i++)
+                    {
+                        if(!miracleTextures[i])
+                        {
+                            var mb=LovePlusInventoryPanelUi.ReadPicture(romRoot,$"Package_00097/{i:D3}.l2mgtex.png");
+                            if(mb!=null) miracleTextures[i]=Png(mb);
+                        }
+                    }
+                    miracleLayouts[0]=TwinLayout.Parse(bytes,0);
+                    miracleLayouts[1]=TwinLayout.Parse(bytes,1);
+                }
+            }
+            catch { /* optional miracle layout */ }
+        }
+
         internal void LoadDisc()
         {
+            if(Disc) return;
             Disc=New(96,96);
             var pixels=new Color32[96*96];
             for(int k=0;k<pixels.Length;k++)
@@ -128,26 +209,18 @@ namespace LovePlus.Demo.Bee
         }
 
         internal Texture2D Get(int group,int index)=>textures[group-126,index];
+
         internal void Sprite(int id,float x,float y,int time=0,int clip=0,int group=133,float scale=1)
         {
             var layout=layouts[group-126,id];
-            int c=Mathf.Clamp(clip,0,layout.Ends.Length-1);
-            layout.Sample(c,time);
-            foreach(int idx in layout.Order)
-            {
-                var s=layout.Nodes[idx].State;
-                int local=(int)s[9];
-                if(local<0 || local>=layout.Textures.Length || s[10]<=0) continue;
-                float w=s[5]*s[7]*scale,h=s[6]*s[8]*scale;
-                var center=new Vector2(x+s[0]*scale,y+s[1]*scale);
-                var color=GUI.color;
-                GUI.color=color*new Color(1,1,1,Mathf.Clamp01(s[10]));
-                var matrix=GUI.matrix;
-                if(s[4]!=0) GUIUtility.RotateAroundPivot(s[4]*Mathf.Rad2Deg,center);
-                GUI.DrawTexture(new Rect(center.x-w/2,center.y-h/2,w,h),Get(group,layout.Textures[local]));
-                if(s[4]!=0) GUI.matrix=matrix;
-                GUI.color=color;
-            }
+            if(layout==null) return;
+            layout.Draw(clip,time,x,y,scale,texIdx=>Get(group,texIdx));
+        }
+
+        internal bool DrawMiracle(int layoutIndex,int clip,float time,float x,float y,float scale=1f)
+        {
+            if(layoutIndex<0 || layoutIndex>=miracleLayouts.Length || miracleLayouts[layoutIndex]==null) return false;
+            return miracleLayouts[layoutIndex].Draw(clip,time,x,y,scale,idx=>idx>=0 && idx<miracleTextures.Length?miracleTextures[idx]:null);
         }
     }
 }

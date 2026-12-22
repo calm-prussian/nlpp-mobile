@@ -120,8 +120,65 @@ namespace LovePlus.Demo.Bee
                 m.Step(pad);
                 Check(m.Player.Active==3 && m.Player.Pose==(punch?19:10),"Second tap");
             }
-            Check(KungMatch.NextStage(10,199999,false)==11 && KungMatch.NextStage(10,200000,false)==12 &&
-                KungMatch.NextStage(10,200000,true)==11,"Last round selection");
+            Check(KungMatch.NextStage(10,199999,false)==11 && KungMatch.NextStage(10,200000,false)==11 &&
+                !KungMatch.CanTriggerSyaorinIntrusion(11,199999,false) &&
+                KungMatch.CanTriggerSyaorinIntrusion(11,200000,false) &&
+                !KungMatch.CanTriggerSyaorinIntrusion(11,250000,true),"Syaorin Stage 11 intrusion gating");
+
+            var ambush=new KungMatch(11,-1,true,23,initialScore:200000);
+            Check(ambush.State==KungMatch.Phase.Intrusion && ambush.AmbushSyaorin!=null,"Syaorin ambush cutscene starts on Stage 11");
+            bool sawFlash=false, sawArc=false;
+            for(int i=0;i<18;i++)
+            {
+                ambush.Step(default);
+                if(ambush.IntrusionFlash>0) sawFlash=true;
+                if(ambush.AmbushSyaorin!=null && ambush.AmbushSyaorin.Lift>0) sawArc=true;
+            }
+            Check(sawFlash && sawArc && ambush.Stage==12 && ambush.State==KungMatch.Phase.Ready && ambush.AmbushSyaorin==null,
+                "Syaorin ambush arc + flash advances to Stage 12");
+            for(int i=0;i<30;i++) ambush.Step(default);
+            for(int i=0;i<1500 && ambush.State==KungMatch.Phase.Fight;i++)
+            {
+                int dx=ambush.Enemies[0].X-ambush.Player.X;
+                ambush.Step(new TwinFlight.Pad{X=dx>=0?1:-1,Shoot=System.Math.Abs(dx)<41 && i%2==0});
+            }
+            for(int i=0;i<36;i++) ambush.Step(default);
+            Check(ambush.State==KungMatch.Phase.Won && ambush.SyaorinDefeated,"Syaorin defeat flag recorded");
+            int loop1Score=ambush.Score;
+            ambush.StartNextLoop();
+            Check(ambush.LoopCount==1 && ambush.Stage==1 && ambush.State==KungMatch.Phase.Ready && ambush.Score==loop1Score,
+                "Kung-Fu Loop 2+ retains score and restarts at Stage 1");
+
+            var doubleBonus=Ready(3);
+            doubleBonus.ScoreShift=2;
+            for(int i=0;i<1500 && doubleBonus.State==KungMatch.Phase.Fight;i++)
+            {
+                int dx=doubleBonus.Enemies[0].X-doubleBonus.Player.X;
+                doubleBonus.Step(new TwinFlight.Pad{X=dx>=0?1:-1,Shoot=System.Math.Abs(dx)<41 && i%2==0});
+            }
+            int preScore=doubleBonus.Score;
+            for(int i=0;i<36;i++) doubleBonus.Step(default);
+            Check(doubleBonus.Score-preScore==8*2400+((3*5000)<<2),"2x Miracle scoreShift Perfect bonus");
+
+            var comp=new MgCompanionState(1,3,42);
+            Check(comp.Stress==0,"Initial stress 0");
+            comp.ApplyQnaDelta(-1,161);
+            Check(comp.Stress==10,"Q&A timeout +10 stress");
+            comp.ApplyQnaDelta(0,141);
+            Check(comp.Stress==5,"Q&A best answer -5 stress");
+            comp.ApplyQnaDelta(0,141);
+            comp.ApplyQnaDelta(0,141);
+            Check(comp.Stress==0,"Stress clamps to 0");
+            int chant=comp.TryStartMiracle(1);
+            Check(chant>=111 && chant<=115 && comp.Chanting && !comp.CanTriggerMiracle(1),"One-shot Miracle chant");
+            Check(comp.StepTimers(150,out int mSlot,out bool isPrank,out int execSel) && mSlot==1 && !isPrank && execSel>=121 && execSel<=126,
+                "0-stress Miracle resolves beneficial");
+            comp.TriggerBlackout();
+            Check(comp.IsBlackoutCovered,"Blackout active");
+            comp.StepTimers(220,out _,out _,out _); // 20 ticks left -> flicker open window (18..21)
+            Check(!comp.IsBlackoutCovered,"Blackout flickers open at 20 ticks");
+            comp.StepTimers(5,out _,out _,out _); // 15 ticks left -> covered again
+            Check(comp.IsBlackoutCovered,"Blackout closes after first flicker");
 
             for(int stage=1;stage<=12;stage++)
             {
@@ -153,6 +210,16 @@ namespace LovePlus.Demo.Bee
                 for(int i=0;i<1600 && m.State!=KungMatch.Phase.Change;i++) m.Step(default);
                 m.Step(default,true);
                 Check(!m.Assisted,"Return");
+            }
+            // Verify all 3 heroines × 5 personality Assisted AI profiles execute cleanly
+            for(int g=0;g<3;g++)
+            for(int p=0;p<5;p++)
+            {
+                var pm=new KungMatch(2,g,true,31+p,personality:p);
+                for(int i=0;i<30;i++) pm.Step(default);
+                for(int i=0;i<800 && !pm.Assisted;i++) pm.Step(default);
+                Check(pm.Assisted,$"Heroine {g} personality {p} enters Assisted control");
+                for(int i=0;i<90;i++) pm.Step(default);
             }
             var loss=Ready(1,-1,false);
             for(int i=0;i<4000 && !loss.Over;i++) loss.Step(default);

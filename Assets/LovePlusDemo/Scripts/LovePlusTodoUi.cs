@@ -40,6 +40,7 @@ namespace LovePlus.Demo
         private Func<int> loverGirlProvider;
         private Func<LovePlusLoverItemInventory> loverInventoryProvider;
         private Func<int> photoCountProvider;
+        private Func<int?> loverFriendshipProvider;
         private Text statusCategory;
         private Text statusMoney;
         private GameObject statusTabsBar;
@@ -108,7 +109,8 @@ namespace LovePlus.Demo
 
         public void ConfigureLoverMenus(Func<bool> available, Action inventory, Action camera,
             Func<int?> walletBalance = null, Func<bool> newInventory = null, Func<bool> newCamera = null,
-            Func<int> loverGirl = null, Func<LovePlusLoverItemInventory> loverInventory = null, Func<int> photoCount = null)
+            Func<int> loverGirl = null, Func<LovePlusLoverItemInventory> loverInventory = null, Func<int> photoCount = null,
+            Func<int?> loverFriendship = null)
         {
             loverMenusAvailable = available;
             openInventory = inventory;
@@ -119,6 +121,7 @@ namespace LovePlus.Demo
             loverGirlProvider = loverGirl;
             loverInventoryProvider = loverInventory;
             photoCountProvider = photoCount;
+            loverFriendshipProvider = loverFriendship;
         }
 
         public void ShowMainMenu(LovePlusPersistentSession friendTutorialSlot = null)
@@ -579,7 +582,8 @@ namespace LovePlus.Demo
                 var specialItems = new LovePlusLoverSpecialItemState(state);
                 var girlId = loverGirlProvider != null ? loverGirlProvider() : -1;
                 var synced = specialItems.SyncOfflineAchievements(relationshipDays, girlId,
-                    loverInventoryProvider?.Invoke(), photoCountProvider != null ? photoCountProvider() : -1);
+                    loverInventoryProvider?.Invoke(), photoCountProvider != null ? photoCountProvider() : -1,
+                    loverFriendshipProvider?.Invoke());
                 var enabledItems = specialItems.EnablePendingNewItems(girlId);
                 if (synced.Length > 0 || enabledItems.Length > 0)
                 {

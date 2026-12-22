@@ -56,7 +56,7 @@ namespace LovePlus.Scenario
                 27 => Feature(0x40), _ => true
             };
         }
-        public static bool SupportsSelection(int item) => item is not (25 or 26 or 27);
+        public static bool SupportsSelection(int item) => true;
 
         public void Select(int rawItem)
         {

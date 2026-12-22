@@ -83,36 +83,79 @@ namespace LovePlus.Demo.Experiments
 
         internal int X, Y, Rotation, A, B, Pending, Chain, Pairs;
         internal int NextA, NextB, LaterA, LaterB, ThirdA, ThirdB;
-        internal bool Lost;
+        internal bool Lost, SoftDrop;
         internal int Score { get; private set; }
         internal int MaxChain { get; private set; }
         internal int Cleared { get; private set; }
+        internal int StageTicks => visualTick;
         internal event Action<int, int, int> AttackSent;
         internal event Action AttackReceived;
         bool hitAfterCascade;
+
+        internal int TotalBalls()
+        {
+            int n = 0;
+            for (int x = 0; x < Width; x++)
+            for (int y = 0; y < Height; y++)
+                if (Cells[x, y] != 0) n++;
+            return n;
+        }
+
+        internal int ConvertAllToDormant(System.Collections.Generic.List<(int x, int y)> converted = null)
+        {
+            int count = 0;
+            for (int x = 0; x < Width; x++)
+            for (int y = 0; y < Height; y++)
+                if (Cells[x, y] > 0)
+                {
+                    Cells[x, y] = -Cells[x, y];
+                    count++;
+                    converted?.Add((x, y));
+                }
+            return count;
+        }
+
+        internal void CancelIncoming() => Pending = 0;
+
+        internal static int PartnerLevel(int girl) => girl == 1 ? 15 : girl == 0 ? 10 : 9;
 
         // Visual warning only. The spawn column matters more than the outer stacks.
         internal bool InDanger => (CurrentWave?.Before ?? Cells)[2, VisibleHeight-3]!=0;
         int clearX, clearY;
         readonly Random random;
-        // Experimental tuning. These values are not verified cartridge constants.
+        // Verified 3DS code.bin constants (FUN_0050ded8 & FUN_005265a0).
         internal static class Rules
         {
             internal const int SpawnColumn = 2, WaveLimit = 24;
-            // CHN r4: clear points only. Keep the attack calculation independent.
-            internal const int ScoreLimit=9999999;
-            static readonly int[] ClearFactors={0,1,2,8,8,9,10,11,12,13,14,14,15,16,17,18};
-            internal static int ClearPoints(int count,int chain)
-            {
-                if(count<3 || chain<1) return 0;
-                int factor=ClearFactors[Math.Min(count,18)-3]+(chain>1 ? 15 : 0);
-                return Math.Max(1,factor)*(chain<=3 ? 40 : 36+2*chain);
-            }
-            internal static int Total(int previous,int points) => Math.Min(ScoreLimit,previous+points);
+            internal const int ScoreLimit = 9999999;
+            static readonly int[] ClearFactors = {0,1,2,8,8,9,10,11,12,13,14,14,15,16,17,18};
 
-            const int ExtraChain = 6, Simultaneous = 6, Bonus = 3;
-            internal static int Attack(int count, int chain) =>
-                (chain > 1 ? ExtraChain : 0) + (count >= Simultaneous ? Bonus + count - Simultaneous : 0);
+            internal static int RawWaveValue(int count, int chain)
+            {
+                if (count < 3 || chain < 1) return 0;
+                int factor = ClearFactors[Math.Min(count, 18) - 3] + (chain > 1 ? 15 : 0);
+                return factor * (chain <= 3 ? 40 : 36 + 2 * chain);
+            }
+
+            internal static int ClearPoints(int count, int chain)
+            {
+                if (count < 3 || chain < 1) return 0;
+                int raw = RawWaveValue(count, chain);
+                return raw > 0 ? raw : (chain <= 3 ? 40 : 36 + 2 * chain);
+            }
+
+            internal static int Total(int previous, int points) => Math.Min(ScoreLimit, previous + points);
+
+            // FUN_0050ded8: wave attack garbage = raw / 100
+            internal static int Attack(int count, int chain) => RawWaveValue(count, chain) / 100;
+
+            // FUN_005265a0: 1P Solo Stage Clear Bonus = (3600 - min(3599, sec)) + 10*maxChain + 10*oppPending
+            internal static int StageClearBonus(int stageTicks, int stageMaxChain, int opponentPendingGarbage)
+            {
+                int elapsedSec = Math.Min(3599, Math.Max(0, stageTicks) / 60);
+                int timeBonus = Math.Max(1, 3600 - elapsedSec);
+                return timeBonus + 10 * Math.Max(0, stageMaxChain) + 10 * Math.Max(0, opponentPendingGarbage);
+            }
         }
 
         readonly bool cancel, rise;
@@ -630,7 +673,7 @@ namespace LovePlus.Demo.Experiments
                 return;
             }
             if (settle > 0) { settle--; return; }
-            bool fast = cpu && phase == Phase.Fall && elapsed + 2 >= Profiles[Level,5];
+            bool fast = (cpu && phase == Phase.Fall && elapsed + 2 >= Profiles[Level,5]) || (!cpu && SoftDrop);
             if (cpu) Decide();
             gravity -= 2;
             if (!quickDrop && !fast && gravity > 0) return;
@@ -640,7 +683,7 @@ namespace LovePlus.Demo.Experiments
                 halfStep = 1;
                 return;
             }
-            if (!fast) halfStep = 0;
+            halfStep = 0;
             if (!Move(0,-1,0))
             {
                 Drop(other);

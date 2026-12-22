@@ -289,20 +289,39 @@ namespace LovePlus.Demo
                 AbortLoverDate(error.ToString());
                 yield break;
             }
-            // Command 602 selects the application controller, not a VM value.
-            // Wait before ResolveNextToken advances 21 -> 22 and command 1045 retires it.
-            var arcadeKind = LovePlusMiniGameControllerState.Application.ReadType();
-            if (!session.Date.IsReplay && session.Date.Stage == 21 && (arcadeKind == 1 || arcadeKind == 2))
+            // Command 602 selects the application controller (0 = PazzleDama, 1 = TwinBee, 2 = Kung-Fu).
+            // Wait before ResolveNextToken advances Stage 12 -> 13 (main date) or Stage 21 -> 22 (after-date)
+            // and command 1045 retires the controller.
+            var miniApp = LovePlusMiniGameControllerState.Application;
+            if (!session.Date.IsReplay && (session.Date.Stage == 12 || session.Date.Stage == 21) && miniApp.Created)
             {
-                Bee.TwinHost flight = null;
-                try { flight = OpenArcadeGame(session.Progression.LoverMode.GirlId, kungFu: arcadeKind == 2); }
-                catch (Exception error) { Debug.LogWarning(error); }
-                while (flight && !flight.Closed && ReferenceEquals(loverDateSession, session)) yield return null;
-                if (!ReferenceEquals(loverDateSession, session) || !ReferenceEquals(scenarioDriver?.Runtime, runtime))
+                var arcadeKind = miniApp.ReadType();
+                var girl = session.Progression.LoverMode.GirlId;
+                if (arcadeKind == 0)
                 {
-                    if (flight) Destroy(flight.gameObject);
-                    loverDateAdvancing = false;
-                    yield break;
+                    Experiments.PrismMobileHost prism = null;
+                    try { prism = OpenPrismDuelGame(girl, transform, testMode: false); }
+                    catch (Exception error) { Debug.LogWarning(error); }
+                    while (prism && !prism.Closed && ReferenceEquals(loverDateSession, session)) yield return null;
+                    if (!ReferenceEquals(loverDateSession, session) || !ReferenceEquals(scenarioDriver?.Runtime, runtime))
+                    {
+                        if (prism) Destroy(prism.gameObject);
+                        loverDateAdvancing = false;
+                        yield break;
+                    }
+                }
+                else if (arcadeKind == 1 || arcadeKind == 2)
+                {
+                    Bee.TwinHost flight = null;
+                    try { flight = OpenArcadeGame(girl, kungFu: arcadeKind == 2); }
+                    catch (Exception error) { Debug.LogWarning(error); }
+                    while (flight && !flight.Closed && ReferenceEquals(loverDateSession, session)) yield return null;
+                    if (!ReferenceEquals(loverDateSession, session) || !ReferenceEquals(scenarioDriver?.Runtime, runtime))
+                    {
+                        if (flight) Destroy(flight.gameObject);
+                        loverDateAdvancing = false;
+                        yield break;
+                    }
                 }
             }
             try

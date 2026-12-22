@@ -49,6 +49,58 @@ namespace LovePlus.Demo.Experiments
         internal int[] Starts,Ends;
         internal bool[] Loops;
         readonly List<Track> tracks=new List<Track>();
+        UnityEngine.Matrix4x4[] drawTransforms;
+        float[] drawOpacity;
+
+        internal bool Draw(int clip,float elapsed,float x,float y,float scale,Func<int,UnityEngine.Texture2D> resolveTexture,bool repeatUv=false)
+        {
+            if(Starts==null || Starts.Length==0) return false;
+            int c=UnityEngine.Mathf.Clamp(clip,0,Starts.Length-1);
+            if(UnityEngine.Event.current!=null && UnityEngine.Event.current.type!=UnityEngine.EventType.Repaint) return true;
+            Sample(c,elapsed);
+            if(drawTransforms==null || drawTransforms.Length<Nodes.Length)
+            {
+                drawTransforms=new UnityEngine.Matrix4x4[Nodes.Length];
+                drawOpacity=new float[Nodes.Length];
+            }
+            var root=UnityEngine.Matrix4x4.TRS(new UnityEngine.Vector3(x,y,0),UnityEngine.Quaternion.identity,new UnityEngine.Vector3(scale,scale,1));
+            var saved=UnityEngine.GUI.matrix;
+            var tint=UnityEngine.GUI.color;
+            try
+            {
+                foreach(int i in Order)
+                {
+                    var node=Nodes[i];
+                    var v=node.State;
+                    var parent=node.Parent<0 ? root : drawTransforms[node.Parent];
+                    drawTransforms[i]=parent*UnityEngine.Matrix4x4.TRS(
+                        new UnityEngine.Vector3(v[0],-v[1],0),
+                        UnityEngine.Quaternion.Euler(v[2],v[3],-v[4]),
+                        new UnityEngine.Vector3(v[7],v[8],1));
+                    drawOpacity[i]=(node.Parent<0 ? 1f : drawOpacity[node.Parent])*UnityEngine.Mathf.Clamp01(v[10]);
+                    int local=(int)v[9];
+                    if(node.Texture<0 || local<0 || local>=Textures.Length || drawOpacity[i]<=0f) continue;
+                    var tex=resolveTexture(Textures[local]);
+                    if(!tex) continue;
+                    var matrix=drawTransforms[i];
+                    var pivot=new UnityEngine.Vector2(matrix.m03,matrix.m13);
+                    float w=v[5]*UnityEngine.Mathf.Sqrt(matrix.m00*matrix.m00+matrix.m10*matrix.m10);
+                    float h=v[6]*UnityEngine.Mathf.Sqrt(matrix.m01*matrix.m01+matrix.m11*matrix.m11);
+                    if(w<.5f || h<.5f) continue;
+                    bool reverse=matrix.m00*matrix.m11-matrix.m01*matrix.m10<0f;
+                    UnityEngine.GUI.color=new UnityEngine.Color(tint.r,tint.g,tint.b,tint.a*drawOpacity[i]);
+                    float degrees=UnityEngine.Mathf.Atan2(matrix.m10,matrix.m00)*UnityEngine.Mathf.Rad2Deg;
+                    if(UnityEngine.Mathf.Abs(degrees)>.01f) UnityEngine.GUIUtility.RotateAroundPivot(degrees,pivot);
+                    var dst=new UnityEngine.Rect(pivot.x-w/2f,pivot.y-h/2f,w,h);
+                    if(repeatUv) UnityEngine.GUI.DrawTextureWithTexCoords(dst,tex,new UnityEngine.Rect(0,0,node.RepeatX,node.RepeatY));
+                    else if(reverse) UnityEngine.GUI.DrawTextureWithTexCoords(dst,tex,new UnityEngine.Rect(0,1,1,-1));
+                    else UnityEngine.GUI.DrawTexture(dst,tex);
+                    UnityEngine.GUI.matrix=saved;
+                }
+            }
+            finally { UnityEngine.GUI.matrix=saved; UnityEngine.GUI.color=tint; }
+            return true;
+        }
 
         internal void Sample(int clip,float elapsed)
         {

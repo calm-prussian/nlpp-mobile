@@ -85,6 +85,7 @@ namespace LovePlus.Scenario
             state.WriteNativeValue(QuizCountKey, 0);
             state.WriteNativeValue(QuizCorrectCountKey, 0);
             for (uint i = 0; i < 3; i++) state.WriteNativeValue(MiniGameKey + i, 0);
+            new LovePlusLoverMiniGameRecords(state).InitializeNewSave();
             for (uint i = 0; i < ContactSpots.Length; i++) state.WriteNativeValue(ContactKey + i, 0);
             for (uint i = 8; i <= 13; i++) state.WriteNativeValue(AvailabilityKey + i, 0);
             for (uint i = 0; i < 20; i++) state.WriteNativeValue(QuizHistoryKey + i, 65535);

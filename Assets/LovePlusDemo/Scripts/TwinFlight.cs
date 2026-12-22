@@ -6,6 +6,7 @@ namespace LovePlus.Demo.Bee
     internal sealed partial class TwinFlight
     {
         internal enum Phase { Ready, Flying, Clear, Lost, Won }
+        internal enum JoinFormation { None, SideBySide, Stacked }
         internal enum Kind { Enemy, Satellite, Ground, Cloud, Bell, Prize, Boss, Bullet, Shot, Bomb, Burst, Points, Rescue }
         internal sealed class Item
         {
@@ -46,27 +47,54 @@ namespace LovePlus.Demo.Bee
         internal readonly bool Invulnerable;
         internal TwinStage Stage {get; private set;}
         internal Phase State {get; private set;}
-        internal int Tick,Time,Chain,LoanTime;
-        internal bool Joined;
+        internal int Tick,Time,Chain,LoanTime,LoopCount;
+        internal JoinFormation Formation { get; private set; }
+        internal bool Joined => Formation != JoinFormation.None;
+        internal bool RefusedLoan, Enraged;
+        bool bossActive;
+        int activeMusicTrack;
         internal int TeamScore => Math.Min(99999999,Players[0].Score+(Pair?Players[1].Score:0));
         internal Action<int> Sound;
         internal Action<int> Reaction;
         internal Action<int> Music;
-        int cursor,waitForLoan,combo,joinCooldown;
+        internal Action<int> MiracleCandidate; // slot 0: 1P 0-stock KO, 1: mid-stage, 2: arm lost
+        int cursor,waitForLoan,combo,joinCooldown,groundKillCycle;
         bool asked;
         Pad ai;
         int pilotClock, slowFrom, slowUntil;
         readonly Random pilotRandom;
         internal int StageMusic => Stage.Number%2==1 ? 2 : 3;
+        internal int DesiredFlightMusic
+        {
+            get
+            {
+                if(bossActive) return 8;
+                if(Players[0].Invincible>150 || Enraged) return 6;
+                foreach(var p in Players)
+                    if(p.Active && (p.Gun>=1 || p.Clone || p.Shield>0)) return 5;
+                return StageMusic;
+            }
+        }
+        void SyncFlightMusic()
+        {
+            if(State!=Phase.Flying && State!=Phase.Ready) return;
+            int want=DesiredFlightMusic;
+            if(want!=activeMusicTrack)
+            {
+                activeMusicTrack=want;
+                Music?.Invoke(want);
+            }
+        }
         internal int Difficulty
         {
             get
             {
+                if(Enraged) return 220;
                 Pilot a=Players[0], b=Pair?Players[1]:null;
-                int basis=a.Gun==0 && b?.Gun==0 ? 40 : a.Gun==2 && b?.Gun==2 ? 75 : 50;
+                int basis=a.Gun==0 && b?.Gun==0 ? 40 : a.Gun>=2 && b?.Gun>=2 ? 75 : 50;
                 if(a.Clone || b?.Clone==true) basis+=30;
                 if(a.Shield>0 || b?.Shield>0) basis+=50;
-                return Math.Min(220,(8*(Stage.Number-1)+basis)/4);
+                return Math.Min(220,LoopCount*35+(8*(Stage.Number-1)+basis)/4);
             }
         }
 
@@ -85,9 +113,17 @@ namespace LovePlus.Demo.Bee
         {
             Stage=stages[number]; cursor=Stage.Events.Length-1;
             Items.Clear(); State=Phase.Ready; Time=Tick=combo=joinCooldown=0;
-            Joined=false; ai=default;
+            Formation=JoinFormation.None; bossActive=false; ai=default;
             for(int i=0;i<Players.Length;i++) Players[i].Place(Pair?84+i*72:120);
-            Music?.Invoke(StageMusic);
+            activeMusicTrack=StageMusic;
+            Music?.Invoke(activeMusicTrack);
+        }
+
+        internal void StartNextLoop()
+        {
+            if(State!=Phase.Won) return;
+            LoopCount++;
+            Begin(0);
         }
 
         Item Spawn(Kind kind,float x,float y,int type=0,float vx=0,float vy=0)
@@ -110,13 +146,51 @@ namespace LovePlus.Demo.Bee
             if(LoanTime<=0) return;
             LoanTime=0;
             if(accept) Borrow(1);
+            else RefusedLoan=true;
         }
+
         internal void Borrow(int who)
         {
             if(!Pair || Players[who].Stock>=0 || Players[1-who].Stock<1) return;
             Players[1-who].Stock--; Players[who].Stock=0; Players[who].Respawn=1;
+            if(State==Phase.Lost) State=Phase.Flying;
             Sound?.Invoke(2);
             if(who==0) Reaction?.Invoke(241);
+        }
+
+        // Miracle outcomes (0x52f514 / 0x53d478 / 0x53d364 / 0x53d558)
+        internal void ApplyMiracleAutoRevive()
+        {
+            var p=Players[0];
+            if(p.Stock<0) p.Stock=0;
+            p.Respawn=1; p.Invincible=240; p.Arms=2;
+            if(State==Phase.Lost) State=Phase.Flying;
+            Sound?.Invoke(2);
+        }
+
+        internal void ApplyMiracleBellShower()
+        {
+            foreach(var it in Items) if(it.K==Kind.Bullet) it.Dead=true;
+            for(int i=0;i<10;i++)
+                Spawn(Kind.Bell,20+i*22,24+(i%2)*14,i%5,(i%2==0?.5f:-.5f),-1.4f);
+            Sound?.Invoke(9);
+        }
+
+        internal void ApplyMiracleInvincibility(int ticks=300)
+        {
+            Players[0].Invincible=Math.Max(Players[0].Invincible,ticks);
+            Sound?.Invoke(9);
+            SyncFlightMusic();
+        }
+
+        internal void ApplyMiracleRevengeExplosion()
+        {
+            var p=Players[0];
+            p.Shield=0; p.Stock=-1; p.Respawn=0;
+            Formation=JoinFormation.None;
+            Spawn(Kind.Burst,p.X,p.Y);
+            Sound?.Invoke(11);
+            if(!Pair || Players[1].Stock<0) { State=Phase.Lost; Time=0; activeMusicTrack=11; Music?.Invoke(11); }
         }
 
         internal void Step(Pad input)
@@ -131,14 +205,16 @@ namespace LovePlus.Demo.Bee
             }
             if(State==Phase.Clear)
             {
+                if(Time==60 && Pair && rng.Next(2)==0) MiracleCandidate?.Invoke(1);
                 if(Time>=160)
                 {
-                    if(Stage.Number==5){ State=Phase.Won;  }
+                    if(Stage.Number==5){ State=Phase.Won; activeMusicTrack=10; Music?.Invoke(10); }
                     else Begin(Stage.Number);
                 }
                 return;
             }
             Tick++;
+            SyncFlightMusic();
             if(Tick==16) Sound?.Invoke(36+Stage.Number);
             // The file is consumed backwards. Sorting changes the timing of several waves.
             while(cursor>=0 && Stage.Events[cursor].Tick<Tick) Dispatch(Stage.Events[cursor--]);
@@ -174,9 +250,11 @@ namespace LovePlus.Demo.Bee
             }
             Items.RemoveAll(it=>it.Dead);
             if(Players[0].Stock<0 && (!Pair || Players[1].Stock<0))
-            { State=Phase.Lost; Time=0;  }
-            else if(Pair && Players[1].Stock<0 && Players[0].Stock>0 && !asked && ++waitForLoan>=300)
+            { State=Phase.Lost; Time=0; activeMusicTrack=11; Music?.Invoke(11); }
+            else if(Pair && Players[1].Stock<0 && Players[0].Stock>0 && !RefusedLoan && !asked && ++waitForLoan>=300)
             { LoanTime=150; asked=true; }
+            else if(Pair && LoanTime==0 && asked && Players[1].Stock<0 && Players[0].Stock>0 && !RefusedLoan)
+            { asked=false; waitForLoan=0; }
         }
 
         void Fly(int index,Pad pad)
@@ -194,8 +272,9 @@ namespace LovePlus.Demo.Bee
             if(p.BombCool>0) p.BombCool--;
             if(pad.Shoot && p.Cool==0 && (!Joined || index==0))
             {
-                p.Cool=8;
-                if(Joined) Fire(2,(p.X+Players[1].X)/2,p.Y,2);
+                p.Cool=Formation==JoinFormation.Stacked?12:8;
+                if(Formation==JoinFormation.SideBySide) FireJoinedFireball((p.X+Players[1].X)/2,p.Y);
+                else if(Formation==JoinFormation.Stacked) FireJoinedStarBurst(p.X,p.Y-4);
                 else
                 {
                     Fire(index,p.X,p.Y,p.Gun);
@@ -218,29 +297,77 @@ namespace LovePlus.Demo.Bee
 
         void Fire(int owner,float x,float y,int gun)
         {
+            if(gun==3) // 3-Way Shot (ground bonus item clip 2)
+            {
+                Spawn(Kind.Shot,x-5,y-8,0,-1.35f,-3.8f).Owner=owner;
+                Spawn(Kind.Shot,x,y-9,0,0,-4.1f).Owner=owner;
+                Spawn(Kind.Shot,x+5,y-8,0,1.35f,-3.8f).Owner=owner;
+                return;
+            }
             if(gun==1) Spawn(Kind.Shot,x-4,y-8,gun,0,-4).Owner=owner;
             Spawn(Kind.Shot,x+(gun==1?4:0),y-8,gun,0,-4).Owner=owner;
+        }
+
+        // Side-by-side hand-hold: wide piercing Fireball Wave (Life = 2 so it pierces weak enemies).
+        void FireJoinedFireball(float cx,float y)
+        {
+            var left=Spawn(Kind.Shot,cx-6,y-9,2,-.35f,-4.2f);
+            left.Owner=2; left.Life=2;
+            var right=Spawn(Kind.Shot,cx+6,y-9,2,.35f,-4.2f);
+            right.Owner=2; right.Life=2;
+        }
+
+        // Stacked vertical overlap: 8-way radial Star Burst around the docked pair.
+        void FireJoinedStarBurst(float cx,float cy)
+        {
+            for(int dir=0;dir<8;dir++)
+            {
+                double ang=dir*Math.PI/4.0;
+                var star=Spawn(Kind.Shot,cx,cy,2,(float)Math.Cos(ang)*3.6f,(float)Math.Sin(ang)*3.6f);
+                star.Owner=2;
+            }
         }
 
         void Team(Pad pad)
         {
             var a=Players[0]; var b=Players[1];
-            if(!a.Active || !b.Active){ Joined=false; combo=0; return; }
+            if(!a.Active || !b.Active){ Formation=JoinFormation.None; combo=0; return; }
             if(joinCooldown>0) joinCooldown--;
-            if(Joined)
+            if(Formation==JoinFormation.SideBySide)
             {
-                if(pad.X*(b.X-a.X)<0 && ai.X*pad.X<0 || pad.Bomb)
-                { Joined=false; joinCooldown=50; }
+                if((pad.X*(b.X-a.X)<0 && ai.X*pad.X<0) || pad.Bomb)
+                { Formation=JoinFormation.None; joinCooldown=50; }
                 else { float dir=b.X>=a.X?1:-1; a.X=Math.Max(24,Math.Min(216,a.X)); b.X=a.X+dir*15; b.Y=a.Y; }
             }
-            else if(joinCooldown==0 && Math.Abs(a.X-b.X)<19 && Math.Abs(a.Y-b.Y)<17)
+            else if(Formation==JoinFormation.Stacked)
             {
-                if(Math.Abs(a.Y-b.Y)<7 && a.Arms>0 && b.Arms>0){ Joined=true; Sound?.Invoke(5); Reaction?.Invoke(171); }
-                else if(pad.Y!=0){ combo=10; joinCooldown=90; Reaction?.Invoke(172); }
+                if((Math.Abs(pad.X)>.7f && Math.Abs(pad.Y)<.2f && ai.X*pad.X<0) || pad.Bomb)
+                { Formation=JoinFormation.None; joinCooldown=50; }
+                else { a.Y=Math.Max(16,Math.Min(216,a.Y)); b.X=a.X; b.Y=Math.Min(230,a.Y+12); }
+            }
+            else if(joinCooldown==0 && Math.Abs(a.X-b.X)<19 && Math.Abs(a.Y-b.Y)<18)
+            {
+                float adx=Math.Abs(a.X-b.X), ady=Math.Abs(a.Y-b.Y);
+                if(ady<7 && a.Arms>0 && b.Arms>0)
+                {
+                    Formation=JoinFormation.SideBySide;
+                    Sound?.Invoke(5);
+                    Reaction?.Invoke(251);
+                }
+                else if(adx<7 && ady>=6)
+                {
+                    Formation=JoinFormation.Stacked;
+                    Sound?.Invoke(5);
+                    Reaction?.Invoke(251);
+                }
+                else if(pad.Y!=0)
+                {
+                    combo=10; joinCooldown=90; Reaction?.Invoke(251);
+                }
             }
             if(combo>0)
             {
-                if(combo==10 || combo==7 || combo==4) Fire(2,a.X,Math.Min(a.Y,b.Y),2);
+                if(combo==10 || combo==7 || combo==4) FireJoinedStarBurst(a.X,Math.Min(a.Y,b.Y));
                 combo--;
             }
         }
@@ -257,8 +384,6 @@ namespace LovePlus.Demo.Bee
         {
             Pilot p=Players[1]; if(!p.Active) return default;
             int prefer=PreferredBell(p);
-            // Base interval from the flight controller. Its optional fatigue
-            // modifiers have no verified date-state binding yet.
             if(pilotClock>=slowUntil)
             {
                 slowFrom=pilotClock+1800+pilotRandom.Next(450);

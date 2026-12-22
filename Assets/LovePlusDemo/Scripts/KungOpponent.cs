@@ -5,15 +5,18 @@ namespace LovePlus.Demo.Bee
     internal sealed partial class KungMatch
     {
         // The controller changes, not the fighter. All three use the same
-        // movement, attack and recovery rules as touch input.
+        // movement, attack and recovery rules as touch input, modulated by heroine × 5 personality traits.
         int Decide(Fighter target,out int button)
         {
             button=0;
+            bool bold=personality==3 || (girl==1 && personality!=4);
+            bool cautious=personality==4 || (girl==2 && personality<=1);
+            bool deflectProjectiles=girl==1 || personality==2 || personality==3;
             foreach(var shot in Shots)
             {
                 int ahead=(Player.X-shot.X)*Math.Sign(shot.Velocity);
                 if(ahead<0 || ahead>(Stage==6?32:40)) continue;
-                if(girl!=1) return shot.Height>22?5:1;
+                if(!deflectProjectiles) return shot.Height>22?5:1;
                 button=shot.Height>22?2:1;
                 return shot.Height>22?7:shot.Height>10?6:5;
             }
@@ -21,30 +24,31 @@ namespace LovePlus.Demo.Bee
             if(prepare>0)
             {
                 if(--prepare>0) return 0;
-                button=random.Next(1,3);
+                button=bold?2:cautious?1:random.Next(1,3);
                 if(target.Lift>12) return 7;
-                return d>38?7:random.Next(3,6);
+                if(bold && d>30 && d<72) return 2; // Aggressive forward leap-kick
+                return d>38?7:cautious?5:random.Next(3,6);
             }
-            if(target.Windup>0 && d<24) return 7;
+            if(target.Windup>0 && d<(cautious?30:24)) return cautious?5:7;
             int lead=Health-Rival;
             bool low=Math.Abs(lead)<3 && Health<4;
             if(girl==0)
             {
-                if(low) return d<64?7:2;
-                if(d>=32) return lead>=3 || d>=64?3:7;
-                if(lead<=-3 && random.Next(5)==0) return 7;
+                if(low) return d<64?(cautious?5:7):2;
+                if(d>=32) return (bold || lead>=3 || d>=64)?3:7;
+                if(lead<=-3 && random.Next(bold?3:5)==0) return bold?2:7;
             }
             else if(girl==1)
             {
-                if(d>=48) return 3;
-                if(low && (target.Active>0 || target.Windup>0)) return 0;
+                if(d>=(bold?38:48)) return bold && d>60 && random.Next(3)==0?2:3;
+                if(low && !bold && (target.Active>0 || target.Windup>0)) return 0;
             }
             else
             {
-                if(lead<=-3) { if(random.Next(6)<3) return 3; }
-                else if(d>=32) return low?3:random.Next(1,3);
+                if(lead<=-3) { if(random.Next(6)<(bold?5:3)) return 3; }
+                else if(d>=32) return (low || bold)?3:random.Next(1,3);
             }
-            prepare=girl==2?6:2;
+            prepare=Math.Max(1,(girl==2?5:2)+(cautious?2:bold?-1:0));
             return 0;
         }
 
@@ -122,11 +126,12 @@ namespace LovePlus.Demo.Bee
             }
             if(d<56 && (d<=Reach[Stage-1]+6 || random.Next(4)==0))
             {
-                f.Windup=Stage<=3?4:Stage==5?3:2;
+                int baseWindup=Stage<=3?4:Stage==5?3:2;
+                f.Windup=Math.Max(1,baseWindup-LoopCount);
                 f.Pose=1;
                 return;
             }
-            int speed=Stage==5?6:Stage==3 && Rival<4?5:Stage>=9?4:3;
+            int speed=(Stage==5?6:Stage==3 && Rival<4?5:Stage>=9?4:3)+Math.Min(2,LoopCount);
             f.Walk(f.Facing*speed);
             f.Pose=(Tick/2)%2;
         }
