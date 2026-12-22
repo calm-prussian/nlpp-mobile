@@ -21,6 +21,8 @@ namespace LovePlus.Scenario
         private byte? exposureGate6d = 0, exposureGate6e = 0;
         private short? exposureSelector50;
         private readonly LovePlusLoverSwimsuit.Cache swimsuit = new LovePlusLoverSwimsuit.Cache();
+        private readonly LovePlusCoordinateHistory alternateHistory = new LovePlusCoordinateHistory();
+        private int lookKind = -1;
 
         private LovePlusLoverDateOutfit(uint girl, int charm, LovePlusLoverDateCoordinate.PreparedOutfit prepared,
             LovePlusLoverModeState lover, Func<int, bool> ownsItem, Func<int, bool> ownsSpecialItem)
@@ -50,43 +52,155 @@ namespace LovePlus.Scenario
         public void CoordinateScript(int context, DateTime clock, ScenarioGameState state, int background = 0)
         {
             if (Completed) throw new InvalidOperationException("The date outfit has already ended.");
+            // 0x419ebc: context 9 and >32 recurse into context 1.
+            if (context == 9 || context > 32) context = 1;
             if (context == 3 && Prepared.Coordinate.Temporary != null)
             { ReuseOrdinary(clock.Month, state.NextRandom); return; }
-            if (context != 1 && context != 3 && context != 4) throw new NotSupportedException("Date clothing requires its original context owner.");
+
+            var personality = lover.CharacterType.Value;
+            var feeling = lover.Feeling.Value;
+            var previousTemporary = Prepared.Coordinate.Temporary?.Copy();
+            var previousChangeFlags = Prepared.Coordinate.ChangeFlags;
+            var previousAccessory = Prepared.Coordinate.AccessoryToCheck;
+            var previousPreferredStyle = Prepared.Clothing?.PreferredStyleSatisfied ?? false;
+            var specialEvent = state.ReadU8Flag(0x0400083b) != 0;
+            var liveCharm = unchecked((short)new LovePlusPlayerAbilityState(state).Get(3));
+
             LovePlusLoverDateCoordinate.PreparedOutfit next;
             if (context == 4)
             {
-                next = LovePlusLoverSwimsuit.Prepare(Girl,clock,background,lover.CharacterType.Value,
-                    lover.Feeling.Value,unchecked((short)new LovePlusPlayerAbilityState(state).Get(3)),
+                next = LovePlusLoverSwimsuit.Prepare(Girl,clock,background,personality,
+                    feeling,liveCharm,
                     lover.Appearance,lover.FashionRelationship,ownsItem,ownsSpecialItem,state.NextRandom,
-                    swimsuit,state,Prepared.Coordinate.Temporary,Prepared.Casual,
-                    Prepared.Coordinate.ChangeFlags,Prepared.Coordinate.AccessoryToCheck);
+                    swimsuit,state,previousTemporary,Prepared.Casual,
+                    previousChangeFlags,previousAccessory);
+                if (next.Clothing != null) next.Clothing.PreferredStyleSatisfied = previousPreferredStyle;
                 if (LovePlusMapBackgroundRules.MainMap(unchecked((uint)background)) == 305) exposureGate6d = 1;
                 exposureSelector50 = swimsuit.Selector;
             }
-            else if (context == 3)
-                next = LovePlusLoverDateCoordinate.Prepare(Girl, 3, clock.Month, lover.CharacterType.Value,
-                    lover.Feeling.Value, LovePlusGirlFeelingRules.Level(lover.CharacterType.Value, lover.Feeling.Value),
-                    CapturedCharm, 0, 0, lover.Appearance, lover.FashionRelationship, ownsItem, ownsSpecialItem, state.NextRandom);
-            else
+            else if (context == 3 || context == 22)
             {
-                if (Prepared.Coordinate.Temporary != null)
-                    throw new NotSupportedException("A school override of an active date wardrobe needs its temporary owner.");
-                var owner = lover.Appearance.Copy(); var relation = lover.FashionRelationship.Copy();
-                var school = LovePlusLoverMeetingCoordinate.Prepare(Girl, 1, clock, 0, lover.CharacterType.Value,
-                    lover.Feeling.Value, owner, relation, ownsItem, ownsSpecialItem, state.NextRandom, 1,
-                    CapturedCharm, state, previousCasual: Prepared.Casual);
-                var clothes = new LovePlusLoverDateClothing.Result { BodyStyle = school.BodyStyle };
-                Array.Copy(school.Visible.Cloth, clothes.Selectors, 4);
-                for (var i = 0; i < 4; i++) clothes.Variants[i] = (byte)school.Visible.Variants[i];
-                next = new LovePlusLoverDateCoordinate.PreparedOutfit { Context = 1, Casual = school.Casual,
-                    Owner = owner, Relationship = relation, Clothing = clothes,
-                    Coordinate = new LovePlusLoverDateCoordinate.Result { Appearance = school.Visible } };
+                next = LovePlusLoverDateCoordinate.Prepare(Girl, context, clock.Month, personality,
+                    feeling, LovePlusGirlFeelingRules.Level(personality, feeling),
+                    CapturedCharm, 0, context == 22 ? background : 0, lover.Appearance, lover.FashionRelationship,
+                    ownsItem, ownsSpecialItem, state.NextRandom, specialEvent: specialEvent);
             }
+            else if (context == 0 || context == 1)
+            {
+                var owner = lover.Appearance.Copy(); var relation = lover.FashionRelationship.Copy();
+                var meeting = LovePlusLoverMeetingCoordinate.Prepare(Girl, context, clock,
+                    context == 0 ? background : 0, personality, feeling, owner, relation,
+                    ownsItem, ownsSpecialItem, state.NextRandom, 1, CapturedCharm, state,
+                    LovePlusOriginalSchoolHolidayResolver.IsSchoolHoliday(clock), Prepared.Casual,
+                    specialEvent, temporary: previousTemporary);
+                next = BuildNonDatePrepared(context, meeting.BodyStyle, meeting.Visible, meeting.Casual,
+                    owner, relation, meeting.Coordinate, previousTemporary, previousChangeFlags,
+                    previousAccessory, previousPreferredStyle);
+            }
+            else if (context == 2 || context == 23)
+            {
+                var owner = lover.Appearance.Copy(); var relation = lover.FashionRelationship.Copy();
+                if (Prepared.Casual == null && owner.casual_descriptor_0c == null)
+                    owner.casual_descriptor_0c = new LovePlusCoordinateAppearance();
+                var casual = LovePlusLoverCasualCoordinate.Prepare(Girl, context, clock,
+                    personality, feeling, owner, relation, ownsItem, ownsSpecialItem, state.NextRandom,
+                    1, liveCharm, Prepared.Casual, specialEvent,
+                    temporary: context == 2 ? previousTemporary : null);
+                next = BuildNonDatePrepared(context, casual.BodyStyle, casual.Visible, casual.Casual,
+                    owner, relation, casual.Coordinate, previousTemporary, previousChangeFlags,
+                    previousAccessory, previousPreferredStyle);
+            }
+            else if (context >= 12 && context <= 14)
+            {
+                var owner = lover.Appearance.Copy();
+                if (Prepared.Casual == null && owner.casual_descriptor_0c == null)
+                    owner.casual_descriptor_0c = new LovePlusCoordinateAppearance();
+                alternateHistory.Temporary = previousTemporary?.Copy();
+                alternateHistory.Casual = Prepared.Casual?.Copy();
+                var specialItems = new LovePlusLoverSpecialItemState(state);
+                var alternate = LovePlusLplusAlternateCoordinate.Prepare(new LovePlusLplusAlternateCoordinate.Inputs
+                {
+                    Girl = Girl,
+                    Context = context,
+                    Clock = clock,
+                    Personality = personality,
+                    Feeling = feeling,
+                    Charm = liveCharm,
+                    Equipment = 1,
+                    Owner = owner,
+                    Relationship = lover.FashionRelationship,
+                    History = alternateHistory,
+                    State = state,
+                    OwnsItem = ownsItem,
+                    OwnsSpecialItem = ownsSpecialItem,
+                    NextRandom = state.NextRandom,
+                    ReadEventMask = () => state.ReadNativeValue(LovePlusLoverSpecialItemState.EnabledAvailabilityKey) == 1
+                        ? LovePlusLplusEventClothingMask.ReadFromPresentOwner(Girl, specialItems)
+                        : 0u,
+                    SpecialContentAvailable = false,
+                    SpecialEvent = specialEvent
+                });
+                Array.Copy(alternate.History.RecentSelectors, alternateHistory.RecentSelectors, 3);
+                Array.Copy(alternate.History.RecentVariants, alternateHistory.RecentVariants, 3);
+                next = BuildNonDatePrepared(alternate.Context, alternate.BodyStyle, alternate.Fashion, alternate.Casual,
+                    alternate.Owner, alternate.Relationship, alternate.Coordinate, previousTemporary,
+                    previousChangeFlags, previousAccessory, previousPreferredStyle);
+            }
+            else if (context >= 16 && context <= 18)
+            {
+                var owner = lover.Appearance.Copy(); var relation = lover.FashionRelationship.Copy();
+                var look = LovePlusLoverMeetingCoordinate.PrepareLook(Girl, context, clock, background,
+                    personality, feeling, owner, relation, ownsItem, ownsSpecialItem, state.NextRandom,
+                    1, liveCharm, ref lookKind, Prepared.Casual, specialEvent, temporary: previousTemporary);
+                next = BuildNonDatePrepared(context, look.BodyStyle, look.Visible, look.Casual,
+                    owner, relation, look.Coordinate, previousTemporary, previousChangeFlags,
+                    previousAccessory, previousPreferredStyle);
+            }
+            else if (context == 10 || context == 15)
+            {
+                var owner = lover.Appearance.Copy(); var relation = lover.FashionRelationship.Copy();
+                var savedCasual = owner.casual_descriptor_0c?.Copy();
+                var nightwear = LovePlusLplusNightwear.Prepare(Girl, context, clock,
+                    personality, feeling, owner, relation, ownsItem, ownsSpecialItem, state.NextRandom,
+                    1, liveCharm, Prepared.Casual);
+                if (previousTemporary != null) owner.casual_descriptor_0c = savedCasual;
+                next = BuildNonDatePrepared(context, nightwear.BodyStyle, nightwear.Visible, nightwear.Casual,
+                    owner, relation, nightwear.Coordinate, previousTemporary, previousChangeFlags,
+                    previousAccessory, previousPreferredStyle);
+            }
+            else
+                throw new NotSupportedException("Date clothing requires its original context owner.");
             Prepared.Context = next.Context; Prepared.Casual = next.Casual;
             Prepared.Owner = next.Owner; Prepared.Relationship = next.Relationship;
             Prepared.Clothing = next.Clothing; Prepared.Coordinate = next.Coordinate;
             lover.ApplyPreparedDateAppearance(Prepared); ReuseCount++;
+        }
+
+        private static LovePlusLoverDateCoordinate.PreparedOutfit BuildNonDatePrepared(int context, int bodyStyle,
+            LovePlusCoordinateAppearance visible, LovePlusCoordinateAppearance casual,
+            LovePlusLoverAppearanceState owner, LovePlusLoverFashionRelationship relation,
+            LovePlusLoverDateCoordinate.Result coordinate, LovePlusCoordinateAppearance previousTemporary,
+            uint previousChangeFlags, int previousAccessory, bool previousPreferredStyle)
+        {
+            var clothes = new LovePlusLoverDateClothing.Result
+            {
+                BodyStyle = bodyStyle,
+                PreferredStyleSatisfied = previousPreferredStyle
+            };
+            Array.Copy(visible.Cloth, clothes.Selectors, 4);
+            for (var i = 0; i < 4; i++) clothes.Variants[i] = (byte)visible.Variants[i];
+            coordinate.Temporary = previousTemporary?.Copy();
+            coordinate.ChangeFlags = previousChangeFlags;
+            coordinate.AccessoryToCheck = previousAccessory;
+            return new LovePlusLoverDateCoordinate.PreparedOutfit
+            {
+                Context = context,
+                Casual = casual,
+                Owner = owner,
+                Relationship = relation,
+                Clothing = clothes,
+                Coordinate = coordinate
+            };
         }
 
         public void ReuseOrdinary(int month, Func<uint, uint> random)
@@ -103,6 +217,14 @@ namespace LovePlus.Scenario
             Prepared.Relationship = relationship;
             Prepared.Coordinate = result;
             Prepared.Context = 3;
+            var clothing = new LovePlusLoverDateClothing.Result
+            {
+                BodyStyle = LovePlusLoverDateAccessories.GetBody(Girl, result.Appearance.Cloth[0])?.style ?? -1,
+                PreferredStyleSatisfied = Prepared.Clothing?.PreferredStyleSatisfied ?? false
+            };
+            Array.Copy(result.Appearance.Cloth, clothing.Selectors, 4);
+            for (var i = 0; i < 4; i++) clothing.Variants[i] = (byte)result.Appearance.Variants[i];
+            Prepared.Clothing = clothing;
             lover.ApplyPreparedDateAppearance(Prepared);
             ReuseCount++;
         }

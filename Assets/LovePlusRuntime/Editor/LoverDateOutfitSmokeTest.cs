@@ -86,5 +86,122 @@ namespace LovePlus.Scenario.Editor
 
         private static void Require(bool value, string message)
         { if (!value) throw new InvalidOperationException(message); }
+
+        public static void RunDateScriptCoordinateContextsFromCommandLine()
+        {
+            var root = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
+            LovePlusLoverDateAccessories.PrepareResourceData(File.ReadAllText(Path.Combine(root,
+                "unity-assets/bootstrap/LovePlusDemo/NativeCoordinateMetadata.json")));
+            LovePlusNativeFriendPrelude.PrepareResourceData(File.ReadAllText(Path.Combine(root,
+                "unity-assets/bootstrap/LovePlusDemo/NativeFriendPrelude.json")));
+            LovePlusNativeLocationCoordinate.PrepareResourceData(File.ReadAllText(Path.Combine(root,
+                "unity-assets/bootstrap/LovePlusDemo/NativeFriendLocation.json")));
+
+            var checks = 0;
+            for (var girl = 0; girl < 3; girl++)
+            {
+                // Ordinary Sunday home date (DateType=0 -> context 3 with active Temporary, casual_descriptor_0c=null).
+                var progression = new LovePlusProgressionState();
+                progression.LoverMode.CompleteConfession(girl, progression.Relationship((uint)girl),
+                    new LovePlusOriginalCalendarDate(2012, 4, 9, LovePlusOriginalCalendarDateSeed.Id));
+                var game = new ScenarioGameState();
+                for (var axis = 0; axis < 4; axis++) new LovePlusPlayerAbilityState(game).Set(axis, 255);
+                var appointments = progression.LoverMode.Appointments;
+                var when = new DateTime(2026, 4, 19, 12, 0, 0);
+                appointments.BeginDraft(0);
+                appointments.SelectDate(when);
+                appointments.SelectSpot(201);
+                appointments.CommitDraft(false);
+                var entry = LovePlusLoverDateEntryContext.FromMainDateTask(appointments, when);
+                var outfit = LovePlusLoverDateOutfit.PrepareOrdinary(game, progression.LoverMode, entry);
+                Require(outfit.Prepared.Coordinate.Temporary != null, "Ordinary Sunday date must hold an active Temporary outfit.");
+
+                var originalTemporary = JObject.FromObject(outfit.Prepared.Coordinate.Temporary);
+                var originalChangeFlags = outfit.Prepared.Coordinate.ChangeFlags;
+                var originalAccessory = outfit.Prepared.Coordinate.AccessoryToCheck;
+                var originalBodyStyle = outfit.Prepared.Clothing.BodyStyle;
+
+                var date = new LovePlusLoverDateScriptState();
+                date.SetPart(11);
+                var commands = LovePlusNativeCommands.CreateDefault(null);
+                var runtime = new ScenarioRuntime(game, commands);
+                using var stage = new LovePlusLoverDateStageContext(date, entry);
+                stage.Bind(runtime);
+                stage.BindProcess(commands, new LovePlusLoverScriptProcessState());
+                var clock = stage.Clock;
+                runtime.BindScriptClock(new DateTime((int)clock.year, clock.month, clock.day,
+                    clock.hour, clock.minute, clock.second, clock.millisecond), clock.weekday);
+                LovePlusReviewedStateQueryCommands.ObserveBackground(runtime, 85, -1);
+                LovePlusLoverDateCoordinate.PreparedOutfit lastPresented = null;
+                stage.BindFashion(commands, runtime, outfit, new LovePlusLoverFashionHistory(game),
+                    presentOutfit: p => lastPresented = p);
+
+                uint Coordinate(uint kind) =>
+                    LoverDateScriptSmokeTest.Execute(runtime, LoverDateScriptSmokeTest.Call(43, kind, (uint)girl));
+
+                // Exact Bug #2 sequence: k937[17] context 12 (home-date quiz reward) -> repeat 12 -> k937[15] context 2 (casual)
+                // -> school/location overrides (1, 0, 9->1) -> look contexts (17, 18) -> nightwear (10) -> context 3 reuse.
+                Require(Coordinate(12) == 2 && outfit.Prepared.Context == 12 && lastPresented != null &&
+                    outfit.Prepared.Coordinate.Appearance.Cloth[0] >= 0,
+                    "Date native43(12) failed for girl=" + girl);
+                var firstAltBody = outfit.Prepared.Coordinate.Appearance.Cloth[0];
+                var firstAltVariant = outfit.Prepared.Coordinate.Appearance.Variants[0];
+                checks++;
+
+                Require(Coordinate(12) == 2 && outfit.Prepared.Context == 12 &&
+                    (outfit.Prepared.Coordinate.Appearance.Cloth[0] != firstAltBody ||
+                     outfit.Prepared.Coordinate.Appearance.Variants[0] != firstAltVariant),
+                    "Repeated Date native43(12) did not avoid immediate recent repeat for girl=" + girl);
+                checks++;
+
+                foreach (var ctx in new uint[] { 2, 1, 0, 9, 17, 18, 10 })
+                {
+                    var expectedCtx = ctx == 9 ? 1 : (int)ctx;
+                    Require(Coordinate(ctx) == 2 && outfit.Prepared.Context == expectedCtx &&
+                        outfit.Prepared.Coordinate.Appearance.Cloth[0] >= 0,
+                        "Date native43(" + ctx + ") failed for girl=" + girl);
+                    Require(JToken.DeepEquals(originalTemporary, JObject.FromObject(outfit.Prepared.Coordinate.Temporary)),
+                        "Date native43(" + ctx + ") corrupted active Temporary wardrobe for girl=" + girl);
+                    Require(outfit.Prepared.Coordinate.ChangeFlags == originalChangeFlags &&
+                        outfit.Prepared.Coordinate.AccessoryToCheck == originalAccessory,
+                        "Date native43(" + ctx + ") corrupted FashionCheck fields for girl=" + girl);
+                    checks++;
+                }
+
+                // Returning to context 3 must reuse the original date Temporary and restore its BodyStyle.
+                Require(Coordinate(3) == 2 && outfit.Prepared.Context == 3 &&
+                    JToken.DeepEquals(originalTemporary, JObject.FromObject(outfit.Prepared.Coordinate.Temporary)) &&
+                    outfit.Prepared.Clothing.BodyStyle == originalBodyStyle,
+                    "Date native43(3) reuse after non-date contexts lost Temporary or BodyStyle for girl=" + girl);
+                checks++;
+
+                var completion = outfit.CompleteOrdinary(true);
+                Require(outfit.Completed &&
+                    JToken.DeepEquals(originalTemporary, JObject.FromObject(progression.LoverMode.Appearance.date_descriptor_48)),
+                    "Date completion after non-date contexts did not commit original Temporary wardrobe for girl=" + girl);
+                checks++;
+
+                // After-school date (DateType=1 -> context 1 with Temporary == null) must never invent a Temporary outfit.
+                var schoolProg = new LovePlusProgressionState();
+                schoolProg.LoverMode.CompleteConfession(girl, schoolProg.Relationship((uint)girl),
+                    new LovePlusOriginalCalendarDate(2012, 4, 9, LovePlusOriginalCalendarDateSeed.Id));
+                var schoolGame = new ScenarioGameState();
+                for (var axis = 0; axis < 4; axis++) new LovePlusPlayerAbilityState(schoolGame).Set(axis, 255);
+                var schoolWhen = new DateTime(2026, 4, 20, 16, 0, 0);
+                var schoolEntry = LovePlusLoverDateEntryContext.FromArchive(1, 201, schoolWhen, 16, 0);
+                var schoolOutfit = LovePlusLoverDateOutfit.PrepareOrdinary(schoolGame, schoolProg.LoverMode, schoolEntry);
+                Require(schoolOutfit.Prepared.Coordinate.Temporary == null, "After-school date should start without Temporary.");
+                foreach (var ctx in new[] { 12, 2, 1, 17 })
+                {
+                    schoolOutfit.CoordinateScript(ctx, schoolWhen, schoolGame, 85);
+                    Require(schoolOutfit.Prepared.Context == ctx && schoolOutfit.Prepared.Coordinate.Temporary == null &&
+                        schoolOutfit.Prepared.Coordinate.Appearance.Cloth[0] >= 0,
+                        "After-school Date CoordinateScript(" + ctx + ") failed or invented Temporary for girl=" + girl);
+                    checks++;
+                }
+            }
+
+            Debug.Log("LOVEPLUS_DATE_SCRIPT_COORDINATE_CONTEXTS_OK girls=3 checks=" + checks);
+        }
     }
 }

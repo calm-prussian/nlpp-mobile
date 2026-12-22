@@ -711,7 +711,9 @@ namespace LovePlus.Demo
             RestoreCoordinateAppearance(state, girl, appearance);
             state.BodyField05 = unchecked((sbyte)prepared.Clothing.BodyStyle);
             state.CoordinateContext = (uint)prepared.Context;
-            if (prepared.Context == 1 || prepared.Context == 4) state.CoordinateHistory.Casual = prepared.Casual?.Copy();
+            if (prepared.Context == 1 || prepared.Context == 4 ||
+                (prepared.Context != 3 && prepared.Context != 22 && prepared.Casual != null))
+                state.CoordinateHistory.Casual = prepared.Casual?.Copy();
             state.CoordinateHistory.Temporary = prepared.Coordinate.Temporary?.Copy();
             ObservePreparedFashionFeedback(state, prepared.Coordinate, (uint)prepared.Context);
             state.FashionFeedback.BindPreferredStyle(prepared.Clothing.PreferredStyleSatisfied,
