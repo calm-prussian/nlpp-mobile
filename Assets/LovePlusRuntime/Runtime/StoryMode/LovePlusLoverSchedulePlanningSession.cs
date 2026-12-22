@@ -72,12 +72,11 @@ namespace LovePlus.Scenario
             this.day = day ?? throw new ArgumentNullException(nameof(day));
             if (!progression.LoverMode.IsActive || day.Plan == null || progression.PlayerActive == null)
                 throw new NotSupportedException("Original Lover plan and Active owners are required.");
-            var stateSnap = state.CaptureSnapshot();
-            stateBaseline = LovePlusPersistentSession.ComputeSnapshotFingerprint(stateSnap);
+            stateBaseline = state.ComputeInMemoryFingerprint();
             dayBaseline = LovePlusPersistentSession.ComputeSnapshotFingerprint(day.CaptureSnapshot());
             activeBaseline = LovePlusPersistentSession.ComputeSnapshotFingerprint(progression.PlayerActive.CaptureSnapshot());
             appointmentBaseline = LovePlusPersistentSession.ComputeSnapshotFingerprint(progression.LoverMode.Appointments?.CaptureSnapshot());
-            State = ScenarioGameState.FromSnapshot(stateSnap);
+            State = state.CloneInMemory();
             plan = LovePlusLoverSchedulePlanState.Restore(day.Plan.CaptureSnapshot());
             active = progression.PlayerActive.Copy();
         }
@@ -213,7 +212,7 @@ namespace LovePlus.Scenario
             out LovePlusLoverSchedulePlanApplyResult result)
         {
             if (IsCommitted) throw new InvalidOperationException("The plan is already committed.");
-            if (LovePlusPersistentSession.ComputeSnapshotFingerprint(live.CaptureSnapshot()) != stateBaseline ||
+            if (live.ComputeInMemoryFingerprint() != stateBaseline ||
                 LovePlusPersistentSession.ComputeSnapshotFingerprint(day.CaptureSnapshot()) != dayBaseline ||
                 LovePlusPersistentSession.ComputeSnapshotFingerprint(progression.PlayerActive.CaptureSnapshot()) != activeBaseline ||
                 LovePlusPersistentSession.ComputeSnapshotFingerprint(progression.LoverMode.Appointments?.CaptureSnapshot()) != appointmentBaseline)
@@ -237,7 +236,7 @@ namespace LovePlus.Scenario
             }
             day.CommitPlan(plan);
             progression.CommitPlayerActive(active);
-            live.RestoreSnapshot(State.CaptureSnapshot());
+            live.CopyFrom(State);
             IsCommitted = true;
             return true;
         }

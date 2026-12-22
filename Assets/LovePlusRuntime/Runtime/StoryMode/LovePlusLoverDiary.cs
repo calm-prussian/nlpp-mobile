@@ -146,7 +146,7 @@ namespace LovePlus.Scenario
         internal void PublishUnindexedEventArchive(LovePlusLoverDateArchive archive) =>
             snapshot.typed_archive = (archive ?? throw new ArgumentNullException(nameof(archive))).CaptureSnapshot();
 
-        public LovePlusLoverDiarySlotSnapshot Slot(int slot) => Copy(snapshot.slots[RequireSlot(slot)]);
+        public LovePlusLoverDiarySlotSnapshot Slot(int slot) => snapshot.slots[RequireSlot(slot)]?.Copy();
         public bool NeedsSettlement(int slot) => snapshot.slots[RequireSlot(slot)].category <= 1;
         public static LovePlusLoverDiaryDay Create(DateTime date) => new LovePlusLoverDiaryDay
         {
@@ -338,25 +338,39 @@ namespace LovePlus.Scenario
         }
 
         public LovePlusLoverDiaryDaySnapshot CaptureSnapshot() => Copy(snapshot);
+        internal LovePlusLoverDiaryDay Clone() => new LovePlusLoverDiaryDay { snapshot = Copy(snapshot) };
         // Archive pools contain over a thousand records per day. Clone the typed
         // data directly while keeping the save independent from subsequent play.
-        private static LovePlusLoverDiaryDaySnapshot Copy(LovePlusLoverDiaryDaySnapshot source) => new()
+        private static LovePlusLoverDiaryDaySnapshot Copy(LovePlusLoverDiaryDaySnapshot source)
         {
-            schema = source.schema,
-            date = source.date,
-            locked = source.locked,
-            native_flags = source.native_flags,
-            native_observed_clock = source.native_observed_clock,
-            slots = source.slots.Select(slot => slot.Copy()).ToArray(),
-            events = source.events.Select(entry => new LovePlusLoverDiaryEventSnapshot
+            var slots = new LovePlusLoverDiarySlotSnapshot[source.slots.Length];
+            for (var i = 0; i < slots.Length; i++) slots[i] = source.slots[i].Copy();
+            var events = source.events.Length == 0
+                ? Array.Empty<LovePlusLoverDiaryEventSnapshot>()
+                : new LovePlusLoverDiaryEventSnapshot[source.events.Length];
+            for (var i = 0; i < events.Length; i++)
             {
-                date = entry.date, subtype = entry.subtype, token = entry.token, flags = entry.flags,
-                context = Copy(entry.context), plan = Copy(entry.plan)
-            }).ToArray(),
-            archive_summaries = source.archive_summaries == null ? null : LovePlusLoverArchiveSummaryState.Clone(source.archive_summaries),
-            typed_archive = source.typed_archive == null ? null : LovePlusLoverDateArchive.Clone(source.typed_archive),
-            archive_summary_indices = (ushort[])source.archive_summary_indices?.Clone()
-        };
+                var entry = source.events[i];
+                events[i] = new LovePlusLoverDiaryEventSnapshot
+                {
+                    date = entry.date, subtype = entry.subtype, token = entry.token, flags = entry.flags,
+                    context = Copy(entry.context), plan = Copy(entry.plan)
+                };
+            }
+            return new LovePlusLoverDiaryDaySnapshot
+            {
+                schema = source.schema,
+                date = source.date,
+                locked = source.locked,
+                native_flags = source.native_flags,
+                native_observed_clock = source.native_observed_clock,
+                slots = slots,
+                events = events,
+                archive_summaries = source.archive_summaries == null ? null : LovePlusLoverArchiveSummaryState.Clone(source.archive_summaries),
+                typed_archive = source.typed_archive == null ? null : LovePlusLoverDateArchive.Clone(source.typed_archive),
+                archive_summary_indices = (ushort[])source.archive_summary_indices?.Clone()
+            };
+        }
 
         public static LovePlusLoverDiaryDay Restore(LovePlusLoverDiaryDaySnapshot value)
         {
@@ -380,7 +394,7 @@ namespace LovePlus.Scenario
             // Validate complete known owners without manufacturing absent/partial
             // ones. All raw nullable snapshots are preserved by Copy below.
             var hasSummaries = LovePlusLoverArchiveSummaryState.TryRestore(value.archive_summaries, out var summaries);
-            if (HasCompleteTypedArchive(value.typed_archive)) LovePlusLoverDateArchive.FromSnapshot(value.typed_archive);
+            if (HasCompleteTypedArchive(value.typed_archive)) LovePlusLoverDateArchive.ValidateSnapshot(value.typed_archive);
             if (value.archive_summary_indices != null && (value.archive_summary_indices.Length > 18 ||
                 value.archive_summary_indices.Any(index => index >= 20 || hasSummaries && summaries.Get(index) == null)))
                 throw new FormatException("Invalid daily Diary summary index list.");
@@ -446,6 +460,91 @@ namespace LovePlus.Scenario
             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         };
         private static int RequireSlot(int slot) => slot >= 0 && slot < 4 ? slot : throw new ArgumentOutOfRangeException(nameof(slot));
+        internal static LovePlusLoverDiaryContextSnapshot Copy(LovePlusLoverDiaryContextSnapshot value)
+        {
+            if (value == null) return null;
+            return new LovePlusLoverDiaryContextSnapshot
+            {
+                profile = CopyProfile(value.profile),
+                abilities = (int[])value.abilities?.Clone(),
+                ability_flags = (byte[])value.ability_flags?.Clone(),
+                girl = value.girl,
+                shared = CopyTransitionSource(value.shared),
+                feeling = value.feeling,
+                record_50 = value.record_50,
+                calling_names = CopyCallingNames(value.calling_names),
+                player_type = CopyPlayerType(value.player_type),
+                native_name_owner = (byte[])value.native_name_owner?.Clone(),
+                native_player_type_owner = (byte[])value.native_player_type_owner?.Clone(),
+                summary_record_30 = value.summary_record_30
+            };
+        }
+        internal static LovePlusLoverSchedulePlanSnapshot Copy(LovePlusLoverSchedulePlanSnapshot value)
+        {
+            if (value == null) return null;
+            LovePlusLoverSchedulePlanSlotSnapshot[] slots = null;
+            if (value.slots != null)
+            {
+                slots = new LovePlusLoverSchedulePlanSlotSnapshot[value.slots.Length];
+                for (var i = 0; i < slots.Length; i++)
+                {
+                    var s = value.slots[i];
+                    if (s == null) continue;
+                    slots[i] = new LovePlusLoverSchedulePlanSlotSnapshot
+                    {
+                        category = s.category, variant = s.variant, extra = s.extra, grade = s.grade,
+                        action_lock = s.action_lock, external_lock = s.external_lock, event_processed = s.event_processed,
+                        event_state = s.event_state == null ? null : new LovePlusLoverSchedulePlanEventSnapshot
+                        {
+                            type = s.event_state.type, subtype = s.event_state.subtype, token = s.event_state.token
+                        }
+                    };
+                }
+            }
+            return new LovePlusLoverSchedulePlanSnapshot
+            {
+                schema = value.schema,
+                active_slot = value.active_slot,
+                slots = slots
+            };
+        }
+        private static LovePlusPlayerProfileSnapshot CopyProfile(LovePlusPlayerProfileSnapshot p) => p == null ? null :
+            new LovePlusPlayerProfileSnapshot
+            {
+                family_name = p.family_name, given_name = p.given_name,
+                family_name_reading = p.family_name_reading, given_name_reading = p.given_name_reading,
+                family_name_reading_code = p.family_name_reading_code, given_name_reading_code = p.given_name_reading_code,
+                handle_name = p.handle_name, birth_month = p.birth_month, birth_day = p.birth_day,
+                blood_type = p.blood_type, birthplace = p.birthplace
+            };
+        private static LovePlusLoverTransitionSource CopyTransitionSource(LovePlusLoverTransitionSource s) => s == null ? null :
+            new LovePlusLoverTransitionSource
+            {
+                character_type = s.character_type, axis_1c = s.axis_1c, axis_28 = s.axis_28,
+                change_byte = s.change_byte, pending_type = s.pending_type, byte_40 = s.byte_40, byte_50 = s.byte_50,
+                native_personality = s.native_personality == null ? null : new LovePlusNativePersonalityState
+                {
+                    first = s.native_personality.first, previous_first = s.native_personality.previous_first,
+                    first_lower = s.native_personality.first_lower, first_upper = s.native_personality.first_upper,
+                    second = s.native_personality.second, previous_second = s.native_personality.previous_second,
+                    second_lower = s.native_personality.second_lower, second_upper = s.native_personality.second_upper,
+                    kind = s.native_personality.kind, pending = s.native_personality.pending,
+                    girl = s.native_personality.girl, change = s.native_personality.change
+                }
+            };
+        private static LovePlusPlayerCallingNameArchive CopyCallingNames(LovePlusPlayerCallingNameArchive c) => c == null ? null :
+            new LovePlusPlayerCallingNameArchive
+            {
+                codes = (uint[])c.codes?.Clone(), kind = c.kind, daily = (byte[])c.daily?.Clone(),
+                partial_codes = (uint?[])c.partial_codes?.Clone(), partial_daily = (byte?[])c.partial_daily?.Clone(),
+                custom_24 = c.custom_24, custom_28 = c.custom_28, custom_2c = c.custom_2c, custom_2d = c.custom_2d
+            };
+        private static LovePlusLoverDiaryPlayerType CopyPlayerType(LovePlusLoverDiaryPlayerType t) => t == null ? null :
+            new LovePlusLoverDiaryPlayerType
+            {
+                first = t.first, second = t.second, previous_first = t.previous_first,
+                previous_second = t.previous_second, kind = t.kind, change = t.change
+            };
         internal static T Copy<T>(T value) => value is null ? default : JsonConvert.DeserializeObject<T>(JsonConvert.SerializeObject(value));
     }
 
@@ -471,7 +570,7 @@ namespace LovePlus.Scenario
         {
             if (Current == null) throw new NotSupportedException("Current daily Diary is unavailable.");
             //4cfd0c→3a3220→3aa77c copies/replaces this day's monthly entry.
-            days[Current.Date] = LovePlusLoverDiaryDay.Restore(Current.CaptureSnapshot());
+            days[Current.Date] = Current.Clone();
         }
         public bool IsDayLocked(DateTime date)
         {
@@ -483,13 +582,20 @@ namespace LovePlus.Scenario
             if (Current?.Date == date.Date)
             {
                 Current.SetLocked(!Current.Locked);
-                if (days.TryGetValue(date.Date, out var archivedSame)) archivedSame.SetLocked(Current.Locked);
+                if (days.TryGetValue(date.Date, out var archivedSame))
+                {
+                    var copy = archivedSame.Clone();
+                    copy.SetLocked(Current.Locked);
+                    days[date.Date] = copy;
+                }
                 return Current.Locked;
             }
             if (days.TryGetValue(date.Date, out var found))
             {
-                found.SetLocked(!found.Locked);
-                return found.Locked;
+                var copy = found.Clone();
+                copy.SetLocked(!found.Locked);
+                days[date.Date] = copy;
+                return copy.Locked;
             }
             return false;
         }
@@ -524,12 +630,21 @@ namespace LovePlus.Scenario
         public void ReplaceArchivedDay(LovePlusLoverDiaryDay day)
         {
             if (day == null) throw new ArgumentNullException(nameof(day));
-            days[day.Date] = LovePlusLoverDiaryDay.Restore(day.CaptureSnapshot());
+            days[day.Date] = day.Clone();
         }
         public LovePlusLoverDiaryDay GetOrCreate(DateTime date)
         {
             if (Current?.Date == date.Date) return Current;
-            if (!days.TryGetValue(date.Date, out var day)) days.Add(date.Date, day = LovePlusLoverDiaryDay.Create(date));
+            if (days.TryGetValue(date.Date, out var existing))
+            {
+                // Copy-on-write so mutating the returned archived day never alters
+                // another LovePlusLoverDiaryArchive clone sharing historical entries.
+                var mutable = existing.Clone();
+                days[date.Date] = mutable;
+                return mutable;
+            }
+            var day = LovePlusLoverDiaryDay.Create(date);
+            days.Add(date.Date, day);
             return day;
         }
         public LovePlusLoverDiaryDaySnapshot FindDay(DateTime date) => Current?.Date == date.Date
@@ -546,7 +661,13 @@ namespace LovePlus.Scenario
         }
         public LovePlusLoverDiaryDaySnapshot[] CaptureArchivedSnapshot() => days.Values.Select(day => day.CaptureSnapshot()).ToArray();
         public LovePlusLoverDiaryDaySnapshot CaptureCurrentSnapshot() => Current?.CaptureSnapshot();
-        public LovePlusLoverDiaryArchive Copy() => Restore(CaptureArchivedSnapshot(), CaptureCurrentSnapshot());
+        public LovePlusLoverDiaryArchive Copy()
+        {
+            var result = new LovePlusLoverDiaryArchive();
+            foreach (var pair in days) result.days.Add(pair.Key, pair.Value);
+            result.Current = Current?.Clone();
+            return result;
+        }
         public static LovePlusLoverDiaryArchive Restore(LovePlusLoverDiaryDaySnapshot[] snapshot,
             LovePlusLoverDiaryDaySnapshot current = null)
         {
