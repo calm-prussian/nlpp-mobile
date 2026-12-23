@@ -596,6 +596,21 @@ namespace LovePlus.Content
         public static bool IsBundled(string path) => assets?.ContainsKey(path) == true;
         public static bool IsRomDirect(string path) => ActiveRomStore()?.Contains(path) == true;
         public static bool IsLooseExtra(string path) => ActiveLooseExtraStore()?.Contains(path) == true;
+        public static bool IsDirectBytes(string path) => IsLooseExtra(path) || IsRomDirect(path);
+
+        // Thread-safe raw file/pack byte read that never touches UnityEngine.Object APIs,
+        // allowing startup catalog preparation to run off the Unity main thread.
+        public static bool TryReadDirectBytes(string path, out byte[] bytes)
+        {
+            var loose = ActiveLooseExtraStore();
+            if (loose != null && loose.TryReadBytes(path, out bytes))
+                return true;
+            var activeRom = ActiveRomStore();
+            if (activeRom != null && activeRom.TryReadBytes(path, out bytes))
+                return true;
+            bytes = null;
+            return false;
+        }
         public static IReadOnlyList<string> LooseFontResources() =>
             ActiveLooseExtraStore()?.GetFontResources() ?? Array.Empty<string>();
         public static bool IsExternalAvailable(string path) =>

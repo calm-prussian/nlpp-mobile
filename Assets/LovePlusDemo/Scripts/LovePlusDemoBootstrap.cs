@@ -1035,6 +1035,7 @@ namespace LovePlus.Demo
         }
 
         private Task startupPreparation;
+        private Task hdUiCatalogPreparation;
         private Task materialPreparation;
         private Task voicePreparation;
         private Task textPreparation;
@@ -1108,12 +1109,17 @@ namespace LovePlus.Demo
                     });
             if (!synchronousLoading)
             {
+                hdUiCatalogPreparation = LovePlusHighDefinitionUi.PrepareCatalogsAsync();
                 startupFontRequest = LovePlus.Content.LovePlusResources.LoadAsync<Font>(LovePlusFonts.FallbackResource);
+            }
+            else
+            {
+                hdUiCatalogPreparation = Task.CompletedTask;
             }
             // Observe every task even if a required catalog fails before its consumer.
             startupPreparation = Task.WhenAll(textPreparation, voicePreparation, materialPreparation,
                 sceneCatalogPreparation, titlePackPreparation, presentationLoad, externalPresentationLoad,
-                scriptBankPreparation);
+                scriptBankPreparation, hdUiCatalogPreparation);
         }
 
         private IEnumerator InitializeDemoCoroutine()
@@ -1172,36 +1178,47 @@ namespace LovePlus.Demo
                 CreateWorld();
             }
             LovePlusModelLoadTiming.Mark(timing, "startup/world-ready");
-            var uiBudget = System.Diagnostics.Stopwatch.StartNew();
+            if (hdUiCatalogPreparation != null)
+            {
+                while (!hdUiCatalogPreparation.IsCompleted) yield return null;
+            }
             while (!titlePackPreparation.IsCompleted) yield return null;
             titlePresentationPack = titlePackPreparation.GetAwaiter().GetResult();
+            // Yield between every screen construction so the loading heart renders
+            // smoothly on every frame instead of freezing behind back-to-back UI work.
             CreateTitleScreen();
-            if (!synchronousLoading && uiBudget.ElapsedMilliseconds >= 10) { yield return null; uiBudget.Restart(); }
+            if (!synchronousLoading) yield return null;
             CreateSaveSelectScreen();
-            if (!synchronousLoading && uiBudget.ElapsedMilliseconds >= 10) { yield return null; uiBudget.Restart(); }
+            if (!synchronousLoading) yield return null;
             CreateNewGameScreen();
             CreateOverwriteConfirmScreen();
-            if (!synchronousLoading && uiBudget.ElapsedMilliseconds >= 10) { yield return null; uiBudget.Restart(); }
+            if (!synchronousLoading) yield return null;
             CreateDailyScreen();
+            if (!synchronousLoading) yield return null;
             CreateNormalResultScreen();
+            if (!synchronousLoading) yield return null;
             CreateSceneSelectScreen();
             CreateScriptBankSelectScreen();
             CreateScriptBankDetailScreen();
             LovePlusModelLoadTiming.Mark(timing, "startup/title-and-selection-ui");
-            if (!synchronousLoading && uiBudget.ElapsedMilliseconds >= 10) { yield return null; uiBudget.Restart(); }
+            if (!synchronousLoading) yield return null;
             if (textPreparation != null)
             {
                 while (!textPreparation.IsCompleted) yield return null;
                 textPreparation.GetAwaiter().GetResult();
             }
             CreateDialogueScreen();
-            if (!synchronousLoading && uiBudget.ElapsedMilliseconds >= 10) { yield return null; uiBudget.Restart(); }
+            if (!synchronousLoading) yield return null;
             CreateRoomScreen();
+            if (!synchronousLoading) yield return null;
             CreateTodoScreen();
-            if (!synchronousLoading && uiBudget.ElapsedMilliseconds >= 10) { yield return null; uiBudget.Restart(); }
+            if (!synchronousLoading) yield return null;
             CreateFriendCommunicationsScreens();
+            if (!synchronousLoading) yield return null;
             CreateSummaryScreen();
+            if (!synchronousLoading) yield return null;
             CreateGameSettingsOverlay();
+            if (!synchronousLoading) yield return null;
             LovePlusModelLoadTiming.Mark(timing, "startup/gameplay-ui");
             while (!startupPreparation.IsCompleted)
             {
@@ -1212,11 +1229,17 @@ namespace LovePlus.Demo
             // startup fashion. Retain that verified work for later model on.
             startupPerformanceLibrary = externalPresentationLoad.GetAwaiter().GetResult();
             sceneCatalogPreparation.GetAwaiter().GetResult();
-            ConfigureScenarioPresentation(
+            var configure = ConfigureScenarioPresentationCoroutine(
                 presentationLoad.GetAwaiter().GetResult(), startupPerformanceLibrary.Fashion,
                 cameraPreparation.GetAwaiter().GetResult(), backgroundPreparation.GetAwaiter().GetResult(),
                 eventSpritePreparation.GetAwaiter().GetResult(), audioPreparation.GetAwaiter().GetResult());
+            while (configure.MoveNext())
+            {
+                if (!synchronousLoading) yield return configure.Current;
+            }
+            if (!synchronousLoading) yield return null;
             EnsureScriptBankCatalogLoaded();
+            if (!synchronousLoading) yield return null;
             LovePlusModelLoadTiming.Mark(timing, "startup/catalogs-and-binding");
             if (synchronousLoading)
             {
@@ -2469,11 +2492,32 @@ namespace LovePlus.Demo
             var feelingIndex = 0;
             if (showStatus)
             {
-                var relation = progression.Relationship(statusGirl);
-                typeIndex = Mathf.Clamp(relation.Evaluation, 0, 2);
-                // The five footer sprites run from smiling (00) to skull (04).
-                feelingIndex = 4 - LovePlusFriendModeNativeRules.GirlFeelingFiveLevel(
-                    relation.CharacterType, relation.Feeling);
+                // Native 0x6cb6c8 / 0x6caa5c read from the active relationship owner
+                // (Lover RTM/Skip/Replay when active, otherwise Friend Mode).
+                var activeProgression = IsDeferredScene && loverDeferred != null ? loverDeferred.Progression :
+                    activePlayMode == DemoPlayMode.LoverArchiveReplay && LoverArchiveProgression != null ? LoverArchiveProgression :
+                    activePlayMode == DemoPlayMode.LoverDate && loverDateSession != null ? loverDateSession.Progression :
+                    activePlayMode == DemoPlayMode.LoverTravel && loverTravelSession != null ? loverTravelSession.Progression :
+                    activePlayMode == DemoPlayMode.Skip && skipSession != null ? skipSession.Progression :
+                    activePlayMode == DemoPlayMode.CallingDate && callingDateSession != null ? callingDateSession.Progression :
+                    progression;
+                var lover = activeProgression.LoverMode;
+                int characterType;
+                int feeling;
+                if (lover != null && lover.IsActive && lover.GirlId == (int)statusGirl &&
+                    lover.CharacterType.HasValue && lover.Feeling.HasValue)
+                {
+                    characterType = lover.CharacterType.Value;
+                    feeling = lover.Feeling.Value;
+                }
+                else
+                {
+                    var relation = activeProgression.Relationship(statusGirl);
+                    characterType = relation.CharacterType;
+                    feeling = relation.Feeling;
+                }
+                LovePlusScenarioStatusIndicatorPolicy.ResolveFooterIconIndices(
+                    statusGirl, characterType, feeling, out typeIndex, out feelingIndex);
             }
             foreach (var widgets in scenarioHudInstances)
             {
@@ -3675,9 +3719,75 @@ namespace LovePlus.Demo
                         yield break;
                     }
                 }
-                ShowTitleImmediate(selection, loaded);
+                if (synchronousLoading)
+                    ShowTitleImmediate(selection, loaded);
+                else
+                    yield return ShowTitleAsyncCoroutine(selection, loaded);
             }
             finally { titleLoading = false; }
+        }
+
+        private IEnumerator ShowTitleAsyncCoroutine(LovePlusTitleGirlSelection preparedSelection,
+            LovePlusLoadedScenario preparedTitle)
+        {
+            ClearScreensForTitle();
+            titlePresentation.Hide();
+            yield return null;
+            var titleGirlReady = false;
+            var character = persistentSession?.HasLoadedSave == true
+                ? persistentSession.Progression.OpeningProfile.Character : -1;
+            if (character >= 0 && character < OpeningCharacterResources.Length && EnsureScriptBankCatalogLoaded())
+            {
+                var selection = preparedSelection ?? PrepareTitleGirlSelection(character, LoverLocalNow);
+                var loaded = preparedTitle ?? LovePlusScenarioPlayerLoader.LoadRoute(scriptBankScan, scriptBankCatalog, selection.Token);
+                characterRoot.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+                characterRoot.transform.localScale = Vector3.one;
+                originalCharacterCoordinateRoot.localPosition = new Vector3(0f, -1.26f, 0f);
+                originalCharacterCoordinateRoot.localRotation = Quaternion.Euler(0f, 180f, 0f);
+                originalCharacterCoordinateRoot.localScale = Vector3.one * 1.55f;
+                var axis = LovePlusCharacterAxes.PresentationAxisFromStoryGirl((uint)character);
+                characterPresentation.MotionCharacterAxis = axis;
+                characterPresentation.MotionModelVariantAxis = 0;
+                cameraPresentation.CharacterAxis = axis;
+                fashionPresentation.ResetCharacter((uint)character);
+                SwitchCharacterVisual(OpeningCharacterResources[character]);
+                var appearance = fashionPresentation.CaptureState((uint)character);
+                ApplyFashionMaterialState(characterVisual, appearance.HairColor,
+                    appearance.SuntanMode, appearance.SuntanStrength);
+                cameraPresentation.SetCamera(0);
+                // Yield after 3D model instantiation + material/shader bind so the
+                // loading heart animates smoothly before NativeMotions + 2K background load.
+                yield return null;
+                var lipSync = GetComponent<LovePlusVoiceLipSync>();
+                lipSync.SetEnabled(true);
+                if (titleGirlPlayback == null) titleGirlPlayback = gameObject.AddComponent<LovePlusTitleGirlPlayback>();
+                titleGirlPlayback.Prepare(persistentSession, characterPresentation, selection, loaded,
+                    scenarioPresentation.VoiceResolver, dialogueAudioSource, lipSync.StartVoice,
+                    titlePresentation.VisitCount > 0);
+                titlePresentation.RegisterTitleGirlPlayback(titleGirlPlayback, worldCamera, cameraPresentation.OriginalFieldOfViewDegrees);
+                titlePresentation.RegisterPendingTitleAppearanceCancellation(CancelPendingTitleLoverAppearance);
+                BeginTitleLoverAppearance(selection, loaded);
+                characterRoot.SetActive(false);
+                titleGirlReady = true;
+                yield return null;
+            }
+            else
+            {
+                characterRoot.SetActive(false);
+            }
+            var deferTitleBgm = startupSequence != null && startupSequence.IsLoading;
+            titlePresentation.Show(LoverLocalNow, titleGirlReady, titleGirlReady && !titleLoverAppearanceLoading,
+                LovePlusTitleBackgroundRules.Select(LoverLocalNow, persistentSession.StoryMode.Profile,
+                    persistentSession.Progression.ProfileConfessionDate ?? persistentSession.Progression.LoverMode.RelationshipStartedDate,
+                    persistentSession.Progression.FriendMode.LoverGirlId),
+                deferBgm: deferTitleBgm);
+            yield return null;
+            RefreshTitleBackground(titlePresentation.BackgroundVariant);
+            PrepareTitleSaveSelection();
+            RefreshScenarioDebugPanel();
+            Debug.Log(
+                $"LOVEPLUS_TITLE_READY: background={titlePresentation.BackgroundVariant}, " +
+                $"titleGirl={titleGirlReady}, sbin2={titleGirlReady}");
         }
 
         private void ShowTitleImmediate(LovePlusTitleGirlSelection preparedSelection = null,
@@ -7037,7 +7147,7 @@ namespace LovePlus.Demo
             }
         }
 
-        private void ConfigureScenarioPresentation(
+        private IEnumerator ConfigureScenarioPresentationCoroutine(
             LovePlusPresentationDocument loadedPresentation,
             LovePlusFashionDocument loadedFashion,
             LovePlusCameraPresetDocument cameraDatabase,
@@ -7045,7 +7155,6 @@ namespace LovePlus.Demo
             LovePlusEventSpriteDocument eventSpriteDatabase,
             LovePlusAudioDocument audioDatabase)
         {
-            using var profile = new Unity.Profiling.ProfilerMarker("LovePlus.Loading.ConfigureScenarioPresentation").Auto();
             if (characterPresentation == null)
             {
                 throw new InvalidOperationException(
@@ -7055,6 +7164,7 @@ namespace LovePlus.Demo
                 throw new InvalidOperationException(
                     "The LovePlus presentation database was not loaded.");
             characterPresentation.SetDatabase(presentationDatabase);
+            if (!synchronousLoading) yield return null;
 
             fashionDatabase = loadedFashion ??
                 throw new InvalidOperationException(
@@ -7072,6 +7182,7 @@ namespace LovePlus.Demo
                 girl => IsExternalFashionSurfaceActive() && scenarioFashionSession?.IsPresentBoxVisible(girl) == true);
             fashionPresentation.FashionCommitted += OnFashionCommitted;
             fashionPresentation.AppearanceChanged += OnFashionAppearanceChanged;
+            if (!synchronousLoading) yield return null;
 
             if (worldCamera == null || originalCharacterCoordinateRoot == null)
                 throw new InvalidOperationException("The character camera or coordinate root is missing.");
@@ -7099,6 +7210,7 @@ namespace LovePlus.Demo
             dynamicBackgroundPresentation.BindCurrentCameraSelector(() =>
                 unchecked((short)cameraPresentation.CurrentSelector));
             backgroundResourcePreparation = dynamicBackgroundPresentation.PrepareResourcesAsync();
+            if (!synchronousLoading) yield return null;
             cameraPresentation.ConfigureNativeXReflection(() =>
                 dynamicBackgroundPresentation.ReflectNativeCameraX);
             GameObject streetActor = null;
@@ -7187,6 +7299,7 @@ namespace LovePlus.Demo
             cameraPresentation.DirectSelectorChanged += backgroundPresentation.ObserveDirectPhotographyCamera;
             worldCamera.cullingMask &= ~(1 << LovePlusBackgroundPresentationController.PhotographyAuxiliaryLayer);
             ConfigureScenarioBackgroundOwner(activeOpeningProfile, useFriendScheduleClock: false);
+            if (!synchronousLoading) yield return null;
 
             eventSpritePresentation =
                 gameObject.AddComponent<LovePlusEventSpritePresentationController>();
@@ -7219,6 +7332,7 @@ namespace LovePlus.Demo
                     $"EventBgSprite {selector} {texture}");
             eventBackgroundSpritePresentation.EventBackgroundSpriteEnded += () =>
                 AppendDebugResource("EventBgSprite cleared");
+            if (!synchronousLoading) yield return null;
 
             audioPresentation = gameObject.AddComponent<UnityScenarioAudioSink>();
             audioPresentation.Initialize(audioDatabase, dialogueAudioSource);

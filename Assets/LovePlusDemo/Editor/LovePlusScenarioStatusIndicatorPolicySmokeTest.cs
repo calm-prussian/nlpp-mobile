@@ -35,6 +35,27 @@ namespace LovePlus.Demo.Editor
             RequireGirl(true, true, 2, -1, 2u, "Nene opening metadata");
             RequireGirl(true, true, -1, 0, 0u, "fixed scene fallback metadata");
             RequireGirl(true, true, 2, 0, 2u, "opening metadata precedence");
+
+            // Native 0x335d24..0x335d44 TYPE icon indices: 0=feel00 (TYPE-A), 1=feel01 (TYPE-B), 2=feel02 (TYPE-C).
+            RequireFooterType(0u, 3, 0, "Manaka raw 3 -> TYPE-A (feel00)");
+            RequireFooterType(0u, 2, 1, "Manaka raw 2 -> TYPE-B (feel01)");
+            RequireFooterType(0u, 0, 2, "Manaka raw 0 -> TYPE-C (feel02)");
+            RequireFooterType(1u, 3, 0, "Rinko raw 3 -> TYPE-A (feel00)");
+            RequireFooterType(1u, 1, 1, "Rinko raw 1 -> TYPE-B (feel01)");
+            RequireFooterType(1u, 0, 2, "Rinko raw 0 -> TYPE-C (feel02)");
+            RequireFooterType(2u, 2, 0, "Nene raw 2 -> TYPE-A (feel00)");
+            RequireFooterType(2u, 1, 1, "Nene raw 1 -> TYPE-B (feel01)");
+            RequireFooterType(2u, 0, 2, "Nene raw 0 -> TYPE-C (feel02)");
+        }
+
+        private static void RequireFooterType(uint girl, int rawCharacterType, int expectedTypeIndex, string context)
+        {
+            LovePlusScenarioStatusIndicatorPolicy.ResolveFooterIconIndices(
+                girl, rawCharacterType, 255, out var actualType, out var actualFeeling);
+            Require(actualType == expectedTypeIndex,
+                $"{context}: expected typeIndex {expectedTypeIndex}, got {actualType}");
+            Require(actualFeeling == 0,
+                $"{context}: expected best feelingIndex 0 at feeling=255, got {actualFeeling}");
         }
 
         private static void RequireHidden(

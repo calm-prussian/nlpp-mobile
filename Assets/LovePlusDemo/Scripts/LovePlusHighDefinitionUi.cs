@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
+using Newtonsoft.Json;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -51,7 +53,43 @@ namespace LovePlus.Demo
         private static readonly Dictionary<Texture, Entry> embeddedReplacements = new Dictionary<Texture, Entry>();
         private static readonly Dictionary<Texture, string> externalSources = new();
         private static string contentRoot;
+        private static string preparedCatalogRoot;
+        private static Entry[] preparedUiEntries;
+        private static Entry[] preparedScheduleEntries;
         public static event Action Changed;
+
+        // Pre-read and parse optional HD UI catalogs off the main thread during
+        // copyright/startup so the first HD UI sprite lookup never freezes loading.
+        public static Task PrepareCatalogsAsync()
+        {
+            var root = LovePlus.Content.LovePlusResources.MountedRoot;
+            if (preparedCatalogRoot == root && (preparedUiEntries != null || preparedScheduleEntries != null))
+                return Task.CompletedTask;
+            return Task.Run(() =>
+            {
+                var ui = TryReadCatalogOffThread("LovePlusDemo/HighDefinition/UI/catalog");
+                var schedule = TryReadCatalogOffThread("LovePlusDemo/HighDefinition/UI/Schedule/catalog");
+                preparedUiEntries = ui;
+                preparedScheduleEntries = schedule;
+                preparedCatalogRoot = root;
+            });
+        }
+
+        private static Entry[] TryReadCatalogOffThread(string resource)
+        {
+            try
+            {
+                if (!LovePlus.Content.LovePlusResources.TryReadDirectBytes(resource, out var bytes) ||
+                    bytes == null || bytes.Length == 0)
+                    return null;
+                var json = System.Text.Encoding.UTF8.GetString(bytes);
+                return JsonConvert.DeserializeObject<Catalog>(json)?.entries;
+            }
+            catch
+            {
+                return null;
+            }
+        }
 
 #if UNITY_EDITOR
         public static bool Enabled { get; private set; } = true;
@@ -102,8 +140,16 @@ namespace LovePlus.Demo
                 entries = new Dictionary<Texture, Entry>();
                 resourceEntries = new Dictionary<string, Entry>(StringComparer.Ordinal);
                 entriesByName = new Dictionary<string, List<Entry>>(StringComparer.Ordinal);
-                LoadCatalog("LovePlusDemo/HighDefinition/UI/catalog");
-                LoadCatalog("LovePlusDemo/HighDefinition/UI/Schedule/catalog");
+                if (preparedCatalogRoot == contentRoot && (preparedUiEntries != null || preparedScheduleEntries != null))
+                {
+                    RegisterCatalogEntries(preparedUiEntries);
+                    RegisterCatalogEntries(preparedScheduleEntries);
+                }
+                else
+                {
+                    LoadCatalog("LovePlusDemo/HighDefinition/UI/catalog");
+                    LoadCatalog("LovePlusDemo/HighDefinition/UI/Schedule/catalog");
+                }
             }
             if (!entries.TryGetValue(original, out var match))
             {
@@ -159,7 +205,12 @@ namespace LovePlus.Demo
         {
             var json = LovePlus.Content.LovePlusResources.Load<TextAsset>(resource);
             var catalog = json == null ? null : JsonUtility.FromJson<Catalog>(json.text);
-            foreach (var entry in catalog?.entries ?? Array.Empty<Entry>())
+            RegisterCatalogEntries(catalog?.entries);
+        }
+
+        private static void RegisterCatalogEntries(Entry[] catalogEntries)
+        {
+            foreach (var entry in catalogEntries ?? Array.Empty<Entry>())
             {
                 if (entry.sourceBounds == null || entry.targetBounds == null ||
                     entry.sourceBounds.width <= 0f || entry.sourceBounds.height <= 0f ||
