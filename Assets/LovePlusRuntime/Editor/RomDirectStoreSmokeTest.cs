@@ -219,7 +219,23 @@ namespace LovePlus.Content.Editor
                 }
                 Require(!LovePlusResources.HasLooseExtraStore || yields >= 0, "Loose sprite prewarm failed.");
 
-                Debug.Log($"LOVEPLUS_ASYNC_AUDIO_PREWARM_SMOKE_OK: introSamples={introClip.samples}, loopSamples={loopClip.samples}, prewarmYields={yields}");
+                // Verify real deflate-compressed NativeMotions streams cleanly via on-disk cache.
+                var motionArchiveEntries = 0;
+                if (LovePlusResources.CanOpenReadStream("LovePlusDemo/Characters/NativeMotions"))
+                {
+                    Require(LovePlusResources.PrepareReadStream("LovePlusDemo/Characters/NativeMotions"),
+                        "PrepareReadStream failed for real NativeMotions archive.");
+                    Require(LovePlusResources.TryOpenReadStream("LovePlusDemo/Characters/NativeMotions", out var motionStream),
+                        "TryOpenReadStream failed for real NativeMotions archive.");
+                    using (motionStream)
+                    using (var za = new System.IO.Compression.ZipArchive(motionStream, System.IO.Compression.ZipArchiveMode.Read, leaveOpen: true))
+                    {
+                        motionArchiveEntries = za.Entries.Count;
+                        Require(motionArchiveEntries > 100, "Unexpected real NativeMotions ZIP entry count: " + motionArchiveEntries);
+                    }
+                }
+
+                Debug.Log($"LOVEPLUS_ASYNC_AUDIO_PREWARM_SMOKE_OK: introSamples={introClip.samples}, loopSamples={loopClip.samples}, prewarmYields={yields}, motionEntries={motionArchiveEntries}");
                 exitCode = 0;
             }
             catch (Exception exception)
@@ -231,6 +247,169 @@ namespace LovePlus.Content.Editor
                 LovePlusResources.UnmountForTests();
                 EditorApplication.Exit(exitCode);
             }
+        }
+
+        public static void RunCompressedStreamCacheSmokeFromCommandLine()
+        {
+            var exitCode = 1;
+            var tempRoot = Path.Combine(Path.GetTempPath(), "loveplus-stream-cache-smoke-" + Guid.NewGuid().ToString("N"));
+            var cacheDir = Path.Combine(tempRoot, "cache");
+            var storeV1Root = Path.Combine(tempRoot, "store-v1");
+            var storeV2Root = Path.Combine(tempRoot, "store-v2");
+            try
+            {
+                Directory.CreateDirectory(tempRoot);
+                LovePlusRomDirectStore.StreamCacheRootOverrideForTests = cacheDir;
+
+                var zipV1 = BuildSyntheticZipBytes("Package_00001/face_a.mot", Encoding.UTF8.GetBytes("MOT-PAYLOAD-V1-" + new string('A', 4096)));
+                var zipV2 = BuildSyntheticZipBytes("Package_00001/face_a.mot", Encoding.UTF8.GetBytes("MOT-PAYLOAD-V2-" + new string('B', 4096)));
+                WriteSyntheticDeflateStore(storeV1Root, "LovePlusDemo/Characters/NativeMotions", zipV1, "sha-v1");
+                WriteSyntheticDeflateStore(storeV2Root, "LovePlusDemo/Characters/NativeMotions", zipV2, "sha-v2");
+
+                // 1. Compressed entry streams through on-disk cache and opens concurrently via ZipArchive
+                using (var store1 = LovePlusRomDirectStore.TryMount(storeV1Root))
+                {
+                    Require(store1 != null, "Synthetic store v1 failed to mount.");
+                    Require(store1.CanOpenReadStream("LovePlusDemo/Characters/NativeMotions"),
+                        "CanOpenReadStream should return true for deflate-compressed ROM entries.");
+                    Require(store1.PrepareReadStream("LovePlusDemo/Characters/NativeMotions"),
+                        "PrepareReadStream failed for deflate-compressed ROM entry.");
+
+                    var cachedFiles = Directory.GetFiles(cacheDir);
+                    Require(cachedFiles.Length == 1 && cachedFiles[0].EndsWith(".bin", StringComparison.Ordinal),
+                        "Expected exactly one .bin cache file after PrepareReadStream, found: " + cachedFiles.Length);
+                    var cacheFileV1 = cachedFiles[0];
+                    Require(new FileInfo(cacheFileV1).Length == zipV1.Length, "Cached file size mismatch for v1.");
+
+                    Require(store1.TryOpenReadStream("LovePlusDemo/Characters/NativeMotions", out var streamA), "First TryOpenReadStream failed.");
+                    Require(store1.TryOpenReadStream("LovePlusDemo/Characters/NativeMotions", out var streamB), "Concurrent TryOpenReadStream failed.");
+                    using (streamA)
+                    using (streamB)
+                    {
+                        Require(streamA.CanSeek && streamA.Length == zipV1.Length, "Stream A must be seekable with exact uncompressed length.");
+                        using var za = new System.IO.Compression.ZipArchive(streamA, System.IO.Compression.ZipArchiveMode.Read, leaveOpen: true);
+                        var entry = za.GetEntry("Package_00001/face_a.mot");
+                        Require(entry != null, "ZipArchive entry missing from streamed cache.");
+                        using var reader = new StreamReader(entry.Open(), Encoding.UTF8);
+                        var text = reader.ReadToEnd();
+                        Require(text.StartsWith("MOT-PAYLOAD-V1-", StringComparison.Ordinal), "Streamed ZIP entry payload mismatch.");
+                    }
+
+                    // 2. Corrupt cache file with identical length -> invalidate -> self-heal
+                    File.WriteAllBytes(cacheFileV1, new byte[zipV1.Length]);
+                    Require(store1.InvalidateReadStreamCache("LovePlusDemo/Characters/NativeMotions"),
+                        "InvalidateReadStreamCache should delete corrupted cache file.");
+                    Require(!File.Exists(cacheFileV1), "Corrupted cache file still exists after invalidation.");
+                    Require(store1.TryOpenReadStream("LovePlusDemo/Characters/NativeMotions", out var healedStream),
+                        "TryOpenReadStream did not self-heal after invalidation.");
+                    using (healedStream)
+                    using (var za = new System.IO.Compression.ZipArchive(healedStream, System.IO.Compression.ZipArchiveMode.Read, leaveOpen: true))
+                    {
+                        Require(za.GetEntry("Package_00001/face_a.mot") != null, "Self-healed stream did not contain valid ZIP.");
+                    }
+
+                    // 3. Direct-allocation Decompress exact + error checks
+                    var directBytes = store1.TryReadBytes("LovePlusDemo/Characters/NativeMotions", out var readBytes) ? readBytes : null;
+                    Require(directBytes != null && directBytes.Length == zipV1.Length, "TryReadBytes deflate mismatch.");
+                    var compressedSample = DeflateBytes(Encoding.UTF8.GetBytes("HELLO-DECOMPRESS"));
+                    var okDecompress = LovePlusRomDirectStore.Decompress(compressedSample, "deflate", 16, "smoke-ok");
+                    Require(Encoding.UTF8.GetString(okDecompress) == "HELLO-DECOMPRESS", "Direct Decompress output mismatch.");
+                    var threwShort = false;
+                    try { LovePlusRomDirectStore.Decompress(compressedSample, "deflate", 32, "smoke-short"); }
+                    catch (InvalidDataException) { threwShort = true; }
+                    Require(threwShort, "Decompress must reject truncated stream when expectedLength is larger.");
+                    var threwLong = false;
+                    try { LovePlusRomDirectStore.Decompress(compressedSample, "deflate", 8, "smoke-long"); }
+                    catch (InvalidDataException) { threwLong = true; }
+                    Require(threwLong, "Decompress must reject oversized stream when expectedLength is smaller.");
+                }
+
+                // 4. Updated LPK fingerprint creates new cache file and prunes stale v1 file
+                using (var store2 = LovePlusRomDirectStore.TryMount(storeV2Root))
+                {
+                    Require(store2 != null, "Store v2 failed to mount.");
+                    Require(store2.TryOpenReadStream("LovePlusDemo/Characters/NativeMotions", out var streamV2),
+                        "Store v2 TryOpenReadStream failed.");
+                    using (streamV2)
+                    using (var za = new System.IO.Compression.ZipArchive(streamV2, System.IO.Compression.ZipArchiveMode.Read, leaveOpen: true))
+                    {
+                        using var reader = new StreamReader(za.GetEntry("Package_00001/face_a.mot").Open(), Encoding.UTF8);
+                        Require(reader.ReadToEnd().StartsWith("MOT-PAYLOAD-V2-", StringComparison.Ordinal),
+                            "Store v2 returned stale v1 payload.");
+                    }
+                    var remaining = Directory.GetFiles(cacheDir);
+                    Require(remaining.Length == 1, "Stale v1 cache file was not pruned on pack update; count=" + remaining.Length);
+                }
+
+                Debug.Log("LOVEPLUS_COMPRESSED_STREAM_CACHE_SMOKE_OK");
+                exitCode = 0;
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+            }
+            finally
+            {
+                LovePlusRomDirectStore.StreamCacheRootOverrideForTests = null;
+                try { if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true); } catch { }
+                EditorApplication.Exit(exitCode);
+            }
+        }
+
+        private static byte[] BuildSyntheticZipBytes(string entryPath, byte[] payload)
+        {
+            using var ms = new MemoryStream();
+            using (var za = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+            {
+                var entry = za.CreateEntry(entryPath, System.IO.Compression.CompressionLevel.NoCompression);
+                using var s = entry.Open();
+                s.Write(payload, 0, payload.Length);
+            }
+            return ms.ToArray();
+        }
+
+        private static byte[] DeflateBytes(byte[] raw)
+        {
+            using var ms = new MemoryStream();
+            using (var ds = new System.IO.Compression.DeflateStream(ms, System.IO.Compression.CompressionLevel.Optimal, leaveOpen: true))
+                ds.Write(raw, 0, raw.Length);
+            return ms.ToArray();
+        }
+
+        private static void WriteSyntheticDeflateStore(string root, string resourceId, byte[] uncompressed, string packSha)
+        {
+            var packsDir = Path.Combine(root, "rom", "packs");
+            Directory.CreateDirectory(packsDir);
+            var compressed = DeflateBytes(uncompressed);
+            var packRel = "rom/packs/test-000.lpar";
+            var packFull = Path.Combine(root, packRel);
+            var magic = Encoding.ASCII.GetBytes("LPAR0001");
+            using (var fs = File.Create(packFull))
+            {
+                fs.Write(magic, 0, magic.Length);
+                fs.Write(compressed, 0, compressed.Length);
+            }
+            var index = new LovePlusRomIndex
+            {
+                schema = LovePlusRomIndex.Schema,
+                packs = new[] { new LovePlusRomPack { path = packRel, size = magic.Length + compressed.Length, sha256 = packSha } },
+                entries = new[]
+                {
+                    new LovePlusRomEntry
+                    {
+                        resource = resourceId,
+                        pack = packRel,
+                        offset = magic.Length,
+                        length = compressed.Length,
+                        compression = "deflate",
+                        uncompressedLength = uncompressed.Length,
+                        kind = "bytes",
+                        format = "bytes"
+                    }
+                }
+            };
+            File.WriteAllText(Path.Combine(root, "rom", "rom-index.json"),
+                Newtonsoft.Json.JsonConvert.SerializeObject(index), Encoding.UTF8);
         }
 
         private static async Task RunAsync(IEnumerator routine)

@@ -3833,11 +3833,18 @@ namespace LovePlus.Demo
                     var task = Task.Run(() => LovePlusScenarioPlayerLoader.LoadRoute(scriptBankScan, scriptBankCatalog, token));
                     var request = LovePlus.Content.LovePlusResources.LoadAsync<GameObject>(OpeningCharacterResources[character]);
                     // Tick(0) prepares the first original title pose. When NativeMotions
-                    // is streamable directly from the ROM pack, avoid buffering 76+ MiB in RAM.
-                    var motionRequest = LovePlus.Content.LovePlusResources.CanOpenReadStream("LovePlusDemo/Characters/NativeMotions")
+                    // is streamable directly from the ROM pack (or via streaming disk cache),
+                    // prewarm the read stream off-thread instead of buffering 130+ MiB in RAM.
+                    var canStreamMotions = LovePlus.Content.LovePlusResources.CanOpenReadStream("LovePlusDemo/Characters/NativeMotions");
+                    var motionStreamPrep = canStreamMotions
+                        ? Task.Run(() => LovePlus.Content.LovePlusResources.PrepareReadStream("LovePlusDemo/Characters/NativeMotions"))
+                        : null;
+                    var motionRequest = canStreamMotions
                         ? null
                         : LovePlus.Content.LovePlusResources.LoadAsync<TextAsset>("LovePlusDemo/Characters/NativeMotions");
-                    while (!task.IsCompleted || !request.isDone || (motionRequest != null && !motionRequest.isDone)) yield return null;
+                    while (!task.IsCompleted || !request.isDone ||
+                           (motionStreamPrep != null && !motionStreamPrep.IsCompleted) ||
+                           (motionRequest != null && !motionRequest.isDone)) yield return null;
                     try { loaded = task.GetAwaiter().GetResult(); }
                     catch (Exception exception)
                     {

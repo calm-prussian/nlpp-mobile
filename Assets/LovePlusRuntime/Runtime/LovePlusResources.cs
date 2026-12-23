@@ -262,6 +262,7 @@ namespace LovePlus.Content
                 prepared?.Dispose();
                 yield break;
             }
+            LovePlusRomDirectStore.CaptureTemporaryCachePathSafe();
             if (MountedRoot != null)
             {
                 prepared?.Dispose();
@@ -457,6 +458,21 @@ namespace LovePlus.Content
         public static bool CanOpenReadStream(string path) =>
             (ActiveLooseExtraStore()?.CanOpenReadStream(path) == true) ||
             (ActiveRomStore()?.CanOpenReadStream(path) == true);
+
+        public static bool PrepareReadStream(string path)
+        {
+            var loose = ActiveLooseExtraStore();
+            if (loose != null && loose.CanOpenReadStream(path))
+                return true;
+            var activeRom = ActiveRomStore();
+            return activeRom != null && activeRom.PrepareReadStream(path);
+        }
+
+        public static bool InvalidateReadStreamCache(string path)
+        {
+            var activeRom = ActiveRomStore();
+            return activeRom != null && activeRom.InvalidateReadStreamCache(path);
+        }
 
         public static bool TryOpenReadStream(string path, out Stream stream)
         {
