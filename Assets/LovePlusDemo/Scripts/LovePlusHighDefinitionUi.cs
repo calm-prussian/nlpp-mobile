@@ -135,22 +135,7 @@ namespace LovePlus.Demo
                 contentRoot = LovePlus.Content.LovePlusResources.MountedRoot;
                 entries = null;
             }
-            if (entries == null)
-            {
-                entries = new Dictionary<Texture, Entry>();
-                resourceEntries = new Dictionary<string, Entry>(StringComparer.Ordinal);
-                entriesByName = new Dictionary<string, List<Entry>>(StringComparer.Ordinal);
-                if (preparedCatalogRoot == contentRoot && (preparedUiEntries != null || preparedScheduleEntries != null))
-                {
-                    RegisterCatalogEntries(preparedUiEntries);
-                    RegisterCatalogEntries(preparedScheduleEntries);
-                }
-                else
-                {
-                    LoadCatalog("LovePlusDemo/HighDefinition/UI/catalog");
-                    LoadCatalog("LovePlusDemo/HighDefinition/UI/Schedule/catalog");
-                }
-            }
+            EnsureCatalogsRegistered();
             if (!entries.TryGetValue(original, out var match))
             {
                 if (hasExternalIdentity)
@@ -199,6 +184,64 @@ namespace LovePlus.Demo
                 return entry.Texture == null ? null : entry;
             }
             return null;
+        }
+
+        // Pre-decodes matching HD UI replacement textures across frames so showing
+        // a screen never stalls the main thread decoding multi-megabyte PNG bursts.
+        public static System.Collections.IEnumerator PrewarmCatalogTexturesCoroutine(
+            string highDefinitionPrefix,
+            System.Diagnostics.Stopwatch budget,
+            long maxFrameMs = 10)
+        {
+            if (!Enabled || string.IsNullOrEmpty(highDefinitionPrefix)) yield break;
+            if (contentRoot != LovePlus.Content.LovePlusResources.MountedRoot)
+            {
+                contentRoot = LovePlus.Content.LovePlusResources.MountedRoot;
+                entries = null;
+            }
+            EnsureCatalogsRegistered();
+            if (resourceEntries == null || resourceEntries.Count == 0) yield break;
+            var candidates = new List<Entry>();
+            foreach (var pair in resourceEntries)
+            {
+                var entry = pair.Value;
+                if (entry != null && !entry.LoadAttempted && entry.Texture == null &&
+                    !string.IsNullOrEmpty(entry.highDefinition) &&
+                    entry.highDefinition.StartsWith(highDefinitionPrefix, StringComparison.Ordinal))
+                {
+                    candidates.Add(entry);
+                }
+            }
+            for (var i = 0; i < candidates.Count; i++)
+            {
+                if (budget != null && budget.ElapsedMilliseconds >= maxFrameMs)
+                {
+                    yield return null;
+                    budget.Restart();
+                }
+                var entry = candidates[i];
+                if (entry.LoadAttempted || entry.Texture != null) continue;
+                entry.LoadAttempted = true;
+                entry.Texture = LovePlus.Content.LovePlusResources.Load<Texture2D>(entry.highDefinition);
+            }
+        }
+
+        private static void EnsureCatalogsRegistered()
+        {
+            if (entries != null) return;
+            entries = new Dictionary<Texture, Entry>();
+            resourceEntries = new Dictionary<string, Entry>(StringComparer.Ordinal);
+            entriesByName = new Dictionary<string, List<Entry>>(StringComparer.Ordinal);
+            if (preparedCatalogRoot == contentRoot && (preparedUiEntries != null || preparedScheduleEntries != null))
+            {
+                RegisterCatalogEntries(preparedUiEntries);
+                RegisterCatalogEntries(preparedScheduleEntries);
+            }
+            else
+            {
+                LoadCatalog("LovePlusDemo/HighDefinition/UI/catalog");
+                LoadCatalog("LovePlusDemo/HighDefinition/UI/Schedule/catalog");
+            }
         }
 
         private static void LoadCatalog(string resource)

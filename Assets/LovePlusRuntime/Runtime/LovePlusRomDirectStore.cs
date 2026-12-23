@@ -82,6 +82,7 @@ namespace LovePlus.Content
         private readonly Dictionary<string, GameObject> prefabCache = new Dictionary<string, GameObject>(StringComparer.Ordinal);
         private readonly Dictionary<string, AnimationClip[]> animationClipCache = new Dictionary<string, AnimationClip[]>(StringComparer.Ordinal);
         private readonly Dictionary<string, Task<Object>> inFlightPrefabs = new Dictionary<string, Task<Object>>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Task<Object>> inFlightAudio = new Dictionary<string, Task<Object>>(StringComparer.Ordinal);
         private readonly List<GltfImport> gltfImporters = new List<GltfImport>();
         private GameObject prefabContainer;
         private bool disposed;
@@ -343,7 +344,21 @@ namespace LovePlus.Content
                 }
                 return new LovePlusResourceRequest(task);
             }
-            // Textures, sprites, text, and audio decode quickly; preload bytes synchronously on demand.
+            if ((typeof(T) == typeof(AudioClip) || typeof(T) == typeof(Object)) && entry.kind == "audio")
+            {
+                if (audioCache.TryGetValue(entry.resource, out var existingClip) && existingClip != null)
+                {
+                    TouchLru(audioLru, audioLruNodes, entry.resource);
+                    return new LovePlusResourceRequest(null, () => existingClip);
+                }
+                if (!inFlightAudio.TryGetValue(entry.resource, out var audioTask))
+                {
+                    audioTask = LoadAudioClipAsync(entry);
+                    inFlightAudio[entry.resource] = audioTask;
+                }
+                return new LovePlusResourceRequest(audioTask);
+            }
+            // Textures, sprites, and text decode quickly on demand.
             var loaded = LoadEntry<T>(entry);
             return new LovePlusResourceRequest(null, () => loaded);
         }
@@ -484,20 +499,65 @@ namespace LovePlus.Content
                 TouchLru(audioLru, audioLruNodes, entry.resource);
                 return cached;
             }
+            if (inFlightAudio.TryGetValue(entry.resource, out var completedTask) &&
+                completedTask.IsCompletedSuccessfully && completedTask.Result is AudioClip completedClip &&
+                completedClip != null)
+            {
+                TouchLru(audioLru, audioLruNodes, entry.resource);
+                return completedClip;
+            }
+            var pcm = DecodeAudioEntryToPcm(entry, out var name);
+            var clip = LovePlusVorbisDecoder.CreateClip(name, pcm);
+            CacheAudioClip(entry.resource, clip);
+            return clip;
+        }
+
+        private async Task<Object> LoadAudioClipAsync(LovePlusRomEntry entry)
+        {
+            try
+            {
+                if (audioCache.TryGetValue(entry.resource, out var cached) && cached != null)
+                {
+                    TouchLru(audioLru, audioLruNodes, entry.resource);
+                    return cached;
+                }
+                var (name, pcm) = await Task.Run(() =>
+                {
+                    var decoded = DecodeAudioEntryToPcm(entry, out var clipName);
+                    return (clipName, decoded);
+                });
+                if (disposed) return null;
+                if (audioCache.TryGetValue(entry.resource, out cached) && cached != null)
+                {
+                    TouchLru(audioLru, audioLruNodes, entry.resource);
+                    return cached;
+                }
+                var clip = LovePlusVorbisDecoder.CreateClip(name, pcm);
+                CacheAudioClip(entry.resource, clip);
+                return clip;
+            }
+            finally
+            {
+                inFlightAudio.Remove(entry.resource);
+            }
+        }
+
+        private LovePlusVorbisDecoder.DecodedPcm DecodeAudioEntryToPcm(LovePlusRomEntry entry, out string name)
+        {
             var bytes = ReadEntryBytes(entry);
-            var name = AssetName(entry.resource);
-            AudioClip clip;
+            name = AssetName(entry.resource);
             if (string.Equals(entry.format, "ogg", StringComparison.OrdinalIgnoreCase) ||
                 (bytes.Length >= 4 && bytes[0] == (byte)'O' && bytes[1] == (byte)'g' && bytes[2] == (byte)'g' && bytes[3] == (byte)'S'))
             {
-                clip = LovePlusVorbisDecoder.Decode(bytes, name);
+                return LovePlusVorbisDecoder.DecodeToPcm(bytes);
             }
-            else
-            {
-                clip = DecodePcm16Wave(bytes, name);
-            }
-            audioCache[entry.resource] = clip;
-            TouchLru(audioLru, audioLruNodes, entry.resource);
+            return DecodePcm16WaveToPcm(bytes, name);
+        }
+
+        private void CacheAudioClip(string resource, AudioClip clip)
+        {
+            audioCache[resource] = clip;
+            TouchLru(audioLru, audioLruNodes, resource);
             while (audioCache.Count > MaxAudioCacheEntries && audioLru.Last != null)
             {
                 var victim = audioLru.Last.Value;
@@ -505,7 +565,6 @@ namespace LovePlus.Content
                 audioLruNodes.Remove(victim);
                 audioCache.Remove(victim);
             }
-            return clip;
         }
 
         private static void TouchLru(LinkedList<string> list, Dictionary<string, LinkedListNode<string>> nodes, string key)
@@ -673,7 +732,7 @@ namespace LovePlus.Content
             }
         }
 
-        private static AudioClip DecodePcm16Wave(byte[] bytes, string clipName)
+        private static LovePlusVorbisDecoder.DecodedPcm DecodePcm16WaveToPcm(byte[] bytes, string clipName)
         {
             if (bytes.Length < 44 || !HasTag(bytes, 0, "RIFF") || !HasTag(bytes, 8, "WAVE"))
                 throw new FormatException("ROM audio is not a RIFF/WAVE file: " + clipName);
@@ -714,13 +773,7 @@ namespace LovePlus.Content
                 var sample = (short)(bytes[offset] | (bytes[offset + 1] << 8));
                 samples[i] = sample / 32768f;
             }
-            var clip = AudioClip.Create(clipName, samples.Length / channels, channels, sampleRate, false);
-            if (!clip.SetData(samples, 0))
-            {
-                DestroyOwned(clip);
-                throw new InvalidOperationException("Unity rejected decoded WAV samples: " + clipName);
-            }
-            return clip;
+            return new LovePlusVorbisDecoder.DecodedPcm(samples, samples.Length / channels, channels, sampleRate);
         }
 
         private static bool HasTag(byte[] bytes, int offset, string tag) =>
@@ -761,6 +814,8 @@ namespace LovePlus.Content
             textLruNodes.Clear();
             prefabCache.Clear();
             animationClipCache.Clear();
+            inFlightPrefabs.Clear();
+            inFlightAudio.Clear();
             DestroyOwned(prefabContainer);
             prefabContainer = null;
             foreach (var importer in gltfImporters) importer?.Dispose();

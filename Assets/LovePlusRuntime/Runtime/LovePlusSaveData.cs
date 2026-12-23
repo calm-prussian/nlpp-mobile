@@ -1092,6 +1092,21 @@ namespace LovePlus.Scenario
             return stage;
         }
 
+        public static LovePlusPersistentSession CreateFromPreloaded(
+            LovePlusJsonSaveStore store,
+            string slot,
+            LovePlusSaveDocument document,
+            LovePlusLoadedSave loaded,
+            Func<DateTime> localNowProvider = null,
+            ScenarioRandomStream processRandom = null)
+        {
+            if (document == null) throw new ArgumentNullException(nameof(document));
+            if (loaded == null) throw new ArgumentNullException(nameof(loaded));
+            var session = new LovePlusPersistentSession(store, slot, localNowProvider, processRandom, startNewGame: false);
+            session.ApplyLoadedSave(document, loaded);
+            return session;
+        }
+
         public LovePlusProgressionState Progression { get; private set; }
         public ScenarioGameState ScenarioState { get; private set; }
         public LovePlusStoryModeState StoryMode { get; private set; }

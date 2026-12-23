@@ -613,6 +613,27 @@ namespace LovePlus.Content
         }
         public static IReadOnlyList<string> LooseFontResources() =>
             ActiveLooseExtraStore()?.GetFontResources() ?? Array.Empty<string>();
+
+        // Incrementally pre-decodes loose HD direct-redraw sprites across frames so
+        // creating UI screens never bursts dozens of PNG + mipmap decodes in one frame.
+        public static System.Collections.IEnumerator PrewarmLooseSpritesCoroutine(
+            string prefix,
+            System.Diagnostics.Stopwatch budget,
+            long maxFrameMs = 10)
+        {
+            var loose = ActiveLooseExtraStore();
+            if (loose == null || string.IsNullOrEmpty(prefix)) yield break;
+            var resources = loose.GetTextureResourcesWithPrefix(prefix);
+            for (var i = 0; i < resources.Count; i++)
+            {
+                if (budget != null && budget.ElapsedMilliseconds >= maxFrameMs)
+                {
+                    yield return null;
+                    budget.Restart();
+                }
+                Load<Sprite>(resources[i]);
+            }
+        }
         public static bool IsExternalAvailable(string path) =>
             IsLooseExtra(path) || IsBundled(path) || IsRomDirect(path);
 

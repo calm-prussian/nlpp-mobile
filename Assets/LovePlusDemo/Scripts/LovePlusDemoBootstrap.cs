@@ -1049,6 +1049,8 @@ namespace LovePlus.Demo
         private Task<LovePlusPerformanceLibrary> externalPresentationLoad;
         private LovePlus.Content.LovePlusResourceRequest startupFontRequest;
         private LovePlus.Content.LovePlusResourceRequest startupCharacterRequest;
+        private LovePlus.Content.LovePlusResourceRequest titleBgmIntroRequest;
+        private LovePlus.Content.LovePlusResourceRequest titleBgmLoopRequest;
 
         private IEnumerator PrepareDuringCopyright()
         {
@@ -1111,6 +1113,10 @@ namespace LovePlus.Demo
             {
                 hdUiCatalogPreparation = LovePlusHighDefinitionUi.PrepareCatalogsAsync();
                 startupFontRequest = LovePlus.Content.LovePlusResources.LoadAsync<Font>(LovePlusFonts.FallbackResource);
+                titleBgmIntroRequest = LovePlus.Content.LovePlusResources.LoadAsync<AudioClip>(
+                    "LovePlusDemo/Audio/Title/STRM_BGM_NLPP_001_intro");
+                titleBgmLoopRequest = LovePlus.Content.LovePlusResources.LoadAsync<AudioClip>(
+                    "LovePlusDemo/Audio/Title/STRM_BGM_NLPP_001_loop");
             }
             else
             {
@@ -1182,17 +1188,50 @@ namespace LovePlus.Demo
             {
                 while (!hdUiCatalogPreparation.IsCompleted) yield return null;
             }
+            if (!synchronousLoading)
+            {
+                while ((titleBgmIntroRequest != null && !titleBgmIntroRequest.isDone) ||
+                       (titleBgmLoopRequest != null && !titleBgmLoopRequest.isDone))
+                {
+                    yield return null;
+                }
+            }
             while (!titlePackPreparation.IsCompleted) yield return null;
             titlePresentationPack = titlePackPreparation.GetAwaiter().GetResult();
-            // Yield between every screen construction so the loading heart renders
-            // smoothly on every frame instead of freezing behind back-to-back UI work.
+            // Pre-decode heavy HD UI PNGs across frames (<=10ms slice) before each screen
+            // and yield between screen constructions so the 5 FPS loading heart never stalls.
+            var uiBudget = System.Diagnostics.Stopwatch.StartNew();
+            if (!synchronousLoading)
+            {
+                yield return LovePlusHighDefinitionUi.PrewarmCatalogTexturesCoroutine(
+                    "LovePlusDemo/HighDefinition/UI/Title/", uiBudget, 10);
+                yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
+                    "LovePlusDemo/UI/Title", uiBudget, 10);
+                yield return null;
+            }
             CreateTitleScreen();
-            if (!synchronousLoading) yield return null;
+            if (!synchronousLoading)
+            {
+                yield return null;
+                uiBudget.Restart();
+                yield return LovePlusHighDefinitionUi.PrewarmCatalogTexturesCoroutine(
+                    "LovePlusDemo/HighDefinition/UI/FileSelect/", uiBudget, 10);
+                yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
+                    "LovePlusDemo/UI/FileSelect", uiBudget, 10);
+                yield return null;
+            }
             CreateSaveSelectScreen();
             if (!synchronousLoading) yield return null;
             CreateNewGameScreen();
             CreateOverwriteConfirmScreen();
-            if (!synchronousLoading) yield return null;
+            if (!synchronousLoading)
+            {
+                yield return null;
+                uiBudget.Restart();
+                yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
+                    "LovePlusDemo/UI/Schedule", uiBudget, 10);
+                yield return null;
+            }
             CreateDailyScreen();
             if (!synchronousLoading) yield return null;
             CreateNormalResultScreen();
@@ -1207,8 +1246,26 @@ namespace LovePlus.Demo
                 while (!textPreparation.IsCompleted) yield return null;
                 textPreparation.GetAwaiter().GetResult();
             }
+            if (!synchronousLoading)
+            {
+                uiBudget.Restart();
+                yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
+                    "LovePlusDemo/UI/StoryFooterRedraw", uiBudget, 10);
+                yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
+                    "LovePlusDemo/UI/StoryWindowRedraw", uiBudget, 10);
+                yield return null;
+            }
             CreateDialogueScreen();
-            if (!synchronousLoading) yield return null;
+            if (!synchronousLoading)
+            {
+                yield return null;
+                uiBudget.Restart();
+                yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
+                    "LovePlusDemo/UI/RoomIconRedraw", uiBudget, 10);
+                yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
+                    "LovePlusDemo/UI/Myroom", uiBudget, 10);
+                yield return null;
+            }
             CreateRoomScreen();
             if (!synchronousLoading) yield return null;
             CreateTodoScreen();
@@ -1675,22 +1732,39 @@ namespace LovePlus.Demo
 
         private IEnumerator InitializePersistentSessionCoroutine()
         {
-            BeginInitializePersistentSession(out var saveRoot, out var canLoad);
-            if (!canLoad) yield break;
             if (synchronousLoading)
             {
-                FinishInitializePersistentSession(saveRoot, persistentSession.TryLoad());
+                BeginInitializePersistentSession(out var syncSaveRoot, out var syncCanLoad);
+                if (syncCanLoad) FinishInitializePersistentSession(syncSaveRoot, persistentSession.TryLoad());
                 yield break;
             }
-            var session = persistentSession;
-            var loadTask = Task.Run(() => session.TryPrepareLoad(out var doc, out var loaded)
-                ? (doc, loaded)
-                : ((LovePlusSaveDocument, LovePlusLoadedSave)?)null);
+            PreparePersistentSessionStore(out var saveRoot, out var canResolve);
+            if (!canResolve)
+            {
+                persistentSession = new LovePlusPersistentSession(
+                    saveStore, "title-preview-empty", localNowProvider: () => LoverDeviceNow);
+                yield break;
+            }
+            var store = saveStore;
+            var legacyCursor = SaveSlotName(ReadDefaultSaveSlot());
+            var loadTask = Task.Run(() =>
+                store.TryResolveAndRestoreTitlePreview(legacyCursor, out var resolvedSlot, out var doc, out var loaded)
+                    ? (resolvedSlot, doc, loaded)
+                    : ((string, LovePlusSaveDocument, LovePlusLoadedSave)?)null);
             while (!loadTask.IsCompleted) yield return null;
             var prepared = loadTask.GetAwaiter().GetResult();
-            var hasSave = prepared.HasValue;
-            if (hasSave) session.ApplyLoadedSave(prepared.Value.Item1, prepared.Value.Item2);
-            FinishInitializePersistentSession(saveRoot, hasSave);
+            if (prepared.HasValue)
+            {
+                persistentSession = LovePlusPersistentSession.CreateFromPreloaded(
+                    saveStore, prepared.Value.Item1, prepared.Value.Item2, prepared.Value.Item3,
+                    localNowProvider: () => LoverDeviceNow);
+            }
+            else
+            {
+                persistentSession = new LovePlusPersistentSession(
+                    saveStore, "title-preview-empty", localNowProvider: () => LoverDeviceNow);
+            }
+            FinishInitializePersistentSession(saveRoot, prepared.HasValue);
         }
 
         private void InitializePersistentSession()
@@ -1699,7 +1773,7 @@ namespace LovePlus.Demo
             if (canLoad) FinishInitializePersistentSession(saveRoot, persistentSession.TryLoad());
         }
 
-        private void BeginInitializePersistentSession(out string saveRoot, out bool canLoad)
+        private void PreparePersistentSessionStore(out string saveRoot, out bool canResolve)
         {
             using var profile = new Unity.Profiling.ProfilerMarker("LovePlus.Loading.InitializePersistentSession").Auto();
             friendModeDebugTracker.Reset();
@@ -1756,11 +1830,22 @@ namespace LovePlus.Demo
             // preview. Its pending retry must not rewind the stream before the
             // player has actually chosen a file (possibly DATA02).
             _ = ProcessRandom;
-            var titleSlot = profilePreviewOnly ? null : saveStore.ResolveTitlePreviewSlot(SaveSlotName(ReadDefaultSaveSlot()));
-            persistentSession = new LovePlusPersistentSession(saveStore, titleSlot ?? "title-preview-empty", localNowProvider: () => LoverDeviceNow);
             if (profilePreviewOnly)
             {
                 Debug.Log("LOVEPLUS_PROFILE_PREVIEW_SESSION: save load skipped");
+                canResolve = false;
+                return;
+            }
+            canResolve = true;
+        }
+
+        private void BeginInitializePersistentSession(out string saveRoot, out bool canLoad)
+        {
+            PreparePersistentSessionStore(out saveRoot, out var canResolve);
+            var titleSlot = canResolve ? saveStore.ResolveTitlePreviewSlot(SaveSlotName(ReadDefaultSaveSlot())) : null;
+            persistentSession = new LovePlusPersistentSession(saveStore, titleSlot ?? "title-preview-empty", localNowProvider: () => LoverDeviceNow);
+            if (!canResolve)
+            {
                 canLoad = false;
                 return;
             }
@@ -3719,75 +3804,9 @@ namespace LovePlus.Demo
                         yield break;
                     }
                 }
-                if (synchronousLoading)
-                    ShowTitleImmediate(selection, loaded);
-                else
-                    yield return ShowTitleAsyncCoroutine(selection, loaded);
+                ShowTitleImmediate(selection, loaded);
             }
             finally { titleLoading = false; }
-        }
-
-        private IEnumerator ShowTitleAsyncCoroutine(LovePlusTitleGirlSelection preparedSelection,
-            LovePlusLoadedScenario preparedTitle)
-        {
-            ClearScreensForTitle();
-            titlePresentation.Hide();
-            yield return null;
-            var titleGirlReady = false;
-            var character = persistentSession?.HasLoadedSave == true
-                ? persistentSession.Progression.OpeningProfile.Character : -1;
-            if (character >= 0 && character < OpeningCharacterResources.Length && EnsureScriptBankCatalogLoaded())
-            {
-                var selection = preparedSelection ?? PrepareTitleGirlSelection(character, LoverLocalNow);
-                var loaded = preparedTitle ?? LovePlusScenarioPlayerLoader.LoadRoute(scriptBankScan, scriptBankCatalog, selection.Token);
-                characterRoot.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
-                characterRoot.transform.localScale = Vector3.one;
-                originalCharacterCoordinateRoot.localPosition = new Vector3(0f, -1.26f, 0f);
-                originalCharacterCoordinateRoot.localRotation = Quaternion.Euler(0f, 180f, 0f);
-                originalCharacterCoordinateRoot.localScale = Vector3.one * 1.55f;
-                var axis = LovePlusCharacterAxes.PresentationAxisFromStoryGirl((uint)character);
-                characterPresentation.MotionCharacterAxis = axis;
-                characterPresentation.MotionModelVariantAxis = 0;
-                cameraPresentation.CharacterAxis = axis;
-                fashionPresentation.ResetCharacter((uint)character);
-                SwitchCharacterVisual(OpeningCharacterResources[character]);
-                var appearance = fashionPresentation.CaptureState((uint)character);
-                ApplyFashionMaterialState(characterVisual, appearance.HairColor,
-                    appearance.SuntanMode, appearance.SuntanStrength);
-                cameraPresentation.SetCamera(0);
-                // Yield after 3D model instantiation + material/shader bind so the
-                // loading heart animates smoothly before NativeMotions + 2K background load.
-                yield return null;
-                var lipSync = GetComponent<LovePlusVoiceLipSync>();
-                lipSync.SetEnabled(true);
-                if (titleGirlPlayback == null) titleGirlPlayback = gameObject.AddComponent<LovePlusTitleGirlPlayback>();
-                titleGirlPlayback.Prepare(persistentSession, characterPresentation, selection, loaded,
-                    scenarioPresentation.VoiceResolver, dialogueAudioSource, lipSync.StartVoice,
-                    titlePresentation.VisitCount > 0);
-                titlePresentation.RegisterTitleGirlPlayback(titleGirlPlayback, worldCamera, cameraPresentation.OriginalFieldOfViewDegrees);
-                titlePresentation.RegisterPendingTitleAppearanceCancellation(CancelPendingTitleLoverAppearance);
-                BeginTitleLoverAppearance(selection, loaded);
-                characterRoot.SetActive(false);
-                titleGirlReady = true;
-                yield return null;
-            }
-            else
-            {
-                characterRoot.SetActive(false);
-            }
-            var deferTitleBgm = startupSequence != null && startupSequence.IsLoading;
-            titlePresentation.Show(LoverLocalNow, titleGirlReady, titleGirlReady && !titleLoverAppearanceLoading,
-                LovePlusTitleBackgroundRules.Select(LoverLocalNow, persistentSession.StoryMode.Profile,
-                    persistentSession.Progression.ProfileConfessionDate ?? persistentSession.Progression.LoverMode.RelationshipStartedDate,
-                    persistentSession.Progression.FriendMode.LoverGirlId),
-                deferBgm: deferTitleBgm);
-            yield return null;
-            RefreshTitleBackground(titlePresentation.BackgroundVariant);
-            PrepareTitleSaveSelection();
-            RefreshScenarioDebugPanel();
-            Debug.Log(
-                $"LOVEPLUS_TITLE_READY: background={titlePresentation.BackgroundVariant}, " +
-                $"titleGirl={titleGirlReady}, sbin2={titleGirlReady}");
         }
 
         private void ShowTitleImmediate(LovePlusTitleGirlSelection preparedSelection = null,
