@@ -151,9 +151,11 @@ namespace LovePlus.Demo
                 var texts=LovePlusFriendMailTextCatalog.LoadFromResources();
                 lplusHomePanel=new LovePlusLplusHomePanel(safeAreaRoot,uiFont,(category,id)=>category==0x4000?texts.Resolve(0x4000,id):category==0x9600?texts.Resolve(0x9600,id):category==0x11?texts.Resolve(0x1900,LovePlusLplusPresentation.GuideTextIndex(category,id)):texts.Resolve(0x1901,LovePlusLplusPresentation.DialogTextIndex(category,id)),
                     ()=>{if(lplusHomeSession?.CanEndConversation==true)lplusHomeSession.RequestEndConversation();
+                        else if(lplusHomeSession?.CanInterruptObject==true && !IsLplusObjectInterruptOverlayActive())lplusHomeSession.RequestInterruptObject();
                         else lplusHomeSession?.RequestExit();},null,()=>lplusHomeSession?.RequestTools(),canvas.transform,
                     ()=>persistentSession.Progression.FriendMode.Communications.UnreadCount>0,
-                    ()=>IsLoverIncomingTelephoneRinging);
+                    ()=>IsLoverIncomingTelephoneRinging,
+                    IsLplusObjectInterruptOverlayActive);
                 lplusHomeSession=CreateLplusHomeSession();
                 RefreshScenarioChromeVisibility();
                 fashionPresentation.SelectScriptItemMaskOwner(EnsureHomeScenePresentation().FashionManagerOwner);
@@ -178,6 +180,24 @@ namespace LovePlus.Demo
                 ReturnLplusHome("暂时无法进入 L+："+error.Message);
                 Debug.LogWarning("LOVEPLUS_LPLUS_START_FAILED: "+error);
             }
+        }
+
+        private bool IsLplusObjectInterruptOverlayActive()
+        {
+            if (lplusPendingScript == null || lplusPendingScript.Loading) return true;
+            if (screenPresentation != null && (screenPresentation.IsFading || screenPresentation.OverlayAlpha > .01f))
+                return true;
+            if (dialogueRoot != null && dialogueRoot.activeInHierarchy &&
+                ((dialoguePresenter != null && (dialoguePresenter.IsScenarioWindowVisible || dialoguePresenter.HasActiveOptions)) ||
+                 (dialogueLineText != null && dialogueLineText.gameObject.activeInHierarchy)))
+                return true;
+            var pendingTicket = scenarioDriver?.Runtime?.PendingTicket;
+            if (pendingTicket != null &&
+                pendingTicket.Kind is ScenarioTicketKind.Dialogue or ScenarioTicketKind.Choice or ScenarioTicketKind.Touch)
+                return true;
+            if (tutorialPopupRuntime != null || lplusPendingScript.FoodInput != null || loverDateFoodPresenter != null)
+                return true;
+            return false;
         }
 
         private LovePlusLplusHomeSession CreateLplusHomeSession()
@@ -433,7 +453,7 @@ namespace LovePlus.Demo
         }
         private int ReadLplusSharedLevel() => LovePlusLplusHomeSession.ReadSharedLevel(activeScenarioState);
         private void SeedLplusRandom(uint seed) => activeScenarioState.ReseedRandom(seed);
-        private sealed class LplusHost : LovePlusLplusHomeSession.IHost, LovePlusLplusHomeSession.ISettingsHost, LovePlusLplusHomeSession.IToolHost, LovePlusLplusHomeSession.IContextAppearanceHost, LovePlusLplusHomeSession.IRecognitionExcludedHost
+        private sealed class LplusHost : LovePlusLplusHomeSession.IHost, LovePlusLplusHomeSession.ISettingsHost, LovePlusLplusHomeSession.IToolHost, LovePlusLplusHomeSession.IContextAppearanceHost, LovePlusLplusHomeSession.IRecognitionExcludedHost, LovePlusLplusHomeSession.IObjectInterruptHost
         {
             private readonly LovePlusDemoBootstrap owner;
             private readonly LovePlusLplusAppearanceCache appearanceCache = new LovePlusLplusAppearanceCache();
@@ -684,6 +704,33 @@ namespace LovePlus.Demo
                 if(!started)throw new InvalidOperationException("Original L+ voice failed to start: "+sound);
                 var ticket=owner.audioPresentation.CreateWaitTicket(ScenarioAudioWaitKind.Voice);var done=false;
                 return new LplusWait(()=>done||(done=owner.audioPresentation.IsComplete(ticket)));
+            }
+            public void StopObjectScript(LovePlusLplusHomeSession.Context context)
+            {
+                if (owner.lplusScriptCoroutine != null)
+                {
+                    owner.StopCoroutine(owner.lplusScriptCoroutine);
+                    owner.lplusScriptCoroutine = null;
+                }
+                owner.RetireLplusScriptContext();
+                if (owner.scenarioDriver != null)
+                {
+                    owner.UnsubscribeScenarioDebugTrace();
+                    owner.UnsubscribeScenarioDriver(owner.scenarioDriver);
+                    Destroy(owner.scenarioDriver);
+                    owner.scenarioDriver = null;
+                }
+                if (owner.lplusTableTask != null) owner.lplusTableTask.Release();
+                else { owner.ClearLplusCameraTableGate(); owner.lplusSceneObjects?.Clear(); }
+                owner.touchPresentation?.CancelPendingTouches();
+                owner.eventSpritePresentation?.ResetForScenarioBoundary();
+                owner.dialoguePresenter?.HideScenarioContent(stopVoice: true);
+                owner.scenarioPresentation?.StopVoiceSequence();
+                if (owner.audioPresentation?.Document != null)
+                {
+                    owner.audioPresentation.StopScriptSoundEffects();
+                    owner.audioPresentation.PlayHomeMusic(LovePlusLoverHomeBgmResolver.ResolveSelector(context.Clock));
+                }
             }
             public void Release(LovePlusLplusHomeSession.Context context)
             {owner.RetireLplusScriptContext();owner.fashionPresentation?.SetLplusActivityProps((uint)context.Girl,null);owner.ClearLplusCameraTableGate();owner.lplusSceneObjects?.Dispose();owner.scenarioPresentation?.StopVoiceSequence();owner.screenPresentation?.ResetAtPortableBoundary();}

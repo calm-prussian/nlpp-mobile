@@ -9,10 +9,11 @@ namespace LovePlus.Scenario.Editor
     {
         private sealed class Pending : LovePlusLplusHomeSession.IDialog
         { public bool Complete { get; set; } public int Result { get; set; } }
-        private sealed class Host : LovePlusLplusHomeSession.IHost, LovePlusLplusHomeSession.ISettingsHost
+        private sealed class Host : LovePlusLplusHomeSession.IHost, LovePlusLplusHomeSession.ISettingsHost, LovePlusLplusHomeSession.IObjectInterruptHost
         {
             public Pending Pending;
-            public int Releases, Voices, Objects, Greetings;
+            public ulong NextObjectToken;
+            public int Releases, Voices, Objects, Greetings, StoppedObjects;
             public readonly List<int> Guides = new List<int>();
             private Pending New() => Pending = new Pending();
             public LovePlusLplusHomeSession.IWait Initialize(LovePlusLplusHomeSession.Context context) => New();
@@ -20,10 +21,11 @@ namespace LovePlus.Scenario.Editor
             public LovePlusLplusHomeSession.IWait Fade(bool show) => New();
             public LovePlusLplusHomeSession.IDialog ShowGuide(int id, int kind) { Guides.Add(id); return New(); }
             public LovePlusLplusHomeSession.IWait ShowPendingNotifications(LovePlusLplusHomeSession.Context context) => New();
-            public ulong SelectObjectScript(LovePlusLplusHomeSession.Context context) { Objects++; return 0; }
+            public ulong SelectObjectScript(LovePlusLplusHomeSession.Context context) { Objects++; return NextObjectToken; }
             public LovePlusLplusHomeSession.IWait Play(LovePlusLplusHomeSession.Context context, LovePlusLplusHomeSession.Playback content)
-            { if (context.Mode == 3) Greetings++; else Voices++; return New(); }
+            { if (context.Mode == 3) Greetings++; else if (content.ScriptToken == 0) Voices++; return New(); }
             public LovePlusLplusHomeSession.IWait ShowSettings(LovePlusLplusSettings settings) => New();
+            public void StopObjectScript(LovePlusLplusHomeSession.Context context) { StoppedObjects++; }
             public void Release(LovePlusLplusHomeSession.Context context) { Releases++; }
         }
         public static void RunFromCommandLine()
@@ -44,6 +46,30 @@ namespace LovePlus.Scenario.Editor
             Require(host.Objects == 1 && host.Voices == 1, "Actual object priority/random idle boundary");
             session.Tick(100); Require(session.NativeState == 10, "Audio wait advanced without completion");
             host.Pending.Complete = true; session.Tick(0);
+            // Native 0x4a797c..0x4a7b70: UI state 1 Pos_LPM_Btn_MOD interrupts state 11 after white fade-out.
+            host.NextObjectToken = 0x0103ba0007000000UL;
+            session.Tick(31);
+            for (var i = 0; i < 10 && session.NativeState != 11; i++)
+            {
+                if (host.Pending != null) host.Pending.Complete = true;
+                session.Tick(0);
+            }
+            session.Tick(0);
+            Require(session.NativeState == 11 && session.CanInterruptObject && !session.CanExit,
+                "State 11 object script did not expose UI state 1 interrupt.");
+            var scriptWait = host.Pending;
+            Require(session.RequestInterruptObject() && !session.CanInterruptObject && host.StoppedObjects == 0 &&
+                !ReferenceEquals(host.Pending, scriptWait),
+                "State 11 interrupt did not begin white fade-out before stopping VM.");
+            session.Tick(100);
+            Require(session.NativeState == 11 && host.StoppedObjects == 0,
+                "State 11 stopped object VM before fade-out finished.");
+            host.Pending.Complete = true;
+            session.Tick(0);
+            Require(host.StoppedObjects == 1 && session.NativeState == 6,
+                "State 11 interrupt did not stop object VM and enter state 6 after fade-out.");
+            host.NextObjectToken = 0;
+            PumpToIdle(session, host);
             Require(session.RequestExit(), "Idle exit unavailable");
             for (var i=0; i<10 && !session.Complete; i++) { if(host.Pending!=null) host.Pending.Complete=true; session.Tick(0); }
             Require(session.Complete && host.Releases == 1, "Original exit release boundary");

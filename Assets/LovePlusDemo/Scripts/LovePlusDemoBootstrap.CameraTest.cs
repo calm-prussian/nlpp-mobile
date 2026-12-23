@@ -353,6 +353,7 @@ namespace LovePlus.Demo
 
         private void LateUpdate()
         {
+            UpdateActorShadow();
             SyncTravelDreamChromeVisibility();
             if (dialogueRoot != null && dialogueRoot.activeInHierarchy)
                 RefreshSkinshipHudChromeVisibility();
