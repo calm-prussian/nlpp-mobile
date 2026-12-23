@@ -165,7 +165,8 @@ namespace LovePlus.Demo
                 : (RectTransform)loverCalendarRoot.transform.Find("Calendar and diary");
             var diarySnap = persistentSession.StoryMode.LoverDiary?.FindDay(date);
             var model = new LovePlusLoverDiaryPresentation(date, diarySnap,
-                storyModeSession.LoverCurrentDay.Date, storyModeSession.LoverCurrentDay.Plan);
+                storyModeSession.LoverCurrentDay.Date, storyModeSession.LoverCurrentDay.Plan,
+                persistentSession?.Progression?.LoverMode?.Appointments);
             var diaryHeight = LovePlusLoverDiaryView.HeightFor(model);
             var diaryBottom = LovePlusLoverDiaryView.ContentBottomFor(model);
             var hasDiaryLock = diarySnap != null;
