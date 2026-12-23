@@ -45,11 +45,30 @@ namespace LovePlus.Scenario
                 Category = live?.Category ?? record?.category ?? 0;
                 // Native200cd0 suppresses evaluation overlays for special actions.
                 Grade = Category >= 2 && Category <= 19 ? live?.Grade ?? record?.grade ?? (byte)5 : (byte)5;
-                var label = LovePlusOriginalActionDisplayCatalog.ForCategory(Category);
-                if (Category == 0x07 || Category == 0x08) label = label.Replace("课程", "");
+                // Native 0x4a9fa4 resolves TextResource 0x0500[category] directly when available.
+                var label = ResolveNativeActionTitle(Category);
+                if (string.IsNullOrWhiteSpace(label))
+                {
+                    label = LovePlusOriginalActionDisplayCatalog.ForCategory(Category);
+                    if (Category == 0x07 || Category == 0x08) label = label.Replace("课程", "");
+                }
                 Title = !HasAction ? (events.Count > 0 ? "事件" : "无记录") : label.StartsWith("行动 0x", StringComparison.Ordinal)
                     ? (events.Count > 0 ? "事件" : "日程") : label;
                 Events = events.AsReadOnly();
+            }
+
+            private static string ResolveNativeActionTitle(byte category)
+            {
+                if (category < 2 || category > 0x28) return null;
+                try
+                {
+                    var text = LovePlusFriendMailTextCatalog.TryLoadFromResources()?.Resolve(0x0500, category);
+                    return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+                }
+                catch
+                {
+                    return null;
+                }
             }
         }
 
