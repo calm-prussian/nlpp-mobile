@@ -2572,38 +2572,13 @@ namespace LovePlus.Demo
             }
 
             var scenarioSeason = ResolveScenarioSeason();
-            var showStatus = TryResolveScenarioStatusGirl(out var statusGirl);
-            var typeIndex = 0;
-            var feelingIndex = 0;
-            if (showStatus)
-            {
-                // Native 0x6cb6c8 / 0x6caa5c read from the active relationship owner
-                // (Lover RTM/Skip/Replay when active, otherwise Friend Mode).
-                var activeProgression = IsDeferredScene && loverDeferred != null ? loverDeferred.Progression :
-                    activePlayMode == DemoPlayMode.LoverArchiveReplay && LoverArchiveProgression != null ? LoverArchiveProgression :
-                    activePlayMode == DemoPlayMode.LoverDate && loverDateSession != null ? loverDateSession.Progression :
-                    activePlayMode == DemoPlayMode.LoverTravel && loverTravelSession != null ? loverTravelSession.Progression :
-                    activePlayMode == DemoPlayMode.Skip && skipSession != null ? skipSession.Progression :
-                    activePlayMode == DemoPlayMode.CallingDate && callingDateSession != null ? callingDateSession.Progression :
-                    progression;
-                var lover = activeProgression.LoverMode;
-                int characterType;
-                int feeling;
-                if (lover != null && lover.IsActive && lover.GirlId == (int)statusGirl &&
-                    lover.CharacterType.HasValue && lover.Feeling.HasValue)
-                {
-                    characterType = lover.CharacterType.Value;
-                    feeling = lover.Feeling.Value;
-                }
-                else
-                {
-                    var relation = activeProgression.Relationship(statusGirl);
-                    characterType = relation.CharacterType;
-                    feeling = relation.Feeling;
-                }
-                LovePlusScenarioStatusIndicatorPolicy.ResolveFooterIconIndices(
-                    statusGirl, characterType, feeling, out typeIndex, out feelingIndex);
-            }
+            var showStatus = TryResolveScenarioStatusState(
+                progression, out var statusGirl, out var typeIndex, out var feelingIndex);
+            hasScenarioStatusIndicatorState = true;
+            lastScenarioStatusIndicatorsVisible = showStatus;
+            lastScenarioStatusGirl = statusGirl;
+            lastScenarioStatusTypeIndex = typeIndex;
+            lastScenarioStatusFeelingIndex = feelingIndex;
             foreach (var widgets in scenarioHudInstances)
             {
                 var loverTime = CurrentLoverScriptTime;
@@ -2724,6 +2699,12 @@ namespace LovePlus.Demo
             }
         }
 
+        private int activeScriptStatusGirl = -1;
+        private bool scriptHidStatusGirl;
+        private uint lastScenarioStatusGirl;
+        private int lastScenarioStatusTypeIndex = -1;
+        private int lastScenarioStatusFeelingIndex = -1;
+
         private bool ShouldShowScenarioStatusIndicators()
         {
             return TryResolveScenarioStatusGirl(out _);
@@ -2732,14 +2713,59 @@ namespace LovePlus.Demo
         private bool TryResolveScenarioStatusGirl(out uint girl)
         {
             return LovePlusScenarioStatusIndicatorPolicy.TryResolveEventGirl(
-                UsesFriendModeStatusFooter(activePlayMode),
+                UsesScenarioStatusFooter(activePlayMode),
                 dialogueRoot != null && dialogueRoot.activeSelf,
+                activeScriptStatusGirl,
+                scriptHidStatusGirl,
                 selectedScene?.OpeningCharacter ?? -1,
                 selectedScene?.RequiredStoryCharacter ?? -1,
                 out girl);
         }
 
-        private static bool UsesFriendModeStatusFooter(DemoPlayMode playMode)
+        private bool TryResolveScenarioStatusState(
+            LovePlusProgressionState defaultProgression,
+            out uint statusGirl,
+            out int typeIndex,
+            out int feelingIndex)
+        {
+            typeIndex = 0;
+            feelingIndex = 0;
+            if (!TryResolveScenarioStatusGirl(out statusGirl) || defaultProgression == null)
+            {
+                return false;
+            }
+            // Native 0x6cb6c8 / 0x6caa5c read from the active relationship owner
+            // (Lover RTM/Skip/Replay/Date/Travel when active, otherwise Friend Mode).
+            var activeProgression = IsDeferredScene && loverDeferred != null ? loverDeferred.Progression :
+                activePlayMode == DemoPlayMode.LoverArchiveReplay && LoverArchiveProgression != null ? LoverArchiveProgression :
+                activePlayMode == DemoPlayMode.LoverDate && loverDateSession != null ? loverDateSession.Progression :
+                activePlayMode == DemoPlayMode.LoverTravel && loverTravelSession != null ? loverTravelSession.Progression :
+                activePlayMode == DemoPlayMode.Skip && skipSession != null ? skipSession.Progression :
+                activePlayMode == DemoPlayMode.CallingDate && callingDateSession != null ? callingDateSession.Progression :
+                defaultProgression;
+            var lover = activeProgression.LoverMode;
+            int characterType;
+            int feeling;
+            if (lover != null && lover.IsActive && lover.GirlId == (int)statusGirl &&
+                lover.CharacterType.HasValue && lover.Feeling.HasValue)
+            {
+                characterType = lover.CharacterType.Value;
+                feeling = lover.Feeling.Value;
+            }
+            else
+            {
+                var relation = activeProgression.Relationship(statusGirl);
+                characterType = relation.CharacterType;
+                feeling = relation.Feeling;
+            }
+            LovePlusScenarioStatusIndicatorPolicy.ResolveFooterIconIndices(
+                statusGirl, characterType, feeling, out typeIndex, out feelingIndex);
+            return true;
+        }
+
+        // Native MenuEventClockInfo::Setup (code.bin 0x23970c):
+        // Modes 0..3 mount MenuEventClockInfoFooter (0x335d70); only mode 4 (L+ Mode, 0x54ed9c) omits it.
+        private static bool UsesScenarioStatusFooter(DemoPlayMode playMode)
         {
             switch (playMode)
             {
@@ -2747,6 +2773,17 @@ namespace LovePlus.Demo
                 case DemoPlayMode.ScheduledEvent:
                 case DemoPlayMode.PostActionReaction:
                 case DemoPlayMode.DailyActivity:
+                case DemoPlayMode.FriendTelephone:
+                case DemoPlayMode.LoverShop:
+                case DemoPlayMode.LoverQuiz:
+                case DemoPlayMode.LoverTelephone:
+                case DemoPlayMode.LoverDate:
+                case DemoPlayMode.CallingDate:
+                case DemoPlayMode.Skip:
+                case DemoPlayMode.LoverTravel:
+                case DemoPlayMode.LoverArchiveReplay:
+                case DemoPlayMode.LoverDeferredEvent:
+                case DemoPlayMode.StoryRecovery:
                     return true;
                 default:
                     return false;
@@ -2766,15 +2803,20 @@ namespace LovePlus.Demo
                 return;
             }
 
-            var visible = ShouldShowScenarioStatusIndicators();
+            var visible = TryResolveScenarioStatusState(
+                persistentSession?.Progression,
+                out var statusGirl,
+                out var typeIndex,
+                out var feelingIndex);
             if (hasScenarioStatusIndicatorState &&
-                visible == lastScenarioStatusIndicatorsVisible)
+                visible == lastScenarioStatusIndicatorsVisible &&
+                (!visible || (statusGirl == lastScenarioStatusGirl &&
+                              typeIndex == lastScenarioStatusTypeIndex &&
+                              feelingIndex == lastScenarioStatusFeelingIndex)))
             {
                 return;
             }
 
-            hasScenarioStatusIndicatorState = true;
-            lastScenarioStatusIndicatorsVisible = visible;
             RefreshScenarioHudIcons();
         }
 
@@ -5873,6 +5915,9 @@ namespace LovePlus.Demo
             preparedOriginalScenario = preparedScenario;
             selectedScene = scene;
             activePlayMode = playMode;
+            activeScriptStatusGirl = -1;
+            scriptHidStatusGirl = false;
+            hasScenarioStatusIndicatorState = false;
             if (playMode == DemoPlayMode.StoryOpening ||
                 playMode == DemoPlayMode.ScheduledEvent)
                 LovePlusFriendTimeFlags.SetClockFrozen(persistentSession.ScenarioState, true);
@@ -7546,6 +7591,9 @@ namespace LovePlus.Demo
                 }
                 if (!visible)
                 {
+                    // Native 0x3ec0a0 -> 0x3ec154: [ScriptProcess + 0x258] = -1, SetHeroine(-1).
+                    activeScriptStatusGirl = -1;
+                    scriptHidStatusGirl = true;
                     characterRoot.SetActive(false);
                     backgroundPresentation.SetSceneObjectGirl(-1);
                     scenarioFashionSession?.RetireScriptActor();
@@ -7553,6 +7601,14 @@ namespace LovePlus.Demo
                 }
                 else
                 {
+                    // Native 0x3ebb1c -> 0x3ec01c: [ScriptProcess + 0x258] = girl, SetHeroine(girl).
+                    if (arguments.Count > 0)
+                        activeScriptStatusGirl = checked((int)arguments[arguments.Count - 1]);
+                    else if (scenarioFashionSession?.IsActive == true)
+                        activeScriptStatusGirl = scenarioFashionSession.SelectedStoryGirl;
+                    else
+                        activeScriptStatusGirl = actorShadowGirl;
+                    scriptHidStatusGirl = false;
                     scenarioFashionSession?.BeginScriptFirstMotionGate();
                     characterRoot.SetActive(true);
                     if (scenarioFashionSession?.IsActive == true)
@@ -7560,6 +7616,7 @@ namespace LovePlus.Demo
                         scenarioFashionSession.SetVisible(true);
                     }
                 }
+                RefreshScenarioStatusVisibilityIfChanged();
                 Debug.Log(
                     $"LOVEPLUS_CHARACTER_VISIBILITY: visible={visible}, " +
                     $"arguments=[{string.Join(",", arguments)}]");
@@ -8162,6 +8219,9 @@ namespace LovePlus.Demo
             scenarioFashionGeneration++;
             scenarioFashionSession?.Deactivate();
             backgroundPresentation?.SetSceneObjectGirl(-1);
+            activeScriptStatusGirl = -1;
+            scriptHidStatusGirl = false;
+            hasScenarioStatusIndicatorState = false;
             if (!preserveScheduledExecution && !preserveLoverDate) backgroundPresentation?.RetireSecondaryBackground();
             scenarioSessionActive = false;
             eventGalleryReplay = false;

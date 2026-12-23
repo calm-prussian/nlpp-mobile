@@ -5,21 +5,44 @@ namespace LovePlus.Demo
     public static class LovePlusScenarioStatusIndicatorPolicy
     {
         public static bool TryResolveEventGirl(
-            bool isFriendMode,
+            bool supportsStatusFooter,
             bool isEventPresentation,
+            int openingCharacter,
+            int requiredStoryCharacter,
+            out uint girl) =>
+            TryResolveEventGirl(
+                supportsStatusFooter,
+                isEventPresentation,
+                activeScriptCharacter: -1,
+                scriptHidCharacter: false,
+                openingCharacter,
+                requiredStoryCharacter,
+                out girl);
+
+        // Native MenuEventClockInfo::SetHeroine (code.bin 0x23995c -> 0x335f88):
+        // Shown in all HUD footer modes (0x23970c modes 0..3: Friend + Lover RTM/Date/Travel/Skip/Diary,
+        // excluding mode 4 L+ Mode) whenever ScriptProcess has an active heroine [ScriptProcess + 0x258] in 0..2
+        // (0x3ec01c on 33-on, 0x3ec154 -1 on 34-off), falling back to authored scene metadata prior to 33-on/34-off.
+        public static bool TryResolveEventGirl(
+            bool supportsStatusFooter,
+            bool isEventPresentation,
+            int activeScriptCharacter,
+            bool scriptHidCharacter,
             int openingCharacter,
             int requiredStoryCharacter,
             out uint girl)
         {
             girl = 0u;
-            if (!isFriendMode || !isEventPresentation)
+            if (!supportsStatusFooter || !isEventPresentation || scriptHidCharacter)
             {
                 return false;
             }
 
-            var candidate = IsGirl(openingCharacter)
-                ? openingCharacter
-                : requiredStoryCharacter;
+            var candidate = IsGirl(activeScriptCharacter)
+                ? activeScriptCharacter
+                : IsGirl(openingCharacter)
+                    ? openingCharacter
+                    : requiredStoryCharacter;
             if (!IsGirl(candidate))
             {
                 return false;
