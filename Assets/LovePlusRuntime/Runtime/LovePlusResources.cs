@@ -596,8 +596,44 @@ namespace LovePlus.Content
         public static bool IsBundled(string path) => assets?.ContainsKey(path) == true;
         public static bool IsRomDirect(string path) => ActiveRomStore()?.Contains(path) == true;
         public static bool IsLooseExtra(string path) => ActiveLooseExtraStore()?.Contains(path) == true;
+        public static bool IsDirectBytes(string path) => IsLooseExtra(path) || IsRomDirect(path);
+
+        // Thread-safe raw file/pack byte read that never touches UnityEngine.Object APIs,
+        // allowing startup catalog preparation to run off the Unity main thread.
+        public static bool TryReadDirectBytes(string path, out byte[] bytes)
+        {
+            var loose = ActiveLooseExtraStore();
+            if (loose != null && loose.TryReadBytes(path, out bytes))
+                return true;
+            var activeRom = ActiveRomStore();
+            if (activeRom != null && activeRom.TryReadBytes(path, out bytes))
+                return true;
+            bytes = null;
+            return false;
+        }
         public static IReadOnlyList<string> LooseFontResources() =>
             ActiveLooseExtraStore()?.GetFontResources() ?? Array.Empty<string>();
+
+        // Incrementally pre-decodes loose HD direct-redraw sprites across frames so
+        // creating UI screens never bursts dozens of PNG + mipmap decodes in one frame.
+        public static System.Collections.IEnumerator PrewarmLooseSpritesCoroutine(
+            string prefix,
+            System.Diagnostics.Stopwatch budget,
+            long maxFrameMs = 10)
+        {
+            var loose = ActiveLooseExtraStore();
+            if (loose == null || string.IsNullOrEmpty(prefix)) yield break;
+            var resources = loose.GetTextureResourcesWithPrefix(prefix);
+            for (var i = 0; i < resources.Count; i++)
+            {
+                if (budget != null && budget.ElapsedMilliseconds >= maxFrameMs)
+                {
+                    yield return null;
+                    budget.Restart();
+                }
+                Load<Sprite>(resources[i]);
+            }
+        }
         public static bool IsExternalAvailable(string path) =>
             IsLooseExtra(path) || IsBundled(path) || IsRomDirect(path);
 

@@ -99,7 +99,14 @@ namespace LovePlus.Scenario
         public static string Serialize(LovePlusSaveDocument document)
         {
             ValidateDocument(document);
-            return JsonConvert.SerializeObject(document, Formatting.Indented) + "\n";
+            return JsonConvert.SerializeObject(document, Formatting.None) + "\n";
+        }
+
+        internal static string SerializeAndRestore(LovePlusSaveDocument document,
+            out LovePlusLoadedSave raw, out LovePlusLoadedSave information)
+        {
+            RestoreSinglePass(document, out raw, out information);
+            return JsonConvert.SerializeObject(document, Formatting.None) + "\n";
         }
 
         public static LovePlusSaveDocument Deserialize(string json)
@@ -159,7 +166,7 @@ namespace LovePlus.Scenario
             information = LovePlusRetrospectState.SelectBank(raw, false, document?.scheduled_event_checkpoint != null);
         }
 
-        internal static LovePlusLoadedSave DeserializeAndRestore(string json, out LovePlusSaveDocument document)
+        public static LovePlusLoadedSave DeserializeAndRestore(string json, out LovePlusSaveDocument document)
         {
             if (string.IsNullOrWhiteSpace(json))
             {
@@ -427,6 +434,56 @@ namespace LovePlus.Scenario
         public string LocalRoot => rootDirectory;
         private readonly object summaryCacheLock = new object();
         private Dictionary<string, LovePlusFileSelectSlotSummary> memorySummaryCache;
+        private readonly object knownValidBytesLock = new object();
+        private readonly Dictionary<string, (long Length, ulong Low, ulong High)> knownValidBytes =
+            new Dictionary<string, (long Length, ulong Low, ulong High)>(StringComparer.Ordinal);
+
+        private static (long Length, ulong Low, ulong High) ComputeByteDigest(byte[] bytes)
+        {
+            const ulong Prime1 = 1099511628211UL;
+            const ulong Prime2 = 0x9e3779b97f4a7c15UL;
+            var h1 = 14695981039346656037UL;
+            var h2 = 7809847782465536322UL;
+            for (var i = 0; i < bytes.Length; i++)
+            {
+                var b = bytes[i];
+                h1 = unchecked((h1 ^ b) * Prime1);
+                h2 = unchecked((h2 ^ ((ulong)b + 0x9e3779b9UL)) * Prime2);
+            }
+            return (bytes.Length, h1, h2);
+        }
+
+        private void RecordKnownValidBytes(string path, byte[] bytes)
+        {
+            if (string.IsNullOrEmpty(path) || bytes == null) return;
+            var digest = ComputeByteDigest(bytes);
+            lock (knownValidBytesLock) knownValidBytes[path] = digest;
+        }
+
+        private bool IsKnownValidBytes(string path, byte[] bytes)
+        {
+            if (string.IsNullOrEmpty(path) || bytes == null) return false;
+            (long Length, ulong Low, ulong High) cached;
+            lock (knownValidBytesLock)
+            {
+                if (!knownValidBytes.TryGetValue(path, out cached)) return false;
+            }
+            if (cached.Length != bytes.Length) return false;
+            return ComputeByteDigest(bytes) == cached;
+        }
+
+        private void InvalidateKnownValidBytes(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return;
+            lock (knownValidBytesLock) knownValidBytes.Remove(path);
+        }
+
+        private static string DecodeUtf8SaveBytes(byte[] bytes)
+        {
+            using var stream = new MemoryStream(bytes, writable: false);
+            using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            return reader.ReadToEnd();
+        }
 
         public LovePlusJsonSaveStore(string rootDirectory)
         {
@@ -443,7 +500,8 @@ namespace LovePlus.Scenario
         private void SaveCore(string slot, LovePlusSaveDocument document, bool updateTitleSelection, bool rotateBackup)
         {
             ValidateSlot(slot);
-            var json = LovePlusSaveCodec.Serialize(document);
+            var json = LovePlusSaveCodec.SerializeAndRestore(document, out var restoredRaw, out var restoredDisplayInfo);
+            var utf8Bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(json);
             Directory.CreateDirectory(rootDirectory);
 
             var primary = PathFor(slot, ".json");
@@ -461,11 +519,8 @@ namespace LovePlus.Scenario
             {
                 using (var stream = new FileStream(
                     temporary, FileMode.Create, FileAccess.Write, FileShare.None))
-                using (var writer = new StreamWriter(
-                    stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
                 {
-                    writer.Write(json);
-                    writer.Flush();
+                    stream.Write(utf8Bytes, 0, utf8Bytes.Length);
                     stream.Flush(flushToDisk: true);
                 }
 
@@ -473,15 +528,21 @@ namespace LovePlus.Scenario
                 {
                     // Only rotate a primary that still validates. A corrupt primary must not
                     // overwrite the last recoverable backup.
-                    if (rotateBackup && TryRead(primary, out _))
+                    if (rotateBackup)
                     {
-                        File.Copy(primary, backup, overwrite: true);
+                        var existingPrimaryBytes = rememberTitle ? before[0] : File.ReadAllBytes(primary);
+                        if (IsKnownValidBytes(primary, existingPrimaryBytes) || TryReadBytes(primary, existingPrimaryBytes, out _))
+                        {
+                            File.Copy(primary, backup, overwrite: true);
+                            RecordKnownValidBytes(backup, existingPrimaryBytes);
+                        }
                     }
                 }
                 if (File.Exists(primary)) File.Replace(temporary, primary, null);
                 else File.Move(temporary, primary);
+                RecordKnownValidBytes(primary, utf8Bytes);
                 if (rememberTitle) WriteTitleSelection(slot);
-                TryUpdateFileSelectSummaryAfterWrite(slot, document);
+                TryUpdateFileSelectSummaryAfterWrite(slot, document, restoredRaw, restoredDisplayInfo);
             }
             catch
             {
@@ -522,7 +583,8 @@ namespace LovePlus.Scenario
         internal bool TryImportEmptySlot(string slot, LovePlusSaveDocument document, Action<string> stagePersonalData)
         {
             if (SlotHasFiles(slot)) return false;
-            var json = LovePlusSaveCodec.Serialize(document);
+            var json = LovePlusSaveCodec.SerializeAndRestore(document, out var restoredRaw, out var restoredDisplayInfo);
+            var utf8Bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(json);
             Directory.CreateDirectory(rootDirectory);
             var primary = PathFor(slot, ".json");
             var staging = Path.Combine(rootDirectory, ".import-" + Guid.NewGuid().ToString("N"));
@@ -538,10 +600,8 @@ namespace LovePlus.Scenario
                     stagePersonalData(assetsStaging);
                 }
                 using (var stream = new FileStream(staging, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                using (var writer = new StreamWriter(stream, new UTF8Encoding(false)))
                 {
-                    writer.Write(json);
-                    writer.Flush();
+                    stream.Write(utf8Bytes, 0, utf8Bytes.Length);
                     stream.Flush(flushToDisk: true);
                 }
                 if (SlotHasFiles(slot)) return false;
@@ -557,7 +617,8 @@ namespace LovePlus.Scenario
                 try { File.Move(staging, primary); }
                 catch (IOException) when (SaveFilesOccupied(slot)) { return false; }
                 published = true;
-                TryUpdateFileSelectSummaryAfterWrite(slot, document);
+                RecordKnownValidBytes(primary, utf8Bytes);
+                TryUpdateFileSelectSummaryAfterWrite(slot, document, restoredRaw, restoredDisplayInfo);
                 return true;
             }
             finally
@@ -602,6 +663,18 @@ namespace LovePlus.Scenario
             return TryRead(PathFor(slot, ".bak"), out document);
         }
 
+        internal bool TryLoadAndRestore(string slot, out LovePlusSaveDocument document, out LovePlusLoadedSave loaded)
+        {
+            ValidateSlot(slot);
+            RecoverInterruptedImport(slot);
+            var primary = PathFor(slot, ".json");
+            if (TryReadAndRestore(primary, out document, out loaded))
+            {
+                return true;
+            }
+            return TryReadAndRestore(PathFor(slot, ".bak"), out document, out loaded);
+        }
+
         public void Delete(string slot)
         {
             ValidateSlot(slot);
@@ -617,6 +690,8 @@ namespace LovePlus.Scenario
             if (Directory.Exists(imported)) Directory.Delete(imported, true);
             var slotPhotos = SlotPhotoDirectory(slot);
             if (Directory.Exists(slotPhotos)) Directory.Delete(slotPhotos, true);
+            InvalidateKnownValidBytes(PathFor(slot, ".json"));
+            InvalidateKnownValidBytes(PathFor(slot, ".bak"));
             InvalidateFileSelectSummary(slot);
         }
 
@@ -653,7 +728,8 @@ namespace LovePlus.Scenario
             }
         }
 
-        private void TryUpdateFileSelectSummaryAfterWrite(string slot, LovePlusSaveDocument document)
+        private void TryUpdateFileSelectSummaryAfterWrite(string slot, LovePlusSaveDocument document,
+            LovePlusLoadedSave raw, LovePlusLoadedSave displayInfo)
         {
             if (!IsStorySlot(slot) || document == null) return;
             try
@@ -661,7 +737,8 @@ namespace LovePlus.Scenario
                 var primary = PathFor(slot, ".json");
                 if (!File.Exists(primary)) return;
                 var info = new FileInfo(primary);
-                LovePlusSaveCodec.RestoreSinglePass(document, out var raw, out var displayInfo);
+                if (raw == null || displayInfo == null)
+                    LovePlusSaveCodec.RestoreSinglePass(document, out raw, out displayInfo);
                 var summary = LovePlusFileSelectSlotSummary.FromLoaded(
                     slot, ".json", info.Length, info.LastWriteTimeUtc.Ticks, document, raw, displayInfo);
                 lock (summaryCacheLock)
@@ -833,13 +910,57 @@ namespace LovePlus.Scenario
             }
             try
             {
-                document = LovePlusSaveCodec.Deserialize(File.ReadAllText(path, Encoding.UTF8));
+                var bytes = File.ReadAllBytes(path);
+                return TryReadBytes(path, bytes, out document);
+            }
+            catch (Exception exception) when (
+                exception is IOException || exception is UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+
+        private bool TryReadBytes(string path, byte[] bytes, out LovePlusSaveDocument document)
+        {
+            document = null;
+            if (bytes == null) return false;
+            try
+            {
+                document = LovePlusSaveCodec.Deserialize(DecodeUtf8SaveBytes(bytes));
+                RecordKnownValidBytes(path, bytes);
                 return true;
             }
             catch (Exception exception) when (
                 exception is IOException || exception is UnauthorizedAccessException ||
                 exception is FormatException || exception is ArgumentException)
             {
+                InvalidateKnownValidBytes(path);
+                return false;
+            }
+        }
+
+        private bool TryReadAndRestore(string path, out LovePlusSaveDocument document, out LovePlusLoadedSave loaded)
+        {
+            document = null;
+            loaded = null;
+            if (!File.Exists(path))
+            {
+                return false;
+            }
+            try
+            {
+                var bytes = File.ReadAllBytes(path);
+                loaded = LovePlusSaveCodec.DeserializeAndRestore(DecodeUtf8SaveBytes(bytes), out document);
+                RecordKnownValidBytes(path, bytes);
+                return true;
+            }
+            catch (Exception exception) when (
+                exception is IOException || exception is UnauthorizedAccessException ||
+                exception is FormatException || exception is ArgumentException)
+            {
+                InvalidateKnownValidBytes(path);
+                document = null;
+                loaded = null;
                 return false;
             }
         }
@@ -971,6 +1092,21 @@ namespace LovePlus.Scenario
             return stage;
         }
 
+        public static LovePlusPersistentSession CreateFromPreloaded(
+            LovePlusJsonSaveStore store,
+            string slot,
+            LovePlusSaveDocument document,
+            LovePlusLoadedSave loaded,
+            Func<DateTime> localNowProvider = null,
+            ScenarioRandomStream processRandom = null)
+        {
+            if (document == null) throw new ArgumentNullException(nameof(document));
+            if (loaded == null) throw new ArgumentNullException(nameof(loaded));
+            var session = new LovePlusPersistentSession(store, slot, localNowProvider, processRandom, startNewGame: false);
+            session.ApplyLoadedSave(document, loaded);
+            return session;
+        }
+
         public LovePlusProgressionState Progression { get; private set; }
         public ScenarioGameState ScenarioState { get; private set; }
         public LovePlusStoryModeState StoryMode { get; private set; }
@@ -993,13 +1129,21 @@ namespace LovePlus.Scenario
 
         public bool TryLoad()
         {
-            if (!store.TryLoad(slot, out var document))
+            if (!store.TryLoadAndRestore(slot, out var document, out var loaded))
             {
                 return false;
             }
+            ApplyLoadedSave(document, loaded);
+            return true;
+        }
+
+        public bool TryPrepareLoad(out LovePlusSaveDocument document, out LovePlusLoadedSave loaded) =>
+            store.TryLoadAndRestore(slot, out document, out loaded);
+
+        public void ApplyLoadedSave(LovePlusSaveDocument document, LovePlusLoadedSave loaded)
+        {
             // A pending script resumes from its pre-script boundary, even if
             // an error path saved partially written state after AbortEvent.
-            var loaded = LovePlusSaveCodec.Restore(document);
             scheduledEventCheckpoint = document.scheduled_event_checkpoint;
             Guide = loaded.Guide;
             SlotOwner.legacyAppointmentHelpSeen = document.legacy_appointment_help_seen;
@@ -1013,7 +1157,6 @@ namespace LovePlus.Scenario
             saveDeleted = false;
             PendingPasswordRewardNotifications = LovePlusPasswordReceiptKind.None;
             ApplyPasswordRewards();
-            return true;
         }
 
         /// <summary>Discard the loaded state and block autosaves until a new game is explicitly started.</summary>

@@ -231,5 +231,78 @@ namespace LovePlus.Demo.Editor
             Items = row["items"].Values<int>().ToArray(), GeneratedItems = row["generated_items"].Values<int>().ToArray(),
             Hair = (int)row["hair"], Color = row["color"].Values<uint>().ToArray()
         };
+
+        public static void RunIndoorUmbrellaQueryFromCommandLine()
+        {
+            var root = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
+            LovePlusScriptUmbrella.PrepareResourceData(File.ReadAllText(Path.Combine(root,
+                "unity-assets/bootstrap/LovePlusDemo/NativeUmbrella.json")));
+            var bgJson = LovePlus.Content.LovePlusResources.Load<TextAsset>("LovePlusDemo/Runtime/unity_backgrounds_v1");
+            if (bgJson == null) throw new InvalidOperationException("Missing unity_backgrounds_v1 resource.");
+            var bgDoc = LovePlusBackgroundDocument.FromJson(bgJson.text);
+
+            var host = new GameObject("IndoorUmbrellaQueryHost");
+            try
+            {
+                var bgController = host.AddComponent<LovePlusBackgroundPresentationController>();
+                var bootstrap = host.AddComponent<LovePlusDemoBootstrap>();
+                typeof(LovePlusDemoBootstrap)
+                    .GetField("backgroundPresentation", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .SetValue(bootstrap, bgController);
+                var captureMethod = typeof(LovePlusDemoBootstrap)
+                    .GetMethod("CaptureUmbrellaQueryBackground", BindingFlags.Instance | BindingFlags.NonPublic);
+                var currentProp = typeof(LovePlusBackgroundPresentationController)
+                    .GetProperty("Current", BindingFlags.Instance | BindingFlags.Public);
+
+                int? CaptureQueryBg() => (int?)captureMethod.Invoke(bootstrap, null);
+
+                // Indoor Manaka room (logical selector 139 -> resolved background_id 10714..10717) on snowy/rainy day (weather=3).
+                if (!bgDoc.TryResolve(139u, 0u, out var indoorRes))
+                    throw new InvalidOperationException("Failed to resolve indoor Manaka room selector 139.");
+                currentProp.SetValue(bgController, indoorRes);
+                var indoorQueryBg = CaptureQueryBg();
+                if (bgController.CurrentScriptBackground != 139 ||
+                    indoorQueryBg != unchecked((short)indoorRes.Resource.background_id) ||
+                    indoorQueryBg == 139)
+                    throw new InvalidOperationException(
+                        $"CaptureUmbrellaQueryBackground returned logical selector instead of resolved background_id: script={bgController.CurrentScriptBackground}, query={indoorQueryBg}, resolved={indoorRes.Resource.background_id}");
+
+                if (LovePlusScriptUmbrella.IsAllowed(3u, 1u, null, false, indoorQueryBg, 77, 0))
+                    throw new InvalidOperationException("Indoor room (selector 139, resolved " + indoorQueryBg + ") falsely allowed umbrella in weather=3.");
+                if (LovePlusScriptUmbrella.CameraRemapAllowed(3u, false, indoorQueryBg, 77))
+                    throw new InvalidOperationException("Indoor room falsely allowed umbrella camera remap.");
+
+                // Verify native 226 scheduled umbrella query returns 1 (no umbrella) indoors and 0 (umbrella) outdoors.
+                var state = new ScenarioGameState();
+                var process = new LovePlusLoverScriptProcessState();
+                var commands = LovePlusNativeCommands.CreateDefault(null);
+                var runtime = new ScenarioRuntime(state, commands) { ScriptWeather = 3u, LoverScriptProcess = process };
+                var visible = new LovePlusCoordinateAppearance();
+                visible.Cloth[0] = 77;
+                LovePlusLoverDateUmbrellaQuery.ConfigureScheduled(commands, runtime, process, CaptureQueryBg, _ => visible);
+                uint Exec226() => commands.Execute((NativeCommandContext)Activator.CreateInstance(
+                    typeof(NativeCommandContext), BindingFlags.Instance | BindingFlags.NonPublic, null,
+                    new object[] { runtime, new ScenarioOperation { op = "call_native", function_id = 226,
+                        function = "umbrella-query", argument_count = 1 }, new uint[] { 0 } }, null)).ReturnValue;
+                if (Exec226() != 1u)
+                    throw new InvalidOperationException("Native 226 indoors (selector 139) returned 0 (umbrella active) instead of 1.");
+
+                // Outdoor spot (logical selector 0 -> resolved 10001..10006) in weather=3 must still allow umbrella.
+                if (!bgDoc.TryResolve(0u, 0u, out var outdoorRes))
+                    throw new InvalidOperationException("Failed to resolve outdoor selector 0.");
+                currentProp.SetValue(bgController, outdoorRes);
+                var outdoorQueryBg = CaptureQueryBg();
+                if (outdoorQueryBg != unchecked((short)outdoorRes.Resource.background_id) ||
+                    !LovePlusScriptUmbrella.IsAllowed(3u, 1u, null, false, outdoorQueryBg, 77, 0) ||
+                    Exec226() != 0u)
+                    throw new InvalidOperationException("Outdoor spot (selector 0, resolved " + outdoorQueryBg + ") failed umbrella allowance in weather=3.");
+
+                Debug.Log($"LOVEPLUS_INDOOR_UMBRELLA_QUERY_OK indoor={indoorQueryBg}(sel=139,allowed=false) outdoor={outdoorQueryBg}(sel=0,allowed=true)");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(host);
+            }
+        }
     }
 }

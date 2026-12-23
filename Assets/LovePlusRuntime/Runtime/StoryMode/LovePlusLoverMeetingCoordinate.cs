@@ -24,17 +24,28 @@ namespace LovePlus.Scenario
             LovePlusLoverFashionRelationship relationship, Func<int, bool> owns,
             Func<int, bool> ownsSpecial, Func<uint, uint> random, byte equipment, int charm,
             ScenarioGameState state, bool schoolHoliday = false, LovePlusCoordinateAppearance previousCasual = null, bool specialEvent = false,
-            byte activityMode = 0, sbyte suntanOverride = -1, byte overrideStrength = 0)
+            byte activityMode = 0, sbyte suntanOverride = -1, byte overrideStrength = 0, LovePlusCoordinateAppearance temporary = null)
         {
             if (girl >= 3 || (context != 0 && context != 1)) throw new ArgumentOutOfRangeException();
             if (owner == null || relationship == null || state == null) throw new ArgumentNullException();
             owner.EnsureInitializedForFashion(girl, (uint)personality);
             var ordinary = LovePlusLoverOrdinaryAppearance.Rebuild(girl, owner, relationship, equipment,suntanOverride,overrideStrength);
-            var selected = ordinary.Appearance; var initialHair = selected.Hair;
+            var selected = ordinary.Appearance;
             //419320 constructs+44 even when its saved descriptor is empty;
-            //41ec18 therefore restores that descriptor instead of412ddc defaults.
+            //41ec18 prefers actual+40 clothes/hair/color over+44 when active.
             var entryCasual = previousCasual ?? owner.casual_descriptor_0c ?? new LovePlusCoordinateAppearance();
-            Array.Copy(entryCasual.Cloth, selected.Cloth, 4); Array.Copy(entryCasual.Variants, selected.Variants, 4);
+            if (temporary != null)
+            {
+                Array.Copy(temporary.Cloth, selected.Cloth, 4); Array.Copy(temporary.Variants, selected.Variants, 4);
+                selected.Hair = temporary.Hair;
+                selected.Color = (uint[])temporary.Color.Clone();
+                selected.ColorKind = temporary.ColorKind;
+            }
+            else
+            {
+                Array.Copy(entryCasual.Cloth, selected.Cloth, 4); Array.Copy(entryCasual.Variants, selected.Variants, 4);
+            }
+            var initialHair = selected.Hair;
             var school = context == 1; var direct = -1;
             if (context == 0)
             {
@@ -85,16 +96,24 @@ namespace LovePlus.Scenario
             }
             var result = LovePlusLoverDateCoordinate.Complete(girl, context, selected, initialHair, bodyStyle,
                 clock.Month, personality, LovePlusFriendModeNativeRules.GirlFeelingFiveLevel(personality, feeling),
-                charm, activityMode, background, owner, owns, ownsSpecial, random, previousCasual, school, specialEvent: specialEvent);
+                charm, activityMode, background, owner, owns, ownsSpecial, random, temporary ?? previousCasual, school, specialEvent: specialEvent);
             //Context0/1 do not overwrite the casual clothing descriptor. Only
-            //an ordinary (non-school) branch replaces its accessory snapshot.
+            //an ordinary (non-school) branch without active+40 replaces its accessory snapshot.
             var casual = (previousCasual ?? owner.casual_descriptor_0c ?? new LovePlusCoordinateAppearance()).Copy();
-            if (!school)
+            if (temporary == null)
             {
-                if (direct < 0) { Array.Copy(selected.Cloth, casual.Cloth, 4); Array.Copy(selected.Variants, casual.Variants, 4); }
-                casual.CopyItemsFrom(result.SnapshotItems);
+                if (!school)
+                {
+                    if (direct < 0) { Array.Copy(selected.Cloth, casual.Cloth, 4); Array.Copy(selected.Variants, casual.Variants, 4); }
+                    casual.CopyItemsFrom(result.SnapshotItems);
+                }
+                owner.casual_descriptor_0c = casual.Copy();
             }
-            owner.casual_descriptor_0c = casual.Copy();
+            else if (!school && direct < 0)
+            {
+                Array.Copy(selected.Cloth, casual.Cloth, 4); Array.Copy(selected.Variants, casual.Variants, 4);
+            }
+            result.Temporary = temporary?.Copy();
             return new Prepared { Visible = result.Appearance, Casual = casual, BodyStyle = bodyStyle, Context = context, Coordinate = result };
         }
         // Shared 41d0f4 branch, before 419320's context-specific common tail.

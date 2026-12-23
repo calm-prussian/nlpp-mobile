@@ -65,6 +65,14 @@ namespace LovePlus.Scenario.Editor
                 var fallback = new LovePlusJsonSaveStore(Path.Combine(root, "fallback"));
                 Session(fallback, "save06", 2).SaveTitleState();
                 Need(fallback.ResolveTitlePreviewSlot("save02") == "save06", "Invalid legacy cursor fallback did not find an existing slot.");
+                Need(fallback.TryResolveAndRestoreTitlePreview("save02", out var preloadedSlot, out var preloadedDoc, out var preloadedSave) &&
+                    preloadedSlot == "save06" && preloadedDoc != null && preloadedSave != null,
+                    "Single-pass off-thread Title preview restore failed.");
+                var preloadedSession = LovePlusPersistentSession.CreateFromPreloaded(
+                    fallback, preloadedSlot, preloadedDoc, preloadedSave);
+                Need(preloadedSession.HasLoadedSave && preloadedSession.SlotName == "save06" &&
+                    preloadedSession.Progression.OpeningProfile.Character == 2,
+                    "CreateFromPreloaded did not publish loaded Title preview session state.");
                 Debug.Log($"LOVEPLUS_TITLE_SAVE_SELECTION_OK: {checks} checks");
             }
             finally { if (Directory.Exists(root)) Directory.Delete(root, true); }

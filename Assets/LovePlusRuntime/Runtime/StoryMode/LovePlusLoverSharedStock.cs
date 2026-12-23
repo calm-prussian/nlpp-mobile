@@ -93,7 +93,7 @@ namespace LovePlus.Scenario
         {
             if (!IsKnown || category < 0 || category >= 3) return false;
             for (var item = 0; item < Capacities[category]; item++)
-                if (IsNew(category, item)) return true;
+                if (TryIsOwned(category, item, out var owned) && owned && IsNew(category, item)) return true;
             return false;
         }
         public bool HasAnyNew() => HasAnyNew(0) || HasAnyNew(1) || HasAnyNew(2);

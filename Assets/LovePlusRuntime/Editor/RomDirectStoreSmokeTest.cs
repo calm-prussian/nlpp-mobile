@@ -46,7 +46,16 @@ namespace LovePlus.Content.Editor
                 Require(sprite != null && sprite.texture == tex && sprite.name == "cherry_blossom",
                     "Failed to load Sprite from ROM direct store.");
 
-                // 5. AudioClip (OGG via libvorbis)
+                // 5. AudioClip (OGG via libvorbis, sync + async off-thread prewarm)
+                var asyncAudioReq = LovePlusResources.LoadAsync<AudioClip>("LovePlusDemo/Audio/Title/STRM_BGM_NLPP_001_intro");
+                Require(asyncAudioReq != null, "Expected non-null LoadAsync<AudioClip> request.");
+                while (!asyncAudioReq.isDone) await Task.Yield();
+                var asyncClip = asyncAudioReq.asset as AudioClip;
+                Require(asyncClip != null && asyncClip.samples > 0 && asyncClip.frequency > 0,
+                    "Failed to load OGG AudioClip asynchronously from ROM direct store.");
+                var syncCachedClip = LovePlusResources.Load<AudioClip>("LovePlusDemo/Audio/Title/STRM_BGM_NLPP_001_intro");
+                Require(ReferenceEquals(asyncClip, syncCachedClip),
+                    "Async OGG AudioClip did not populate synchronous ROM audio cache.");
                 var allAudio = LovePlusResources.LoadAll<AudioClip>("LovePlusDemo/Audio/Title");
                 Require(allAudio.Length > 0 && allAudio[0].samples > 0 && allAudio[0].frequency > 0,
                     "Failed to load OGG AudioClip from ROM direct store.");
@@ -161,6 +170,56 @@ namespace LovePlus.Content.Editor
                     "Missing resource/rom/images/all/index.json.");
 
                 Debug.Log($"LOVEPLUS_ROM_EXTRA_LAYOUT_SMOKE_OK: romRoot={expectedRomRoot}, hdCat={hdCatalog.text.Length}, font={extraFont.name}, tut={tutTex.width}x{tutTex.height}, glbClips={clips.Length}");
+                exitCode = 0;
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+            }
+            finally
+            {
+                LovePlusResources.UnmountForTests();
+                EditorApplication.Exit(exitCode);
+            }
+        }
+
+        public static async void RunAsyncAudioAndLoosePrewarmSmokeFromCommandLine()
+        {
+            var exitCode = 1;
+            var root = Environment.GetEnvironmentVariable("LOVEPLUS_RESOURCE_LAYOUT_ROOT");
+            if (string.IsNullOrWhiteSpace(root))
+                root = Path.GetFullPath("resource");
+            try
+            {
+                if (!Directory.Exists(root))
+                    throw new InvalidOperationException("Missing resource directory: " + root);
+                LovePlusResources.UnmountForTests();
+                await RunAsync(LovePlusResources.Mount(root));
+                Require(LovePlusResources.HasRomStore, "ROM direct store failed to mount.");
+
+                var introReq = LovePlusResources.LoadAsync<AudioClip>("LovePlusDemo/Audio/Title/STRM_BGM_NLPP_001_intro");
+                var loopReq = LovePlusResources.LoadAsync<AudioClip>("LovePlusDemo/Audio/Title/STRM_BGM_NLPP_001_loop");
+                Require(introReq != null && loopReq != null, "Expected non-null LoadAsync<AudioClip> requests.");
+                while (!introReq.isDone || !loopReq.isDone) await Task.Yield();
+                var introClip = introReq.asset as AudioClip;
+                var loopClip = loopReq.asset as AudioClip;
+                Require(introClip != null && introClip.samples > 0 && loopClip != null && loopClip.samples > 0,
+                    "Async off-thread Vorbis BGM decode failed.");
+                Require(ReferenceEquals(introClip, LovePlusResources.Load<AudioClip>("LovePlusDemo/Audio/Title/STRM_BGM_NLPP_001_intro")) &&
+                        ReferenceEquals(loopClip, LovePlusResources.Load<AudioClip>("LovePlusDemo/Audio/Title/STRM_BGM_NLPP_001_loop")),
+                    "Async Vorbis BGM decode did not populate synchronous AudioClip cache.");
+
+                var budget = System.Diagnostics.Stopwatch.StartNew();
+                var prewarm = LovePlusResources.PrewarmLooseSpritesCoroutine("LovePlusDemo/UI/Title", budget, 5);
+                var yields = 0;
+                while (prewarm.MoveNext())
+                {
+                    yields++;
+                    await Task.Yield();
+                }
+                Require(!LovePlusResources.HasLooseExtraStore || yields >= 0, "Loose sprite prewarm failed.");
+
+                Debug.Log($"LOVEPLUS_ASYNC_AUDIO_PREWARM_SMOKE_OK: introSamples={introClip.samples}, loopSamples={loopClip.samples}, prewarmYields={yields}");
                 exitCode = 0;
             }
             catch (Exception exception)

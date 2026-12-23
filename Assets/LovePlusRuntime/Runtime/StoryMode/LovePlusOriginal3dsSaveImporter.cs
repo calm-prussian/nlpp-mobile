@@ -826,10 +826,11 @@ namespace LovePlus.Scenario
                 var value = (uint)(record[0] | record[1] << 8 | record[2] << 16);
                 if (Bit(bytes, owned, 190 + i)) value |= 0x01000000;
                 if (Bit(bytes, fresh, 190 + i)) value |= 0x02000000;
-                if (value != 0) state.WriteNativeValue(LovePlusLoverCouponInventory.KnownKey + 0x10u + (uint)i, value);
+                state.WriteNativeValue(LovePlusLoverCouponInventory.KnownKey + 0x10u + (uint)i, value);
             }
             for (var i = 0; i < 17; i++)
                 state.WriteNativeValue(LovePlusLoverCouponInventory.KnownKey + 0x80u + (uint)i, 0x10000u | U16(bytes, 0x137f + i * 2));
+            state.WriteNativeValue(LovePlusLoverCouponInventory.KnownKey, 1u);
         }
 
         private static void ImportPlayerDetails(ReadOnlySpan<byte> player, ScenarioGameState state,
