@@ -119,8 +119,8 @@ namespace LovePlus.Demo.Experiments
 
         internal static int PartnerLevel(int girl) => girl == 1 ? 15 : girl == 0 ? 10 : 9;
 
-        // Visual warning only. The spawn column matters more than the outer stacks.
-        internal bool InDanger => (CurrentWave?.Before ?? Cells)[2, VisibleHeight-3]!=0;
+        // Visual warning only. Matches 3DS pinch threshold (spawn lane row 10).
+        internal bool InDanger => (CurrentWave?.Before ?? Cells)[2, VisibleHeight - 3] != 0;
         int clearX, clearY;
         readonly Random random;
         // Verified 3DS code.bin constants (FUN_0050ded8 & FUN_005265a0).

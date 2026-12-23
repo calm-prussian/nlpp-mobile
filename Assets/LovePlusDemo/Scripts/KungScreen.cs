@@ -14,10 +14,9 @@ namespace LovePlus.Demo.Bee
         TwinFlight.Pad buffered;
         readonly Dictionary<int,Texture2D> kungImages=new Dictionary<int,Texture2D>();
         readonly Texture2D[] kungCabinetTextures=new Texture2D[11];
-        readonly Texture2D[] kungHudExtras=new Texture2D[4]; // 0=139/005 NameSheet, 1=139/050 StockIcon, 2=139/051 GageFrame, 3=139/053 MiracleObj
+        readonly Texture2D[] kungHudExtras=new Texture2D[9]; // 0=139/005 Name, 1=139/050 Stock, 2=139/051 GageFrame, 3=139/053 Miracle, 4=139/052 HpGauge, 5=139/000 Arrow, 6=139/082 Question, 7=139/084 Obj, 8=154/000 Copyright
         TwinLayout kungCabinetLayout;
-        TwinLayout kungEnemyNameLayout;
-        static readonly string[] KungEnemyNames={"WANG","TAO","CHEN","LANG","WU","BUCH","STAR","FAN","FEEDLE","CHAIN","BLUES","SYAORIN"};
+        static readonly string[] KungEnemyNames={"BUCHU","STAR","NUNCHA","POLE","FEEDLE","CHAIN","CLUB","FAN","SWORD","TONFUN","BLUES","SYAORIN"};
         static readonly int[] StageSizes={9,17,16,12,9,9,8,14,15,8,11,11};
         static readonly Rect TakeBackArea=new Rect(-62,139,124,28);
         bool CanTakeBack=>duel!=null && duel.State==KungMatch.Phase.Change && duel.Assisted;
@@ -65,16 +64,19 @@ namespace LovePlus.Demo.Bee
 
                     try
                     {
-                        int[] extraIds={5,50,51,53};
+                        int[] extraGroups={139,139,139,139,139,139,139,139,154};
+                        int[] extraIds={5,50,51,53,52,0,82,84,0};
                         for(int i=0;i<extraIds.Length;i++)
                         {
-                            kungHudExtras[i]=reader.LoadTexture(139,extraIds[i]);
-                            if(kungHudExtras[i]) kungHudExtras[i].filterMode=FilterMode.Point;
+                            try
+                            {
+                                kungHudExtras[i]=reader.LoadTexture(extraGroups[i],extraIds[i]);
+                                if(kungHudExtras[i]) kungHudExtras[i].filterMode=FilterMode.Point;
+                            }
+                            catch { kungHudExtras[i]=null; }
                         }
-                        var mainBytes=reader.LoadLayout(139,"GameMain");
-                        if(mainBytes!=null) kungEnemyNameLayout=TwinLayout.Parse(mainBytes,2);
                     }
-                    catch { kungEnemyNameLayout=null; }
+                    catch { }
                 }
             }
             catch(Exception ex)
@@ -109,7 +111,6 @@ namespace LovePlus.Demo.Bee
                 kungHudExtras[i]=null;
             }
             kungCabinetLayout=null;
-            kungEnemyNameLayout=null;
         }
 
         void UpdateKung()
@@ -146,7 +147,8 @@ namespace LovePlus.Demo.Bee
             const float step=1f/15;
             while(accumulator>=step && !duel.Over)
             {
-                duel.Step(buffered.Shoot || buffered.Bomb?buffered:pad,takeBack,keepFighting);
+                bool declineHandoff = keepFighting || (duel.State == KungMatch.Phase.Change && !CanTakeBack && (buffered.Shoot || pad.Shoot));
+                duel.Step(buffered.Shoot || buffered.Bomb?buffered:pad,takeBack,declineHandoff);
                 takeBack=false;
                 keepFighting=false;
                 buffered=default;
@@ -163,23 +165,35 @@ namespace LovePlus.Demo.Bee
             if(tall) Text(0,74,"和"+NameOfPartner+"轮流玩",16,Mint);
             if(page==0)
             {
-                GUI.DrawTextureWithTexCoords(new Rect(-104,offset+4,208,156),kungImages[140000],
+                var cardRect=tall?new Rect(-120,offset+4,240,180):new Rect(-160,0,320,240);
+                GUI.DrawTextureWithTexCoords(cardRect,kungImages[140000],
                     new Rect(96f/512,8f/256,320f/512,240f/256));
-                Text(0,offset+172,"单按 B 前拳、A 前踢    配合方向变招",10,Gold);
+                if(tall) Text(0,offset+196,"按 A 或点击开始",11,Gold);
+                else if(GUI.Button(cardRect,GUIContent.none,GUIStyle.none) && !IsPointerOverUgui(-1)) { Next(); return; }
             }
             else
             {
                 if(!tall && kungCabinetLayout!=null)
                     kungCabinetLayout.Draw(0,0,0,120,1f,idx=>idx>=0 && idx<11?kungCabinetTextures[idx]:null);
-                Box(new Rect(-120,offset+22,240,136),Color.black);
-                GUI.DrawTexture(new Rect(-115,offset+57,230,29),kungImages[154001]);
-                Text(0,offset+115,tall?"你先操作，轮到她时会提示交接":"单人挑战",11,Color.white);
+                var crtRect=tall?new Rect(-120,offset+16,240,164):new Rect(-120,0,240,240);
+                Box(crtRect,Color.black);
+                float baseY=tall?offset+16:0;
+                GUI.DrawTexture(new Rect(-115,baseY+(tall?36:66),230,29),kungImages[154001]);
+                if(((int)(Time.realtimeSinceStartup*2.2f)&1)==0)
+                    ArcadeText(-72,(int)(baseY+(tall?86:132)),"PRESS START BUTTON");
+                if(kungHudExtras[8])
+                    GUI.DrawTexture(new Rect(-112,baseY+(tall?120:186),224,14),kungHudExtras[8],ScaleMode.ScaleToFit);
+                ArcadeText(44,(int)(baseY+(tall?142:208)),"CREDIT01");
+                if(!tall && GUI.Button(crtRect,GUIContent.none,GUIStyle.none) && !IsPointerOverUgui(-1)) { Next(); return; }
             }
-            int y=tall?375:208;
-            if(Button(62,y,108,page==0?"下一步":"开始游戏",true)) { Next(); return; }
-            if(Button(-62,y,108,testing?"返回选关":"返回"))
+            if(tall)
             {
-                if(testing) ResetTest(); else Exit();
+                int y=375;
+                if(Button(62,y,108,page==0?"下一步":"开始游戏",true)) { Next(); return; }
+                if(Button(-62,y,108,testing?"返回选关":"返回"))
+                {
+                    if(testing) ResetTest(); else Exit();
+                }
             }
         }
 
@@ -193,7 +207,7 @@ namespace LovePlus.Demo.Bee
             if(down && !player && stg==1) frame=6;
             var image=kungImages[player?139054+frame:(140+stg)*1000+frame];
             bool flip=player?f.Facing<0:f.Facing>0;
-            float y=player || stg!=1?216:212;
+            float y=player || stg!=1?208:204;
             var rect=new Rect(f.X-120-image.width/2,y-f.Lift-image.height/2,image.width,image.height);
             var old=GUI.color;
             if(player && duel.FireAuraTicks>0) GUI.color=new Color(1f,.68f,.32f,1f);
@@ -212,10 +226,103 @@ namespace LovePlus.Demo.Bee
             }
         }
 
-        void KungMeter(int hp,int sign,int filled)
+        void DrawKungEnemyName(int stageIdx)
         {
-            for(int i=0;i<8;i++)
-                GUI.DrawTexture(new Rect(sign*(24+12*i)-8,36,16,16),kungImages[139000+(i<hp?filled:2)]);
+            int idx=Mathf.Clamp(stageIdx,0,11);
+            string foeTitle=KungEnemyNames[idx];
+            if(kungHudExtras[0]!=null)
+            {
+                int col=idx/4, row=idx%4;
+                // 139/005 is 256x32: 3 columns of 64px (x=0,64,128), 4 rows of 8px
+                float u=col*64f/256f;
+                float v=1f-(row+1)*8f/32f;
+                float rightEdge=112f;
+                float drawX=rightEdge-foeTitle.Length*8f;
+                GUI.DrawTextureWithTexCoords(new Rect(drawX,32f,64f,8f),kungHudExtras[0],new Rect(u,v,64f/256f,8f/32f));
+                return;
+            }
+            ArcadeText(112-foeTitle.Length*8,32,foeTitle);
+        }
+
+        void KungMeter(int hp,bool leftSide)
+        {
+            int clamped=Mathf.Clamp(hp,0,8);
+            float barX=leftSide?-76f:12f;
+            const float barY=40f;
+            if(kungHudExtras[2]!=null)
+                GUI.DrawTexture(new Rect(barX,barY,64f,8f),kungHudExtras[2]);
+            else
+                Box(new Rect(barX,barY,64f,2f),Color.white);
+            if(clamped>0)
+            {
+                float w=clamped*8f;
+                float fillX=leftSide?(barX+64f-w):barX;
+                if(kungHudExtras[4]!=null)
+                    GUI.DrawTexture(new Rect(fillX,barY+2f,w,6f),kungHudExtras[4]);
+                else
+                    Box(new Rect(fillX,barY+2f,w,6f),new Color(1f,.48f,.05f,1f));
+            }
+        }
+
+        void DrawKungPlayerArrow()
+        {
+            var arrowTex=kungHudExtras[5];
+            if(!arrowTex || duel?.Player==null) return;
+            // 139/000 is 64x64 with 4x2 16x16 yellow arrows: row0 = Up,UR,Right,DR; row1 = Down,DL,Left,UL
+            int idx;
+            float ax=pad.X, ay=pad.Y;
+            if(ax*ax+ay*ay>.16f)
+            {
+                float ang=Mathf.Atan2(ax,-ay)*Mathf.Rad2Deg;
+                if(ang<0f) ang+=360f;
+                idx=Mathf.RoundToInt(ang/45f)%8;
+            }
+            else idx=duel.Player.Facing>=0?2:6;
+            int col=idx%4, row=idx/4;
+            float u=col*.25f;
+            float v=1f-(row+1)*.25f;
+            GUI.DrawTextureWithTexCoords(new Rect(duel.Player.X-120f-6f,225f,12f,12f),arrowTex,new Rect(u,v,.25f,.25f));
+        }
+
+        void DrawKungReadyScreen()
+        {
+            Box(new Rect(-120,0,240,240),Color.black);
+            if(duel.TimeLeft<=12)
+            {
+                string stg=$"STAGE {duel.Stage}";
+                ArcadeText(-stg.Length*4,116,stg);
+                return;
+            }
+            ArcadeText(-80,20,"HOT FIGHTING HISTORY");
+            ArcadeText(-52,42,"NEXT OPPONENT");
+            int baseStage=duel.Stage<=5?1:duel.Stage<=10?6:11;
+            int count=baseStage==11?2:5;
+            for(int i=0;i<count;i++)
+            {
+                int s=baseStage+i;
+                bool row2=i>=3;
+                float cx=count==2?(i==0?-40f:40f):(row2?(i==3?-34f:34f):(-64f+i*64f));
+                float nameY=row2?154f:74f;
+                float imgY=row2?188f:108f;
+                string nm=KungEnemyNames[Mathf.Clamp(s-1,0,11)];
+                ArcadeText((int)(cx-nm.Length*4f),(int)nameY,nm);
+                if(s==duel.Stage && (duel.TimeLeft&2)!=0) continue; // blink current opponent
+                if(s<=duel.Stage && kungImages.TryGetValue((140+s)*1000,out var foeTex))
+                {
+                    float w=Mathf.Min(42f,foeTex.width);
+                    float h=Mathf.Min(42f,foeTex.height);
+                    GUI.DrawTexture(new Rect(cx-w*.5f,imgY-h*.5f,w,h),foeTex,ScaleMode.ScaleToFit);
+                }
+                else if(kungHudExtras[6]!=null)
+                {
+                    GUI.DrawTexture(new Rect(cx-16f,imgY-16f,32f,32f),kungHudExtras[6],ScaleMode.ScaleToFit);
+                }
+                else
+                {
+                    Box(new Rect(cx-12f,imgY-14f,24f,28f),new Color(.88f,.86f,.72f,1f));
+                    Text(cx,imgY,"?",14,Color.black,24f);
+                }
+            }
         }
 
         void DrawKung()
@@ -234,70 +341,55 @@ namespace LovePlus.Demo.Bee
                     (duel.FireAuraTicks>0 || duel.BarrierTicks>0 || duel.ScoreShift>1 ? 3 : 1);
                 kungCabinetLayout.Draw(lampClip,duel.Tick*4,0,120,1f,idx=>idx>=0 && idx<11?kungCabinetTextures[idx]:null);
             }
+            if(duel.State==KungMatch.Phase.Ready && !paused && !Over)
+            {
+                DrawKungReadyScreen();
+                return;
+            }
             GUI.DrawTextureWithTexCoords(new Rect(-120,0,240,240),kungImages[duel.Stage<=5?139083:139085],
                 new Rect(8f/256,16f/256,240f/256,240f/256));
             bestKungScore=Math.Max(bestKungScore,duel.Score);
-            ArcadeText(-36,8,"HI");
-            ArcadeText(-36,18,bestKungScore.ToString("D7"));
-            ArcadeText(-112,8,"1P");
-            ArcadeText(-112,18,duel.Score.ToString("D7"));
-            ArcadeText(52,8,duel.LoopCount>0?$"L{duel.LoopCount+1} STG {duel.Stage}":"STAGE "+duel.Stage);
+            ArcadeText(-111,8,"1UP");
+            string pScore=duel.Score.ToString();
+            ArcadeText(-54-pScore.Length*8,16,pScore);
+            string hiScore=bestKungScore.ToString();
+            ArcadeText(24-hiScore.Length*8,16,hiScore);
             if(kungHudExtras[1])
             {
-                for(int s=0;s<Mathf.Min(5,duel.Stock);s++)
-                    GUI.DrawTexture(new Rect(52+s*11,13,10,10),kungHudExtras[1]);
-                if(duel.Stock>5) ArcadeText(52,18,"LIFE "+duel.Stock);
+                int shownLives=Mathf.Clamp(duel.Stock,0,5);
+                for(int s=0;s<shownLives;s++)
+                    GUI.DrawTexture(new Rect(-114+s*11,21,10,10),kungHudExtras[1]);
             }
-            else ArcadeText(56,18,"LIFE "+duel.Stock);
-            string foeTitle=KungEnemyNames[Mathf.Clamp(duel.Stage-1,0,11)];
-            if(kungEnemyNameLayout==null || !kungEnemyNameLayout.Draw(Mathf.Clamp(duel.Stage-1,0,11),0,82,29,1f,idx=>idx==5?kungHudExtras[0]:null))
-                ArcadeText(112-foeTitle.Length*8,30,foeTitle);
-            KungMeter(duel.Health,-1,4);
-            KungMeter(duel.Rival,1,1);
+            DrawKungEnemyName(duel.Stage-1);
+            KungMeter(duel.Health,true);
+            KungMeter(duel.Rival,false);
             foreach(var foe in duel.Enemies) FighterSprite(foe,false);
             if(duel.AmbushSyaorin!=null) FighterSprite(duel.AmbushSyaorin,false,stageOverride:12);
             FighterSprite(duel.Player,true);
+            DrawKungPlayerArrow();
             if(duel.IntrusionFlash>0)
                 Box(new Rect(-120,0,240,240),new Color(1f,1f,.92f,duel.IntrusionFlash*.28f));
             foreach(var shot in duel.Shots)
             {
                 if(duel.Stage==6)
-                    Box(new Rect(Mathf.Min(shot.X,duel.Enemies[0].X)-120,231-shot.Height,
+                    Box(new Rect(Mathf.Min(shot.X,duel.Enemies[0].X)-120,223-shot.Height,
                         Mathf.Abs(shot.X-duel.Enemies[0].X),2),Gold);
                 var tex=kungImages[duel.Stage==2?142013+shot.Age%4:
                     duel.Stage==6?146008:148009+shot.Age%5];
-                GUI.DrawTexture(new Rect(shot.X-128,224-shot.Height,16,16),tex);
+                GUI.DrawTexture(new Rect(shot.X-128,216-shot.Height,16,16),tex);
             }
 
             if(Vertical) companion?.DrawMiracleOverlay(new Rect(-120,0,240,240),font);
             if(Vertical && companion?.State?.Unplugged==true)
             {
-                PortraitPanel();
-                CompanionCaption();
                 DrawUnpluggedOverlay();
                 return;
             }
 
-            if(Vertical)
-            {
-                PortraitPanel();
-                CompanionCaption();
-                Box(new Rect(-148,243,94,20),Navy);
-                Text(-101,253,(duel.Assisted?NameOfPartner:"你")+"在操作",10,Mint);
-                if(!paused && !Over && testing && companion?.Ready==true && companion.HasDialogueBackend && !companion.Chat.Asking &&
-                   duel.State==KungMatch.Phase.Fight)
-                {
-                    if(Button(-111,279,64,"问答测试")) companion.TryAskQuestion(true);
-                    if(Button(-43,279,64,"奇迹测试")) OnKungMiracleCandidate(1);
-                }
-                if(testWarning!=null) Text(40,253,testWarning,9,Gold);
-            }
             if(!paused && !Over)
             {
-                Controls();
-                if(protect) Text(Vertical?-134:-171,47,"免伤",9,Gold);
-                if(duel.ScoreShift>1) Text(0,47,"2X SCORE",9,Gold);
-                if(Button(Vertical?0:-175,Vertical?469:83,60,"暂停")) { Pause(true); return; }
+                if(protect) Text(-92,52,"免伤",8,Gold,40);
+                if(duel.ScoreShift>1) Text(0,52,"2X SCORE",9,Gold);
                 if(duel.State==KungMatch.Phase.Fight) return;
                 if(duel.State==KungMatch.Phase.Intrusion)
                 {
@@ -311,9 +403,9 @@ namespace LovePlus.Demo.Bee
                     Text(0,105,CanTakeBack?"换你来吗？":NameOfPartner+"准备接手",13,Gold);
                     Box(new Rect(-75,125,150f*duel.TimeLeft/120,3),Mint);
                     if(CanTakeBack && Button(0,153,124,"接手  A",true)) takeBack=true;
-                    else if(!CanTakeBack && Button(0,153,124,"自己继续")) keepFighting=true;
+                    else if(!CanTakeBack && Button(0,153,124,"自己继续  B")) keepFighting=true;
                 }
-                else Text(0,106,duel.State==KungMatch.Phase.Ready?"READY":duel.Health==0?"K.O.":duel.Health==8 && duel.TimeLeft<=8?"PERFECT":"STAGE CLEAR",15,Gold);
+                else Text(0,106,duel.Health==0?"K.O.":duel.Health==8 && duel.TimeLeft<=8?"PERFECT":"STAGE CLEAR",15,Gold);
                 return;
             }
             if(Over && ranking)
@@ -323,32 +415,31 @@ namespace LovePlus.Demo.Bee
             }
             if(Over)
             {
-                Box(new Rect(-111,16,222,208),new Color(.025f,.065f,.14f,.97f));
+                Box(new Rect(-120,0,240,240),Color.black);
                 bool won=duel.State==KungMatch.Phase.Won;
-                Text(0,38,won?(duel.SyaorinDefeated?"SECRET CLEAR!":"ALL CLEAR"):"GAME OVER",17,Gold);
+                Text(0,42,won?(duel.SyaorinDefeated?"SECRET CLEAR!":"ALL CLEAR"):"GAME OVER",17,Gold);
                 string loopTag=duel.LoopCount>0?$"  LOOP {duel.LoopCount+1}":"";
-                Text(0,58,"第 "+duel.Stage+" 战   "+(partner>=0?"同玩":"单人")+loopTag,10,Mint);
-                Text(0,80,"SCORE    "+duel.Score.ToString("D7"),14,Color.white);
-                string title=testing?"试算排名（不保存）":"排行榜";
-                if(rank>0) title+="   第 "+rank+" 名";
-                if(Button(0,110,190,title)){ranking=true;return;}
-                if(won && Button(0,138,190,$"二周目连战 (LOOP {duel.LoopCount+2})",true)) { ContinueNextLoop(); return; }
-                if(!won && testing && Button(0,140,190,"重新选关")) { ResetTest(); return; }
-                int row=(won || testing)?170:152;
-                if(Button(-50,row,92,"再来一局",!won)) { StartRound(); return; }
-                if(Button(50,row,92,testing?"退出测试":partner>=0?"返回同行":"退出")) Exit();
+                Text(0,64,"STAGE "+duel.Stage+"   "+(partner>=0?"同玩":"单人")+loopTag,10,Mint);
+                Text(0,86,"SCORE   "+duel.Score,13,Color.white);
+                string title=testing?"试算排名（不保存）":"SCORE RANKING";
+                if(rank>0) title+="  #"+rank;
+                if(Button(0,116,184,title)){ranking=true;return;}
+                if(won && Button(0,144,184,$"二周目连战 (LOOP {duel.LoopCount+2})",true)) { ContinueNextLoop(); return; }
+                if(!won && testing && Button(0,146,184,"重新选关")) { ResetTest(); return; }
+                int row=(won || testing)?176:158;
+                if(Button(-48,row,88,"再来一局",!won)) { StartRound(); return; }
+                if(Button(48,row,88,testing?"退出测试":partner>=0?"返回同行":"退出")) Exit();
                 return;
             }
-            Box(new Rect(-103,48,206,148),Navy);
-            Text(0,68,"暂 停",16,Gold);
-            if(Button(0,98,138,"继续",true)) Pause(false);
-            if(Button(0,126,138,floatingStick?"摇杆：浮动跟随":"摇杆：固定圆心")) ToggleFloatingStick();
+            Box(new Rect(-103,48,206,136),Navy);
+            Text(0,70,"暂 停",16,Gold);
+            if(Button(0,104,138,"继续",true)) Pause(false);
             if(testing)
             {
-                if(Button(-49,156,90,"重新选关")) ResetTest();
-                else if(Button(49,156,90,"退出测试")) Exit();
+                if(Button(-49,144,90,"重新选关")) ResetTest();
+                else if(Button(49,144,90,"退出测试")) Exit();
             }
-            else if(Button(0,156,138,"退出游戏")) Exit();
+            else if(Button(0,144,138,"退出游戏")) Exit();
         }
     }
 }

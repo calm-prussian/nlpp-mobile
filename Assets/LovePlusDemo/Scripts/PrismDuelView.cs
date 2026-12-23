@@ -31,9 +31,10 @@ namespace LovePlus.Demo.Experiments
         const double Step = 1.0 / PrismDuel.TickRate;
         int stage = 1;
         bool courseB, fifthBonus, started;
-        const float Cell = 32, Top = 44, BoardWidth = Cell * PrismDuel.Width;
+        const float Cell = 32, FieldTop = 44, FieldHeight = Cell * PrismDuel.VisibleHeight, BoardTop = FieldTop, BoardWidth = Cell * PrismDuel.Width;
+        const float BoardLeft1P = 0, BoardLeft2P = 544, PanelCenterX = 400;
         static Vector2 Center(float left, int x, int y) =>
-            new Vector2(left + 105 + (x+.5f)*Cell - BoardWidth/2, Top + (PrismDuel.VisibleHeight-y-.5f)*Cell);
+            new Vector2(left + 32f + (x + .5f) * Cell, BoardTop + (PrismDuel.VisibleHeight - y - .5f) * Cell);
 
         const float Flight = .52f, Burst = .36f;
         struct Shot
@@ -62,10 +63,24 @@ namespace LovePlus.Demo.Experiments
             internal double start;
             internal bool prank;
         }
+        struct ClearSpark
+        {
+            internal Vector2 pos;
+            internal double start;
+        }
+        struct ScatterBall
+        {
+            internal Vector2 pos, vel;
+            internal int value;
+            internal float diameter;
+        }
         readonly List<Shot> shots = new List<Shot>();
         readonly List<ChainPopup> chainPopups = new List<ChainPopup>();
         readonly List<CutInEffect> cutIns = new List<CutInEffect>();
         readonly List<MiracleSpark> miracleSparks = new List<MiracleSpark>();
+        readonly List<ClearSpark> clearSparks = new List<ClearSpark>();
+        readonly List<ScatterBall> scatterBalls = new List<ScatterBall>();
+        bool scatterSpawned;
         bool paused;
         int speedPercent=100;
         bool downHeld;
@@ -104,6 +119,8 @@ namespace LovePlus.Demo.Experiments
         int cursor, hero, pattern;
         int secretOverride = -1; // -1 none, 9 Shiori (L on slot 0), 10 Pastel (R on slot 2)
         double remaining, menuTick, ringStart, titleStart;
+        const float MenuWipeDuration = .58f;
+        float menuWipe = MenuWipeDuration;
         bool extra;
         static readonly string[] Names = { "爱花","凛子","宁宁","莎朗","咪咪","喵咪","迪克西","露琪亚","阿蜜","藤崎诗织","帕斯特尔" };
         static readonly int[] Faces = {17,20,23,26,29,32,35,38,41,44,47};
@@ -177,9 +194,12 @@ namespace LovePlus.Demo.Experiments
 
         void Enter(Page next)
         {
+            var prev = page;
             // FUN_00518540: Partner VS skips Route selection and enters Duel directly after Pattern
             if (next == Page.Route && PartnerMode) next = Page.Duel;
             page = next;
+            if (prev == Page.Title && next == Page.Character) menuWipe = 0f;
+            else menuWipe = MenuWipeDuration;
             if (next != Page.Character) secretOverride = -1;
             if (next == Page.Title) Sound?.Music("BGM2_014");
             else if (next == Page.Character) Sound?.Music("BGM2_015");
@@ -190,7 +210,7 @@ namespace LovePlus.Demo.Experiments
             if (next == Page.Orientation) ringStart = menuTick;
             if (page == Page.Duel)
             {
-                resize?.Invoke(new Vector2(660, 704));
+                resize?.Invoke(new Vector2(804, 704));
                 stage = testing ? Mathf.Clamp(testStartStage, 1, courseB ? 7 : 5) : 1;
                 allStagesChain3 = true;
                 anyWaveChain8 = false;
@@ -343,32 +363,56 @@ namespace LovePlus.Demo.Experiments
             if (t<1) Fill(new Rect(0,0,400,240),new Color(1,1,1,1-t));
         }
 
-        void Side(int id,bool right,bool silhouette=false)
+        void Side(int id, bool right, bool silhouette = false, bool clipToColumn = true)
         {
-            float cx=right ? 334 : 66;
-            var clip=new Rect(right ? 261 : 0,0,139,219);
+            float cx = right ? 337 : 63;
+            float cy = 147;
+            var clip = clipToColumn
+                ? new Rect(right ? 256 : 0, 0, 144, 219)
+                : new Rect(0, 0, 232, 219);
             GUI.BeginGroup(clip);
-            float local=cx-clip.x;
-            Sprite(right ? 119117 : 119116,new Rect(local-128,15,256,256),0,0,256,256);
-            int portraitKey = (silhouette && art.ContainsKey(121000 + id)) ? 121000 + id : 120000 + id;
-            if (Event.current.type==EventType.Repaint && art.TryGetValue(portraitKey,out var tex))
-                GUI.DrawTextureWithTexCoords(new Rect(local-128+(right ? -15 : 15),-8,256,256),tex,
-                    right ? new Rect(1,0,-1,1) : new Rect(0,0,1,1));
-            int strip=right ? 119148 : 119136;
-            Sprite(strip,new Rect(right ? 52 : -76,153,164,32),right ? 70 : 21,30,164,32);
-            Sprite(strip,new Rect(right ? 2 : -78,186,214,32),21,64,214,32);
-            Sprite(right ? 119162 : 119160,new Rect(right ? 35 : -22,152,128,32),0,0,128,32);
-            Sprite(119000+Labels[id]+(right ? 12 : 0),new Rect(right ? 13 : 0,185,128,32),0,0,128,32);
+            float local = cx - clip.x;
+            float animTicks = (float)((Now - titleStart) * 60.0);
+            Sprite(right ? 119117 : 119116, new Rect(local - 128, cy - 128, 256, 256), 0, 0, 256, 256);
+            // Rotating curved English name + stars ring from Select.l2rg[23/24] & orbiting stars [28/29]
+            int safeId = Mathf.Clamp(id, 0, Names.Length - 1);
+            DrawLayout(right ? 119024 : 119023, safeId, animTicks, local, cy, 1f);
+            DrawLayout(right ? 119029 : 119028, 0, animTicks, 200f - clip.x, 120f, 1f);
+            int portraitKey = (silhouette && art.ContainsKey(121000 + safeId)) ? 121000 + safeId : 120000 + safeId;
+            if (Event.current.type == EventType.Repaint && art.TryGetValue(portraitKey, out var tex))
+                GUI.DrawTextureWithTexCoords(new Rect(local - 128 + (right ? -14 : 14), -8, 256, 256), tex,
+                    right ? new Rect(1, 0, -1, 1) : new Rect(0, 0, 1, 1));
+            int strip = right ? 119148 : 119136;
+            Sprite(strip, new Rect(right ? 57 : -76, 153, 164, 32), right ? 70 : 21, 30, 164, 32);
+            Sprite(strip, new Rect(right ? 7 : -78, 186, 214, 32), 21, 64, 214, 32);
+            Sprite(right ? 119162 : 119160, new Rect(right ? 40 : -22, 152, 128, 32), 0, 0, 128, 32);
+            Sprite(119000 + Labels[safeId] + (right ? 12 : 0), new Rect(right ? 18 : 0, 185, 128, 32), 0, 0, 128, 32);
             GUI.EndGroup();
         }
 
-        void Countdown()
+        void Countdown(float cx = 200f)
         {
-            int seconds=Mathf.Clamp(Mathf.CeilToInt((float)remaining),0,30);
-            if (Event.current.type==EventType.Repaint && art.TryGetValue(119125,out var timer))
-                GUI.DrawTextureWithTexCoords(new Rect(136,-44,128,128),timer,new Rect(1,1,-1,-1));
-            if (seconds>=10) Sprite(119126+seconds/10,new Rect(168,-12,32,64),0,0,32,64);
-            Sprite(119126+seconds%10,new Rect(seconds>=10 ? 200 : 184,-12,32,64),0,0,32,64);
+            const float cy = 21f;
+            int seconds = Mathf.Clamp(Mathf.CeilToInt((float)remaining), 0, 30);
+            if (Event.current.type == EventType.Repaint)
+            {
+                if (art.TryGetValue(119124, out var dotQuad))
+                {
+                    GUI.DrawTextureWithTexCoords(new Rect(cx - 64, cy - 64, 64, 64), dotQuad, new Rect(0, 0, 1, 1));
+                    GUI.DrawTextureWithTexCoords(new Rect(cx, cy - 64, 64, 64), dotQuad, new Rect(1, 0, -1, 1));
+                    GUI.DrawTextureWithTexCoords(new Rect(cx - 64, cy, 64, 64), dotQuad, new Rect(0, 1, 1, -1));
+                    GUI.DrawTextureWithTexCoords(new Rect(cx, cy, 64, 64), dotQuad, new Rect(1, 1, -1, -1));
+                }
+                if (art.TryGetValue(119125, out var timer))
+                {
+                    var saved = GUI.matrix;
+                    GUIUtility.RotateAroundPivot((float)((Now - titleStart) * 28.0 % 360.0), new Vector2(cx, cy));
+                    GUI.DrawTexture(new Rect(cx - 64, cy - 64, 128, 128), timer);
+                    GUI.matrix = saved;
+                }
+            }
+            if (seconds >= 10) Sprite(119126 + seconds / 10, new Rect(cx - 32, -11, 32, 64), 0, 0, 32, 64);
+            Sprite(119126 + seconds % 10, new Rect(seconds >= 10 ? cx : cx - 16, -11, 32, 64), 0, 0, 32, 64);
         }
 
         static bool Hit(Rect rect) => GUI.Button(rect,GUIContent.none,GUIStyle.none);
@@ -384,9 +428,15 @@ namespace LovePlus.Demo.Experiments
                 else cursor=(dy<0 ? 3 : 0)+(cursor-6)*2;
             }
             bool lockedPreview = (secretOverride == 9 && !ShioriSelectable) || (secretOverride == 10 && !PastelSelectable);
-            Side(PreviewHero,false,lockedPreview);
-            Side(PartnerMode ? partner : 3, true);
-            Countdown();
+            Side(PreviewHero, false, lockedPreview, true);
+            Side(PartnerMode ? partner : 3, true, false, true);
+            Countdown(200f);
+            // Authentic white+blue T-shaped grid backing frame (Select.l2rg[16], 119/66 mirrored)
+            if (Event.current.type == EventType.Repaint && art.TryGetValue(119066, out var frameTex))
+            {
+                GUI.DrawTextureWithTexCoords(new Rect(72, 14, 128, 256), frameTex, new Rect(0, 0, 1, 1));
+                GUI.DrawTextureWithTexCoords(new Rect(200, 14, 128, 256), frameTex, new Rect(1, 0, -1, 1));
+            }
             for (int i=0;i<8;i++)
             {
                 int x=i<6 ? 125+i%3*50 : 150+(i-6)*50;
@@ -408,7 +458,7 @@ namespace LovePlus.Demo.Experiments
 
         void Patterns(int dx)
         {
-            Side(hero,false);
+            Side(hero, false, false, false);
             Sprite(119015,new Rect(243,24,153,39),52,13,153,39);
             Sprite(119002,new Rect(256,74,128,128),0,0,128,128);
             Sprite(119003+pattern,new Rect(256,74,128,128),0,0,128,128);
@@ -417,31 +467,62 @@ namespace LovePlus.Demo.Experiments
             if (Hit(new Rect(206,75,55,131))) dx=-1;
             if (Hit(new Rect(370,75,30,131))) dx=1;
             pattern=(pattern+dx+12)%12;
-            Countdown();
+            Countdown(196f);
         }
 
-        static readonly int[,] RouteFaces={{88,90,89,86,85},{84,82,81,79,78}};
+        // Exact Select.l2rg[22] course layouts: Easy (L-R-L-R-L) and Hard (mirrored R-L-R-L-R),
+        // with active heroine silhouette in Stage 4 (Easy: 85..87, Hard: 78..80) and Stage 5 boss (Easy: 91, Hard: 83).
+        static readonly float[] RouteNodeDx = { -32f, 32f, -18f, 32f, -32f };
+        static readonly float[] RouteNodeY = { 188f, 160f, 128f, 94f, 68f };
+        int RouteFaceId(int course, int j)
+        {
+            if (course == 0)
+            {
+                switch (j)
+                {
+                    case 0: return 88;
+                    case 1: return 90;
+                    case 2: return 89;
+                    case 3: return 85 + activeHeroine;
+                    default: return 91;
+                }
+            }
+            switch (j)
+            {
+                case 0: return 84;
+                case 1: return 82;
+                case 2: return 81;
+                case 3: return 78 + activeHeroine;
+                default: return 83;
+            }
+        }
+
         void RouteMap(int dx,bool interactive=true)
         {
             if (dx!=0) courseB=dx>0;
+            float pulse = 1f + .06f * Mathf.Sin((float)((Now - titleStart) * 8.0));
             for (int i=0;i<2;i++)
             {
                 bool selected=courseB==(i==1);
-                int x=i*248;
-                float z=selected?1f:.88f;
-                Sprite(119070+i,new Rect(x,0,149,37),54,14,149,37);
-                Sprite(119076+i,new Rect(x+4,40,144,178),56,75,144,178);
+                float cardX = i == 0 ? 2f : 244f;
+                float cardCenterX = cardX + 77f;
+                float z = selected ? 1.06f : .92f;
+                Sprite(119070+i, new Rect(i == 0 ? 0 : 251, 0, 149, 37), 54, 14, 149, 37);
+                Sprite(119076+i, new Rect(cardX, 38, 154, 182), 56, 75, 144, 178);
                 for (int j=0;j<5;j++)
                 {
-                    float cx=x+(j%2==0 ? 41 : 108);
-                    float cy=186-29*j;
-                    float size=64*z;
-                    Sprite(119000+RouteFaces[i,j],new Rect(cx-size/2,cy-size/2,size,size),0,0,64,64);
+                    float cx = cardCenterX + (i == 0 ? RouteNodeDx[j] : -RouteNodeDx[j]);
+                    float cy = RouteNodeY[j];
+                    float size = 64f * z;
+                    Sprite(119000 + RouteFaceId(i, j), new Rect(cx - size * .5f, cy - size * .5f, size, size), 0, 0, 64, 64);
                 }
-                Sprite(119072+i*2+(selected?0:1),new Rect(151+i*34,92,64,64),0,0,64,64);
+                float arrowSize = selected ? 64f * pulse : 64f;
+                float arrowCx = i == 0 ? 176f : 224f;
+                Sprite(119072 + i * 2 + (selected ? 0 : 1),
+                    new Rect(arrowCx - arrowSize * .5f, 124f - arrowSize * .5f, arrowSize, arrowSize), 0, 0, 64, 64);
                 if (interactive && Hit(new Rect(i*200,0,200,218))) courseB=i==1;
             }
-            Countdown();
+            Countdown(200f);
         }
 
         void SelectionFooter()
@@ -493,6 +574,9 @@ namespace LovePlus.Demo.Experiments
             chainPopups.Clear();
             cutIns.Clear();
             miracleSparks.Clear();
+            clearSparks.Clear();
+            scatterBalls.Clear();
+            scatterSpawned = false;
             resultAge=0;
             resultCue=0;
             Sound?.Music(null);
@@ -519,32 +603,51 @@ namespace LovePlus.Demo.Experiments
             Toggle();
         }
 
+        void EnsureWipeTile()
+        {
+            if (wipeTile) return;
+            wipeTile = new Texture2D(16, 16, TextureFormat.RGBA32, false)
+            {
+                hideFlags = HideFlags.HideAndDontSave,
+                wrapMode = TextureWrapMode.Repeat
+            };
+            for (int y = 0; y < 16; y++)
+            for (int x = 0; x < 16; x++)
+                wipeTile.SetPixel(x, y, Mathf.Abs(x - 7.5f) + Mathf.Abs(y - 7.5f) < 8
+                    ? new Color(.08f, .52f, .88f) : new Color(.11f, .59f, .93f));
+            wipeTile.Apply(false, true);
+        }
+
+        void DrawWipeBands(float width, float height, float amount, bool enterPhase)
+        {
+            if (Event.current.type != EventType.Repaint || amount <= 0f) return;
+            EnsureWipeTile();
+            float w = width * Mathf.Clamp01(amount);
+            for (int i = 0; i < 8; i++)
+            {
+                bool left = (i % 2 == 0) == enterPhase;
+                GUI.DrawTextureWithTexCoords(new Rect(left ? 0 : width - w, i * height / 8, w, height / 8 + 1),
+                    wipeTile, new Rect(0, 0, w / (height / 24), 3));
+            }
+        }
+
         void Wipe(float width, float height)
         {
-            if (Event.current.type != EventType.Repaint || openingTime >= .82f) return;
-            if (!wipeTile)
-            {
-                wipeTile = new Texture2D(16,16,TextureFormat.RGBA32,false) {
-                    hideFlags=HideFlags.HideAndDontSave, wrapMode=TextureWrapMode.Repeat };
-                for (int y=0;y<16;y++)
-                for (int x=0;x<16;x++)
-                    wipeTile.SetPixel(x,y,Mathf.Abs(x-7.5f)+Mathf.Abs(y-7.5f)<8
-                        ? new Color(.08f,.52f,.88f) : new Color(.11f,.59f,.93f));
-                wipeTile.Apply(false,true);
-            }
-            float amount = Mathf.Clamp01(openingTime/.32f)-Mathf.Clamp01((openingTime-.53f)/.29f);
-            float w = width*amount;
-            for (int i=0;i<8;i++)
-            {
-                bool left = (i%2==0) == (openingTime<.44f);
-                GUI.DrawTextureWithTexCoords(new Rect(left?0:width-w,i*height/8,w,height/8+1),
-                    wipeTile,new Rect(0,0,w/(height/24),3));
-            }
+            if (openingTime >= .82f) return;
+            float amount = Mathf.Clamp01(openingTime / .32f) - Mathf.Clamp01((openingTime - .53f) / .29f);
+            DrawWipeBands(width, height, amount, openingTime < .44f);
+        }
+
+        void DrawMenuWipe(float width, float height)
+        {
+            if (menuWipe >= MenuWipeDuration) return;
+            float amount = Mathf.Clamp01(1f - menuWipe / MenuWipeDuration);
+            DrawWipeBands(width, height, amount, false);
         }
 
         void BannerArt(int id,float x,float y,float w,float h)
         {
-            Sprite(115000+id,new Rect(x-w/2,y-h/2,w,h),0,0,w/1.5f,h/1.5f);
+            Sprite(115000+id,new Rect(x-w/2,y-h/2,w,h),0,0,w/2f,h/2f);
         }
 
         void DrawOpening(float t)
@@ -555,36 +658,36 @@ namespace LovePlus.Demo.Experiments
                 for (int i=0;i<2;i++)
                 {
                     bool right=i==1;
-                    GUI.BeginGroup(new Rect(right?430:0,0,226,480));
+                    GUI.BeginGroup(new Rect(right ? BoardLeft2P : BoardLeft1P, 0, 256, 480));
                     if (Event.current.type==EventType.Repaint && art.TryGetValue(125000+(right?Opponent:hero),out var tex))
-                        GUI.DrawTextureWithTexCoords(new Rect(-79+(right?outwards:-outwards),40,384,384),
+                        GUI.DrawTextureWithTexCoords(new Rect(-64+(right?outwards:-outwards),40,384,384),
                             tex,right?new Rect(1,0,-1,1):new Rect(0,0,1,1));
                     GUI.EndGroup();
                 }
             }
-            if (t>=2.02f && t<2.67f && !DrawLayout(25,stage-1,(t-2.02f)*80/.65f,328,230,1.6f))
+            if (t>=2.02f && t<2.67f && !DrawLayout(25,stage-1,(t-2.02f)*80/.65f,PanelCenterX,240,2f))
             {
-                float x=328+Mathf.SmoothStep(480,0,(t-2.02f)/.21f)-Mathf.SmoothStep(0,530,(t-2.44f)/.23f);
-                for (int i=2;i>0;i--) BannerArt(106,x+56*i,259+9*i,96,96);
-                BannerArt(97,x,242,192,192);
-                BannerArt(98,x,171,192,96);
-                BannerArt(98+stage,x,253,48,96);
+                float x=PanelCenterX+Mathf.SmoothStep(540,0,(t-2.02f)/.21f)-Mathf.SmoothStep(0,580,(t-2.44f)/.23f);
+                for (int i=2;i>0;i--) BannerArt(106,x+64*i,264+10*i,128,128);
+                BannerArt(97,x,240,256,256);
+                BannerArt(98,x,156,256,128);
+                BannerArt(98+stage,x,256,64,128);
             }
-            if (t>=2.56f && t<OpeningEnd && !DrawLayout(19,0,(t-2.56f)*ResourceHz,328,230,1.6f) && t<3.95f)
+            if (t>=2.56f && t<OpeningEnd && !DrawLayout(19,0,(t-2.56f)*ResourceHz,PanelCenterX,240,2f) && t<3.95f)
             {
-                float x=328+Mathf.SmoothStep(490,0,(t-2.56f)/.21f);
-                float radius=110+Mathf.SmoothStep(0,360,(t-3.53f)/.42f);
+                float x=PanelCenterX+Mathf.SmoothStep(540,0,(t-2.56f)/.21f);
+                float radius=124+Mathf.SmoothStep(0,400,(t-3.53f)/.42f);
                 for (int i=0;i<8;i++)
                 {
                     float a=i*Mathf.PI/4+3*(t-2.56f);
-                    BannerArt(79,x+Mathf.Cos(a)*radius,230+Mathf.Sin(a)*radius,96,96);
+                    BannerArt(79,x+Mathf.Cos(a)*radius,240+Mathf.Sin(a)*radius,128,128);
                 }
                 if (t<3.53f)
                 {
-                    BannerArt(78,x,230,192,192);
-                    BannerArt(77,x,230,192,48);
+                    BannerArt(78,x,240,256,256);
+                    BannerArt(77,x,240,256,64);
                 }
-                else if (t<3.88f) BannerArt(81,x,230,192,96);
+                else if (t<3.88f) BannerArt(81,x,240,256,128);
             }
         }
 
@@ -646,7 +749,7 @@ namespace LovePlus.Demo.Experiments
                     case 0:
                         rival.Pending = Math.Min(255, rival.Pending + 40);
                         for (int i = 0; i < 6; i++)
-                            miracleSparks.Add(new MiracleSpark { pos = Center(430, i, PrismDuel.VisibleHeight - 2), start = clock + i * .03, prank = false });
+                            miracleSparks.Add(new MiracleSpark { pos = Center(BoardLeft2P, i, PrismDuel.VisibleHeight - 2), start = clock + i * .03, prank = false });
                         st.NoteMiracleTitle("奇迹支援：向对手投放 40 颗干扰球！");
                         break;
                     case 1:
@@ -654,13 +757,13 @@ namespace LovePlus.Demo.Experiments
                         rival.ConvertAllToDormant(changed);
                         foreach (var c in changed)
                             if (c.y < PrismDuel.VisibleHeight)
-                                miracleSparks.Add(new MiracleSpark { pos = Center(430, c.x, c.y), start = clock + (c.x + c.y) * .012, prank = false });
+                                miracleSparks.Add(new MiracleSpark { pos = Center(BoardLeft2P, c.x, c.y), start = clock + (c.x + c.y) * .012, prank = false });
                         st.NoteMiracleTitle("奇迹支援：对手全盘变为小玉！");
                         break;
                     default:
                         player.CancelIncoming();
                         for (int i = 0; i < 6; i++)
-                            miracleSparks.Add(new MiracleSpark { pos = Center(0, i, PrismDuel.VisibleHeight - 1), start = clock + i * .025, prank = false });
+                            miracleSparks.Add(new MiracleSpark { pos = Center(BoardLeft1P, i, PrismDuel.VisibleHeight - 1), start = clock + i * .025, prank = false });
                         st.NoteMiracleTitle("奇迹支援：消除全部待落干扰球！");
                         break;
                 }
@@ -673,7 +776,7 @@ namespace LovePlus.Demo.Experiments
                 case 0:
                     rival.CancelIncoming();
                     for (int i = 0; i < 6; i++)
-                        miracleSparks.Add(new MiracleSpark { pos = Center(430, i, PrismDuel.VisibleHeight - 1), start = clock + i * .025, prank = true });
+                        miracleSparks.Add(new MiracleSpark { pos = Center(BoardLeft2P, i, PrismDuel.VisibleHeight - 1), start = clock + i * .025, prank = true });
                     st.NoteMiracleTitle("赌气恶作剧：清除了她自己的干扰球！");
                     break;
                 case 1:
@@ -686,9 +789,68 @@ namespace LovePlus.Demo.Experiments
                 default:
                     rival.SetLevel(15);
                     for (int i = 0; i < 6; i++)
-                        miracleSparks.Add(new MiracleSpark { pos = Center(430, i, 6), start = clock + i * .03, prank = true });
+                        miracleSparks.Add(new MiracleSpark { pos = Center(BoardLeft2P, i, 6), start = clock + i * .03, prank = true });
                     st.TriggerEnrage(600, "赌气认真模式：女友 AI 升至最高！");
                     break;
+            }
+        }
+
+        void SpawnScatterBalls()
+        {
+            if (scatterSpawned || player == null || rival == null) return;
+            scatterSpawned = true;
+            scatterBalls.Clear();
+            var rng = new System.Random((player.Score ^ (rival.Score << 3) ^ 0x5A3C1) & 0x7FFFFFFF);
+            void EmitBoard(PrismDuel board, float boardLeft, float dirSign)
+            {
+                for (int x = 0; x < PrismDuel.Width; x++)
+                for (int y = 0; y < PrismDuel.VisibleHeight; y++)
+                {
+                    int v = board.Cells[x, y];
+                    if (v == 0) continue;
+                    var pos = Center(boardLeft, x, y);
+                    float spread = (x - 2.5f) * 62f + dirSign * 45f + (float)(rng.NextDouble() * 140 - 70);
+                    float vy = -(260f + y * 24f + (float)(rng.NextDouble() * 220));
+                    scatterBalls.Add(new ScatterBall { pos = pos, vel = new Vector2(spread, vy), value = v, diameter = Cell });
+                }
+                if (!board.Settling && board.A != 0 && board.B != 0)
+                {
+                    float angle = board.DisplayTurn * Mathf.PI * .5f;
+                    float py = board.Y - (board.HalfRow ? .5f : 0);
+                    void EmitActive(float bx, float by, int val)
+                    {
+                        var p = new Vector2(boardLeft + 32f + (bx + .5f) * Cell, BoardTop + (PrismDuel.VisibleHeight - by - .5f) * Cell);
+                        scatterBalls.Add(new ScatterBall
+                        {
+                            pos = p,
+                            vel = new Vector2((float)(rng.NextDouble() * 260 - 130), -(320f + (float)(rng.NextDouble() * 220))),
+                            value = val,
+                            diameter = Cell
+                        });
+                    }
+                    EmitActive(board.DisplayX, py, board.A);
+                    EmitActive(board.DisplayX + Mathf.Sin(angle), py + Mathf.Cos(angle), board.B);
+                }
+            }
+            void EmitPreview(float sign, float offset, float y, float size, int a, int b)
+            {
+                float px = PanelCenterX + sign * offset * PanelScale;
+                float mid = (y - 8f) * PanelScale;
+                float d = size * PanelScale;
+                if (b != 0)
+                    scatterBalls.Add(new ScatterBall { pos = new Vector2(px, mid - d * .5f), vel = new Vector2(sign * (120f + (float)rng.NextDouble() * 140f), -(240f + (float)rng.NextDouble() * 180f)), value = b, diameter = d });
+                if (a != 0)
+                    scatterBalls.Add(new ScatterBall { pos = new Vector2(px, mid + d * .5f), vel = new Vector2(sign * (90f + (float)rng.NextDouble() * 140f), -(200f + (float)rng.NextDouble() * 180f)), value = a, diameter = d });
+            }
+            EmitBoard(player, BoardLeft1P, -1f);
+            EmitBoard(rival, BoardLeft2P, 1f);
+            for (int i = 0; i < 2; i++)
+            {
+                var b = i == 0 ? player : rival;
+                float sign = i == 0 ? -1f : 1f;
+                EmitPreview(sign, 44, 44, 20, b.NextA, b.NextB);
+                EmitPreview(sign, 20, 54, 14, b.LaterA, b.LaterB);
+                EmitPreview(sign, 12, 82, 14, b.ThirdA, b.ThirdB);
             }
         }
 
@@ -700,6 +862,8 @@ namespace LovePlus.Demo.Experiments
                 double dt = now-menuTick;
                 menuTick = now;
                 if (art.Count==0 || (editorFocused!=null && !editorFocused()) || page<Page.Orientation) return;
+                if (menuWipe < MenuWipeDuration)
+                    menuWipe = Mathf.Min(MenuWipeDuration, menuWipe + (float)System.Math.Min(dt, .1));
                 if (page>=Page.Character)
                 {
                     remaining-=2*System.Math.Min(dt,.25);
@@ -727,7 +891,7 @@ namespace LovePlus.Demo.Experiments
             if (!Finished) accumulator+=delta;
             clock+=delta;
             lastTick = now;
-            if (shots.Count > 0 || chainPopups.Count > 0 || cutIns.Count > 0 || miracleSparks.Count > 0)
+            if (shots.Count > 0 || chainPopups.Count > 0 || cutIns.Count > 0 || miracleSparks.Count > 0 || clearSparks.Count > 0)
             {
                 for (int i = shots.Count - 1; i >= 0; i--)
                     if (clock - shots[i].start >= Flight + Burst) shots.RemoveAt(i);
@@ -737,10 +901,25 @@ namespace LovePlus.Demo.Experiments
                     if (clock - cutIns[i].start >= .88) cutIns.RemoveAt(i);
                 for (int i = miracleSparks.Count - 1; i >= 0; i--)
                     if (clock - miracleSparks[i].start >= .55) miracleSparks.RemoveAt(i);
+                for (int i = clearSparks.Count - 1; i >= 0; i--)
+                    if (clock - clearSparks[i].start >= .36) clearSparks.RemoveAt(i);
                 Repaint();
             }
             if (Finished)
             {
+                if (!scatterSpawned) SpawnScatterBalls();
+                if (scatterBalls.Count > 0)
+                {
+                    float dt = (float)wallDelta;
+                    for (int i = scatterBalls.Count - 1; i >= 0; i--)
+                    {
+                        var sb = scatterBalls[i];
+                        sb.vel.y += 1550f * dt;
+                        sb.pos += sb.vel * dt;
+                        if (sb.pos.y > 560f || sb.pos.x < -80f || sb.pos.x > 880f) scatterBalls.RemoveAt(i);
+                        else scatterBalls[i] = sb;
+                    }
+                }
                 EvaluateStageProgressionOnFinish();
                 int cue=resultAge<ResultDelay?1:resultAge<ResultDelay+9.45?2:resultAge<ResultDelay+15.5?3:4;
                 if(cue!=resultCue)
@@ -812,6 +991,11 @@ namespace LovePlus.Demo.Experiments
             var wave=board.CurrentWave;
             if(wave==null || wave.Age!=PrismDuel.Wave.Contact) return;
             int chara = mine ? hero : Opponent;
+            float boardLeft = mine ? BoardLeft1P : BoardLeft2P;
+            for (int x = 0; x < PrismDuel.Width; x++)
+            for (int y = 0; y < PrismDuel.VisibleHeight; y++)
+                if (wave.Removed[x, y])
+                    clearSparks.Add(new ClearSpark { pos = Center(boardLeft, x, y), start = clock });
             if(Sound!=null)
             {
                 Sound.Cue(Math.Min(13,8+wave.Number));
@@ -824,6 +1008,7 @@ namespace LovePlus.Demo.Experiments
             }
             if(wave.Number>=3)
             {
+                React(mine, 5, 1.05);
                 cutIns.RemoveAll(c => c.mine == mine);
                 cutIns.Add(new CutInEffect { mine = mine, chara = chara, chain = wave.Number, start = clock });
             }
@@ -844,11 +1029,13 @@ namespace LovePlus.Demo.Experiments
 
         void Launch(bool mine, int x, int y, int count)
         {
-            React(mine,1,.85);
+            int curPose = mine ? leftPose : rightPose;
+            double curUntil = mine ? leftUntil : rightUntil;
+            if (curPose != 5 || clock >= curUntil) React(mine, 1, .85);
             Sound?.Voice(mine,mine?hero:Opponent,count>12?11:10);
             shots.Add(new Shot {
-                from = Center(mine ? 0 : 430, x, Mathf.Min(y, PrismDuel.VisibleHeight - 1)),
-                to = new Vector2(mine ? 535 : 105, Top + 18),
+                from = Center(mine ? BoardLeft1P : BoardLeft2P, x, Mathf.Min(y, PrismDuel.VisibleHeight - 1)),
+                to = new Vector2(mine ? BoardLeft2P + 128f : BoardLeft1P + 128f, FieldTop + 18f),
                 start = clock, count = count,
                 color = mine ? Colors[3] : Colors[2]
             });
@@ -912,6 +1099,25 @@ namespace LovePlus.Demo.Experiments
                 Text(label,"+"+shot.count,Color.white);
             }
 
+            // Ball-clear star flashes (GameMain.l2rg[28] Pic_star)
+            foreach (var cs in clearSparks)
+            {
+                float age = (float)(clock - cs.start);
+                if (age < 0f || age >= .36f) continue;
+                var pt = offset + cs.pos;
+                if (!DrawLayout(28, 0, age * ResourceHz, pt.x, pt.y, 1.35f))
+                {
+                    float r = 6f + age * 36f;
+                    var c = new Color(1f, .96f, .45f, 1f - age / .36f);
+                    Fill(new Rect(pt.x - r, pt.y - 2f, r * 2f, 4f), c);
+                    Fill(new Rect(pt.x - 2f, pt.y - r, 4f, r * 2f), c);
+                }
+            }
+
+            // Win/Lose ball-scatter explosion
+            foreach (var sb in scatterBalls)
+                Ball(offset + sb.pos, sb.value, sb.diameter);
+
             // Miracle board sparkles (GameMain.l2rg 28 / 30 or star fallback)
             foreach (var sp in miracleSparks)
             {
@@ -933,8 +1139,8 @@ namespace LovePlus.Demo.Experiments
             {
                 float age = (float)(clock - ci.start);
                 if (age < 0f || age >= .88f) continue;
-                float fieldX = left + (ci.mine ? 105f : 535f) - BoardWidth / 2f;
-                var clipRect = new Rect(fieldX, Top, BoardWidth, Cell * PrismDuel.VisibleHeight);
+                float fieldX = left + (ci.mine ? BoardLeft1P + 32f : BoardLeft2P + 32f);
+                var clipRect = new Rect(fieldX, FieldTop, BoardWidth, FieldHeight);
                 float enter = Mathf.Clamp01(age / .14f);
                 float exit = Mathf.Clamp01((age - .66f) / .22f);
                 float alpha = (ci.chain >= 5 ? .88f : .72f) * enter * (1f - exit);
@@ -965,12 +1171,12 @@ namespace LovePlus.Demo.Experiments
             {
                 float age = (float)(clock - cp.start);
                 if (age < 0f || age >= .78f) continue;
-                float cx = left + (cp.mine ? 105f : 535f);
-                float cy = Top + 128f - age * 22f;
+                float cx = left + (cp.mine ? BoardLeft1P + 128f : BoardLeft2P + 128f);
+                float cy = BoardTop + 128f - age * 22f;
                 int clip = Mathf.Clamp(cp.chain - 1, 0, 9);
                 float ticks = age * ResourceHz;
-                bool drawn = DrawLayout(cp.mine ? 10 : 11, 0, ticks, cx + 22f, cy + 16f, 1.35f)
-                           & DrawLayout(cp.mine ? 8 : 9, clip, ticks, cx - 26f, cy, 1.45f);
+                bool drawn = DrawLayout(cp.mine ? 10 : 11, 0, ticks, cx + 22f, cy + 16f, 1.45f)
+                           & DrawLayout(cp.mine ? 8 : 9, clip, ticks, cx - 26f, cy, 1.55f);
                 if (!drawn)
                 {
                     var pill = new Rect(cx - 58f, cy - 16f, 116f, 32f);
@@ -995,12 +1201,13 @@ namespace LovePlus.Demo.Experiments
             LoadGroup(115,"GameMain",8,9,10,11,12,17,18,19,25,28,30,32);
             LoadGroup(109,"Common",2,7,8);
             LoadGroup(110,"Emphasize_AllStageClear",0,1,2);
-            LoadGroup(111,"Emphasize_GameOver",0,1,2);
+            LoadGroup(111,"Emphasize_GameOver",0,1,2,3);
             LoadGroup(112,"Emphasize_SpecialClear",0,1,2,3);
             LoadGroup(113,"Emphasize_SpecialClear_Pastel",0,1,2,3);
             LoadGroup(114,"Emphasize_StageClear",0,1,2,3);
             LoadGroup(118,"Result",0,1,2,3,4,5);
             LoadGroup(117,"Ranking",2,3,4,5,6,7,8,9,10);
+            LoadGroup(119,"Select",23,24,28,29);
         }
 
         void LoadGroup(int group,string name,params int[] ids)
@@ -1052,9 +1259,12 @@ namespace LovePlus.Demo.Experiments
             layouts.Clear();
             if (wipeTile) Release(wipeTile);
             wipeTile=null;
+            DisposeMobileResources();
             ringSource=ringFrame=null;
             ringTick=-1;
         }
+
+        partial void DisposeMobileResources();
 
         Func<int,string,byte[]> layoutReader;
         void Populate(Func<int,int,Texture2D> textures,Func<int,string,byte[]> layoutsSource,bool fallbackSprites=false)
@@ -1070,7 +1280,10 @@ namespace LovePlus.Demo.Experiments
                 for (int i=70;i<=91;i++) ReadArt(119,i);
                 for (int i=125;i<=163;i++) ReadArt(119,i);
                 foreach (int id in new[] {0,1,15,116,117,118,122,123}) ReadArt(119,id);
+                TryReadOptionalArt(119,66);
+                TryReadOptionalArt(119,124);
                 foreach (int id in new[] { 0,1,4,20,45,46,82,85,86,87,88,89,90,91,92,93,94,96 }) ReadArt(115,id);
+                foreach (int id in new[] { 2,3,47,107 }) TryReadOptionalArt(115,id);
                 for (int id=0; id<Names.Length; id++) ReadArt(120,id);
                 for (int id=0; id<Names.Length; id++) TryReadOptionalArt(121,id); // Silhouette_White
                 for (int id=2; id<=14; id++) ReadArt(119,id);
@@ -1081,7 +1294,10 @@ namespace LovePlus.Demo.Experiments
                 for (int i=0;i<Names.Length;i++) ReadArt(125,i);
                 for (int i=72;i<=107;i++) TryReadOptionalArt(117,i); // pzl_R_Font 0..9, A..Z
                 for (int group=98; group<=108; group++)
+                {
                     foreach (int id in new[] {0,1,2,4,6,7}) ReadArt(group,id);
+                    foreach (int id in new[] {3,5,8}) TryReadOptionalArt(group,id);
+                }
                 LoadLayouts();
                 if(fallbackSprites && !HasEnding)
                 {
@@ -1126,7 +1342,7 @@ namespace LovePlus.Demo.Experiments
                 ringSource=tex.GetPixels32();
                 ringFrame=(Color32[])ringSource.Clone();
             }
-            if (group==111 || (group==117 && id==71) || (group==94 && id==0) || (group==119 && id==118) || (group==124 && id==2))
+            if (group==111 || (group==115 && id==47) || (group==117 && id==71) || (group==94 && id==0) || (group==119 && id==118) || (group==124 && id==2))
                 tex.wrapMode=TextureWrapMode.Repeat;
         }
 
@@ -1196,125 +1412,193 @@ namespace LovePlus.Demo.Experiments
             Ball(center,value,Cell);
         }
 
+        void DrawDuelBackground()
+        {
+            if (Event.current.type != EventType.Repaint) return;
+            if (art.TryGetValue(115047, out var midBg))
+            {
+                Sprite(115045, new Rect(0, 0, 256, 480), 0, 8, 128, 240);
+                GUI.DrawTextureWithTexCoords(new Rect(256, 0, 288, 480), midBg, new Rect(0, 0, 9f, 15f));
+                Sprite(115046, new Rect(544, 0, 256, 480), 0, 8, 128, 240);
+            }
+            else
+            {
+                Sprite(115045, new Rect(0, 0, 400, 480), 0, 0, 128, 256);
+                Sprite(115046, new Rect(400, 0, 400, 480), 0, 0, 128, 256);
+                Fill(new Rect(0, 0, 800, 480), new Color(1, 1, 1, .62f));
+            }
+        }
+
         void DrawBoard(PrismDuel board, float left, bool mine)
         {
             Color accent = mine ? Blue : Pink;
+            var other = mine ? rival : player;
+            int charaBase = (98 + (mine ? hero : Opponent)) * 1000;
             bool won = Finished && !board.Lost;
-            int pose = Finished ? (won ? 6 : 4) :
-                clock < (mine ? leftUntil : rightUntil) ? (mine ? leftPose : rightPose) :
-                board.InDanger ? 7 : 0;
-            Rect field = new Rect(left+105-BoardWidth/2,Top,BoardWidth,Cell*PrismDuel.VisibleHeight);
-            Sprite(mine ? 115000 : 115001,new Rect(field.x-30,Top-48,256,512),0,0,128,256);
-            Fill(field,Ink);
-            Sprite((98+(mine ? hero : Opponent))*1000+pose,field,16,24,96,208);
-            Fill(field,new Color(.03f,.05f,.16f,.09f));
-            if (Opening) return;
-            int score=mine ? PlayerTotal : board.Score;
-            if(art.ContainsKey(115082))
+            int pose;
+            if (Finished)
+                pose = won ? (art.ContainsKey(charaBase + 3) ? 3 : 6) : 4;
+            else if (clock < (mine ? leftUntil : rightUntil))
             {
-                Sprite(115082,new Rect(left+2,0,72,30),0,48,36,16);
-                for(int i=6;i>=0;i--,score/=10)
+                int timed = mine ? leftPose : rightPose;
+                pose = art.ContainsKey(charaBase + timed) ? timed : (timed == 5 ? 1 : 0);
+            }
+            else if (board.Pending >= 12 && art.ContainsKey(charaBase + 8))
+                pose = 8;
+            else if (board.InDanger)
+                pose = 7;
+            else if (other != null && other.InDanger)
+                pose = 6;
+            else
+                pose = 0;
+
+            Rect field = new Rect(left + 32f, FieldTop, BoardWidth, FieldHeight);
+            Sprite(mine ? 115000 : 115001, new Rect(left, 0, 256, 480), 0, 8, 128, 240);
+            Fill(field, Ink);
+            Sprite(charaBase + pose, field, 16, 24, 96, 208);
+            Fill(field, new Color(.03f, .05f, .16f, .06f));
+            if (Opening) return;
+            int score = mine ? PlayerTotal : board.Score;
+            if (art.ContainsKey(115082))
+            {
+                float sx = mine ? left + 2f : left - 14f;
+                Sprite(115082, new Rect(sx, 2, 68, 28), 0, 48, 36, 16);
+                for (int i = 7; i >= 0; i--, score /= 10)
                 {
-                    int digit=score%10;
-                    Sprite(115082,new Rect(left+72+i*19,0,22,30),digit%4*16,digit/4*16,16,16);
+                    int digit = score % 10;
+                    Sprite(115082, new Rect(sx + 70f + i * 24f, 2, 26, 28), digit % 4 * 16, digit / 4 * 16, 16, 16);
                 }
             }
-            else Text(new Rect(left,0,210,28),$"SCORE {score:D7}",accent,18);
-            if (Finished && DrawResult(won,field)) return;
-            for (int x = 0; x < PrismDuel.Width; x++)
-            for (int y = 0; y < PrismDuel.VisibleHeight; y++)
-                DrawCell(board,left,x,y);
-            if (!Finished && !board.Settling)
-            {
-                float angle=board.DisplayTurn*Mathf.PI*.5f;
-                float y=board.Y-(board.HalfRow ? .5f : 0);
-                EntryBall(left,board.DisplayX,y,board.A,board.MovingFrame);
-                EntryBall(left,board.DisplayX+Mathf.Sin(angle),y+Mathf.Cos(angle),board.B,board.MovingFrame);
-            }
+            else Text(new Rect(left, 0, 256, 28), $"SCORE {score:D8}", accent, 18);
             if (Finished)
             {
-                var stripe = new Rect(field.x,field.center.y-21,field.width,42);
-                Fill(stripe,new Color(1,1,1,.93f));
-                Text(stripe,won ? "WIN" : "LOSE",accent,24);
+                if (!DrawResult(won, field))
+                {
+                    var stripe = new Rect(field.x, field.center.y - 21, field.width, 42);
+                    Fill(stripe, new Color(1, 1, 1, .93f));
+                    Text(stripe, won ? "WIN" : "LOSE", accent, 24);
+                }
+                return;
+            }
+            for (int x = 0; x < PrismDuel.Width; x++)
+            for (int y = 0; y < PrismDuel.VisibleHeight; y++)
+                DrawCell(board, left, x, y);
+            if (!board.Settling)
+            {
+                float angle = board.DisplayTurn * Mathf.PI * .5f;
+                float y = board.Y - (board.HalfRow ? .5f : 0);
+                EntryBall(left, board.DisplayX, y, board.A, board.MovingFrame);
+                EntryBall(left, board.DisplayX + Mathf.Sin(angle), y + Mathf.Cos(angle), board.B, board.MovingFrame);
             }
         }
 
-        void EntryBall(float left,float x,float y,int color,int frame)
+        void EntryBall(float left, float x, float y, int color, int frame)
         {
-            float cx=left+105+(x+.5f)*Cell-BoardWidth/2;
-            float above=y-PrismDuel.VisibleHeight;
-            float cy=Top-(above+.5f)*Cell;
-            if(above>-.5f) cy=Top-7;
-            Ball(new Vector2(cx,cy),color,Mathf.Lerp(Cell,14,(above+.5f)*2),frame);
+            float cx = left + 32f + (x + .5f) * Cell;
+            float above = y - PrismDuel.VisibleHeight;
+            float cy = BoardTop - (above + .5f) * Cell;
+            if (above > -.5f) cy = FieldTop - 7f;
+            Ball(new Vector2(cx, cy), color, Mathf.Lerp(Cell, 14f, (above + .5f) * 2f), frame);
         }
 
-        const float PanelScale = 1.5f;
+        const float PanelScale = 2f;
         void PreviewPair(float center, float top, float offset, float y, float size, int a, int b)
         {
             float x = center + offset * PanelScale;
             float mid = top + (y - 8) * PanelScale;
             float diameter = size * PanelScale;
-            Ball(new Vector2(x,mid - diameter/2),b,diameter);
-            Ball(new Vector2(x,mid + diameter/2),a,diameter);
+            Ball(new Vector2(x, mid - diameter / 2), b, diameter);
+            Ball(new Vector2(x, mid + diameter / 2), a, diameter);
         }
 
         void PanelNumber(float center, float y, int value, int places, float size, Color color)
         {
             if (art.Count == 0)
             {
-                Text(new Rect(center-40,y-size/2,80,size),value.ToString("D"+places),color,18);
+                Text(new Rect(center - 40, y - size / 2, 80, size), value.ToString("D" + places), color, 18);
                 return;
             }
             for (int i = 0; i < places; i++)
             {
                 int digit = value % 10;
                 value /= 10;
-                float x = center + ((places-1)*.5f-i)*size*.72f;
-                Sprite(115096,new Rect(x-size/2,y-size/2,size,size),
-                    digit%4*32,digit/4*32,32,32);
+                float x = center + ((places - 1) * .5f - i) * size * .72f;
+                Sprite(115096, new Rect(x - size / 2, y - size / 2, size, size),
+                    digit % 4 * 32, digit / 4 * 32, 32, 32);
             }
         }
 
-        void DrawPanel(float x)
+        void TimerDigit(float cx, float cy, int digit, float size)
         {
-            const float top = 56;
-            float center = x+320;
-            Sprite(115020,new Rect(center-102,top,204,360),60,8,136,240);
+            if (art.ContainsKey(115107))
+                Sprite(115107, new Rect(cx - size * .5f, cy - size * .5f, size, size),
+                    digit % 4 * 16, digit / 4 * 16, 16, 16);
+            else
+                Sprite(115096, new Rect(cx - size * .5f, cy - size * .5f, size, size),
+                    digit % 4 * 32, digit / 4 * 32, 32, 32);
+        }
+
+        void DrawPanel(float center = PanelCenterX)
+        {
+            const float top = 0f;
+            Sprite(115020, new Rect(center - 138f, top, 276f, 480f), 59, 8, 138, 240);
             if (art.Count == 0)
             {
-                Text(new Rect(x+220,top,200,28),"NEXT",Ink);
-                Text(new Rect(x+220,top+161,200,24),"待落",Ink);
-                Text(new Rect(x+220,top+246,200,32),"STAGE",Ink);
+                Text(new Rect(center - 100, 12, 200, 28), "NEXT", Ink);
+                Text(new Rect(center - 100, 224, 200, 24), "待落", Ink);
+                Text(new Rect(center - 100, 336, 200, 32), "STAGE", Ink);
             }
-            for (int i=0; i<2; i++)
+            bool useAttackSheet = art.ContainsKey(115002) && art.ContainsKey(115003);
+            for (int i = 0; i < 2; i++)
             {
                 var b = i == 0 ? player : rival;
                 float sign = i == 0 ? -1 : 1;
-                int outgoing=(i==0 ? rival : player).Pending;
-                float pulse=outgoing>0 ? 1+.08f*Mathf.Sin((float)clock*12) : 1;
-                for(int j=2;j>=0;j--,outgoing/=10)
+                int outgoing = (i == 0 ? rival : player).Pending;
+                float pulse = outgoing > 0 ? 1 + .08f * Mathf.Sin((float)clock * 12) : 1;
+                float py = 286f;
+                if (useAttackSheet)
                 {
-                    int digit=outgoing%10;
-                    float px=center+sign*61+(j-1)*22, py=top+213;
-                    var rect=Zoom(new Rect(px-16,py-16,32,32),pulse);
-                    if(i==0) Sprite(115085+digit,rect,0,0,32,32);
-                    else Sprite(115096,rect,digit%4*32,digit/4*32,32,32);
+                    int sheet = i == 0 ? 115002 : 115003;
+                    for (int j = 2; j >= 0; j--, outgoing /= 10)
+                    {
+                        int digit = outgoing % 10;
+                        float px = i == 0 ? (center - 106f + j * 28f) : (center + 50f + j * 28f);
+                        var rect = Zoom(new Rect(px - 15f, py - 16f, 30f, 32f), pulse);
+                        Sprite(sheet, rect, digit % 4 * 16, digit / 4 * 16, 16, 16);
+                    }
+                    float arrowX = i == 0 ? (center - 18f) : (center + 18f);
+                    var arrowRect = Zoom(new Rect(arrowX - 14f, py - 15f, 28f, 30f), pulse);
+                    Sprite(sheet, arrowRect, 32, 32, 16, 16);
                 }
-                Text(new Rect(center+sign*17-14,top+196,28,34),i==0?"▶":"◀",i==0?Blue:Pink,18);
-                if (openingTime<2.56f) continue;
-                PreviewPair(center,top,sign*44,44,20,b.NextA,b.NextB);
-                PreviewPair(center,top,sign*20,54,14,b.LaterA,b.LaterB);
-                PreviewPair(center,top,sign*12,82,14,b.ThirdA,b.ThirdB);
+                else
+                {
+                    for (int j = 2; j >= 0; j--, outgoing /= 10)
+                    {
+                        int digit = outgoing % 10;
+                        float px = center + sign * 80f + (j - 1) * 28f;
+                        var rect = Zoom(new Rect(px - 18f, py - 18f, 36f, 36f), pulse);
+                        if (i == 0) Sprite(115085 + digit, rect, 0, 0, 32, 32);
+                        else Sprite(115096, rect, digit % 4 * 32, digit / 4 * 32, 32, 32);
+                    }
+                    Text(new Rect(center + sign * 22f - 14f, py - 17f, 28f, 34f), i == 0 ? "▶" : "◀", i == 0 ? Blue : Pink, 20);
+                }
+                if (openingTime < 2.56f || Finished) continue;
+                PreviewPair(center, top, sign * 44, 44, 20, b.NextA, b.NextB);
+                PreviewPair(center, top, sign * 20, 54, 14, b.LaterA, b.LaterB);
+                PreviewPair(center, top, sign * 12, 82, 14, b.ThirdA, b.ThirdB);
             }
-            PanelNumber(center,top+300,stage,1,48,Ink);
+            PanelNumber(center, 400f, stage, 1, 62f, Ink);
             int seconds = player.GameSeconds;
             if (art.Count == 0)
-                Text(new Rect(center-60,top+322,120,28),$"{seconds/60:00}:{seconds%60:00}",Ink,17);
+                Text(new Rect(center - 60, 434, 120, 28), $"{seconds / 60:00}:{seconds % 60:00}", Ink, 20);
             else
             {
-                PanelNumber(center-36,top+336,seconds/60,2,32,Ink);
-                PanelNumber(center+36,top+336,seconds%60,2,32,Ink);
-                Sprite(115096,new Rect(center-16,top+320,32,32),64,64,32,32);
+                int mins = seconds / 60, secs = seconds % 60;
+                const float ty = 446f, ts = 30f;
+                TimerDigit(center - 72f, ty, (mins / 10) % 10, ts);
+                TimerDigit(center - 37f, ty, mins % 10, ts);
+                TimerDigit(center + 37f, ty, (secs / 10) % 10, ts);
+                TimerDigit(center + 72f, ty, secs % 10, ts);
             }
         }
 
@@ -1414,7 +1698,7 @@ namespace LovePlus.Demo.Experiments
             }
         }
 
-        const float Unit=1.64f;
+        const float Unit = 2f;
         void Plate(int key,float x,float y,float width,float height,bool flip=false)
         {
             if(Event.current.type!=EventType.Repaint || !art.TryGetValue(key,out var tex)) return;
@@ -1422,9 +1706,9 @@ namespace LovePlus.Demo.Experiments
                 tex,flip?new Rect(1,0,-1,1):new Rect(0,0,1,1));
         }
 
-        void ScoreDigits(int value,int key,float x,float y,float step,float size)
+        void ScoreDigits(int value,int key,float x,float y,float step,float size,int places=8)
         {
-            for(int i=6;i>=0;i--)
+            for(int i=places-1;i>=0;i--)
             {
                 Plate(key+value%10,x+i*step,y,size,size);
                 value/=10;
@@ -1436,11 +1720,11 @@ namespace LovePlus.Demo.Experiments
             Plate(118005,200,120,512,256);
             float y=144-250*(1-Mathf.SmoothStep(0,1,(t-.26f)/.47f));
             Plate(118016,200,y,512,128);
-            Plate(courseB?118001:118000,80,y-14,32,32);
-            ScoreDigits(PlayerTotal,118006,105,y-15,30,64);
+            Plate(courseB?118001:118000,74,y-14,32,32);
+            ScoreDigits(PlayerTotal,118006,102,y-15,29,60,8);
             Plate(118016+stage,200,y+37,256,32);
             if(stageClearBonusAwarded>0)
-                Text(new Rect(140, (y+56)*Unit, 376, 26), $"通关奖励 +{stageClearBonusAwarded}（最大连锁 {player?.MaxChain??0}）", Color.yellow, 15);
+                Text(new Rect(180, (y+56)*Unit, 440, 28), $"通关奖励 +{stageClearBonusAwarded}（最大连锁 {player?.MaxChain??0}）", Color.yellow, 17);
             if(recorded && place==0 && t>.84f)
             {
                 float z=1+.15f*Mathf.Sin(Mathf.Clamp01((t-.84f)/.3f)*Mathf.PI);
@@ -1456,7 +1740,7 @@ namespace LovePlus.Demo.Experiments
             bool hasGlyphs = art.ContainsKey(117072) && art.ContainsKey(117082);
             if (!hasGlyphs)
             {
-                Text(new Rect((x - 24) * Unit, (y - 14) * Unit, 56 * Unit, 28 * Unit), norm, Ink, 16);
+                Text(new Rect((x - 24) * Unit, (y - 14) * Unit, 56 * Unit, 28 * Unit), norm, Ink, 18);
                 return;
             }
             for (int c = 0; c < 3; c++)
@@ -1465,7 +1749,7 @@ namespace LovePlus.Demo.Experiments
                 int glyph = ch >= '0' && ch <= '9' ? 117072 + (ch - '0')
                           : ch >= 'A' && ch <= 'Z' ? 117082 + (ch - 'A')
                           : 117082;
-                Plate(glyph, x - 17 + c * 17, y, 24, 24);
+                Plate(glyph, x - 16 + c * 16, y, 24, 24);
             }
         }
 
@@ -1473,8 +1757,9 @@ namespace LovePlus.Demo.Experiments
         {
             if(ranks.Count==0) LoadRanksFromSaveOrPrefs();
             if(art.TryGetValue(117071,out var bg))
-                GUI.DrawTextureWithTexCoords(new Rect(0,0,656,240*Unit),bg,new Rect(0,0,12.5f,7.5f));
-            Plate(117108,200,20,256,64);
+                GUI.DrawTextureWithTexCoords(new Rect(0,0,400*Unit,240*Unit),bg,new Rect(0,0,12.5f,7.5f));
+            if(!DrawLayout(117004,0,t*ResourceHz,200*Unit,20*Unit,Unit))
+                Plate(117108,200,20,256,64);
             for(int i=0;i<ranks.Count;i++)
             {
                 var row=ranks[i];
@@ -1482,19 +1767,16 @@ namespace LovePlus.Demo.Experiments
                 if(t<arrival) continue;
                 float y=60+40*i+40*(1-Mathf.Clamp01((t-arrival)/.35f));
                 if(y>262) continue;
-                float x=180+10*i;
+                float x=176+11*i;
                 int frame=i==place && t>3.4f && (int)(t*3)%2==0 ? 117115 : 117113;
                 Plate(frame,x-175,y,32,64);
                 Plate(frame,x+175,y,32,64,true);
-                Plate(frame+1,x,y,318,64);
-                Plate(117117+i,x-158,y,64,32);
-                int charaIdx = Mathf.Clamp(row.chara, 0, Faces.Length - 1);
-                if (art.ContainsKey(119000 + Faces[charaIdx]))
-                    Sprite(119000 + Faces[charaIdx], new Rect((x - 140) * Unit, (y - 14) * Unit, 28 * Unit, 28 * Unit), 7, 7, 50, 50);
-                RankingInitials(row.initials ?? "KON", x - 96, y);
-                ScoreDigits(row.points,117122+10*i,x-58,y,17,30);
-                Plate(row.hard?117182:117181,x+64,y,32,32);
-                Plate(117171+Mathf.Clamp(row.level,1,7),x+132,y,128,32);
+                Plate(frame+1,x,y,322,64);
+                Plate(117117+i,x-156,y,64,32);
+                RankingInitials(row.initials ?? "KON", x - 108, y);
+                ScoreDigits(row.points,117122+10*i,x-62,y,16.5f,28,8);
+                Plate(row.hard?117182:117181,x+76,y,30,30);
+                Plate(117171+Mathf.Clamp(row.level,1,7),x+132,y,116,30);
             }
         }
 
@@ -1543,8 +1825,8 @@ namespace LovePlus.Demo.Experiments
                     Plate(111000+glyph.id,200+glyph.x,112,64,height);
             if(tick>=102)
             {
-                Fill(new Rect(215,246,226,38),new Color(0,0,0,.7f));
-                Text(new Rect(215,246,226,38),$"SCORE  {PlayerTotal:D7}",Color.white,22);
+                Fill(new Rect(275,300,250,42),new Color(0,0,0,.7f));
+                Text(new Rect(275,300,250,42),$"SCORE  {PlayerTotal:D8}",Color.white,24);
             }
         }
 
@@ -1553,55 +1835,57 @@ namespace LovePlus.Demo.Experiments
 
         void DrawSpecialOrStageClear(float tick)
         {
+            const float cx = 200f * Unit, cy = 120f * Unit;
             if (!CanAdvance)
             {
                 if (stage == 7 && HasGroup(113000, 0, 2))
                 {
-                    for (int i = 0; i < 4; i++) DrawLayout(113000 + i, 0, tick, 328, 120 * Unit, Unit);
+                    for (int i = 0; i < 4; i++) DrawLayout(113000 + i, 0, tick, cx, cy, Unit);
                     return;
                 }
                 if (stage == 6 && HasGroup(112000, 0, 2))
                 {
-                    for (int i = 0; i < 4; i++) DrawLayout(112000 + i, 0, tick, 328, 120 * Unit, Unit);
+                    for (int i = 0; i < 4; i++) DrawLayout(112000 + i, 0, tick, cx, cy, Unit);
                     return;
                 }
                 if (stage >= 5 && HasGroup(110000, 0, 2))
                 {
-                    for (int i = 0; i < 3; i++) DrawLayout(110000 + i, 0, tick, 328, 120 * Unit, Unit);
+                    for (int i = 0; i < 3; i++) DrawLayout(110000 + i, 0, tick, cx, cy, Unit);
                     return;
                 }
             }
-            DrawLayout(114000,0,tick,328,120*Unit,Unit);
-            DrawLayout(114001,0,tick,328,120*Unit,Unit);
-            DrawLayout(114002,0,tick,328,120*Unit,Unit);
-            DrawLayout(114003,stage-1,tick,328,120*Unit,Unit);
+            DrawLayout(114000,0,tick,cx,cy,Unit);
+            DrawLayout(114001,0,tick,cx,cy,Unit);
+            DrawLayout(114002,0,tick,cx,cy,Unit);
+            DrawLayout(114003,stage-1,tick,cx,cy,Unit);
         }
 
         void DrawEnding(float age)
         {
             const float totalAt=9.45f,rankAt=15.5f;
+            const float endW = 400f * Unit, endH = 240f * Unit, cx = 200f * Unit, cy = 120f * Unit;
             if(Event.current.type!=EventType.Repaint) return;
             var matte=new Color(.075f,.095f,.15f);
-            Fill(new Rect(0,0,656,44),matte);
-            Fill(new Rect(0,436,656,44),matte);
-            GUI.BeginGroup(new Rect(0,43.2f,656,240*Unit));
+            GUI.BeginGroup(new Rect(0,0,endW,endH));
             try
             {
                 float tick=age*ResourceHz;
                 if (PartnerMode)
                 {
-                    Fill(new Rect(0,0,656,240*Unit),matte);
+                    Fill(new Rect(0,0,endW,endH),matte);
                     bool won = !player.Lost && rival.Lost;
-                    Sprite((98 + hero) * 1000 + (won ? 6 : 4), new Rect(22, 16, 176, 360), 16, 24, 96, 208);
-                    Sprite((98 + Opponent) * 1000 + (won ? 4 : 6), new Rect(458, 16, 176, 360), 16, 24, 96, 208);
-                    DrawLayout(109008, 0, tick, 328, 118, 1.45f);
-                    bool p1Emblem = DrawLayout(won ? 32 : 12, tick < 100 ? 0 : 1, tick < 100 ? tick : tick - 100, 148, 224, 1.7f);
-                    bool p2Emblem = DrawLayout(won ? 12 : 32, tick < 100 ? 0 : 1, tick < 100 ? tick : tick - 100, 508, 224, 1.7f);
+                    int p1Pose = won ? (art.ContainsKey((98 + hero) * 1000 + 3) ? 3 : 6) : 4;
+                    int p2Pose = won ? 4 : (art.ContainsKey((98 + Opponent) * 1000 + 3) ? 3 : 6);
+                    Sprite((98 + hero) * 1000 + p1Pose, new Rect(32, 32, 192, 416), 16, 24, 96, 208);
+                    Sprite((98 + Opponent) * 1000 + p2Pose, new Rect(576, 32, 192, 416), 16, 24, 96, 208);
+                    DrawLayout(109008, 0, tick, cx, 136, 1.8f);
+                    bool p1Emblem = DrawLayout(won ? 32 : 12, tick < 100 ? 0 : 1, tick < 100 ? tick : tick - 100, 128, 280, 2f);
+                    bool p2Emblem = DrawLayout(won ? 12 : 32, tick < 100 ? 0 : 1, tick < 100 ? tick : tick - 100, 672, 280, 2f);
                     if (!p1Emblem || !p2Emblem)
-                        Text(new Rect(0,85,656,64),won ? "YOU  WIN!" : "YOU  LOSE",won ? Color.yellow : Pink,36);
-                    Fill(new Rect(156, 286, 344, 86), new Color(.03f, .07f, .15f, .92f));
-                    Text(new Rect(156, 294, 344, 36), $"SCORE  {PlayerTotal:D7}   最大连锁 {player.MaxChain}", Color.white, 21);
-                    Text(new Rect(156, 332, 344, 30), "点击 A / 画面结束本局对战", new Color(.6f, .95f, .85f), 17);
+                        Text(new Rect(0,95,endW,72),won ? "YOU  WIN!" : "YOU  LOSE",won ? Color.yellow : Pink,42);
+                    Fill(new Rect(228, 338, 344, 94), new Color(.03f, .07f, .15f, .92f));
+                    Text(new Rect(228, 346, 344, 40), $"SCORE  {PlayerTotal:D8}   最大连锁 {player.MaxChain}", Color.white, 21);
+                    Text(new Rect(228, 390, 344, 34), "点击 A / 画面结束本局对战", new Color(.6f, .95f, .85f), 17);
                     return;
                 }
                 if(player.Lost && age<totalAt && !HasGroup(111000,0,2) && art.ContainsKey(111000))
@@ -1612,10 +1896,10 @@ namespace LovePlus.Demo.Experiments
                 if(age<(player.Lost?totalAt:3.5f) &&
                     !(player.Lost?HasGroup(111000,0,2):HasGroup(114000,0,3)))
                 {
-                    Fill(new Rect(0,0,656,240*Unit),matte);
+                    Fill(new Rect(0,0,endW,endH),matte);
                     string banner = player.Lost ? "GAME OVER" : (!CanAdvance && stage >= 5 ? "ALL STAGE CLEAR!" : $"STAGE {stage} CLEAR");
-                    Text(new Rect(0,110,656,80),banner,Color.white,36);
-                    Text(new Rect(0,202,656,60),$"SCORE  {PlayerTotal:D7}",Color.yellow,28);
+                    Text(new Rect(0,130,endW,90),banner,Color.white,42);
+                    Text(new Rect(0,240,endW,70),$"SCORE  {PlayerTotal:D8}",Color.yellow,32);
                     return;
                 }
                 if(!player.Lost && age<3.5f)
@@ -1631,18 +1915,19 @@ namespace LovePlus.Demo.Experiments
                 if(!player.Lost) age=Mathf.Max(totalAt,age+totalAt-3.5f);
                 if(age<totalAt)
                 {
-                    DrawLayout(111000,0,tick,328,120*Unit,Unit);
+                    DrawLayout(111000,0,tick,cx,cy,Unit);
                     if(tick>72)
                     {
                         float text=tick-72;
-                        DrawLayout(111002,text<51?0:1,text<51?text:text-51,328,120*Unit,Unit);
-                        DrawLayout(111001,0,text,328,120*Unit,Unit);
+                        DrawLayout(111002,text<51?0:1,text<51?text:text-51,cx,cy,Unit);
+                        DrawLayout(111001,0,text,cx,cy,Unit);
+                        for(int k=0;k<3;k++) DrawLayout(111003,k,text,cx,cy,Unit);
                     }
                 }
                 else if(age<rankAt) TotalPage(age-totalAt);
                 else RankingPage(age-rankAt);
                 float fade=1-Mathf.Min(Mathf.Abs(age-totalAt),Mathf.Abs(age-rankAt))/.38f;
-                if(fade>0) Fill(new Rect(0,0,656,240*Unit),new Color(1,1,1,fade));
+                if(fade>0) Fill(new Rect(0,0,endW,endH),new Color(1,1,1,fade));
             }
             finally { GUI.EndGroup(); }
         }

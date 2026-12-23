@@ -639,6 +639,166 @@ namespace LovePlus.Demo.Bee
             GUI.color = old;
         }
 
+        /// <summary>
+        /// Draws a streamer-style live PiP camera window in the top-right corner of landscape gameplay,
+        /// complete with frame border, live badge, zoom toggle, touch interaction, docked subtitle, and Q&amp;A choices.
+        /// </summary>
+        internal bool DrawStreamerPip(Rect pipRect, Font font, bool interactive, string statusTag = null, Action onTouched = null)
+        {
+            if (Partner < 0) return false;
+            var oldColor = GUI.color;
+            float unit = Mathf.Max(0.5f, pipRect.height / 57f); // 1.0 at 240p (76x57), 2.0 at 480p (152x114)
+            float border = Mathf.Max(1.5f, 1.8f * unit);
+            bool activeTalk = !string.IsNullOrEmpty(Speaking?.Text) || Chat?.Asking == true;
+            Color frameColor = activeTalk
+                ? new Color(1f, .44f, .64f, .96f)
+                : new Color(.86f, .94f, 1f, .90f);
+
+            // Soft drop shadow + sleek rounded live border
+            if (Event.current.type == EventType.Repaint)
+            {
+                GUI.DrawTexture(new Rect(pipRect.x + 1.5f * unit, pipRect.y + 2f * unit, pipRect.width, pipRect.height),
+                    Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, new Color(0f, 0f, 0f, .55f), 0, 5f * unit);
+                GUI.DrawTexture(pipRect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, frameColor, 0, 5f * unit);
+            }
+
+            var inner = new Rect(pipRect.x + border, pipRect.y + border,
+                pipRect.width - border * 2f, pipRect.height - border * 2f);
+            GUI.BeginGroup(inner);
+            try
+            {
+                DrawPortraitBox(new Rect(0f, 0f, inner.width, inner.height), font);
+                // Top-left compact LIVE badge
+                float badgeH = 11f * unit;
+                string badgeText = string.IsNullOrEmpty(statusTag) ? Name : statusTag;
+                float badgeW = Mathf.Min(inner.width - 18f * unit, (14f + badgeText.Length * 7.2f) * unit);
+                var badgeRect = new Rect(2.5f * unit, 2.5f * unit, badgeW, badgeH);
+                if (Event.current.type == EventType.Repaint)
+                {
+                    GUI.DrawTexture(badgeRect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0,
+                        new Color(.04f, .07f, .14f, .78f), 0, 3f * unit);
+                    float dot = 4.2f * unit;
+                    GUI.DrawTexture(new Rect(badgeRect.x + 3f * unit, badgeRect.center.y - dot * .5f, dot, dot),
+                        Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0,
+                        activeTalk ? new Color(1f, .24f, .45f, 1f) : new Color(.25f, .92f, .62f, 1f), 0, dot * .5f);
+                    var bStyle = new GUIStyle(GUI.skin.label)
+                    {
+                        font = font,
+                        fontSize = Mathf.Clamp(Mathf.RoundToInt(7.2f * unit), 8, 16),
+                        alignment = TextAnchor.MiddleLeft,
+                        padding = new RectOffset(),
+                        normal = { textColor = Color.white }
+                    };
+                    GUI.color = Color.white;
+                    GUI.Label(new Rect(badgeRect.x + 9f * unit, badgeRect.y, badgeRect.width - 10f * unit, badgeRect.height), badgeText, bStyle);
+                }
+
+                // Top-right mini zoom-focus toggle button ("近" / "远")
+                var zoomRect = new Rect(inner.width - 14f * unit, 2.5f * unit, 11.5f * unit, badgeH);
+                if (interactive)
+                {
+                    if (Event.current.type == EventType.Repaint)
+                    {
+                        GUI.DrawTexture(zoomRect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0,
+                            FocusPartner ? new Color(1f, .52f, .22f, .88f) : new Color(.04f, .07f, .14f, .72f), 0, 3f * unit);
+                        var zStyle = new GUIStyle(GUI.skin.label)
+                        {
+                            font = font,
+                            fontSize = Mathf.Clamp(Mathf.RoundToInt(6.8f * unit), 8, 15),
+                            alignment = TextAnchor.MiddleCenter,
+                            padding = new RectOffset(),
+                            normal = { textColor = Color.white }
+                        };
+                        GUI.color = Color.white;
+                        GUI.Label(zoomRect, FocusPartner ? "远" : "近", zStyle);
+                    }
+                    if (GUI.Button(zoomRect, GUIContent.none, GUIStyle.none))
+                    {
+                        ToggleFocusPartner();
+                        return true;
+                    }
+                    if (GUI.Button(new Rect(0f, 0f, inner.width, inner.height), GUIContent.none, GUIStyle.none))
+                    {
+                        if (TryTouchPortrait(Event.current.mousePosition))
+                            onTouched?.Invoke();
+                        return true;
+                    }
+                }
+            }
+            finally { GUI.EndGroup(); }
+
+            // Docked speech subtitle right below the PiP window
+            float cursorY = pipRect.yMax + 2.5f * unit;
+            var sp = Speaking;
+            if (!string.IsNullOrEmpty(sp?.Text))
+            {
+                float subW = Mathf.Max(pipRect.width + 14f * unit, 92f * unit);
+                float subH = (sp.Text.Length > 14 ? 26f : 16f) * unit;
+                var subRect = new Rect(pipRect.xMax - subW, cursorY, subW, subH);
+                if (Event.current.type == EventType.Repaint)
+                {
+                    GUI.DrawTexture(subRect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0,
+                        new Color(.04f, .08f, .16f, .90f), 0, 4f * unit);
+                    var tStyle = new GUIStyle(GUI.skin.label)
+                    {
+                        font = font,
+                        fontSize = Mathf.Clamp(Mathf.RoundToInt(7.4f * unit), 8, 16),
+                        alignment = TextAnchor.MiddleCenter,
+                        wordWrap = true,
+                        clipping = TextClipping.Clip,
+                        padding = new RectOffset(Mathf.RoundToInt(3f * unit), Mathf.RoundToInt(3f * unit), Mathf.RoundToInt(1.5f * unit), Mathf.RoundToInt(1.5f * unit)),
+                        normal = { textColor = Color.white }
+                    };
+                    GUI.color = Color.white;
+                    GUI.Label(subRect, sp.Text, tStyle);
+                }
+                cursorY = subRect.yMax + 2.5f * unit;
+            }
+
+            // Compact 3-choice Q&A stack right below the subtitle
+            if (interactive && Chat?.Asking == true && sp?.Options != null && sp.Options.Length == 3)
+            {
+                float optW = Mathf.Max(pipRect.width + 26f * unit, 106f * unit);
+                float optH = 14.5f * unit;
+                float optGap = 2f * unit;
+                float optX = pipRect.xMax - optW;
+                var cStyle = new GUIStyle(GUI.skin.label)
+                {
+                    font = font,
+                    fontSize = Mathf.Clamp(Mathf.RoundToInt(7.2f * unit), 8, 15),
+                    alignment = TextAnchor.MiddleLeft,
+                    clipping = TextClipping.Clip,
+                    padding = new RectOffset(Mathf.RoundToInt(5f * unit), Mathf.RoundToInt(4f * unit), 0, 0),
+                    normal = { textColor = Color.white }
+                };
+                for (int i = 0; i < 3; i++)
+                {
+                    var r = new Rect(optX, cursorY + i * (optH + optGap), optW, optH);
+                    if (Event.current.type == EventType.Repaint)
+                    {
+                        DrawChoicePlate(r, i == 0);
+                        GUI.color = Color.white;
+                        GUI.Label(r, (i + 1) + ". " + sp.Options[i], cStyle);
+                    }
+                    if (GUI.Button(r, GUIContent.none, GUIStyle.none))
+                    {
+                        ReplyQuestion(i);
+                        GUI.color = oldColor;
+                        return true;
+                    }
+                }
+                if (Event.current.type == EventType.Repaint)
+                {
+                    float barY = cursorY + 3 * (optH + optGap);
+                    GUI.color = new Color(.27f, .80f, 1f, 1f);
+                    GUI.DrawTexture(new Rect(optX, barY, optW * Mathf.Clamp01(Chat.AnswerTicks / 135f), 2f * unit), Texture2D.whiteTexture);
+                }
+            }
+
+            GUI.color = oldColor;
+            return false;
+        }
+
         internal void DrawChoicePlate(Rect rect, bool highlight)
         {
             var old = GUI.color;

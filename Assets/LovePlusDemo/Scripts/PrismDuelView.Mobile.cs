@@ -1,4 +1,6 @@
+using LovePlus.Content;
 using UnityEngine;
+using UnityEngine.EventSystems;
 
 namespace LovePlus.Demo.Experiments
 {
@@ -6,9 +8,25 @@ namespace LovePlus.Demo.Experiments
     {
         internal bool RequestPack;
         internal bool RequestTestReload;
-        internal bool AtStart => page==Page.Instructions || page==Page.TestSetup;
+        internal bool AtStart => page == Page.Instructions || page == Page.TestSetup;
+        internal bool IsLandscapePlayView => page != Page.TestSetup;
+        internal bool ShowTopExitButton => page != Page.TestSetup;
+        internal string TopExitLabel => testing ? "选关" : "退出";
+        internal bool ShowSwitchRosterButton => page == Page.Character && !PartnerMode && testing;
+        internal bool ShowShioriButton => page == Page.Character && ShioriSelectable;
+        internal bool ShowPastelButton => page == Page.Character && PastelSelectable;
+        internal bool ShowPauseButton => page == Page.Duel && !Finished && !paused && Companion?.State?.Unplugged != true;
+        internal bool ShioriSelected => secretOverride == 9;
+        internal bool PastelSelected => secretOverride == 10;
+
+        /// <summary>Width of the active landscape game viewport in 240-tall logical units.</summary>
+        internal float LandscapeViewWidth240 => page == Page.Instructions ? 320f : 400f;
+
         Font mobileFont;
-        int dx,dy;
+        Texture2D keyFrameTex;
+        bool ownsKeyFrameTex;
+        bool keyFrameLoaded;
+        int dx, dy;
         bool quit;
         int holdDir, holdFrames;
         const int DasFrames = 12, ArrFrames = 3;
@@ -17,63 +35,157 @@ namespace LovePlus.Demo.Experiments
         Vector2 boardTouchStartUi;
         int boardAnchorCol;
         int initialCursorSlot;
-        const float Height=240*Unit, Rail=150;
-        static readonly Rect Left=new Rect(-470,0,66,70), Right=new Rect(-400,0,66,70),
-            Down=new Rect(-436,76,68,68), Up=new Rect(-436,-76,68,68),
-            A=new Rect(395,-26,76,78), B=new Rect(338,64,76,78);
 
         // Portrait Partner VS button positions (300 x 578 logical frame, matching TwinBee/Kung-Fu)
-        static readonly Rect PLeft=new Rect(-140,486,44,44), PRight=new Rect(-52,486,44,44),
-            PUp=new Rect(-96,448,44,38), PDown=new Rect(-96,530,44,38),
-            PA=new Rect(92,474,50,50), PB=new Rect(34,512,50,50);
+        static readonly Rect PLeft = new Rect(-136, 488, 38, 38), PRight = new Rect(-56, 488, 38, 38),
+            PUp = new Rect(-96, 448, 38, 38), PDown = new Rect(-96, 528, 38, 38),
+            PA = new Rect(92, 466, 48, 48), PB = new Rect(36, 514, 48, 48);
 
-        internal void OpenMobile(PrismMobileArt source,Font font)
+        internal void OpenMobile(PrismMobileArt source, Font font)
         {
-            mobileFont=font;
-            Populate(source.LoadTexture,source.LoadLayout,source.AllowFallback);
-            if(!source.AllowFallback && (!layouts.ContainsKey(12) || !layouts.ContainsKey(19) || !layouts.ContainsKey(25) || !layouts.ContainsKey(32) || !HasEnding || !HasGroup(114000,0,3) || !layouts.ContainsKey(17) || !layouts.ContainsKey(18)))
+            mobileFont = font;
+            Populate(source.LoadTexture, source.LoadLayout, source.AllowFallback);
+            if (!source.AllowFallback && (!layouts.ContainsKey(12) || !layouts.ContainsKey(19) || !layouts.ContainsKey(25) || !layouts.ContainsKey(32) || !HasEnding || !HasGroup(114000, 0, 3) || !layouts.ContainsKey(17) || !layouts.ContainsKey(18)))
                 throw new System.IO.InvalidDataException("Missing duel layouts");
             Enter(testing ? Page.TestSetup : Page.Instructions);
         }
 
-        internal static Rect Safe(float w,float h,Rect area)
+        partial void DisposeMobileResources()
         {
-            float x=Mathf.Max(area.xMin,w-area.xMax);
-            float y=Mathf.Max(area.yMin,h-area.yMax);
-            return new Rect(x,y,w-2*x,h-2*y);
+            if (ownsKeyFrameTex && keyFrameTex != null) Release(keyFrameTex);
+            keyFrameTex = null;
+            ownsKeyFrameTex = false;
+            keyFrameLoaded = false;
         }
 
-        static float Scale(Rect safe) => Mathf.Min(safe.width/(656+2*Rail),safe.height/480);
-        static float PortraitScale(Rect safe) => Mathf.Min(safe.width/300f,safe.height/578f);
-        bool Playing => page==Page.Duel && !Finished && !paused && !Opening && Companion?.State?.Unplugged != true && Companion?.State?.Chanting != true;
+        Texture2D GetKeyFrameTexture()
+        {
+            if (keyFrameLoaded) return keyFrameTex;
+            keyFrameLoaded = true;
+            try
+            {
+                keyFrameTex = LovePlusResources.Load<Texture2D>("LovePlusDemo/UI/Calendar/Scd_Calendar_T_Frame");
+            }
+            catch { keyFrameTex = null; }
 
-        Rect ActiveLeft => PartnerMode ? PLeft : Left;
-        Rect ActiveRight => PartnerMode ? PRight : Right;
-        Rect ActiveDown => PartnerMode ? PDown : Down;
-        Rect ActiveUp => PartnerMode ? PUp : Up;
-        Rect ActiveA => PartnerMode ? PA : A;
-        Rect ActiveB => PartnerMode ? PB : B;
+            if (keyFrameTex == null)
+            {
+                try
+                {
+                    string romRoot = LovePlusResources.ActiveRomDirectoryPath;
+                    if (!string.IsNullOrEmpty(romRoot))
+                    {
+                        byte[] bytes = LovePlusInventoryPanelUi.ReadPicture(romRoot, "Package_05199/MeetingDate/timg/Scd_Calendar_T_Frame.png");
+                        if (bytes != null)
+                        {
+                            var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false)
+                            {
+                                hideFlags = HideFlags.HideAndDontSave,
+                                wrapMode = TextureWrapMode.Clamp,
+                                filterMode = FilterMode.Bilinear
+                            };
+                            if (tex.LoadImage(bytes, markNonReadable: true))
+                            {
+                                keyFrameTex = tex;
+                                ownsKeyFrameTex = true;
+                            }
+                            else Release(tex);
+                        }
+                    }
+                }
+                catch { /* fallback below */ }
+            }
+            return keyFrameTex;
+        }
 
-        Vector2 ScreenToUi(Vector2 screenPos, Rect safe)
+        internal static Rect Safe(float w, float h, Rect area)
+        {
+            if (area.width < 1f || area.height < 1f) return new Rect(0, 0, w, h);
+            float x = Mathf.Max(area.xMin, w - area.xMax);
+            float y = Mathf.Max(area.yMin, h - area.yMax);
+            return new Rect(x, y, Mathf.Max(1f, w - 2 * x), Mathf.Max(1f, h - 2 * y));
+        }
+
+        static float LandscapeUiScale(float w, float h) => Mathf.Min(h / 480f, w / 800f);
+        bool Playing => page == Page.Duel && !Finished && !paused && !Opening && Companion?.State?.Unplugged != true && Companion?.State?.Chanting != true;
+
+        static Rect GetPartnerPipRect480(float w, float h, Rect safeArea)
+        {
+            float s = LandscapeUiScale(w, h);
+            float halfW = (w * 0.5f) / s;
+            Rect sa = (safeArea.width >= 1f && safeArea.height >= 1f) ? safeArea : new Rect(0, 0, w, h);
+            float safeRight = Mathf.Min(halfW, (sa.xMax - w * 0.5f) / s);
+            const float pipW = 148f, pipH = 111f; // 4:3 HD live streamer PiP in top-right corner
+            return new Rect(safeRight - 8f - pipW, -232f, pipW, pipH);
+        }
+
+        static Rect GetPartnerPipZone480(float w, float h, Rect safeArea)
+        {
+            var r = GetPartnerPipRect480(w, h, safeArea);
+            return new Rect(r.x - 56f, r.y, r.width + 56f, r.height + 160f);
+        }
+
+        void GetLandscapePadRects(float w, float h, Rect safeArea,
+            out Rect left, out Rect right, out Rect up, out Rect down, out Rect btnA, out Rect btnB)
+        {
+            float s = LandscapeUiScale(w, h);
+            float halfW = (w * 0.5f) / s;
+            Rect sa = (safeArea.width >= 1f && safeArea.height >= 1f) ? safeArea : new Rect(0, 0, w, h);
+            float safeLeft = Mathf.Max(-halfW, (sa.xMin - w * 0.5f) / s);
+            float safeRight = Mathf.Min(halfW, (sa.xMax - w * 0.5f) / s);
+
+            // Controller-style cross D-pad with comfortable separation between arrows (48x48 buttons, 42u arm offset -> 36u center gap).
+            const float dSize = 48f, dStep = 42f;
+            float dHalfSpan = dStep + dSize * 0.5f; // 66u
+            float railCenterL = (safeLeft + (-400f)) * 0.5f;
+            float dCx = Mathf.Max(safeLeft + 6f + dHalfSpan, railCenterL);
+            float dCy = 52f;
+            left = new Rect(dCx - dStep - dSize * 0.5f, dCy - dSize * 0.5f, dSize, dSize);
+            right = new Rect(dCx + dStep - dSize * 0.5f, dCy - dSize * 0.5f, dSize, dSize);
+            up = new Rect(dCx - dSize * 0.5f, dCy - dStep - dSize * 0.5f, dSize, dSize);
+            down = new Rect(dCx - dSize * 0.5f, dCy + dStep - dSize * 0.5f, dSize, dSize);
+
+            // Classic handheld A (upper-right) / B (lower-left) diagonal placement.
+            const float abSize = 58f;
+            float ax = safeRight - 10f - abSize * 0.5f;
+            float bx = ax - 54f;
+            float ay = 18f;
+            float by = 86f;
+            btnA = new Rect(ax - abSize * 0.5f, ay - abSize * 0.5f, abSize, abSize);
+            btnB = new Rect(bx - abSize * 0.5f, by - abSize * 0.5f, abSize, abSize);
+        }
+
+        void GetActivePadRects(out Rect left, out Rect right, out Rect up, out Rect down, out Rect btnA, out Rect btnB)
+        {
+            GetLandscapePadRects(Screen.width, Screen.height, Screen.safeArea,
+                out left, out right, out up, out down, out btnA, out btnB);
+        }
+
+        Vector2 ScreenToUi(Vector2 screenPos)
         {
             screenPos.y = Screen.height - screenPos.y;
-            if (!PartnerMode) return (screenPos - safe.center) / Scale(safe);
-            float s = PortraitScale(safe);
-            var origin = new Vector2(safe.center.x, safe.center.y - 289f * s);
-            return (screenPos - origin) / s;
+            var center = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
+            return (screenPos - center) / LandscapeUiScale(Screen.width, Screen.height);
         }
 
-        bool IsRectHeld(Rect r, Rect safe)
+        bool IsRectHeld(Rect r)
         {
             for (int i = 0; i < Input.touchCount; i++)
             {
                 var t = Input.GetTouch(i);
                 if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled) continue;
-                if (r.Contains(ScreenToUi(t.position, safe))) return true;
+                if (r.Contains(ScreenToUi(t.position))) return true;
             }
             if (Input.touchCount == 0 && Input.GetMouseButton(0))
-                return r.Contains(ScreenToUi(Input.mousePosition, safe));
+                return r.Contains(ScreenToUi(Input.mousePosition));
             return false;
+        }
+
+        static bool IsPointerOverUgui(int pointerId)
+        {
+            var es = EventSystem.current;
+            if (es == null) return false;
+            return pointerId < 0 ? es.IsPointerOverGameObject() : es.IsPointerOverGameObject(pointerId);
         }
 
         static float GamepadAxisX()
@@ -88,6 +200,42 @@ namespace LovePlus.Demo.Experiments
             catch { return 0f; }
         }
 
+        internal bool HandleTopExitClick()
+        {
+            Sound?.Cue(5);
+            if (testing && page != Page.TestSetup) { Enter(Page.TestSetup); return false; }
+            return true;
+        }
+
+        internal void HandleSwitchRosterClick()
+        {
+            if (page != Page.Character) return;
+            secretOverride = -1;
+            extra = !extra;
+            Sound?.Cue(3);
+        }
+
+        internal void HandleShioriClick()
+        {
+            if (page != Page.Character || !ShioriSelectable) return;
+            cursor = 0;
+            secretOverride = secretOverride == 9 ? -1 : 9;
+            Sound?.Cue(3);
+        }
+
+        internal void HandlePastelClick()
+        {
+            if (page != Page.Character || !PastelSelectable) return;
+            cursor = 2;
+            secretOverride = secretOverride == 10 ? -1 : 10;
+            Sound?.Cue(3);
+        }
+
+        internal void HandlePauseClick()
+        {
+            if (page == Page.Duel && !Finished && !paused) Suspend();
+        }
+
         partial void StepMobileRepeatTick()
         {
             if (player == null || !Playing || player.Settling)
@@ -96,11 +244,11 @@ namespace LovePlus.Demo.Experiments
                 if (player != null) player.SoftDrop = false;
                 return;
             }
-            var safe = Safe(Screen.width, Screen.height, Screen.safeArea);
+            GetActivePadRects(out var rLeft, out var rRight, out _, out var rDown, out _, out _);
             float gx = GamepadAxisX(), gy = GamepadAxisY();
-            bool leftHeld = IsRectHeld(ActiveLeft, safe) || Input.GetKey(KeyCode.LeftArrow) || gx < -.5f;
-            bool rightHeld = !leftHeld && (IsRectHeld(ActiveRight, safe) || Input.GetKey(KeyCode.RightArrow) || gx > .5f);
-            player.SoftDrop = boardSoftDropping || IsRectHeld(ActiveDown, safe) || Input.GetKey(KeyCode.DownArrow) || gy < -.5f;
+            bool leftHeld = IsRectHeld(rLeft) || Input.GetKey(KeyCode.LeftArrow) || gx < -.5f;
+            bool rightHeld = !leftHeld && (IsRectHeld(rRight) || Input.GetKey(KeyCode.RightArrow) || gx > .5f);
+            player.SoftDrop = boardSoftDropping || IsRectHeld(rDown) || Input.GetKey(KeyCode.DownArrow) || gy < -.5f;
 
             int dir = leftHeld ? -1 : rightHeld ? 1 : 0;
             if (dir == 0 || dir != holdDir)
@@ -123,12 +271,7 @@ namespace LovePlus.Demo.Experiments
             }
         }
 
-        static Rect PartnerAnswerRect(int i) => new Rect(-120, 294 + 34 * i, 240, 28);
-        static readonly Rect PartnerPortraitTouch = new Rect(-137, 250, 274, 150);
-
-        Rect PlayerBoardUiRect => PartnerMode
-            ? new Rect(-150f + 17f * (300f / 656f), 18f + 44f * (300f / 656f), 192f * (300f / 656f), 384f * (300f / 656f))
-            : new Rect(-328f + 17f, -240f + 44f, 192f, 384f);
+        Rect PlayerBoardUiRect => new Rect(-400f + 32f, -240f + FieldTop, BoardWidth, FieldHeight);
 
         void HandleBoardGesture(Vector2 uiPoint, int pointerId, TouchPhase phase)
         {
@@ -194,8 +337,7 @@ namespace LovePlus.Demo.Experiments
 
         internal void Touch()
         {
-            var safe = Safe(Screen.width, Screen.height, Screen.safeArea);
-            float sc = PartnerMode ? PortraitScale(safe) : Scale(safe);
+            float sc = LandscapeUiScale(Screen.width, Screen.height);
             if (sc <= 0) return;
 
             if (Finished && !CanAdvance && place >= 0 && resultAge >= ResultDelay + 15.5)
@@ -206,18 +348,11 @@ namespace LovePlus.Demo.Experiments
                 if (Input.GetKeyDown(KeyCode.DownArrow)) CycleInitial(initialCursorSlot, 1);
             }
 
-            if (PartnerMode && page == Page.Duel && !paused && !Finished)
-            {
-                if (Input.touchCount == 0 && Input.GetMouseButtonDown(0))
-                    CheckPartnerTouch(ScreenToUi(Input.mousePosition, safe));
-                for (int i = 0; i < Input.touchCount; i++)
-                {
-                    var t = Input.GetTouch(i);
-                    if (t.phase == TouchPhase.Began) CheckPartnerTouch(ScreenToUi(t.position, safe));
-                }
-            }
-
             if (!Playing || player.Settling) { boardTouchActive = false; boardSoftDropping = false; return; }
+
+            var pipZone = PartnerMode ? GetPartnerPipZone480(Screen.width, Screen.height, Screen.safeArea) : default;
+            bool OnPip(Vector2 pt) => PartnerMode && (GetPartnerPipRect480(Screen.width, Screen.height, Screen.safeArea).Contains(pt) ||
+                (Companion?.Chat?.Asking == true && pipZone.Contains(pt)));
 
             // Hardware Bluetooth Gamepad buttons
             if (Input.GetKeyDown(KeyCode.JoystickButton1) || Input.GetKeyDown(KeyCode.Z))
@@ -235,10 +370,10 @@ namespace LovePlus.Demo.Experiments
 
             if (Input.touchCount == 0)
             {
-                var mp = ScreenToUi(Input.mousePosition, safe);
+                var mp = ScreenToUi(Input.mousePosition);
                 if (Input.GetMouseButtonDown(0))
                 {
-                    if (!Press(mp)) HandleBoardGesture(mp, -1, TouchPhase.Began);
+                    if (!IsPointerOverUgui(-1) && !OnPip(mp) && !Press(mp)) HandleBoardGesture(mp, -1, TouchPhase.Began);
                 }
                 else if (Input.GetMouseButton(0))
                 {
@@ -252,10 +387,10 @@ namespace LovePlus.Demo.Experiments
             for (int i = 0; i < Input.touchCount; i++)
             {
                 var t = Input.GetTouch(i);
-                var tp = ScreenToUi(t.position, safe);
+                var tp = ScreenToUi(t.position);
                 if (t.phase == TouchPhase.Began)
                 {
-                    if (!Press(tp)) HandleBoardGesture(tp, t.fingerId, TouchPhase.Began);
+                    if (!IsPointerOverUgui(t.fingerId) && !OnPip(tp) && !Press(tp)) HandleBoardGesture(tp, t.fingerId, TouchPhase.Began);
                 }
                 else
                 {
@@ -264,29 +399,18 @@ namespace LovePlus.Demo.Experiments
             }
         }
 
-        void CheckPartnerTouch(Vector2 point)
-        {
-            if (Companion == null) return;
-            if (Companion.Chat?.Asking == true && Companion.Speaking?.Options.Length == 3)
-            {
-                for (int i = 0; i < 3; i++)
-                    if (PartnerAnswerRect(i).Contains(point)) { Companion.ReplyQuestion(i); return; }
-                return;
-            }
-            if (PartnerPortraitTouch.Contains(point)) Companion.TryTouchPortrait(point);
-        }
-
         bool Press(Vector2 point)
         {
             if (player.Settling) return false;
+            GetActivePadRects(out var rLeft, out var rRight, out var rUp, out var rDown, out var rA, out var rB);
             int x = player.X, r = player.Rotation;
             bool hitButton = true;
-            if (ActiveLeft.Contains(point)) { player.Move(-1, 0, 0); holdDir = -1; holdFrames = 0; }
-            else if (ActiveRight.Contains(point)) { player.Move(1, 0, 0); holdDir = 1; holdFrames = 0; }
-            else if (ActiveA.Contains(point)) player.Move(0, 0, 1);
-            else if (ActiveB.Contains(point)) player.Move(0, 0, -1);
-            else if (ActiveUp.Contains(point)) player.QuickDrop();
-            else if (ActiveDown.Contains(point)) player.SoftDrop = true;
+            if (rLeft.Contains(point)) { player.Move(-1, 0, 0); holdDir = -1; holdFrames = 0; }
+            else if (rRight.Contains(point)) { player.Move(1, 0, 0); holdDir = 1; holdFrames = 0; }
+            else if (rA.Contains(point)) player.Move(0, 0, 1);
+            else if (rB.Contains(point)) player.Move(0, 0, -1);
+            else if (rUp.Contains(point)) player.QuickDrop();
+            else if (rDown.Contains(point)) player.SoftDrop = true;
             else hitButton = false;
             if (x != player.X) Sound?.Cue(2);
             if (r != player.Rotation) Sound?.Cue(3);
@@ -331,45 +455,58 @@ namespace LovePlus.Demo.Experiments
             return false;
         }
 
-        static readonly Color KeyShadow=new Color(.02f,.15f,.34f);
-        static readonly Color KeyBlue=new Color(.03f,.48f,.90f);
-        static readonly Color KeySky=new Color(.27f,.80f,1f);
-        static readonly Color KeyGold=new Color(1f,.61f,.12f);
-        static void Round(Rect r,Color color,float radius)
+        static readonly Color KeyShadow = new Color(.02f, .15f, .34f);
+        static readonly Color KeyBlue = new Color(.03f, .48f, .90f);
+        static readonly Color KeySky = new Color(.27f, .80f, 1f);
+        static readonly Color KeyGold = new Color(1f, .61f, .12f);
+        static void Round(Rect r, Color color, float radius)
         {
-            GUI.DrawTexture(r,Texture2D.whiteTexture,ScaleMode.StretchToFill,true,0,color,0,radius);
+            GUI.DrawTexture(r, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, color, 0, radius);
         }
 
-        bool Held(Rect r)
+        bool FramePadButton(Rect hit, string symbol)
         {
-            var safe=Safe(Screen.width,Screen.height,Screen.safeArea);
-            return IsRectHeld(r, safe);
-        }
-
-        bool KeyCap(Rect hit,string label)
-        {
-            if(Event.current.type==EventType.Repaint)
+            if (Event.current.type == EventType.Repaint)
             {
-                bool down=Held(hit);
-                bool round=hit==A || hit==B || hit==PA || hit==PB;
-                float height=round ? hit.width-6 : hit.height-7;
-                float radius=round ? height/2 : Mathf.Min(19,height/2);
-                var r=new Rect(hit.x+2,hit.y+(down?4:0),hit.width-4,height);
-                if(!down) Round(new Rect(r.x,r.y+4,r.width,r.height),KeyShadow,radius);
-                Round(r,Color.white,radius);
-                r=Zoom(r,.94f);
-                Round(r,round?KeyGold:KeyBlue,radius*.94f);
-                r=Zoom(r,round?.89f:.92f);
-                Round(r,round?(down?new Color(1,.87f,.58f):Color.white):(down?KeyBlue:KeySky),radius*.84f);
-                if(!round && !down)
-                    Round(new Rect(r.x,r.y+r.height*.21f,r.width,r.height*.79f),new Color(.06f,.58f,.95f),radius*.68f);
-                bool rotation=label=="A" || label=="B";
-                int size=rotation?(hit.width<60?22:32):label.Length==1?22:label.Length>=5?13:16;
-                if(rotation) r.y-=4;
-                var textColor=round?KeyShadow:Color.white;
-                if(!round) Text(new Rect(r.x,r.y+2,r.width,r.height),label,KeyBlue,size);
-                Text(r,label,textColor,size);
-                if(rotation && hit.width>=60) Text(new Rect(r.x,r.center.y+15,r.width,16),label=="A"?"右转":"左转",KeyBlue,12);
+                bool down = IsRectHeld(hit);
+                var drawRect = down ? Zoom(hit, .93f) : hit;
+                var tex = GetKeyFrameTexture();
+                if (tex != null)
+                {
+                    var old = GUI.color;
+                    GUI.color = down ? new Color(1.38f, 1.38f, 1.38f, 1f) : Color.white;
+                    GUI.DrawTexture(drawRect, tex, ScaleMode.StretchToFill, true);
+                    GUI.color = old;
+                }
+                else
+                {
+                    Round(drawRect, down ? new Color(.50f, .50f, .50f, 1f) : new Color(.35f, .35f, .35f, 1f), Mathf.Min(drawRect.width, drawRect.height) * .5f);
+                }
+                int fontSize = Mathf.Clamp(Mathf.RoundToInt(Mathf.Min(hit.width, hit.height) * .48f), 16, 30);
+                Text(drawRect, symbol, Color.white, fontSize);
+            }
+            return Hit(hit);
+        }
+
+        bool KeyCap(Rect hit, string label)
+        {
+            if (Event.current.type == EventType.Repaint)
+            {
+                bool down = IsRectHeld(hit);
+                float height = hit.height - 6;
+                float radius = Mathf.Min(16, height * .5f);
+                var r = new Rect(hit.x + 2, hit.y + (down ? 3 : 0), hit.width - 4, height);
+                if (!down) Round(new Rect(r.x, r.y + 3, r.width, r.height), KeyShadow, radius);
+                Round(r, Color.white, radius);
+                r = Zoom(r, .94f);
+                Round(r, KeyBlue, radius * .94f);
+                r = Zoom(r, .92f);
+                Round(r, down ? KeyBlue : KeySky, radius * .84f);
+                if (!down)
+                    Round(new Rect(r.x, r.y + r.height * .21f, r.width, r.height * .79f), new Color(.06f, .58f, .95f), radius * .68f);
+                int size = label.Length == 1 ? 22 : label.Length >= 5 ? 13 : 16;
+                Text(new Rect(r.x, r.y + 2, r.width, r.height), label, KeyBlue, size);
+                Text(r, label, Color.white, size);
             }
             return Hit(hit);
         }
@@ -378,7 +515,7 @@ namespace LovePlus.Demo.Experiments
 
         bool DrawTestSetup(Rect safe)
         {
-            float scale = Scale(safe);
+            float scale = Mathf.Min(safe.width / 720f, safe.height / 440f);
             GUI.matrix = Matrix4x4.TRS(safe.center, Quaternion.identity, new Vector3(scale, scale, 1));
             Fill(new Rect(-340, -210, 680, 420), new Color(.05f, .10f, .20f, .96f));
             Text(new Rect(-300, -196, 600, 36), "对战方块测试（不影响恋爱存档和排行榜）", Color.yellow, 22);
@@ -422,283 +559,175 @@ namespace LovePlus.Demo.Experiments
             return false;
         }
 
-        bool DrawPortraitPartnerMobile(Rect safe)
+        internal bool DrawMobile(Rect safe)
         {
-            float s = PortraitScale(safe);
-            var origin = new Vector2(safe.center.x, safe.center.y - 289f * s);
-            var root = Matrix4x4.TRS(origin, Quaternion.identity, new Vector3(s, s, 1));
-            GUI.matrix = root;
-            Fill(new Rect(-150, 0, 300, 578), new Color(.05f, .09f, .17f));
+            if (caption == null)
+            {
+                caption = new GUIStyle(GUI.skin.label) { font = mobileFont, alignment = TextAnchor.MiddleCenter };
+                heading = new GUIStyle(caption);
+                buttonText = new GUIStyle(caption) { fontSize = 19 };
+            }
+            if (page == Page.TestSetup) return DrawTestSetup(safe);
 
+            float sw = Screen.width, sh = Screen.height;
+            var screenCenter = new Vector2(sw * 0.5f, sh * 0.5f);
+            float uiScale = LandscapeUiScale(sw, sh);
+            var uiRoot = Matrix4x4.TRS(screenCenter, Quaternion.identity, new Vector3(uiScale, uiScale, 1));
+
+            int previousCursor = cursor, previousPattern = pattern;
+            bool previousCourse = courseB;
+            var before = page;
+            bool ok = false, back = false;
             bool menu = page != Page.Duel;
+
+            GetLandscapePadRects(sw, sh, Screen.safeArea,
+                out var rLeft, out var rRight, out var rUp, out var rDown, out var rA, out var rB);
+            Rect pipRect = PartnerMode ? GetPartnerPipRect480(sw, sh, Screen.safeArea) : default;
+            Rect pipZone = PartnerMode ? GetPartnerPipZone480(sw, sh, Screen.safeArea) : default;
+            bool pointerOnPad = false;
+            if (Event.current.type == EventType.MouseDown || Event.current.type == EventType.MouseUp)
+            {
+                Vector2 uiPt = (Event.current.mousePosition - screenCenter) / uiScale;
+                pointerOnPad = rLeft.Contains(uiPt) || rRight.Contains(uiPt) || rUp.Contains(uiPt) ||
+                               rDown.Contains(uiPt) || rA.Contains(uiPt) || rB.Contains(uiPt) ||
+                               (PartnerMode && (pipRect.Contains(uiPt) || (Companion?.Chat?.Asking == true && pipZone.Contains(uiPt))));
+            }
+
+            // 1. Center game viewport strictly scaled by full Screen.height (zero top/bottom black bars).
             if (menu || openingTime < .44f)
             {
-                Text(new Rect(-150, 8, 300, 24), "与" + (Companion?.Name ?? Names[partner]) + "对战方块", new Color(.4f, .95f, .82f), 15);
                 float w = page == Page.Instructions ? 320f : 400f;
-                float ms = 292f / w;
-                GUI.matrix = root * Matrix4x4.TRS(new Vector3(-w * ms * .5f, 38f, 0), Quaternion.identity, new Vector3(ms, ms, 1));
-                GUI.BeginGroup(new Rect(0, 0, w, 240));
-                bool menuOk = false;
-                if (page <= Page.Title) { Intro(); menuOk |= Hit(new Rect(0, 0, w, 240)); }
+                float viewScale = Mathf.Min(sh / 240f, sw / w);
+                GUI.matrix = Matrix4x4.TRS(screenCenter, Quaternion.identity, new Vector3(viewScale, viewScale, 1));
+                GUI.BeginGroup(new Rect(-w * .5f, -120f, w, 240f));
+                if (page <= Page.Title) { Intro(); if (!pointerOnPad && !IsPointerOverUgui(-1)) ok |= Hit(new Rect(0, 0, w, 240)); }
                 else
                 {
                     Tile(119118, 32);
                     if (page == Page.Character) CharacterGrid(dx, dy);
-                    else Patterns(dx);
+                    else if (page == Page.Pattern) Patterns(dx);
+                    else RouteMap(dx, menu);
                     SelectionFooter();
-                    if (menu) menuOk |= Hit(new Rect(202, 219, 198, 21));
+                    if (menu) ok |= Hit(new Rect(202, 219, 198, 21));
                     else Wipe(400, 240);
                 }
+                if (menu) DrawMenuWipe(w, 240f);
                 GUI.EndGroup();
                 dx = dy = 0;
-
-                GUI.matrix = root;
-                Companion?.DrawPortraitBox(new Rect(-150, 232, 300, 196), mobileFont);
-                if (KeyCap(new Rect(-144, 438, 86, 36), "退出")) return true;
-                if (page == Page.Character)
-                {
-                    if (ShioriSelectable && KeyCap(new Rect(-50, 438, 92, 36), "L 诗织")) { cursor = 0; secretOverride = secretOverride == 9 ? -1 : 9; }
-                    if (PastelSelectable && KeyCap(new Rect(48, 438, 96, 36), "R 帕斯特尔")) { cursor = 2; secretOverride = secretOverride == 10 ? -1 : 10; }
-                }
-                if (KeyCap(PLeft, "←")) dx = -1;
-                if (KeyCap(PRight, "→")) dx = 1;
-                if (page == Page.Character)
-                {
-                    if (KeyCap(PUp, "↑")) dy = -1;
-                    if (KeyCap(PDown, "↓")) dy = 1;
-                }
-                bool pressOk = KeyCap(PA, "A") || menuOk;
-                bool pressBack = KeyCap(PB, "B");
-                if (pressBack) return Back();
-                return pressOk && Advance();
             }
-
-            // Active Duel in Portrait Partner VS: top 244px = 656x480 scaled by 0.457
-            const float boardScale = 300f / 656f;
-            float boardH = 480f * boardScale;
-            bool ending = Finished && resultAge >= ResultDelay;
-            GUI.matrix = root * Matrix4x4.TRS(new Vector3(-150f, 18f, 0), Quaternion.identity, new Vector3(boardScale, boardScale, 1));
-            GUI.BeginGroup(new Rect(0, 0, 656, 480));
-            if (ending) DrawEnding((float)(resultAge - ResultDelay));
             else
             {
-                Sprite(115045, new Rect(0, 0, 328, 480), 0, 0, 128, 256);
-                Sprite(115046, new Rect(328, 0, 328, 480), 0, 0, 128, 256);
-                Fill(new Rect(0, 0, 656, 480), new Color(1, 1, 1, .62f));
-                float slide = Mathf.SmoothStep(226, 0, (openingTime - 2.21f) / .32f);
-                DrawBoard(player, 8 - slide, true);
-                DrawBoard(rival, 438 + slide, false);
-                DrawPanel(8);
-                DrawShots(8);
-                if (Opening) DrawOpening(openingTime);
-                Wipe(656, 480);
-            }
-            GUI.EndGroup();
-
-            GUI.matrix = root;
-            var playRect = new Rect(-150f, 18f, 300f, boardH);
-            Companion?.DrawMiracleOverlay(playRect, mobileFont);
-            if (Companion?.State?.Unplugged == true)
-            {
-                Fill(playRect, Color.black);
-                Text(new Rect(-140, 80, 280, 32), "NO SIGNAL", Pink, 22);
-                Text(new Rect(-140, 114, 280, 28), Companion.Name + "赌气关掉了街机电源…", Color.white, 13);
-                if (Button(new Rect(-110, 158, 100, 34), "重新开始", KeyGold)) { Companion.State.ResetSession(); StartRound(); BeginOpening(false); }
-                if (Button(new Rect(10, 158, 100, 34), "离开机台", Pink)) return true;
-            }
-
-            float pTop = 18f + boardH + 2f;
-            Companion?.DrawPortraitBox(new Rect(-150, pTop, 300, 200), mobileFont);
-            if (Companion != null && !paused && !Finished)
-            {
-                if (Button(new Rect(84, pTop + 4, 62, 22), Companion.FocusPartner ? "回看棋盘" : "转头看她", Blue))
-                    Companion.ToggleFocusPartner();
-                if (SystemInfo.supportsGyroscope && Button(new Rect(84, pTop + 28, 62, 22), Companion.GyroEnabled ? "陀螺仪:开" : "陀螺仪:关", Blue))
-                    Companion.ToggleGyro();
-                if (SystemInfo.supportsGyroscope && Companion.GyroEnabled && Button(new Rect(84, pTop + 52, 62, 20), "视角归零", Blue))
-                    Companion.RecenterGyro();
-                if (testing && Companion.Ready && !Companion.Chat.Asking)
+                bool ending = Finished && resultAge >= ResultDelay;
+                float duelScale = Mathf.Min(sh / 480f, sw / 800f);
+                GUI.matrix = Matrix4x4.TRS(screenCenter, Quaternion.identity, new Vector3(duelScale, duelScale, 1));
+                GUI.BeginGroup(new Rect(-400f, -240f, 800f, 480f));
+                if (ending)
                 {
-                    if (Button(new Rect(-146, pTop + 4, 64, 22), "问答测试", Blue)) Companion.TryAskQuestion(true);
-                    if (Button(new Rect(-146, pTop + 28, 64, 22), "奇迹测试", Blue)) TriggerPartnerMiracle(0);
+                    DrawEnding((float)(resultAge - ResultDelay));
+                }
+                else
+                {
+                    DrawDuelBackground();
+                    float slide = Mathf.SmoothStep(260, 0, (openingTime - 2.21f) / .32f);
+                    DrawBoard(player, BoardLeft1P - slide, true);
+                    DrawBoard(rival, BoardLeft2P + slide, false);
+                    DrawPanel(PanelCenterX);
+                    DrawShots(0);
+                    if (Opening) DrawOpening(openingTime);
+                    Wipe(800, 480);
+                    if (PartnerMode)
+                    {
+                        Companion?.DrawMiracleOverlay(new Rect(0, 0, 800, 480), mobileFont);
+                        if (Companion?.State?.Unplugged == true)
+                        {
+                            Fill(new Rect(0, 0, 800, 480), Color.black);
+                            Text(new Rect(180, 140, 440, 48), "NO SIGNAL", Pink, 34);
+                            Text(new Rect(180, 196, 440, 36), Companion.Name + "赌气关掉了街机电源…", Color.white, 20);
+                            if (Button(new Rect(220, 268, 160, 46), "重新开始", KeyGold)) { Companion.State.ResetSession(); StartRound(); BeginOpening(false); }
+                            if (Button(new Rect(420, 268, 160, 46), "离开机台", Pink)) { GUI.EndGroup(); return true; }
+                        }
+                    }
+                }
+                GUI.EndGroup();
+            }
+
+            if (!menu && paused)
+            {
+                float pauseScale = Mathf.Min(sh / 240f, sw / 400f);
+                GUI.matrix = Matrix4x4.TRS(screenCenter, Quaternion.identity, new Vector3(pauseScale, pauseScale, 1));
+                Fill(new Rect(-200, -120, 400, 240), new Color(0, 0, 0, .55f));
+                if (dy != 0 || dx != 0) quit = !quit;
+                dx = dy = 0;
+                if (layouts.ContainsKey(17) && layouts.ContainsKey(18))
+                {
+                    DrawLayout(17, 0, 0, 0, 0, 1);
+                    DrawLayout(18, 0, (float)(Now * 60 % 60), 0, quit ? 32 : 0, 1);
+                }
+                else
+                {
+                    Text(new Rect(-80, -16, 160, 32), "继续游戏", quit ? Color.white : Color.yellow, 18);
+                    Text(new Rect(-80, 16, 160, 35), "退出对战", quit ? Color.yellow : Color.white, 18);
+                }
+                if (Hit(new Rect(-80, -16, 160, 32))) { quit = false; ok = true; }
+                if (Hit(new Rect(-80, 16, 160, 35))) return true;
+            }
+
+            // 2. Always-visible Scd_Calendar_T_Frame D-pad (↑↓←→), A/B buttons, and Top-Right Girlfriend Live PiP Window.
+            GUI.matrix = uiRoot;
+
+            bool navLeft = FramePadButton(rLeft, "←");
+            bool navRight = FramePadButton(rRight, "→");
+            bool navUp = FramePadButton(rUp, "↑");
+            bool navDown = FramePadButton(rDown, "↓");
+            bool pressA = FramePadButton(rA, "A");
+            bool pressB = FramePadButton(rB, "B");
+
+            if (PartnerMode && Companion != null)
+            {
+                Companion.DrawStreamerPip(pipRect, mobileFont, !paused && !Finished);
+                if (testing && !menu && !paused && !Finished && Companion.Ready && !Companion.Chat.Asking)
+                {
+                    float halfW = (sw * 0.5f) / uiScale;
+                    Rect sa = (Screen.safeArea.width >= 1f && Screen.safeArea.height >= 1f) ? Screen.safeArea : new Rect(0, 0, sw, sh);
+                    float safeLeft = Mathf.Max(-halfW, (sa.xMin - sw * 0.5f) / uiScale);
+                    if (Button(new Rect(safeLeft + 6f, -96f, 76f, 28f), "问答测试", Blue)) Companion.TryAskQuestion(true);
+                    if (Button(new Rect(safeLeft + 6f, -64f, 76f, 28f), "奇迹测试", Blue)) TriggerPartnerMiracle(0);
                 }
             }
-            var sp = Companion?.Speaking;
-            if (!string.IsNullOrEmpty(sp?.Text))
+
+            if (menu || Finished || paused)
             {
-                Fill(new Rect(-148, pTop + 156, 296, 42), new Color(.04f, .09f, .18f, .88f));
-                Text(new Rect(-140, pTop + 158, 280, 38), Companion.Name + "：" + sp.Text, Color.white, 12);
-            }
-            if (!paused && !Finished && Companion?.Chat?.Asking == true && sp?.Options.Length == 3)
-            {
-                for (int i = 0; i < 3; i++)
+                if ((menu && page >= Page.Character) || (!menu && paused))
                 {
-                    var r = PartnerAnswerRect(i);
-                    Companion.DrawChoicePlate(r, i == 0);
-                    Text(r, (i + 1) + ". " + sp.Options[i], Color.white, 12);
-                    if (Hit(r)) { Companion.ReplyQuestion(i); break; }
+                    if (navLeft) dx = -1;
+                    if (navRight) dx = 1;
                 }
-                Fill(new Rect(-120, 398, 240f * Companion.Chat.AnswerTicks / 135f, 3), KeySky);
-            }
-
-            if (KeyCap(new Rect(-32, 448, 64, 34), paused ? "继续" : "暂停"))
-            {
-                if (paused) Toggle(); else Suspend();
-            }
-            KeyCap(PLeft, "←");
-            KeyCap(PRight, "→");
-            KeyCap(PUp, "快落");
-            KeyCap(PDown, "软降");
-            bool pOk = KeyCap(PA, Finished ? "结束" : "A");
-            bool pBack = KeyCap(PB, "B");
-
-            if (paused)
-            {
-                Fill(playRect, new Color(0, 0, 0, .65f));
-                if (Button(new Rect(-80, 96, 160, 36), "继续对战", KeyGold)) Toggle();
-                if (Button(new Rect(-80, 142, 160, 36), "退出对战", Pink)) return true;
-            }
-            if (Finished && (pOk || pBack || Hit(playRect))) return true;
-            return false;
-        }
-
-        internal bool DrawMobile(Rect safe)
-        {
-            if(caption==null)
-            {
-                caption=new GUIStyle(GUI.skin.label){font=mobileFont,alignment=TextAnchor.MiddleCenter};
-                heading=new GUIStyle(caption);
-                buttonText=new GUIStyle(caption){fontSize=19};
-            }
-            if (page == Page.TestSetup) return DrawTestSetup(safe);
-            if (PartnerMode) return DrawPortraitPartnerMobile(safe);
-
-            float scale=Scale(safe);
-            var root=Matrix4x4.TRS(safe.center,Quaternion.identity,new Vector3(scale,scale,1));
-            GUI.matrix=root;
-            if(page==Page.Instructions && KeyCap(new Rect(339,-180,124,54),"备用资源"))
-                RequestPack=true;
-            int previousCursor=cursor, previousPattern=pattern;
-            bool previousCourse=courseB;
-            var before=page;
-            bool ok=false,back=false;
-            bool menu=page!=Page.Duel;
-            if(KeyCap(new Rect(-463,-180,122,54),testing?"选关/退出":"退出"))
-            {
-                if (testing && page != Page.TestSetup) { Enter(Page.TestSetup); return false; }
-                return true;
-            }
-            if(menu || Finished || paused)
-            {
-                if((menu && page>=Page.Character) || (!menu && paused))
+                if (page == Page.Character || (!menu && paused))
                 {
-                    if(KeyCap(Left,"←")) dx=-1;
-                    if(KeyCap(Right,"→")) dx=1;
-                }
-                if(page==Page.Character || (!menu && paused))
-                {
-                    if(KeyCap(Up,"↑")) dy=-1;
-                    if(KeyCap(Down,"↓")) dy=1;
-                }
-                if(page==Page.Character)
-                {
-                    if(ShioriSelectable && KeyCap(new Rect(339,-188,132,44),"L 藤崎诗织"))
-                    { cursor=0; secretOverride=secretOverride==9?-1:9; }
-                    if(PastelSelectable && KeyCap(new Rect(339,-138,132,44),"R 帕斯特尔"))
-                    { cursor=2; secretOverride=secretOverride==10?-1:10; }
-                    if(testing && KeyCap(new Rect(339,-88,132,44),"切换阵容")) { secretOverride=-1; extra=!extra; }
+                    if (navUp) dy = -1;
+                    if (navDown) dy = 1;
                 }
                 if (Finished && !CanAdvance && place >= 0 && resultAge >= ResultDelay + 15.5)
                 {
+                    float halfW = (sw * 0.5f) / uiScale;
+                    Rect sa = (Screen.safeArea.width >= 1f && Screen.safeArea.height >= 1f) ? Screen.safeArea : new Rect(0, 0, sw, sh);
+                    float safeRight = Mathf.Min(halfW, (sa.xMax - sw * 0.5f) / uiScale);
+                    float startX = safeRight - 146f;
                     for (int c = 0; c < 3; c++)
                     {
-                        float bx = 338 + c * 46;
-                        if (KeyCap(new Rect(bx, -192, 44, 34), "▲")) { initialCursorSlot = c; CycleInitial(c, -1); }
-                        if (KeyCap(new Rect(bx, -154, 44, 48), entryInitials[c].ToString())) { initialCursorSlot = c; CycleInitial(c, 1); }
-                        if (KeyCap(new Rect(bx, -102, 44, 34), "▼")) { initialCursorSlot = c; CycleInitial(c, 1); }
+                        float bx = startX + c * 46f;
+                        if (KeyCap(new Rect(bx, -160, 42, 32), "▲")) { initialCursorSlot = c; CycleInitial(c, -1); }
+                        if (KeyCap(new Rect(bx, -124, 42, 44), entryInitials[c].ToString())) { initialCursorSlot = c; CycleInitial(c, 1); }
+                        if (KeyCap(new Rect(bx, -76, 42, 32), "▼")) { initialCursorSlot = c; CycleInitial(c, 1); }
                     }
                 }
-                ok=KeyCap(A,menu?"A 确定":paused?"确定":CanAdvance?"下一关":resultAge>=ResultDelay+15.5?"选人":"继续");
-                back=KeyCap(B,"B 返回");
-            }
-            else
-            {
-                if(KeyCap(new Rect(339,-180,124,54),"暂停")) Suspend();
-                KeyCap(Left,"←");
-                KeyCap(Right,"→");
-                KeyCap(Up,"快落");
-                KeyCap(Down,"软降");
-                KeyCap(A,"A");
-                KeyCap(B,"B");
+                ok |= pressA;
+                back |= pressB;
             }
 
-            if(menu || openingTime<.44f)
-            {
-                float w=page==Page.Instructions?320:400;
-                GUI.matrix=root*Matrix4x4.Scale(new Vector3(Unit,Unit,1));
-                GUI.BeginGroup(new Rect(-w/2,-120,w,240));
-                if(page<=Page.Title) { Intro(); ok|=Hit(new Rect(0,0,w,240)); }
-                else
-                {
-                    Tile(119118,32);
-                    if(page==Page.Character) CharacterGrid(dx,dy);
-                    else if(page==Page.Pattern) Patterns(dx);
-                    else RouteMap(dx,menu);
-                    SelectionFooter();
-                    if(menu) ok|=Hit(new Rect(202,219,198,21));
-                    else Wipe(400,240);
-                }
-                GUI.EndGroup();
-                dx=dy=0;
-            }
-            else
-            {
-                bool ending=Finished && resultAge>=ResultDelay;
-                GUI.matrix=root;
-                GUI.BeginGroup(new Rect(-328,ending?-Height/2:-240,656,ending?Height:480));
-                if(ending)
-                {
-                    GUI.BeginGroup(new Rect(0,-43.2f,656,480));
-                    DrawEnding((float)(resultAge-ResultDelay));
-                    GUI.EndGroup();
-                }
-                else
-                {
-                    Sprite(115045,new Rect(0,0,328,480),0,0,128,256);
-                    Sprite(115046,new Rect(328,0,328,480),0,0,128,256);
-                    Fill(new Rect(0,0,656,480),new Color(1,1,1,.62f));
-                    float slide=Mathf.SmoothStep(226,0,(openingTime-2.21f)/.32f);
-                    DrawBoard(player,8-slide,true);
-                    DrawBoard(rival,438+slide,false);
-                    DrawPanel(8);
-                    DrawShots(8);
-                    if(Opening) DrawOpening(openingTime);
-                    Wipe(656,480);
-                }
-                GUI.EndGroup();
-            }
-            if(!menu && paused)
-            {
-                GUI.matrix=root*Matrix4x4.Scale(new Vector3(Unit,Unit,1));
-                Fill(new Rect(-200,-120,400,240),new Color(0,0,0,.55f));
-                if(dy!=0 || dx!=0) quit=!quit;
-                dx=dy=0;
-                if(layouts.ContainsKey(17) && layouts.ContainsKey(18))
-                {
-                    DrawLayout(17,0,0,0,0,1);
-                    DrawLayout(18,0,(float)(Now*60%60),0,quit?32:0,1);
-                }
-                else
-                {
-                    Text(new Rect(-80,-16,160,32),"继续游戏",quit?Color.white:Color.yellow,18);
-                    Text(new Rect(-80,16,160,35),"退出对战",quit?Color.yellow:Color.white,18);
-                }
-                if(Hit(new Rect(-80,-16,160,32))) { quit=false; ok=true; }
-                if(Hit(new Rect(-80,16,160,35))) return true;
-            }
-            if(before!=page) return false;
-            if(previousCursor!=cursor || previousPattern!=pattern || previousCourse!=courseB) Sound?.Cue(3);
-            if(back) return Back();
+            if (before != page) return false;
+            if (previousCursor != cursor || previousPattern != pattern || previousCourse != courseB) Sound?.Cue(3);
+            if (back) return Back();
             return ok && Advance();
         }
     }

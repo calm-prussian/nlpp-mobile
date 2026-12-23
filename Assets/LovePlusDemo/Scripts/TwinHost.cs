@@ -6,6 +6,7 @@ using LovePlus.Models;
 using LovePlus.Scenario;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.UI;
 
 namespace LovePlus.Demo.Bee
 {
@@ -17,7 +18,11 @@ namespace LovePlus.Demo.Bee
 #endif
 
         Canvas canvas;
-        EventSystem events;
+        Canvas overlayCanvas;
+        LovePlusTexturedButton exitButton, pauseButton;
+        EventSystem createdEventSystem;
+        Texture2D keyFrameTex;
+        bool ownsKeyFrameTex, keyFrameLoaded;
         UnityScenarioAudioSink home;
         bool muted,changed,paused,picking,closed,roundRecorded;
         ScreenOrientation previous;
@@ -40,9 +45,10 @@ namespace LovePlus.Demo.Bee
         ArcadeCompanion companion;
 
         bool InRound=>game!=null || duel!=null;
-        bool PortraitIntro=>!InRound && partner>=0 && (!testing || previewIntro);
+        bool PortraitIntro=>false;
         bool Vertical=>kung ? duel!=null && partner>=0 : game!=null && game.Pair;
-        bool PortraitLayout=>PortraitIntro || Vertical;
+        bool PortraitLayout=>false;
+        bool ShowPartnerPip=>partner>=0 && (!testing || previewIntro || InRound);
         int firstStage=1;
         static readonly string[] TestPilots={"单人","爱花","凛子","宁宁"};
         TwinArt art;
@@ -166,9 +172,255 @@ namespace LovePlus.Demo.Bee
             }
         }
 
-        Vector2 stick=>Vertical?new Vector2(-90,512):new Vector2(-165,176);
-        Vector2 fire=>Vertical?new Vector2(102,491):new Vector2(184,148);
-        Vector2 bomb=>Vertical?new Vector2(48,525):new Vector2(147,197);
+        bool ShowOverlayButtons => !closed && !picking && (!testing || previewIntro || InRound);
+        bool ShowPauseOverlayButton => InRound && !Over && !paused && (!Vertical || companion?.State?.Unplugged != true);
+        float LandscapeViewWidth240 => (!InRound && page == 0 && !(testing && !previewIntro)) ? 320f : 400f;
+        static float LandscapeUiScale(float w, float h) => Mathf.Min(h / 240f, w / 400f);
+
+        Texture2D GetKeyFrameTexture()
+        {
+            if (keyFrameLoaded) return keyFrameTex;
+            keyFrameLoaded = true;
+            try { keyFrameTex = LovePlusResources.Load<Texture2D>("LovePlusDemo/UI/Calendar/Scd_Calendar_T_Frame"); }
+            catch { keyFrameTex = null; }
+            if (keyFrameTex == null)
+            {
+                try
+                {
+                    string romRoot = LovePlusResources.ActiveRomDirectoryPath;
+                    if (!string.IsNullOrEmpty(romRoot))
+                    {
+                        byte[] bytes = LovePlusInventoryPanelUi.ReadPicture(romRoot, "Package_05199/MeetingDate/timg/Scd_Calendar_T_Frame.png");
+                        if (bytes != null)
+                        {
+                            var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false)
+                            {
+                                hideFlags = HideFlags.HideAndDontSave,
+                                wrapMode = TextureWrapMode.Clamp,
+                                filterMode = FilterMode.Bilinear
+                            };
+                            if (tex.LoadImage(bytes, markNonReadable: true))
+                            {
+                                keyFrameTex = tex;
+                                ownsKeyFrameTex = true;
+                            }
+                            else Destroy(tex);
+                        }
+                    }
+                }
+                catch { /* fallback below */ }
+            }
+            return keyFrameTex;
+        }
+
+        void EnsureOverlayUi()
+        {
+            if (overlayCanvas != null) return;
+            if (EventSystem.current == null)
+            {
+                var esObj = new GameObject("Twin Overlay EventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
+                esObj.transform.SetParent(transform, false);
+                createdEventSystem = esObj.GetComponent<EventSystem>();
+            }
+            var canvasObj = new GameObject("Twin Overlay Canvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            canvasObj.transform.SetParent(transform, false);
+            overlayCanvas = canvasObj.GetComponent<Canvas>();
+            overlayCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            overlayCanvas.sortingOrder = 5000;
+            var scaler = canvasObj.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(400f, 240f);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+            scaler.matchWidthOrHeight = 1f;
+
+            var compactSize = new Vector2(39f, 26f);
+            var compactPadding = new RectOffset(1, 1, 1, 1);
+            exitButton = LovePlusTexturedButton.Create(canvasObj.transform, font, "MiniGame Exit", "退出",
+                Vector2.zero, compactSize, HandleOverlayExitClick, compactPadding, 12);
+            exitButton.navigation = new Navigation { mode = Navigation.Mode.None };
+
+            pauseButton = LovePlusTexturedButton.Create(canvasObj.transform, font, "MiniGame Pause", "暂停",
+                Vector2.zero, compactSize, () => Pause(true), compactPadding, 12);
+            pauseButton.navigation = new Navigation { mode = Navigation.Mode.None };
+
+            exitButton.gameObject.SetActive(false);
+            pauseButton.gameObject.SetActive(false);
+        }
+
+        void HandleOverlayExitClick()
+        {
+            if (testing && (InRound || previewIntro)) ResetTest();
+            else Exit();
+        }
+
+        void UpdateOverlayUi()
+        {
+            if (overlayCanvas == null) return;
+            if (!ShowOverlayButtons)
+            {
+                if (exitButton) exitButton.gameObject.SetActive(false);
+                if (pauseButton) pauseButton.gameObject.SetActive(false);
+                return;
+            }
+            float sw = Mathf.Max(1f, Screen.width);
+            float sh = Mathf.Max(1f, Screen.height);
+            float halfCanvasW = 240f * (sw / sh) * 0.5f;
+            float pxTo240 = 240f / sh;
+            Rect sa = Screen.safeArea;
+            if (sa.width < 1f || sa.height < 1f) sa = new Rect(0, 0, sw, sh);
+            float safeLeftInset = sa.xMin * pxTo240;
+            float safeRightInset = (sw - sa.xMax) * pxTo240;
+
+            float exitX, exitY, pauseX, pauseY;
+            if (PortraitLayout)
+            {
+                float safeTopInset = (sh - sa.yMax) * pxTo240;
+                float topY = 120f - safeTopInset - 16f;
+                exitX = -halfCanvasW + safeLeftInset + 24f;
+                exitY = topY;
+                pauseX = halfCanvasW - safeRightInset - 24f;
+                pauseY = topY;
+            }
+            else
+            {
+                float viewHalfW = LandscapeViewWidth240 * 0.5f;
+                const float topY = 92f;
+                float btnW = 39f;
+                float railOuterL = -halfCanvasW + safeLeftInset;
+                float maxCenterL = -viewHalfW - btnW * 0.5f - 2f;
+                float minCenterL = -halfCanvasW + btnW * 0.5f + 2f;
+                exitX = Mathf.Clamp((railOuterL + (-viewHalfW)) * 0.5f, minCenterL, Mathf.Max(minCenterL, maxCenterL));
+                exitY = topY;
+
+                float railOuterR = halfCanvasW - safeRightInset;
+                float minCenterR = viewHalfW + btnW * 0.5f + 2f;
+                float maxCenterR = halfCanvasW - btnW * 0.5f - 2f;
+                if (ShowPartnerPip)
+                {
+                    pauseX = exitX;
+                    pauseY = topY - 32f;
+                }
+                else
+                {
+                    pauseX = Mathf.Clamp((viewHalfW + railOuterR) * 0.5f, Mathf.Min(minCenterR, maxCenterR), maxCenterR);
+                    pauseY = topY;
+                }
+            }
+
+            if (exitButton)
+            {
+                exitButton.gameObject.SetActive(true);
+                string lbl = (testing && (InRound || previewIntro)) ? "选关" : "退出";
+                if (exitButton.Label != null && exitButton.Label.text != lbl) exitButton.Label.text = lbl;
+                ((RectTransform)exitButton.transform).anchoredPosition = new Vector2(exitX, exitY);
+            }
+            if (pauseButton)
+            {
+                bool showP = ShowPauseOverlayButton;
+                pauseButton.gameObject.SetActive(showP);
+                if (showP) ((RectTransform)pauseButton.transform).anchoredPosition = new Vector2(pauseX, pauseY);
+            }
+        }
+
+        static bool IsPointerOverUgui(int pointerId)
+        {
+            var es = EventSystem.current;
+            if (es == null) return false;
+            return pointerId < 0 ? es.IsPointerOverGameObject() : es.IsPointerOverGameObject(pointerId);
+        }
+
+        void GetPadRects(out Rect rLeft, out Rect rRight, out Rect rUp, out Rect rDown, out Rect rA, out Rect rB, out Vector2 dCenter)
+        {
+            if (PortraitLayout)
+            {
+                const float dSize = 34f, dStep = 32f, abSize = 42f;
+                dCenter = new Vector2(-90f, 508f);
+                rLeft = new Rect(dCenter.x - dStep - dSize * .5f, dCenter.y - dSize * .5f, dSize, dSize);
+                rRight = new Rect(dCenter.x + dStep - dSize * .5f, dCenter.y - dSize * .5f, dSize, dSize);
+                rUp = new Rect(dCenter.x - dSize * .5f, dCenter.y - dStep - dSize * .5f, dSize, dSize);
+                rDown = new Rect(dCenter.x - dSize * .5f, dCenter.y + dStep - dSize * .5f, dSize, dSize);
+                rA = new Rect(98f - abSize * .5f, 486f - abSize * .5f, abSize, abSize);
+                rB = new Rect(44f - abSize * .5f, 524f - abSize * .5f, abSize, abSize);
+                return;
+            }
+            float sw = Mathf.Max(1f, Screen.width), sh = Mathf.Max(1f, Screen.height);
+            float s = LandscapeUiScale(sw, sh);
+            float halfW = (sw * 0.5f) / s;
+            Rect sa = (Screen.safeArea.width >= 1f && Screen.safeArea.height >= 1f) ? Screen.safeArea : new Rect(0, 0, sw, sh);
+            float safeLeft = Mathf.Max(-halfW, (sa.xMin - sw * 0.5f) / s);
+            float safeRight = Mathf.Min(halfW, (sa.xMax - sw * 0.5f) / s);
+
+            const float ldSize = 24f, ldStep = 21f;
+            float dHalfSpan = ldStep + ldSize * .5f; // 33u
+            float railCenterL = (safeLeft + (-200f)) * .5f;
+            float dCx = Mathf.Max(safeLeft + 3f + dHalfSpan, railCenterL);
+            float dCy = 26f;
+            dCenter = new Vector2(dCx, dCy);
+            rLeft = new Rect(dCx - ldStep - ldSize * .5f, dCy - ldSize * .5f, ldSize, ldSize);
+            rRight = new Rect(dCx + ldStep - ldSize * .5f, dCy - ldSize * .5f, ldSize, ldSize);
+            rUp = new Rect(dCx - ldSize * .5f, dCy - ldStep - ldSize * .5f, ldSize, ldSize);
+            rDown = new Rect(dCx - ldSize * .5f, dCy + ldStep - ldSize * .5f, ldSize, ldSize);
+
+            const float labSize = 29f;
+            float ax = safeRight - 5f - labSize * .5f;
+            float bx = ax - 27f;
+            float ay = 9f;
+            float by = 43f;
+            rA = new Rect(ax - labSize * .5f, ay - labSize * .5f, labSize, labSize);
+            rB = new Rect(bx - labSize * .5f, by - labSize * .5f, labSize, labSize);
+        }
+
+        Vector2 ScreenToPadUi(Vector2 screenPos)
+        {
+            screenPos.y = Screen.height - screenPos.y;
+            if (PortraitLayout)
+            {
+                Frame(out float s, out var origin);
+                return (screenPos - origin) / s;
+            }
+            var center = new Vector2(Screen.width * .5f, Screen.height * .5f);
+            return (screenPos - center) / LandscapeUiScale(Screen.width, Screen.height);
+        }
+
+        bool IsPadRectHeld(Rect r)
+        {
+            for (int i = 0; i < Input.touchCount; i++)
+            {
+                var t = Input.GetTouch(i);
+                if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled) continue;
+                if (r.Contains(ScreenToPadUi(t.position))) return true;
+            }
+            if (Input.touchCount == 0 && Input.GetMouseButton(0))
+                return r.Contains(ScreenToPadUi(Input.mousePosition));
+            return false;
+        }
+
+        static Rect GetPartnerPipRect240()
+        {
+            float sw = Mathf.Max(1f, Screen.width), sh = Mathf.Max(1f, Screen.height);
+            float s = LandscapeUiScale(sw, sh);
+            float halfW = (sw * 0.5f) / s;
+            Rect sa = (Screen.safeArea.width >= 1f && Screen.safeArea.height >= 1f) ? Screen.safeArea : new Rect(0, 0, sw, sh);
+            float safeRight = Mathf.Min(halfW, (sa.xMax - sw * 0.5f) / s);
+            const float pipW = 76f, pipH = 57f; // 4:3 HD live streamer PiP in top-right corner
+            return new Rect(safeRight - 4f - pipW, -116f, pipW, pipH);
+        }
+
+        static Rect GetPartnerPipZone240()
+        {
+            var r = GetPartnerPipRect240();
+            return new Rect(r.x - 32f, r.y, r.width + 32f, r.height + 86f);
+        }
+
+        void StartPartnerSessionIfNeeded()
+        {
+            if (partner < 0 || companion == null) return;
+            if (companion.Partner == partner && (companion.Ready || companion.HasActor)) return;
+            companion.SetOutfit(testing ? testPreviewOutfit : initialOutfit, performance, scan);
+            companion.StartSession(partner, personality, Environment.TickCount);
+        }
+
+        Vector2 stick=>new Vector2(-228,26);
 
         static string FindIosDocumentsSupplement(string fileName)
         {
@@ -198,8 +450,7 @@ namespace LovePlus.Demo.Bee
             floatingStick=PlayerPrefs.GetInt("MiniGames.FloatingStick",1)!=0;
             changed=true;
             if(owner && owner.enabled){canvas=owner;canvas.enabled=false;}
-            var current=EventSystem.current;
-            if(current && current.enabled){events=current;events.enabled=false;}
+            EnsureOverlayUi();
             if(audio)
             {
                 home=audio; muted=home.IsModeMuted(ScenarioAudioBus.BackgroundMusic);
@@ -213,30 +464,20 @@ namespace LovePlus.Demo.Bee
             LoadRankBoard();
             if(kung) LoadKung();
             else TryLoadTwinAutomatically();
+            if(ShowPartnerPip) StartPartnerSessionIfNeeded();
         }
 
         void ApplyTargetOrientation(bool portrait)
         {
             transitionFade=1f;
             if(!Application.isMobilePlatform) return;
-            if(portrait)
-            {
-                Screen.autorotateToLandscapeLeft=false;
-                Screen.autorotateToLandscapeRight=false;
-                Screen.autorotateToPortrait=true;
-                Screen.autorotateToPortraitUpsideDown=false;
-                Screen.orientation=ScreenOrientation.Portrait;
-            }
-            else
-            {
-                Screen.autorotateToPortrait=false;
-                Screen.autorotateToPortraitUpsideDown=false;
-                Screen.autorotateToLandscapeLeft=true;
-                Screen.autorotateToLandscapeRight=true;
-                if(Screen.orientation!=ScreenOrientation.LandscapeLeft && Screen.orientation!=ScreenOrientation.LandscapeRight)
-                    Screen.orientation=ScreenOrientation.LandscapeLeft;
-                Screen.orientation=ScreenOrientation.AutoRotation;
-            }
+            Screen.autorotateToPortrait=false;
+            Screen.autorotateToPortraitUpsideDown=false;
+            Screen.autorotateToLandscapeLeft=true;
+            Screen.autorotateToLandscapeRight=true;
+            if(Screen.orientation!=ScreenOrientation.LandscapeLeft && Screen.orientation!=ScreenOrientation.LandscapeRight)
+                Screen.orientation=ScreenOrientation.LandscapeLeft;
+            Screen.orientation=ScreenOrientation.AutoRotation;
         }
 
         void ToggleFloatingStick()
@@ -370,11 +611,7 @@ namespace LovePlus.Demo.Bee
             }
             accumulator=0; paused=false;
             ApplyTargetOrientation(Vertical);
-            if(Vertical)
-            {
-                companion.SetOutfit(testing ? testPreviewOutfit : initialOutfit,performance,scan);
-                companion.StartSession(partner,personality,Environment.TickCount);
-            }
+            if(Vertical) StartPartnerSessionIfNeeded();
             else companion?.StopModel();
         }
 
@@ -561,7 +798,6 @@ namespace LovePlus.Demo.Bee
             {
                 if(home) home.SetModeMuted(ScenarioAudioBus.BackgroundMusic,muted);
                 if(canvas) canvas.enabled=true;
-                if(events) events.enabled=true;
                 if(Application.isMobilePlatform)
                 {
                     Screen.autorotateToLandscapeLeft=prevAutoLeft;
@@ -571,6 +807,10 @@ namespace LovePlus.Demo.Bee
                     Screen.orientation=previous;
                 }
             }
+            if(overlayCanvas){Destroy(overlayCanvas.gameObject); overlayCanvas=null; exitButton=pauseButton=null;}
+            if(createdEventSystem){Destroy(createdEventSystem.gameObject); createdEventSystem=null;}
+            if(ownsKeyFrameTex && keyFrameTex){Destroy(keyFrameTex); keyFrameTex=null; ownsKeyFrameTex=false;}
+            keyFrameLoaded=false;
             companion?.Dispose();
             ReleaseKung(); art?.Dispose(); sound?.Dispose();
         }
@@ -595,11 +835,10 @@ namespace LovePlus.Demo.Bee
 
         void Frame(out float scale,out Vector2 origin)
         {
-            Rect area=Screen.safeArea;
-            if(area.width<1 || area.height<1) area=new Rect(0,0,Screen.width,Screen.height);
-            float h=PortraitLayout?578:240;
-            scale=Mathf.Min(area.width/(PortraitLayout?300:448),area.height/h);
-            origin=new Vector2(area.center.x,Screen.height-area.center.y-h*.5f*scale);
+            float h=PortraitLayout?578f:240f;
+            float w=PortraitLayout?300f:424f;
+            scale=Mathf.Min(Screen.height/h,Screen.width/w);
+            origin=new Vector2(Screen.width*.5f,(Screen.height-h*scale)*.5f);
         }
 
         TwinFlight.Pad pad;
@@ -630,38 +869,36 @@ namespace LovePlus.Demo.Bee
 
         void Pointer(Vector2 pos,int id,bool began)
         {
-            Frame(out float s,out var origin);
-            var point=(new Vector2(pos.x,Screen.height-pos.y)-origin)/s;
-            if(began && Vertical && kung && CanTakeBack && TakeBackArea.Contains(point))
-            { takeBack=true; return; }
-            if(began && Vertical && companion?.Chat?.Asking==true && game?.LoanTime==0 && companion.Speaking?.Options.Length==3)
-                for(int i=0;i<3;i++)
-                    if(AnswerRect(i).Contains(point)){companion.ReplyQuestion(i);return;}
-            if(began && Vertical && PortraitTouchArea.Contains(point) && companion?.Chat?.Asking!=true)
-            {
-                if(companion!=null && companion.TryTouchPortrait(point) && kung && duel!=null)
-                    duel.BoostHandoffFromTouch();
+            if(IsPointerOverUgui(id)) return;
+            var point=ScreenToPadUi(pos);
+            if(ShowPartnerPip && (GetPartnerPipRect240().Contains(point) || (companion?.Chat?.Asking==true && GetPartnerPipZone240().Contains(point))))
                 return;
-            }
-            if((point-fire).magnitude<31) { pad.Shoot=true; return; }
-            if((point-bomb).magnitude<26) { pad.Bomb=true; return; }
 
-            bool inFloatingZone=floatingStick && point.x<12f && (Vertical ? point.y>=444f : point.y>=102f);
-            if(!stickOwner.HasValue && began && (inFloatingZone || (point-stick).sqrMagnitude<68f*68f))
+            GetPadRects(out var rLeft, out var rRight, out var rUp, out var rDown, out var rA, out var rB, out var dCenter);
+            if(rB.Contains(point)) { pad.Shoot=true; return; }
+            if(rA.Contains(point)) { pad.Bomb=true; return; }
+
+            bool hitCardinal = rLeft.Contains(point) || rRight.Contains(point) || rUp.Contains(point) || rDown.Contains(point);
+            float dZoneRadius = PortraitLayout ? 66f : 48f;
+            if(!stickOwner.HasValue && began && (hitCardinal || (point-dCenter).sqrMagnitude < dZoneRadius*dZoneRadius))
             {
                 stickOwner=id;
-                activeStickCenter=floatingStick ? point : stick;
+                activeStickCenter=dCenter;
             }
             if(stickOwner==id)
             {
-                Vector2 center=stickOwner.HasValue && floatingStick ? activeStickCenter : stick;
-                var delta=point-center;
-                var v=delta.magnitude<3.5f ? Vector2.zero : Vector2.ClampMagnitude(delta/21f,1);
-                if(kung && v.sqrMagnitude>.22f)
+                if(rLeft.Contains(point) && !rUp.Contains(point) && !rDown.Contains(point)) { pad.X=-1f; pad.Y=0f; return; }
+                if(rRight.Contains(point) && !rUp.Contains(point) && !rDown.Contains(point)) { pad.X=1f; pad.Y=0f; return; }
+                if(rUp.Contains(point) && !rLeft.Contains(point) && !rRight.Contains(point)) { pad.X=0f; pad.Y=-1f; return; }
+                if(rDown.Contains(point) && !rLeft.Contains(point) && !rRight.Contains(point)) { pad.X=0f; pad.Y=1f; return; }
+                var delta=point-dCenter;
+                float norm=PortraitLayout ? 24f : 16f;
+                var v=delta.magnitude<3f ? Vector2.zero : Vector2.ClampMagnitude(delta/norm,1f);
+                if(kung && v.sqrMagnitude>.20f)
                 {
                     // Widen diagonal jump cones (↖ / ↗) on touch screens so forward/back jumps trigger reliably
                     float ang=Mathf.Atan2(v.x,-v.y)*Mathf.Rad2Deg;
-                    if(Mathf.Abs(Mathf.Abs(ang)-45f)<21f)
+                    if(Mathf.Abs(Mathf.Abs(ang)-45f)<22f)
                         v=new Vector2(Mathf.Sign(v.x)*.7071f,-.7071f);
                 }
                 pad.X=v.x; pad.Y=v.y;
@@ -677,6 +914,7 @@ namespace LovePlus.Demo.Bee
         void Update()
         {
             if(closed || picking) return;
+            UpdateOverlayUi();
             if(Screen.width!=lastScreenW || Screen.height!=lastScreenH)
             {
                 lastScreenW=Screen.width; lastScreenH=Screen.height;
@@ -773,7 +1011,7 @@ namespace LovePlus.Demo.Bee
                 testPreviewOutfit=ArcadeCompanion.BuildTestOutfit(partner,testLook,performance,out testWarning);
                 previewIntro=true;
                 page=0;
-                ApplyTargetOrientation(true);
+                StartPartnerSessionIfNeeded();
                 return;
             }
             if(page++==0) sound.Track(1);

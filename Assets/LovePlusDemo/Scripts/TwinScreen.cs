@@ -37,31 +37,163 @@ namespace LovePlus.Demo.Bee
             return GUI.Button(r,GUIContent.none,GUIStyle.none);
         }
 
-        void Disk(Vector2 v,float r,Color c)=>Box(new Rect(v.x-r,v.y-r,2*r,2*r),c,art.Disc);
-        void Key(Vector2 v,Color c,string name,bool down,float r)
+        static Rect ShrinkRect(Rect r, float s)
         {
-            Disk(v,r,Navy); Disk(v,r-2,Color.white);
-            Disk(v,r-3,c*.72f+new Color(0,0,0,.28f));
-            Disk(v+Vector2.up*(down?0:-2),r-5,down?Color.white:c);
-            Text(v.x,v.y-1,name,13,down?Navy:Color.white);
+            var sz = r.size * s;
+            return new Rect(r.center - sz * .5f, sz);
         }
 
-        void Controls()
+        bool FramePadButton(Rect hit, string symbol, bool forcedDown = false)
         {
-            Vector2 center=stickOwner.HasValue && floatingStick ? activeStickCenter : stick;
-            Disk(center,40,Navy); Disk(center,38,new Color32(118,159,182,220)); Disk(center,37,Navy);
-            int directions=kung?8:4;
-            for(int a=0;a<directions;a++)
+            if (Event.current.type == EventType.Repaint)
             {
-                float t=2*Mathf.PI*a/directions;
-                Disk(center+new Vector2(Mathf.Sin(t),Mathf.Cos(t))*30,2,Color.white);
+                bool down = forcedDown || IsPadRectHeld(hit);
+                var drawRect = down ? ShrinkRect(hit, .93f) : hit;
+                var tex = GetKeyFrameTexture();
+                if (tex != null)
+                {
+                    var old = GUI.color;
+                    GUI.color = down ? new Color(1.38f, 1.38f, 1.38f, 1f) : Color.white;
+                    GUI.DrawTexture(drawRect, tex, ScaleMode.StretchToFill, true);
+                    GUI.color = old;
+                }
+                else
+                {
+                    Box(drawRect, down ? new Color(.50f, .50f, .50f, 1f) : new Color(.35f, .35f, .35f, 1f), art?.Disc);
+                }
+                int fontSize = Mathf.Clamp(Mathf.RoundToInt(Mathf.Min(hit.width, hit.height) * .52f), 11, 22);
+                Text(drawRect.center.x, drawRect.center.y, symbol, fontSize, Color.white, drawRect.width);
             }
-            var pos=center+Vector2.ClampMagnitude(new Vector2(pad.X,pad.Y),1)*19;
-            Disk(pos,18,Color.white); Disk(pos,16,Blue); Disk(pos-Vector2.one*4,6,new Color(1,1,1,.3f));
-            Key(fire,Red,"B",pad.Shoot,26);
-            Key(bomb,Blue,"A",pad.Bomb,22);
-            Text(fire.x,fire.y+33,kung?"拳":"射击",9,Color.white);
-            Text(bomb.x,bomb.y+29,kung?"踢":"投弹",9,Color.white);
+            return GUI.Button(hit, GUIContent.none, GUIStyle.none);
+        }
+
+        void DrawVirtualController(bool menuMode)
+        {
+            var saved = GUI.matrix;
+            if (!PortraitLayout)
+            {
+                float s = LandscapeUiScale(Screen.width, Screen.height);
+                GUI.matrix = Matrix4x4.TRS(new Vector3(Screen.width * .5f, Screen.height * .5f, 0), Quaternion.identity, new Vector3(s, s, 1));
+            }
+            GetPadRects(out var rLeft, out var rRight, out var rUp, out var rDown, out var rA, out var rB, out _);
+            bool activePlay = !menuMode && InRound && !paused && !Over;
+            bool hitLeft = FramePadButton(rLeft, "←", activePlay && pad.X < -.35f);
+            bool hitRight = FramePadButton(rRight, "→", activePlay && pad.X > .35f);
+            bool hitUp = FramePadButton(rUp, "↑", activePlay && pad.Y < -.35f);
+            bool hitDown = FramePadButton(rDown, "↓", activePlay && pad.Y > .35f);
+            bool hitA = FramePadButton(rA, "A", activePlay && pad.Bomb);
+            bool hitB = FramePadButton(rB, "B", activePlay && pad.Shoot);
+            GUI.matrix = saved;
+
+            if (activePlay) return;
+            if (Over && ranking && rank > 0)
+            {
+                if (hitLeft) initialCursorSlot = (initialCursorSlot + 2) % 3;
+                if (hitRight) initialCursorSlot = (initialCursorSlot + 1) % 3;
+                if (hitUp) CycleInitial(initialCursorSlot, -1);
+                if (hitDown) CycleInitial(initialCursorSlot, 1);
+                if (hitB) { ranking = false; return; }
+                return;
+            }
+            if (!InRound)
+            {
+                if (hitA && error == null && art != null) Next();
+                else if (hitB)
+                {
+                    if (page > 0) page = 0;
+                    else if (testing && previewIntro) ResetTest();
+                    else Exit();
+                }
+                return;
+            }
+            if (paused)
+            {
+                if (hitA || hitB) Pause(false);
+                return;
+            }
+            if (Over)
+            {
+                if (hitA)
+                {
+                    if (ranking) ranking = false;
+                    else StartRound();
+                }
+                else if (hitB)
+                {
+                    if (ranking) ranking = false;
+                    else HandleOverlayExitClick();
+                }
+            }
+        }
+
+        void DrawTwinScoreDigits(int score, float rightX, float topY, float cellSize = 12f)
+        {
+            var sheet = art?.Get(133, 30);
+            string s = Mathf.Max(0, score).ToString();
+            if (!sheet)
+            {
+                Text(rightX - s.Length * 4f, topY + 6f, s, 10, Color.white, 120f);
+                return;
+            }
+            float step = cellSize * .85f;
+            for (int i = 0; i < s.Length; i++)
+            {
+                int digit = s[s.Length - 1 - i] - '0';
+                if (digit < 0 || digit > 9) continue;
+                int col = digit % 4, row = digit / 4;
+                float u = col * .25f;
+                float v = 1f - (row + 1) * .25f;
+                float x = rightX - (i + 1) * step;
+                GUI.DrawTextureWithTexCoords(new Rect(x, topY, cellSize, cellSize), sheet, new Rect(u, v, .25f, .25f));
+            }
+        }
+
+        void DrawTwinInScreenHud()
+        {
+            if (Event.current.type != EventType.Repaint) return;
+            var scoreLbl = art?.Get(133, 62);
+            if (scoreLbl) GUI.DrawTexture(new Rect(6, 6, 96, 12), scoreLbl, ScaleMode.ScaleToFit);
+            else Text(34, 12, "SCORE", 10, Color.white, 64);
+            DrawTwinScoreDigits(game.TeamScore, 232f, 6f, 12f);
+
+            var stockTex = art?.Get(133, 65);
+            int p0Lives = Mathf.Clamp(game.Players[0].Stock, 0, 5);
+            for (int k = 0; k < p0Lives; k++)
+            {
+                if (stockTex) GUI.DrawTexture(new Rect(8 + k * 14, 222, 13, 13), stockTex, ScaleMode.ScaleToFit);
+                else Box(new Rect(8 + k * 12, 224, 9, 9), Blue);
+            }
+            if (game.Pair && game.Players.Length > 1)
+            {
+                int p1Lives = Mathf.Clamp(game.Players[1].Stock, 0, 5);
+                for (int k = 0; k < p1Lives; k++)
+                {
+                    if (stockTex)
+                    {
+                        var old = GUI.color;
+                        GUI.color = new Color(1f, .72f, .82f, 1f);
+                        GUI.DrawTexture(new Rect(219 - k * 14, 222, 13, 13), stockTex, ScaleMode.ScaleToFit);
+                        GUI.color = old;
+                    }
+                    else Box(new Rect(222 - k * 12, 224, 9, 9), Red);
+                }
+            }
+        }
+
+        void DrawBombSight(Pilot p)
+        {
+            if (!p.Active || p.Arms <= 0) return;
+            float sx = p.X, sy = p.Y - 46f;
+            if (sy < 18f) return;
+            bool lockOn = false;
+            foreach (var it in game.Items)
+            {
+                if (it.Delay > 0 || it.Age == 0 || it.Dead || it.K != Kind.Ground) continue;
+                if (Mathf.Abs(it.X - sx) < 16f && Mathf.Abs(it.Y - sy) < 16f) { lockOn = true; break; }
+            }
+            if (lockOn && (game.Tick & 2) != 0) GUI.color = new Color(1f, .55f, .35f, 1f);
+            art.Sprite(27, sx, sy, game.Tick);
+            GUI.color = Color.white;
         }
 
         void Plane(Pilot p,int index)
@@ -106,7 +238,7 @@ namespace LovePlus.Demo.Bee
                     if(it.Type!=0) art.Sprite(1,x,y,t,0,126+level,.58f);
                     else art.Sprite(11,x,y,t);
                     break;
-                case Kind.Shot: art.Sprite(it.Type==2?27:26,x,y,t); break;
+                case Kind.Shot: art.Sprite(it.Type==2?29:26,x,y,t); break;
                 case Kind.Rescue: art.Sprite(0,x,y,t); break;
                 case Kind.Burst: art.Sprite(9,x,y,t,Mathf.Min(2,t/5),133,.62f); break;
                 case Kind.Points:
@@ -115,15 +247,6 @@ namespace LovePlus.Demo.Bee
                     break;
             }
             GUI.color=Color.white;
-        }
-
-        void Score(Pilot p,int i)
-        {
-            float x=i==0?-168:168;
-            Box(new Rect(x-40,8,80,50),Navy);
-            Text(x,18,i==0?"1P":NameOfPartner,10,i==0?Blue:Red);
-            Text(x,34,p.Score.ToString("D8"),12,Color.white);
-            Text(x,49,p.Stock<0?"OUT":"× "+p.Stock+"    护盾 "+p.Shield,8,Mint);
         }
 
         static readonly string[] TestLooks={"基础造型","试穿一","试穿二","试穿三"};
@@ -225,37 +348,38 @@ namespace LovePlus.Demo.Bee
             if(Button(48,158,88,"离开机台")) Exit();
         }
 
+        static readonly string[] OrdinalRanks={"1ST","2ND","3RD","4TH","5TH","6TH","7TH","8TH","9TH","10TH"};
+
         void DrawRankingOverlay()
         {
-            Box(new Rect(-114,4,228,232),Navy);
-            Text(0,18,testing?"试算排名 · 不保存":"HIGH  SCORES",13,Gold);
+            Box(new Rect(-120,0,240,240),Color.black);
+            Text(0,18,testing?"试算排名 · 不保存":"SCORE  RANKING",12,Color.white);
+            Text(-68,34,"RANK",9,Color.white,60);
+            Text(8,34,"SCORE",9,Color.white,80);
             for(int i=0;i<RankedPlaces;i++)
             {
-                int y=36+i*15;
+                int y=50+i*14;
                 bool mine=i+1==rank;
-                if(mine || i%2==0) Box(new Rect(-102,y-7,204,15),mine?Gold:new Color(.12f,.22f,.32f));
-                var ink=mine?Navy:Color.white;
-                Text(-82,y,(i+1).ToString("D2"),9,ink);
-                Text(-46,y,rankNames[i]??"AAA",10,ink);
-                Text(22,y,scores[i].ToString(kung?"D7":"D8"),10,ink);
-                if(mine) Text(82,y,"本局",8,ink);
+                var ink=mine?new Color(.92f,.32f,.92f,1f):Color.white;
+                Text(-72,y,OrdinalRanks[i],9,ink,44);
+                Text(8,y,scores[i].ToString(),9,ink,88);
+                Text(76,y,rankNames[i]??"AAA",9,ink,44);
             }
             if(rank>0)
             {
-                Text(-72,188,"名字:",9,Mint);
+                Text(-76,192,"NAME",8,Mint,44);
                 for(int c=0;c<3;c++)
                 {
-                    float cx=-16+c*38;
-                    if(Button(cx,171,28,"▲")) { initialCursorSlot=c; CycleInitial(c,-1); }
-                    if(Button(cx,188,28,entryInitials[c].ToString(),true)) { initialCursorSlot=c; CycleInitial(c,1); }
-                    if(Button(cx,205,28,"▼")) { initialCursorSlot=c; CycleInitial(c,1); }
+                    float cx=-24+c*34;
+                    if(Button(cx,178,24,"▲")) { initialCursorSlot=c; CycleInitial(c,-1); }
+                    if(Button(cx,196,24,entryInitials[c].ToString(),true)) { initialCursorSlot=c; CycleInitial(c,1); }
+                    if(Button(cx,214,24,"▼")) { initialCursorSlot=c; CycleInitial(c,1); }
                 }
-                if(Button(80,205,52,"返回")) ranking=false;
+                if(Button(82,214,48,"返回")) ranking=false;
             }
             else
             {
-                Text(0,184,"本局未入榜",10,Mint);
-                if(Button(0,214,88,"返回")) ranking=false;
+                if(Button(0,214,76,"返回")) ranking=false;
             }
         }
 
@@ -275,51 +399,28 @@ namespace LovePlus.Demo.Bee
                     bool low=it.K==Kind.Ground || it.K==Kind.Cloud || it.K==Kind.Prize;
                     if(low==(layer==0)) DrawItem(it);
                 }
+                for(int i=0;i<game.Players.Length;i++) DrawBombSight(game.Players[i]);
                 for(int i=0;i<game.Players.Length;i++) Plane(game.Players[i],i);
+                DrawTwinInScreenHud();
             }
             finally { GUI.EndGroup(); }
 
             if(Vertical) companion?.DrawMiracleOverlay(new Rect(-120,0,240,240),font);
             if(Vertical && companion?.State?.Unplugged==true)
             {
-                PortraitPanel();
-                CompanionCaption();
                 DrawUnpluggedOverlay();
                 return;
             }
 
-            if(Vertical)
+            if(!paused && !Over && game.LoanTime==0)
             {
-                PortraitPanel();
-                BeeHud();
-                CompanionCaption();
-                if(!paused && !Over && game.LoanTime==0)
+                if(game.Players[0].Stock<0 && game.Pair && game.Players[1].Stock>0)
                 {
-                    Controls();
-                    if(Button(0,470,62,"暂停")) { Pause(true); return; }
-                    if(game.Players[0].Stock<0 && game.Players[1].Stock>0)
-                    {
-                        Box(new Rect(-96,92,192,56),new Color(.03f,.07f,.15f,.92f));
-                        Text(0,108,"自机耗尽！"+NameOfPartner+"还有备机",10,Mint);
-                        if(Button(0,132,110,"向"+NameOfPartner+"借一架",true) || Button(0,502,74,"借一架",true))
-                            game.Borrow(0);
-                    }
-                    if(game.State==Phase.Flying) return;
+                    Box(new Rect(-88,92,176,48),new Color(.03f,.07f,.15f,.92f));
+                    Text(0,106,NameOfPartner+"准备借给你一架…",9,Mint);
+                    if(Button(0,126,90,"马上借一架",true)) game.Borrow(0);
                 }
-            }
-            else
-            {
-                for(int i=0;i<game.Players.Length;i++) Score(game.Players[i],i);
-                Text(-168,72,"STAGE   "+game.Stage.Number,10,Gold);
-                if(testing) Text(-168,90,protect?"测试 · 无敌":"测试",9,Mint);
-                if(!paused && !Over && game.LoanTime==0)
-                {
-                    Controls();
-                    if(Button(168,76,66,"暂 停")) Pause(true);
-                    if(game.Players[0].Stock<0 && game.Pair && game.Players[1].Stock>0 && Button(-166,104,74,"借一架"))
-                        game.Borrow(0);
-                    if(game.State==Phase.Flying) return;
-                }
+                if(game.State==Phase.Flying) return;
             }
             if(Over && ranking)
             {
@@ -328,42 +429,41 @@ namespace LovePlus.Demo.Bee
             }
             if(Over)
             {
-                Box(new Rect(-111,16,222,208),new Color(.025f,.065f,.14f,.97f));
+                Box(new Rect(-120,0,240,240),Color.black);
                 bool won=game.State==Phase.Won;
                 var goSprite=!won?art?.Get(133,37):null;
-                if(goSprite) GUI.DrawTexture(new Rect(-86,28,172,18),goSprite,ScaleMode.ScaleToFit);
-                else Text(0,38,won?"ALL CLEAR":"GAME OVER",18,Gold);
+                if(goSprite) GUI.DrawTexture(new Rect(-86,38,172,18),goSprite,ScaleMode.ScaleToFit);
+                else Text(0,48,won?"ALL CLEAR":"GAME OVER",18,Gold);
                 string loopTag=game.LoopCount>0?$"  LOOP {game.LoopCount+1}":"";
-                Text(0,58,"STAGE  "+game.Stage.Number+"   "+(game.Pair?"合作":"单人")+loopTag,10,Mint);
+                Text(0,70,"STAGE  "+game.Stage.Number+"   "+(game.Pair?"合作":"单人")+loopTag,10,Mint);
                 if(game.Pair)
                 {
-                    Text(-51,76,"1P   "+game.Players[0].Score.ToString("D8"),9,Blue);
-                    Text(51,76,NameOfPartner+"   "+game.Players[1].Score.ToString("D8"),9,Red);
+                    Text(-52,88,"1P  "+game.Players[0].Score,9,Blue);
+                    Text(52,88,NameOfPartner+"  "+game.Players[1].Score,9,Red);
                 }
-                Text(0,game.Pair?95:86,"SCORE    "+game.TeamScore.ToString("D8"),14,Color.white);
-                string title=testing?"试算排名（不保存）":"排行榜";
-                if(rank>0) title+="   第 "+rank+" 名";
-                if(Button(0,119,190,title)){ranking=true;return;}
-                if(won && Button(0,145,190,$"二周目挑战 (LOOP {game.LoopCount+2})",true)){ContinueNextLoop();return;}
-                if(!won && testing && Button(0,147,190,"重新选关")){ResetTest();return;}
-                int row=(won || testing)?174:156;
-                if(Button(-50,row,92,"再来一次",!won)){StartRound();return;}
-                if(Button(50,row,92,testing?"退出测试":partner>=0?"返回同行":"返回")) Exit();
+                Text(0,game.Pair?106:96,"SCORE   "+game.TeamScore,13,Color.white);
+                string title=testing?"试算排名（不保存）":"SCORE RANKING";
+                if(rank>0) title+="  #"+rank;
+                if(Button(0,128,184,title)){ranking=true;return;}
+                if(won && Button(0,154,184,$"二周目挑战 (LOOP {game.LoopCount+2})",true)){ContinueNextLoop();return;}
+                if(!won && testing && Button(0,156,184,"重新选关")){ResetTest();return;}
+                int row=(won || testing)?184:166;
+                if(Button(-48,row,88,"再来一次",!won)){StartRound();return;}
+                if(Button(48,row,88,testing?"退出测试":partner>=0?"返回同行":"退出")) Exit();
                 return;
             }
             bool transition=!paused && game.LoanTime==0;
             Box(new Rect(-105,transition?96:50,210,transition?48:142),new Color(.025f,.065f,.14f,.94f));
             if(paused)
             {
-                Text(0,70,"暂 停",16,Gold);
-                if(Button(0,100,136,"继续",true)) Pause(false);
-                if(Button(0,128,136,floatingStick?"摇杆：浮动跟随":"摇杆：固定圆心")) ToggleFloatingStick();
+                Text(0,72,"暂 停",16,Gold);
+                if(Button(0,104,136,"继续",true)) Pause(false);
                 if(testing)
                 {
-                    if(Button(-49,158,90,"重新选关")) ResetTest();
-                    else if(Button(49,158,90,"退出测试")) Exit();
+                    if(Button(-49,144,90,"重新选关")) ResetTest();
+                    else if(Button(49,144,90,"退出测试")) Exit();
                 }
-                else if(Button(0,158,136,"退出游戏")) Exit();
+                else if(Button(0,144,136,"退出游戏")) Exit();
             }
             else if(game.LoanTime>0)
             {
@@ -389,13 +489,18 @@ namespace LovePlus.Demo.Bee
             }
             else
             {
-                GUI.DrawTexture(new Rect(-150,125,300,150),art.Get(page==0?134:136,0),ScaleMode.ScaleToFit);
                 if(page==0)
                 {
-                    Text(0,312,"左手拖动摇杆移动",13,Color.white);
-                    Text(0,340,"B  射击       A  投弹",12,Gold);
+                    GUI.DrawTextureWithTexCoords(new Rect(-120,125,240,180),art.Get(134,0),
+                        new Rect(96f/512f,8f/256f,320f/512f,240f/256f));
+                    Text(0,334,"按 A 或点击开始",12,Gold);
                 }
-                else Text(0,322,"准备好了吗？",14,Color.white);
+                else
+                {
+                    Box(new Rect(-120,125,240,160),Color.black);
+                    GUI.DrawTexture(new Rect(-118,140,236,118),art.Get(136,0),ScaleMode.ScaleToFit);
+                    Text(0,322,"准备好了吗？",14,Color.white);
+                }
                 if(Button(0,394,166,page==0?"下一步":"开始游戏",true)){Next();return;}
             }
             if(testing) Text(0,365,testWarning??TestLooks[testLook],10,Gold);
@@ -403,6 +508,19 @@ namespace LovePlus.Demo.Bee
             {
                 if(testing) ResetTest(); else Exit();
             }
+        }
+
+        void DrawTwinTitle()
+        {
+            art.Sprite(0,0,120,0,0,126);
+            Box(new Rect(-120,0,240,240),Color.black);
+            GUI.DrawTexture(new Rect(-118,36,236,118),art.Get(136,0),ScaleMode.ScaleToFit);
+            if(((int)(Time.realtimeSinceStartup*2.2f)&1)==0)
+                Text(0,168,"PRESS  START",11,Color.white);
+            Text(0,188,partner<0?"1 OR 2 PLAYERS":"2P CO-OP  ("+NameOfPartner+")",10,Color.white);
+            Text(70,222,"CREDIT 02",9,Color.white,96);
+            if(GUI.Button(new Rect(-120,0,240,240),GUIContent.none,GUIStyle.none) && !IsPointerOverUgui(-1))
+                Next();
         }
 
         void OnGUI()
@@ -414,15 +532,33 @@ namespace LovePlus.Demo.Bee
                 GUI.depth=-10000; GUI.color=Color.white;
                 GUI.matrix=Matrix4x4.identity;
                 Box(new Rect(0,0,Screen.width,Screen.height),Color.black);
-                Frame(out float scale,out var origin);
-                GUI.matrix=Matrix4x4.TRS(origin,Quaternion.identity,new Vector3(scale,scale,1));
-                Box(PortraitLayout?new Rect(-150,0,300,578):new Rect(-224,0,448,240),Navy);
-                if(kung){DrawKung();return;}
-                if(PortraitIntro){DateIntro();return;}
-                if(art==null)
+                bool showTestSetup = !InRound && testing && !previewIntro;
+                if(PortraitLayout || showTestSetup)
+                {
+                    Frame(out float scale,out var origin);
+                    GUI.matrix=Matrix4x4.TRS(origin,Quaternion.identity,new Vector3(scale,scale,1));
+                    Box(PortraitLayout?new Rect(-150,0,300,578):new Rect(-212,0,424,240),Navy);
+                }
+                else
+                {
+                    float viewW = LandscapeViewWidth240;
+                    float viewScale = Mathf.Min(Screen.height / 240f, Screen.width / viewW);
+                    var origin = new Vector2(Screen.width * .5f, (Screen.height - 240f * viewScale) * .5f);
+                    GUI.matrix = Matrix4x4.TRS(origin, Quaternion.identity, new Vector3(viewScale, viewScale, 1));
+                }
+
+                if(kung)
+                {
+                    DrawKung();
+                }
+                else if(PortraitIntro)
+                {
+                    DateIntro();
+                }
+                else if(art==null)
                 {
                     Text(0,51,"兵 蜂 ＋",22,Gold);
-                    Text(0,91,error??"旧版 LPK 缺少兵蜂关卡数据，请选择 TwinBee.zip 或使用新版 LPK",10,Color.white,420);
+                    Text(0,91,error??"旧版 LPK 缺少兵蜂关卡数据，请选择 TwinBee.zip 或使用新版 LPK",10,Color.white,380);
                     if(!picking && Button(0,134,142,"选择补充包",true)) Select();
                     if(!picking && Button(0,170,142,"返回")) Exit();
                     if(picking) Text(0,138,"正在读取…",12,Mint);
@@ -432,20 +568,48 @@ namespace LovePlus.Demo.Bee
                 {
                     if(page==0)
                     {
-                        GUI.DrawTexture(new Rect(-224,0,448,224),art.Get(134,0));
-                        Text(0,231,"方向键移动    B / Z 射击    A / X 投弹",9,Color.white);
-                        if(Button(181,121,74,"下一步",true)) Next();
+                        GUI.DrawTextureWithTexCoords(new Rect(-160,0,320,240),art.Get(134,0),
+                            new Rect(96f/512f,8f/256f,320f/512f,240f/256f));
+                        if(GUI.Button(new Rect(-160,0,320,240),GUIContent.none,GUIStyle.none) && !IsPointerOverUgui(-1))
+                            Next();
                     }
                     else
                     {
-                        art.Sprite(0,0,120,0,0,126);
-                        GUI.DrawTexture(new Rect(-118,24,236,118),art.Get(136,0));
-                        Text(0,146,partner<0?"单人模式":"与"+NameOfPartner+"合作",12,Mint);
-                        if(Button(0,180,128,"开始游戏",true)) Next();
+                        DrawTwinTitle();
                     }
-                    if(Button(-181,213,68,"返回")) Exit();
                 }
                 else Playfield();
+
+                if(ShowOverlayButtons)
+                    DrawVirtualController(!InRound || Over || paused);
+
+                if(ShowPartnerPip && companion!=null)
+                {
+                    float uiScale = LandscapeUiScale(Screen.width, Screen.height);
+                    GUI.matrix = Matrix4x4.TRS(new Vector3(Screen.width * .5f, Screen.height * .5f, 0), Quaternion.identity, new Vector3(uiScale, uiScale, 1));
+                    string statusTag = kung
+                        ? (duel != null && duel.Assisted ? NameOfPartner + "操作中" : NameOfPartner)
+                        : (game != null && game.Formation != JoinFormation.None
+                            ? (game.Formation == JoinFormation.SideBySide ? "火鸟合体" : "星弹合体")
+                            : NameOfPartner);
+                    bool pipInteractive = !paused && !Over && (game == null || game.LoanTime == 0);
+                    companion.DrawStreamerPip(GetPartnerPipRect240(), font, pipInteractive, statusTag,
+                        kung && duel != null ? () => duel.BoostHandoffFromTouch() : (System.Action)null);
+
+                    if (testing && InRound && !paused && !Over && companion.Ready && !companion.Chat.Asking)
+                    {
+                        float halfW = (Screen.width * .5f) / uiScale;
+                        Rect sa = (Screen.safeArea.width >= 1f && Screen.safeArea.height >= 1f) ? Screen.safeArea : new Rect(0, 0, Screen.width, Screen.height);
+                        float safeLeft = Mathf.Max(-halfW, (sa.xMin - Screen.width * .5f) / uiScale);
+                        if (Button(safeLeft + 24f, -40f, 44f, "问答")) companion.TryAskQuestion(true);
+                        if (Button(safeLeft + 24f, -16f, 44f, "奇迹"))
+                        {
+                            if (kung) OnKungMiracleCandidate(1);
+                            else OnTwinMiracleCandidate(1);
+                        }
+                    }
+                }
+
                 if(transitionFade>.01f)
                 {
                     GUI.matrix=Matrix4x4.identity;

@@ -58,7 +58,7 @@ namespace LovePlus.Demo.Bee
         internal Action<int> Reaction;
         internal Action<int> Music;
         internal Action<int> MiracleCandidate; // slot 0: 1P 0-stock KO, 1: mid-stage, 2: arm lost
-        int cursor,waitForLoan,combo,joinCooldown,groundKillCycle;
+        int cursor,waitForLoan,waitForReverseLoan,combo,joinCooldown,groundKillCycle;
         bool asked;
         Pad ai;
         int pilotClock, slowFrom, slowUntil;
@@ -251,10 +251,15 @@ namespace LovePlus.Demo.Bee
             Items.RemoveAll(it=>it.Dead);
             if(Players[0].Stock<0 && (!Pair || Players[1].Stock<0))
             { State=Phase.Lost; Time=0; activeMusicTrack=11; Music?.Invoke(11); }
+            else if(Pair && Players[0].Stock<0 && Players[1].Stock>0)
+            {
+                if(++waitForReverseLoan>=120) { waitForReverseLoan=0; Borrow(0); }
+            }
             else if(Pair && Players[1].Stock<0 && Players[0].Stock>0 && !RefusedLoan && !asked && ++waitForLoan>=300)
             { LoanTime=150; asked=true; }
             else if(Pair && LoanTime==0 && asked && Players[1].Stock<0 && Players[0].Stock>0 && !RefusedLoan)
             { asked=false; waitForLoan=0; }
+            else waitForReverseLoan=0;
         }
 
         void Fly(int index,Pad pad)
