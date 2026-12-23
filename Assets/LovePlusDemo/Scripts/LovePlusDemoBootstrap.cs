@@ -7336,6 +7336,9 @@ namespace LovePlus.Demo
                 cameraPresentation != null && loverPhotography == null && storyPhotographyDriver == null
                     ? cameraPresentation.EffectiveSubjectDistanceCentimeters
                     : 0f);
+            backgroundPresentation.BindPhotographyBackdropScale(() =>
+                cameraPresentation != null ? cameraPresentation.PhotographyBackdropScale : 1f);
+            cameraPresentation.PoseRendered += backgroundPresentation.RefreshViewport;
             backgroundPresentation.BindBackgroundBlurActor(() =>
             {
                 if (!scenarioSessionActive || characterRoot?.activeInHierarchy != true ||
