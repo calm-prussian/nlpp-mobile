@@ -823,17 +823,28 @@ namespace LovePlus.Demo
             }
         }
 
-        private static int ResolveNativeCameraOrientationRow(uint selector, int characterAxis)
+        public static int ResolveNativeCameraOrientationRow(uint selector, int characterAxis)
         {
             // Verified from code.bin (0x001643cc -> 0x0021d494, 0x00166714, 0x0022ea9c):
             // Column 1 of the 0x00892A08 camera table (0/1/2) is 3DS hold orientation
             // [camera+0x241] (0 = vertical portrait, 1 = horizontal landscape,
             // 2 = opposite-hand portrait), not heroine identity (selectors already encode
-            // tkn/kby/ang). For travel selectors 422..451 (notably 426..429, 436..439,
-            // 446..449), only portrait row 0 was authored with the real yaw/framing while
-            // rows 1/2 remained default yaw=0 stubs. Resolve row 0 for portrait travel
-            // cameras while preserving existing lookup for 0..250 calibrated StoryFraming.
-            return selector >= 422u && selector <= 451u ? 0 : characterAxis;
+            // tkn/kby/ang).
+            // - Travel selectors 422..451 (notably 426..429, 436..439, 446..449) only
+            //   author portrait row 0 with the real yaw/framing while rows 1/2 are stubs.
+            // - Portrait kiss zoom levels (15..18, 63 for tkn; 100..103, 146 for kby;
+            //   182..185, 230 for ang) run in 3DS vertical portrait hold (row 0), and the
+            //   Renewal mouth-contact cameras (63, 146, 230 = cam_*_ui_camera_b_0.cdb)
+            //   only author row 0 (Z=83cm, FOV=14.1 deg) while rows 1/2 are unauthored
+            //   Z=150cm waist-up stubs that pull the lips away from a held finger.
+            if ((selector >= 422u && selector <= 451u) ||
+                (selector >= 15u && selector <= 18u) || selector == 63u ||
+                (selector >= 100u && selector <= 103u) || selector == 146u ||
+                (selector >= 182u && selector <= 185u) || selector == 230u)
+            {
+                return 0;
+            }
+            return characterAxis;
         }
 
         private static Vector3 ToOriginalCentimeters(float[] values) =>

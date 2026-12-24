@@ -17,6 +17,11 @@ namespace LovePlus.Models
     public sealed class LovePlusNativePhysicsController : MonoBehaviour
     {
         private const string DixiesSkirtSource = "Package_00985/n_01_010_skirt.yaml";
+        // Original 3DS 0x5bd7e8 ticks 3D characters at 30 Hz (DAT_008ab390 = 2)
+        // and at 0x5bd9b8 always passes a constant 50.0 ms (0.05 s) step into
+        // 0x16a268 (5 substeps of dt = 0.01 s) regardless of real frame delta.
+        private const float NativeTickIntervalSeconds = 1f / 30f;
+        private const float NativeFixedStepSeconds = 0.05f;
         private sealed class BoundGroup
         {
             public LovePlusPhysicsGroup Definition;
@@ -25,8 +30,11 @@ namespace LovePlus.Models
             public Transform[][] Capsules;
             public LovePlusNativePhysicsSolver Solver;
             public bool AnimationDriven;
+            public bool PendingReset;
+            public float TickAccumulator;
             public Vector3[] Targets, SphereTargets;
             public Vector3[][] CapsuleTargets;
+            public Vector3[] PreviousOffsets, CurrentOffsets;
             public Transform[] ReferenceParents;
             public Matrix4x4[] ReferenceLocals;
         }
@@ -135,12 +143,13 @@ namespace LovePlus.Models
             part >= 0 && part < 7 ? (externalAccelerationOverride ? externalAcceleration : SceneAcceleration) : Vector3.zero;
 
         // 0x5bd7e8 switches skirt simulation off while 0x21fbe0 drives it;
-        // 0x169b1c reinitializes the solver when returning to physics.
+        // 0x169b1c runs 0x70bdc8 (ResetPose) when returning to physics without
+        // destroying the bound solver or its bind-pose spring rest lengths.
         public void SetPartAnimationDriven(int part, bool driven)
         {
             foreach (var group in groups.Where(group => group.Definition.part == part))
             {
-                if (group.AnimationDriven && !driven) group.Solver = null;
+                if (group.AnimationDriven && !driven) group.PendingReset = true;
                 group.AnimationDriven = driven;
             }
         }
@@ -215,15 +224,37 @@ namespace LovePlus.Models
                         throw new InvalidDataException($"Controller {referenceSource} lacks physics reference/parent for {bone.id}.");
                     return row;
                 }).ToArray();
+                var boundBones = definition.bones.Select(bone => bones[bone.id]).ToArray();
+                var referenceParents = referenceRows?.Select(row => bones[row.parent]).ToArray();
+                var referenceLocals = referenceRows?.Select(row => ReferenceMatrix(row.local)).ToArray();
+                var boundTargets = new Vector3[boundBones.Length];
+                if (referenceLocals != null)
+                {
+                    RebuildResetPose(controller.matrices, boundBones, referenceParents, referenceLocals);
+                    for (var index = 0; index < boundBones.Length; index++)
+                        boundTargets[index] = controller.NativePosition(boundBones[index]);
+                    controller.matrices.ResetPose();
+                }
+                else
+                {
+                    for (var index = 0; index < boundBones.Length; index++)
+                        boundTargets[index] = controller.NativePosition(boundBones[index]);
+                }
                 controller.groups.Add(new BoundGroup
                 {
                     Definition = definition,
-                    Bones = definition.bones.Select(bone => bones[bone.id]).ToArray(),
+                    Bones = boundBones,
                     Spheres = definition.spheres.Select(sphere => bones[sphere.a]).ToArray(),
                     Capsules = definition.capsules.Select(capsule => new[] { bones[capsule.a], bones[capsule.b] }).ToArray(),
-                    Targets = new Vector3[definition.bones.Length],
-                    ReferenceParents = referenceRows?.Select(row => bones[row.parent]).ToArray(),
-                    ReferenceLocals = referenceRows?.Select(row => ReferenceMatrix(row.local)).ToArray(),
+                    // 0x168f70 -> 0x169330 -> 0x16999c establishes spring rest
+                    // lengths from the bind pose before animation or 0x70bdc8.
+                    Solver = new LovePlusNativePhysicsSolver(definition, boundTargets),
+                    PendingReset = true,
+                    Targets = boundTargets,
+                    PreviousOffsets = new Vector3[boundBones.Length],
+                    CurrentOffsets = new Vector3[boundBones.Length],
+                    ReferenceParents = referenceParents,
+                    ReferenceLocals = referenceLocals,
                     SphereTargets = new Vector3[definition.spheres.Length],
                     CapsuleTargets = definition.capsules.Select(capsule => new Vector3[2]).ToArray()
                 });
@@ -296,7 +327,9 @@ namespace LovePlus.Models
         // as 0x5bd7e8 does; do not reset against the outgoing pose here.
         public void OnBodyMotionStarted(int blendMilliseconds)
         {
-            if (blendMilliseconds < 1) reset = true;
+            if (blendMilliseconds >= 1) return;
+            reset = true;
+            foreach (var group in groups) group.PendingReset = true;
         }
 
         private void OnEnable()
@@ -343,6 +376,8 @@ namespace LovePlus.Models
                     group.CapsuleTargets[index][1] = NativePosition(group.Capsules[index][1]);
                 }
                 group.Solver.ResetPose(group.Targets, group.SphereTargets, group.CapsuleTargets);
+                SyncGroupOffsets(group, zeroOffsets: true);
+                group.PendingReset = false;
             }
         }
 
@@ -397,9 +432,14 @@ namespace LovePlus.Models
                     group.CapsuleTargets[index][1] = NativePosition(group.Capsules[index][1]);
                 }
                 var initialize = group.Solver == null;
-                var resetGroup = reset;
+                var resetGroup = reset || group.PendingReset;
+                group.PendingReset = false;
+                var frozeMotion = false;
                 if (!initialize && !resetGroup && freezeNextStep)
-                    resetGroup = !group.Solver.TryFreezeMotion(group.Targets, group.SphereTargets, group.CapsuleTargets);
+                {
+                    frozeMotion = group.Solver.TryFreezeMotion(group.Targets, group.SphereTargets, group.CapsuleTargets);
+                    resetGroup = !frozeMotion;
+                }
 #if UNITY_EDITOR
                 EditorSolverStep?.Invoke(this, group.Definition.part, seconds, resetGroup || initialize, false);
 #endif
@@ -419,31 +459,60 @@ namespace LovePlus.Models
                         group.CapsuleTargets[index][1] = NativePosition(group.Capsules[index][1]);
                     }
                     group.Solver.ResetPose(group.Targets, group.SphereTargets, group.CapsuleTargets);
+                    SyncGroupOffsets(group, zeroOffsets: true);
                 }
-                else if (!initialize && resetGroup)
-                    group.Solver.ResetPose(group.Targets, group.SphereTargets, group.CapsuleTargets);
-                var stepSeconds = initialize || resetGroup ? 0f : seconds;
-                group.Solver.Advance(stepSeconds, group.Targets, group.SphereTargets, group.CapsuleTargets, database.substeps,
-                    ExternalAccelerationForPart(group.Definition.part));
-                // The Dixie’s apron can turn against its animated chain on
-                // slow frames. Discard that inverted pose before rendering it,
-                // keeping the original spring rest lengths.
-                var skirtRecovered = group.Definition.part == 2 && group.Definition.source == DixiesSkirtSource &&
-                    HasReversedClothSegment(group);
-                if (skirtRecovered) group.Solver.ResetPose(group.Targets, group.SphereTargets, group.CapsuleTargets);
+                else if (initialize || resetGroup)
+                {
+                    if (!initialize) group.Solver.ResetPose(group.Targets, group.SphereTargets, group.CapsuleTargets);
+                    SyncGroupOffsets(group, zeroOffsets: true);
+                }
+                else if (frozeMotion || group.PreviousOffsets == null || group.PreviousOffsets.Length != group.Bones.Length)
+                {
+                    SyncGroupOffsets(group, zeroOffsets: false);
+                }
+                var skirtRecovered = false;
+                if (!initialize && !resetGroup && seconds > 0f)
+                {
+                    group.TickAccumulator += seconds;
+                    var ticks = 0;
+                    while (group.TickAccumulator >= NativeTickIntervalSeconds - 1e-5f && ticks < 2)
+                    {
+                        Array.Copy(group.CurrentOffsets, group.PreviousOffsets, group.CurrentOffsets.Length);
+                        group.Solver.Advance(NativeFixedStepSeconds, group.Targets, group.SphereTargets,
+                            group.CapsuleTargets, database.substeps, ExternalAccelerationForPart(group.Definition.part));
+                        group.TickAccumulator = Mathf.Max(0f, group.TickAccumulator - NativeTickIntervalSeconds);
+                        ticks++;
+                        // The Dixie's apron can turn against its animated chain on
+                        // slow frames. Discard that inverted pose before rendering it,
+                        // keeping the original spring rest lengths.
+                        if (group.Definition.part == 2 && group.Definition.source == DixiesSkirtSource &&
+                            HasReversedClothSegment(group))
+                        {
+                            group.Solver.ResetPose(group.Targets, group.SphereTargets, group.CapsuleTargets);
+                            SyncGroupOffsets(group, zeroOffsets: true);
+                            skirtRecovered = true;
+                            break;
+                        }
+                        for (var index = 0; index < group.Bones.Length; index++)
+                            group.CurrentOffsets[index] = group.Definition.bones[index].@lock
+                                ? Vector3.zero
+                                : group.Solver.Positions[index] - group.Targets[index];
+                    }
+                }
 #if UNITY_EDITOR
                 EditorSolverStep?.Invoke(this, group.Definition.part, seconds, resetGroup || initialize || skirtRecovered, true);
 #endif
+                var interpolationAlpha = Mathf.Clamp01(group.TickAccumulator / NativeTickIntervalSeconds);
                 for (var index = 0; index < group.Bones.Length; index++)
                 {
                     if (group.Definition.bones[index].@lock) continue;
                     var bone = group.Bones[index];
+                    var point = DisplayPosition(group, index, interpolationAlpha);
                     if (group.Definition.part == 7)
                     {
                         // 0x69d330 writes only this bone's world translation;
                         // unlike the rotation branch it does not rebuild children.
                         var world = matrices.World(bone);
-                        var point = group.Solver.Positions[index];
                         world.SetColumn(3, new Vector4(point.x, point.y, point.z, 1));
                         matrices.SetWorld(bone, world, false);
                         continue;
@@ -451,8 +520,9 @@ namespace LovePlus.Models
                     if (index == 0 || bone.parent == null)
                         throw new InvalidDataException("Original cloth chain lacks its preceding anchor.");
                     var parent = bone.parent;
-                    var direction = group.Solver.Positions[index] - group.Solver.Positions[index - 1];
-                    if (Small(direction)) direction = group.Solver.PreviousPosition(index) - group.Solver.Positions[index - 1];
+                    var parentPoint = DisplayPosition(group, index - 1, interpolationAlpha);
+                    var direction = point - parentPoint;
+                    if (Small(direction)) direction = group.Solver.PreviousPosition(index) - parentPoint;
                     if (Small(direction)) direction = new Vector3(-bone.localPosition.x, bone.localPosition.y, bone.localPosition.z) * 100f;
                     // 0x16a268 strips scale/translation from the inverse parent
                     // frame, aligns the child translation, then appends that
@@ -466,6 +536,35 @@ namespace LovePlus.Models
             reset = false;
             freezeNextStep = false;
         }
+
+        private static void SyncGroupOffsets(BoundGroup group, bool zeroOffsets)
+        {
+            var count = group.Bones.Length;
+            if (group.PreviousOffsets == null || group.PreviousOffsets.Length != count)
+                group.PreviousOffsets = new Vector3[count];
+            if (group.CurrentOffsets == null || group.CurrentOffsets.Length != count)
+                group.CurrentOffsets = new Vector3[count];
+            group.TickAccumulator = 0f;
+            if (zeroOffsets)
+            {
+                Array.Clear(group.PreviousOffsets, 0, count);
+                Array.Clear(group.CurrentOffsets, 0, count);
+                return;
+            }
+            for (var index = 0; index < count; index++)
+            {
+                var offset = group.Definition.bones[index].@lock
+                    ? Vector3.zero
+                    : group.Solver.Positions[index] - group.Targets[index];
+                group.PreviousOffsets[index] = offset;
+                group.CurrentOffsets[index] = offset;
+            }
+        }
+
+        private static Vector3 DisplayPosition(BoundGroup group, int index, float alpha) =>
+            group.Definition.bones[index].@lock
+                ? group.Targets[index]
+                : group.Targets[index] + Vector3.Lerp(group.PreviousOffsets[index], group.CurrentOffsets[index], alpha);
 
         private static bool HasReversedClothSegment(BoundGroup group)
         {

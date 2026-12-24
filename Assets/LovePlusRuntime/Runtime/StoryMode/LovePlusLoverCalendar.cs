@@ -82,6 +82,14 @@ namespace LovePlus.Scenario
         public bool TryIsDay(DateTime date, int query, out bool result)
         {
             result = false;
+            if (query < 0 || query > 255) return false;
+            if (query == 74 && profile == null || query == 75 && !anniversary.HasValue) return false;
+            // 0x3ca8ec -> 0x602168: Today::Rtm::IsDay checks nn::fnd::DateTime
+            // bounds (1900..2189) first and returns 0 for out-of-range years
+            // (such as an accelerated Friend/Retrospect calendar advancing past
+            // 2189-12-31 into 2190), while unknown query IDs remain unavailable.
+            if (date.Year < 1900 || date.Year > 2189)
+                return TryIsDay(new DateTime(2012, 1, 1), query, out _);
             if (TryTravelDay(date, query, out result)) return true;
             if (query == 148)
             {

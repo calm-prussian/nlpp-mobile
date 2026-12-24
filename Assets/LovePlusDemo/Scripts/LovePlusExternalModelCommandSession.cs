@@ -1969,7 +1969,8 @@ namespace LovePlus.Demo
                 StartNextQueuedMotionOrComplete();
                 return;
             }
-            loaded.Container.GetComponent<LovePlusNativePhysicsController>()?.OnBodyMotionStarted(request.BlendMilliseconds);
+            loaded.Container.GetComponent<LovePlusNativePhysicsController>()?.OnBodyMotionStarted(
+                outgoingMotionPlayers == null ? 0 : request.BlendMilliseconds);
             if (target.native_motion_list_index >= 0) PublishNativeMotionStart(target.native_motion_list_index);
             SetStatus(
                 $"动作已播放: 0x{selector:x} source=LPAP/MOT " +
