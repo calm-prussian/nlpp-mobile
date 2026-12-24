@@ -31,7 +31,7 @@ namespace LovePlus.Scenario
             string description,
             int faceIndex)
         {
-            if (faceIndex < 1 || faceIndex > 3)
+            if (faceIndex < 0 || faceIndex > 3)
             {
                 throw new ArgumentOutOfRangeException(nameof(faceIndex));
             }
@@ -47,7 +47,7 @@ namespace LovePlus.Scenario
             LovePlusTodoHeroine heroine,
             int faceIndex)
         {
-            if (faceIndex < 1 || faceIndex > 3)
+            if (faceIndex < 0 || faceIndex > 3)
             {
                 throw new ArgumentOutOfRangeException(nameof(faceIndex));
             }
@@ -328,16 +328,24 @@ namespace LovePlus.Scenario
         private static LovePlusTodoDefinition[] BuildGirlDefinitions(int loverGirl)
         {
             var heroine = (LovePlusTodoHeroine)loverGirl;
-            var faceIndex = loverGirl + 1;
             var list = new List<LovePlusTodoDefinition>(20);
             for (var questId = 1; questId <= 200; questId++)
             {
                 if (IsLoverMenuQuest(questId, loverGirl))
                 {
-                    list.Add(new LovePlusTodoDefinition(questId, heroine, faceIndex));
+                    list.Add(new LovePlusTodoDefinition(questId, heroine, ResolveNativeFaceIndex(questId)));
                 }
             }
             return list.ToArray();
+        }
+
+        // FUN_006d54c0: 120..139 -> 1 (Manaka), 140..159 -> 2 (Rinko), 160..179 -> 3 (Nene), others -> 0 (Pic_Icon only).
+        public static int ResolveNativeFaceIndex(int questId)
+        {
+            if (questId >= 120 && questId <= 139) return 1;
+            if (questId >= 140 && questId <= 159) return 2;
+            if (questId >= 160 && questId <= 179) return 3;
+            return 0;
         }
 
         // FUN_003c40a8

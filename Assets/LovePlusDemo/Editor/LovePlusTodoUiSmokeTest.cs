@@ -38,6 +38,7 @@ namespace LovePlus.Demo.Editor
         {
             try
             {
+                EnsureMountedResources();
                 VerifyCatalogAndProjection();
                 VerifyLoverTodoLifecycleAndUi();
                 Debug.Log("LOVEPLUS_LOVER_TODO_UI_OK");
@@ -208,8 +209,20 @@ namespace LovePlus.Demo.Editor
             }
         }
 
+        private static void EnsureMountedResources()
+        {
+            if (LovePlus.Content.LovePlusResources.MountedRoot != null) return;
+            var externalRoot = Environment.GetEnvironmentVariable("LOVEPLUS_EXTERNAL_CONTENT_ROOT");
+            if (string.IsNullOrWhiteSpace(externalRoot) || !Directory.Exists(externalRoot)) return;
+            var mount = LovePlus.Content.LovePlusResources.Mount(Path.GetFullPath(externalRoot));
+            while (mount.MoveNext())
+            {
+            }
+        }
+
         internal static void RunAll()
         {
+            EnsureMountedResources();
             VerifyCatalogAndProjection();
             VerifyNavigationAndDetail();
             VerifyLoverTodoLifecycleAndUi();
@@ -345,7 +358,7 @@ namespace LovePlus.Demo.Editor
                 var titleRect = Find(header.transform, "Header Title")
                     .GetComponent<RectTransform>();
                 Require(Mathf.Approximately(headerRect.sizeDelta.y, 22f) &&
-                        Mathf.Approximately(clipboardRect.anchoredPosition.y, -6f) &&
+                        Mathf.Approximately(clipboardRect.anchoredPosition.y, -2f) &&
                         Mathf.Approximately(clipboardRect.sizeDelta.y, 40f) &&
                         Mathf.Approximately(titleRect.anchoredPosition.x, 0f),
                     "My Data title must be centered against the full screen width");
@@ -394,11 +407,13 @@ namespace LovePlus.Demo.Editor
                 var historySelectorRect = Find(overviewPage.transform, "History ToDo Button")
                     .GetComponent<RectTransform>();
                 Require(overviewPage.activeSelf &&
+                        Find(overviewPage.transform, "Lover Current ToDo Card") == null &&
+                        !Find(overviewPage.transform, "Lover Current ToDo Panel").activeSelf &&
                         Mathf.Approximately(activeSelectorRect.anchoredPosition.y,
                             mainButtonRect.anchoredPosition.y) &&
                         Mathf.Approximately(historySelectorRect.anchoredPosition.y,
                             statusButtonRect.anchoredPosition.y),
-                    "ToDo list entry must open the active/history selector");
+                    "ToDo list entry must open the active/history selector without non-original cards");
                 Click(root.transform, "Active ToDo Button");
                 Require(Find(root.transform, "ToDo Active Page").activeSelf &&
                         Find(root.transform, "ToDo 120") != null &&
@@ -438,7 +453,7 @@ namespace LovePlus.Demo.Editor
                         Mathf.Approximately(historyFace.anchoredPosition.x, -80f) &&
                         Mathf.Approximately(historyFace.anchoredPosition.y, 1.5f) &&
                         Find(historyRow.transform, "Heroine Face").GetComponent<Image>()
-                            .sprite.name.EndsWith("_soft", StringComparison.Ordinal),
+                            .sprite.name.StartsWith("Quest_Face_0", StringComparison.Ordinal),
                     "History points and rows must share one translucent bordered panel with aligned portraits");
 
                 Click(root.transform, "ToDo 160");
@@ -467,6 +482,9 @@ namespace LovePlus.Demo.Editor
                         statusRows.childCount == LovePlusAchievementCatalog.All.Count &&
                         Find(statusPage.transform, "Next Category") == null &&
                         Find(statusPage.transform, "Previous Category") == null &&
+                        Find(statusPage.transform, "Achievement Category Tabs") == null &&
+                        Find(statusPage.transform, "Status View Toggle") == null &&
+                        Find(statusPage.transform, "Status Ability Panel") == null &&
                         Find(statusPage.transform, "Category Text").GetComponent<Text>().text == "Friend Part" &&
                         firstNumber.fontStyle == FontStyle.Bold &&
                         firstNumber.alignment == TextAnchor.MiddleCenter &&
@@ -478,14 +496,29 @@ namespace LovePlus.Demo.Editor
                         !categoryTitle.transform.IsChildOf(category.transform) &&
                         Mathf.Approximately(categoryTitle.color.a, 1f),
                     "The Friend Part background must be translucent without fading its title");
-                var heartRect = Find(statusPage.transform, "Achievement Heart").GetComponent<RectTransform>();
-                var visibleHeartCenter = heartRect.anchoredPosition +
-                    new Vector2(7.61f - 8f, 8f - 6.72f) * (heartRect.rect.width / 16f);
+                var heartImage = Find(statusPage.transform, "Achievement Heart").GetComponent<Image>();
+                var heartRect = heartImage.GetComponent<RectTransform>();
                 var visibleCircleCenter = new Vector2(
                     -101f + 20.5f * 202f / 208f, 0.5f * 202f / 208f);
-                Require(Vector2.Distance(visibleHeartCenter, visibleCircleCenter) < 0.01f &&
-                        Mathf.Abs(firstNumber.rectTransform.anchoredPosition.x - visibleCircleCenter.x) < 0.01f,
-                    "The visible heart and achievement number must align to the circle, not its texture padding");
+                Require(Vector2.Distance(heartRect.anchoredPosition, visibleCircleCenter) < 0.01f &&
+                        Mathf.Approximately(heartRect.sizeDelta.x, 25f) &&
+                        Mathf.Approximately(heartRect.sizeDelta.y, 19f) &&
+                        heartImage.color == Color.white &&
+                        Vector2.Distance(firstNumber.rectTransform.anchoredPosition, visibleCircleCenter) < 0.01f,
+                    "The 25x19 dotted achievement heart and number must align to the circle center");
+                // Unlocked rows must use the pink/coral Heat02 dotted heart while locked rows use gray Heat01.
+                var unlockedAchievement = LovePlusAchievementCatalog.All.First(a =>
+                    LovePlusAchievementCatalog.IsUnlocked(a, state, 500));
+                var lockedAchievement = LovePlusAchievementCatalog.All.First(a =>
+                    !LovePlusAchievementCatalog.IsUnlocked(a, state, 500));
+                var unlockedHeartTex = Find(Find(statusRows, $"Achievement {unlockedAchievement.Number:000}").transform, "Achievement Heart")
+                    .GetComponent<Image>().sprite.texture;
+                var lockedHeartTex = Find(Find(statusRows, $"Achievement {lockedAchievement.Number:000}").transform, "Achievement Heart")
+                    .GetComponent<Image>().sprite.texture;
+                Require(unlockedHeartTex != lockedHeartTex &&
+                        unlockedHeartTex.name.Contains("Heat02") &&
+                        lockedHeartTex.name.Contains("Heat01"),
+                    "Unlocked and locked achievement rows must use distinct Heat02 (pink) and Heat01 (gray) dotted heart sprites");
                 owner.ShowMainMenu();
                 Click(root.transform, "Back Button");
                 Require(returned && !owner.IsVisible,
@@ -591,7 +624,7 @@ namespace LovePlus.Demo.Editor
                 var clock = now;
                 var ui = canvasObject.AddComponent<LovePlusTodoUi>();
                 ui.Initialize(root, font, () => condState, () => 5, () => 30, () => { }, () => persisted++);
-                ui.ConfigureLoverMenus(() => true, () => { }, () => { }, () => 1000, null, null, () => 0, () => prog.LoverMode.Inventory, () => 0);
+                ui.ConfigureLoverMenus(() => true, () => { }, () => { }, () => 3303, null, null, () => 0, () => prog.LoverMode.Inventory, () => 0);
                 ui.ConfigureLoverTodos(() => clock, () =>
                 {
                     var inp = new LovePlusLoverDreamProgressionInput(
@@ -610,21 +643,36 @@ namespace LovePlus.Demo.Editor
                 Require(ui.HasNewMyData, "Unseen eligible Lover ToDos (notice==0) must light up My Data NEW badge");
                 ui.ShowMainMenu();
                 Click(root.transform, "ToDo List Button");
+                var loverOverviewPanel = Find(root.transform, "Lover Current ToDo Panel");
                 Require(
                     LovePlusLoverTodoRuntime.ReadNotice(condState, 116, 0) == 1 &&
-                    Find(root.transform, "Lover Current ToDo Card").activeSelf &&
+                    Find(root.transform, "Lover Current ToDo Card") == null &&
+                    loverOverviewPanel != null &&
+                    !loverOverviewPanel.activeSelf &&
+                    Find(root.transform, "ToDo Notice Overlay").activeSelf &&
                     persisted > 0,
-                    "Opening Lover ToDo overview must transition notice 0 -> 1 and show overview card");
+                    "FUN_003bf1b4 + FUN_003c1ac8: opening Lover ToDo overview with no reserved/active quest must hide upper panel and notify list update");
+                while (Find(root.transform, "ToDo Notice Overlay").activeSelf)
+                {
+                    Click(root.transform, "ToDo Notice Confirm Button");
+                }
 
                 Click(root.transform, "Active ToDo Button");
+                var row116 = Find(root.transform, "ToDo 116");
                 Require(
-                    Find(root.transform, "ToDo 116") != null &&
-                    Find(root.transform, "ToDo 120") == null,
-                    "Lover Active ToDo list must render Lover ToDo 116 and never render Friend ToDo 120");
+                    row116 != null &&
+                    Find(root.transform, "ToDo 120") == null &&
+                    Find(row116.transform, "Lover ToDo State") == null &&
+                    Find(row116.transform, "Heroine Face") == null &&
+                    Find(row116.transform, "Quest Icon") != null,
+                    "Lover Active ToDo list must render shared Lover ToDo 116 with Quest_Icon_00 and without non-original text badges or Friend ToDo 120");
 
                 Click(root.transform, "ToDo 116");
-                Require(Find(root.transform, "Reserve Detail").activeSelf,
-                    "Eligible Lover ToDo detail must expose Reserve Detail button");
+                Require(
+                    Find(root.transform, "Reserve Detail").activeSelf &&
+                    string.IsNullOrEmpty(Find(root.transform, "Detail Panel").transform
+                        .GetComponentsInChildren<Text>(true).Single(t => t.name == "Detail Deadline").text),
+                    "Unstarted Lover ToDo detail must leave deadline blank (FUN_006ce104) and expose confirm button");
                 Click(root.transform, "Reserve Detail");
                 Require(Find(root.transform, "ToDo Notice Overlay").activeSelf,
                     "Reserving Lover ToDo must open confirmation dialog");
@@ -632,6 +680,19 @@ namespace LovePlus.Demo.Editor
                 Require(LovePlusLoverTodoRuntime.ReadNotice(condState, 116, 0) == 2,
                     "Confirming reservation must write notice=2 (0x0400082d)");
                 Click(root.transform, "ToDo Notice Confirm Button");
+                var row116AfterReserve = Find(root.transform, "ToDo 116");
+                Require(
+                    Find(row116AfterReserve.transform, "Lover ToDo State") == null &&
+                    Find(row116AfterReserve.transform, "Selected").activeSelf,
+                    "FUN_002ec054 Tag_Act02: reserved Lover ToDo row must stay highlighted via Pic_Btn02_On without non-original text badges");
+
+                // Returning to Lover ToDo overview while 116 is reserved must display Pts_QuePnl_o02 upper panel (FUN_003bf1b4).
+                Click(Find(root.transform, "ToDo Active Page").transform, "Back Button");
+                Require(
+                    loverOverviewPanel.activeSelf &&
+                    Find(loverOverviewPanel.transform, "Overview Title").GetComponent<Text>().text ==
+                        LovePlusLoverTodoRuntime.Definitions(0).Single(d => d.QuestId == 116).Title,
+                    "FUN_003bf1b4: Lover ToDo overview must display upper Pts_QuePnl_o02 panel when a ToDo is reserved/in-progress");
 
                 // Single-slot reservation guard: attempting to reserve 117 while 116 is reserved must be rejected.
                 Require(!LovePlusLoverTodoRuntime.TryReserve(condState, 0, 117, clock, out var guardError) &&
@@ -675,6 +736,12 @@ namespace LovePlus.Demo.Editor
                     Find(loverHistoryPage, "ToDo 116") == null &&
                     Find(loverHistoryPage, "ToDo 120") == null,
                     "Lover ToDo History must list only finished Lover ToDos");
+
+                ui.ShowMainMenu();
+                Click(root.transform, "Status Button");
+                Require(
+                    Find(root.transform, "Money Value").GetComponent<Text>().text == "3,303",
+                    "FUN_002ed06c: Lover Mode wallet balance must format with thousands separator");
             }
             finally
             {
