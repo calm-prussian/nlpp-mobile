@@ -350,8 +350,8 @@ namespace LovePlus.Scenario
                     //before 6ec104 sorts/filters the qualified results. Keep
                     //the parsed resource immutable across owners and retries.
                     //A null owner retains raw SINF flags for resource audits.
-                    if (readResultFlag != null)
-                        result = result.WithNativeFlag(result.NativeIdentity == 0 ? (byte)0 :
+                    if (readResultFlag != null && result.NativeIdentity != 0)
+                        result = result.WithNativeFlag(
                             unchecked((byte)readResultFlag(result.NativeIdentity)));
                     output.Add(result);
                     if (output.Count >= maximumResults)

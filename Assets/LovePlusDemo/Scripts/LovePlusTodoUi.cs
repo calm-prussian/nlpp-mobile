@@ -40,6 +40,19 @@ namespace LovePlus.Demo
         private Func<int> loverGirlProvider;
         private Func<LovePlusLoverItemInventory> loverInventoryProvider;
         private Func<int> photoCountProvider;
+        private Func<DateTime> loverClockProvider;
+        private Func<Func<LovePlusFriendConditionPredicate, bool>> loverConditionEvaluatorFactory;
+        private IReadOnlyList<int> cachedLoverAvailableIds = Array.Empty<int>();
+        private readonly HashSet<int> sessionNewlyOfferedLoverIds = new HashSet<int>();
+        private readonly Queue<string> pendingLoverTodoNotices = new Queue<string>();
+        private GameObject loverOverviewCard;
+        private Text loverOverviewTitle;
+        private Text loverOverviewStatus;
+        private LovePlusTodoSnapshot loverOverviewSnapshot;
+        private RectTransform detailCloseRect;
+        private GameObject detailReserveButton;
+        private GameObject todoNoticeOverlay;
+        private LovePlusInformationDialog todoNoticeDialog;
         private Text statusCategory;
         private Text statusMoney;
         private GameObject statusTabsBar;
@@ -103,6 +116,7 @@ namespace LovePlus.Demo
             historyContent = BuildListPage(historyPage, true, out historyPoints);
             BuildStatusPage();
             BuildDetailOverlay();
+            BuildTodoNoticeOverlay();
             HideImmediately();
         }
 
@@ -120,6 +134,20 @@ namespace LovePlus.Demo
             loverInventoryProvider = loverInventory;
             photoCountProvider = photoCount;
         }
+
+        public void ConfigureLoverTodos(
+            Func<DateTime> currentClock,
+            Func<Func<LovePlusFriendConditionPredicate, bool>> conditionEvaluatorFactory)
+        {
+            loverClockProvider = currentClock;
+            loverConditionEvaluatorFactory = conditionEvaluatorFactory;
+        }
+
+        private bool IsLoverMode => loverMenusAvailable?.Invoke() == true;
+        private int CurrentLoverGirl => loverGirlProvider != null ? loverGirlProvider() : -1;
+        private DateTime CurrentLoverClock => loverClockProvider != null ? loverClockProvider() : DateTime.Now;
+        private Func<LovePlusFriendConditionPredicate, bool> CreateLoverConditionEvaluator() =>
+            loverConditionEvaluatorFactory?.Invoke();
 
         public void ShowMainMenu(LovePlusPersistentSession friendTutorialSlot = null)
         {
@@ -139,6 +167,11 @@ namespace LovePlus.Demo
         {
             tutorial?.Dispose();
             tutorial = null;
+            pendingLoverTodoNotices.Clear();
+            if (todoNoticeOverlay != null)
+            {
+                todoNoticeOverlay.SetActive(false);
+            }
             if (detailOverlay != null)
             {
                 detailOverlay.SetActive(false);
@@ -151,10 +184,7 @@ namespace LovePlus.Demo
 
         private void BuildMainPage()
         {
-            AddMenuButton(mainPage.transform, "ToDo List Button", "ToDo列表", 0, 4, () =>
-            {
-                ShowPage(todoMenuPage);
-            }, HasNewTodo);
+            AddMenuButton(mainPage.transform, "ToDo List Button", "ToDo列表", 0, 4, OpenTodoOverviewPage, HasNewTodo);
             AddMenuButton(mainPage.transform, "Status Button", "状态", 1, 4, () =>
             {
                 statusCategoryFilter = null;
@@ -183,17 +213,110 @@ namespace LovePlus.Demo
 
         private void BuildTodoMenuPage()
         {
+            var card = AddDetailPanel(
+                "Lover Current ToDo Card", todoMenuPage.transform,
+                new Vector2(0f, 86f), new Vector2(216f, 46f),
+                new Color32(252, 254, 254, 245), 2f, 4f);
+            loverOverviewCard = card.gameObject;
+            loverOverviewTitle = AddText(
+                "Current ToDo Title", card.transform, string.Empty, 10, Ink,
+                new Vector2(0f, 9f), new Vector2(202f, 18f), TextAnchor.MiddleCenter);
+            loverOverviewTitle.fontStyle = FontStyle.Bold;
+            loverOverviewTitle.raycastTarget = false;
+            loverOverviewStatus = AddText(
+                "Current ToDo Status", card.transform, string.Empty, 9, new Color32(63, 141, 208, 255),
+                new Vector2(0f, -9f), new Vector2(202f, 16f), TextAnchor.MiddleCenter);
+            loverOverviewStatus.raycastTarget = false;
+            var cardButton = card.gameObject.AddComponent<Button>();
+            cardButton.targetGraphic = card.transform.Find("Fill")?.GetComponent<Graphic>();
+            cardButton.onClick.AddListener(() =>
+            {
+                if (loverOverviewSnapshot == null) return;
+                playSound?.Invoke(0x01000319u);
+                ShowDetail(loverOverviewSnapshot);
+            });
+            loverOverviewCard.SetActive(false);
+
             AddMenuButton(todoMenuPage.transform, "Active ToDo Button", "ToDo列表", 0, 2, () =>
             {
                 RebuildTodoList(false);
                 ShowPage(activePage);
-            }, () => LovePlusTodoCatalog.Active(stateProvider(), Math.Max(0, gameDayProvider())).Any(item => item.IsNew));
+            }, HasNewActiveTodo);
             AddMenuButton(todoMenuPage.transform, "History ToDo Button", "ToDo记录", 1, 2, () =>
             {
                 RebuildTodoList(true);
                 ShowPage(historyPage);
-            }, () => LovePlusTodoCatalog.History(stateProvider(), Math.Max(0, gameDayProvider())).Any(item => item.IsNew));
+            }, HasNewHistoryTodo);
             AddBackButton(todoMenuPage.transform, () => ShowPage(mainPage));
+        }
+
+        private void OpenTodoOverviewPage()
+        {
+            pendingLoverTodoNotices.Clear();
+            if (IsLoverMode)
+            {
+                var girl = CurrentLoverGirl;
+                if (girl >= 0 && girl <= 2)
+                {
+                    var state = stateProvider();
+                    var sync = LovePlusLoverTodoRuntime.PrepareMenuOpen(
+                        state, girl, CurrentLoverClock, CreateLoverConditionEvaluator());
+                    cachedLoverAvailableIds = sync.AvailableQuestIds;
+                    sessionNewlyOfferedLoverIds.Clear();
+                    foreach (var id in sync.NewlyOfferedQuestIds)
+                    {
+                        sessionNewlyOfferedLoverIds.Add(id);
+                    }
+                    if (sync.Mutated)
+                    {
+                        persistSeenState?.Invoke();
+                    }
+                    foreach (var expired in sync.ExpiredQuestIds)
+                    {
+                        pendingLoverTodoNotices.Enqueue($"「{LovePlusTodoCatalog.ResolveNativeTitle(expired)}」\n已超过期限，未能达成。");
+                    }
+                    foreach (var cancelled in sync.CancelledReservedQuestIds)
+                    {
+                        pendingLoverTodoNotices.Enqueue($"「{LovePlusTodoCatalog.ResolveNativeTitle(cancelled)}」\n已不再满足触发条件，预约已取消。");
+                    }
+                    foreach (var completed in sync.CompletedNoticeQuestIds)
+                    {
+                        pendingLoverTodoNotices.Enqueue(
+                            $"「{LovePlusTodoCatalog.ResolveNativeTitle(completed)}」\n达成！获得了 {LovePlusLoverTodoRuntime.PointsForQuest(completed)} p！");
+                    }
+                }
+            }
+            RefreshLoverOverviewCard();
+            ShowPage(todoMenuPage);
+            ShowNextPendingTodoNotice();
+        }
+
+        private void RefreshLoverOverviewCard()
+        {
+            if (loverOverviewCard == null) return;
+            if (!IsLoverMode)
+            {
+                loverOverviewSnapshot = null;
+                loverOverviewCard.SetActive(false);
+                return;
+            }
+            loverOverviewCard.SetActive(true);
+            var girl = CurrentLoverGirl;
+            if (girl >= 0 && girl <= 2 &&
+                LovePlusLoverTodoRuntime.TryFindCurrentOrReserved(stateProvider(), girl, CurrentLoverClock, out var current))
+            {
+                loverOverviewSnapshot = current;
+                loverOverviewTitle.text = current.Definition.Title;
+                loverOverviewStatus.text = current.LoverNoticeState == 3
+                    ? $"进行中  期限：{current.DeadlineDate?.ToString("yyyy-MM-dd") ?? "────────"}"
+                    : "预约中（下次相见时触发）";
+            }
+            else
+            {
+                loverOverviewSnapshot = null;
+                loverOverviewTitle.text = "当前没有预约或进行中的ToDo";
+                loverOverviewStatus.text = "可在「ToDo列表」中选择并预约";
+            }
         }
 
         private RectTransform BuildListPage(
@@ -445,8 +568,57 @@ namespace LovePlus.Demo
                 new Vector2(0f, -35f), new Vector2(174f, 56f), TextAnchor.UpperLeft);
             description.horizontalOverflow = HorizontalWrapMode.Wrap;
             description.verticalOverflow = VerticalWrapMode.Truncate;
+            AddDetailReserveButton(panel.transform);
             AddDetailCloseButton(panel.transform);
             detailOverlay.SetActive(false);
+        }
+
+        private void BuildTodoNoticeOverlay()
+        {
+            todoNoticeOverlay = CreateRectObject("ToDo Notice Overlay", ownerRoot.transform);
+            Stretch(todoNoticeOverlay.GetComponent<RectTransform>());
+            todoNoticeOverlay.AddComponent<Image>().color = new Color(0f, 0f, 0f, 0.42f);
+            todoNoticeDialog = LovePlusInformationDialog.Create(todoNoticeOverlay.transform, font,
+                "ToDo Notice Dialog", Vector2.zero, "I N F O R M A T I O N", "ToDo通知");
+            todoNoticeDialog.ConfigureSysPopupSounds(playSound);
+            todoNoticeDialog.ConfirmButton.name = "ToDo Notice Confirm Button";
+            todoNoticeDialog.CancelButton.name = "ToDo Notice Cancel Button";
+            todoNoticeOverlay.SetActive(false);
+        }
+
+        private void ShowNextPendingTodoNotice()
+        {
+            if (todoNoticeOverlay == null || todoNoticeDialog == null) return;
+            if (pendingLoverTodoNotices.Count == 0)
+            {
+                todoNoticeOverlay.SetActive(false);
+                return;
+            }
+            var message = pendingLoverTodoNotices.Dequeue();
+            todoNoticeOverlay.SetActive(true);
+            todoNoticeOverlay.transform.SetAsLastSibling();
+            todoNoticeDialog.ShowAcknowledgement(message, () =>
+            {
+                PlayConfirm();
+                ShowNextPendingTodoNotice();
+            }, "确定");
+        }
+
+        private void ShowSingleTodoNotice(string message, Action onClosed = null)
+        {
+            if (todoNoticeOverlay == null || todoNoticeDialog == null || string.IsNullOrEmpty(message))
+            {
+                onClosed?.Invoke();
+                return;
+            }
+            todoNoticeOverlay.SetActive(true);
+            todoNoticeOverlay.transform.SetAsLastSibling();
+            todoNoticeDialog.ShowAcknowledgement(message, () =>
+            {
+                PlayConfirm();
+                todoNoticeOverlay.SetActive(false);
+                onClosed?.Invoke();
+            }, "确定");
         }
 
         private void RebuildTodoList(bool history)
@@ -454,10 +626,38 @@ namespace LovePlus.Demo
             var content = history ? historyContent : activeContent;
             ClearChildren(content);
             var state = stateProvider();
-            var day = Math.Max(0, gameDayProvider());
-            var items = history
-                ? LovePlusTodoCatalog.History(state, day)
-                : LovePlusTodoCatalog.Active(state, day);
+            IReadOnlyList<LovePlusTodoSnapshot> items;
+            if (IsLoverMode)
+            {
+                var girl = CurrentLoverGirl;
+                if (history)
+                {
+                    items = LovePlusLoverTodoRuntime.History(state, girl);
+                }
+                else
+                {
+                    var evaluator = CreateLoverConditionEvaluator();
+                    if (evaluator != null)
+                    {
+                        cachedLoverAvailableIds = LovePlusLoverTodoRuntime.EvaluateAvailableQuestIds(
+                            state, girl, evaluator);
+                    }
+                    else if (cachedLoverAvailableIds.Count == 0 && girl >= 0 && girl <= 2)
+                    {
+                        cachedLoverAvailableIds = LovePlusLoverTodoRuntime.SyncHomeState(
+                            state, girl, CurrentLoverClock).AvailableQuestIds;
+                    }
+                    items = LovePlusLoverTodoRuntime.AvailableList(
+                        state, girl, CurrentLoverClock, cachedLoverAvailableIds, sessionNewlyOfferedLoverIds);
+                }
+            }
+            else
+            {
+                var day = Math.Max(0, gameDayProvider());
+                items = history
+                    ? LovePlusTodoCatalog.History(state, day)
+                    : LovePlusTodoCatalog.Active(state, day);
+            }
             if (historyPoints != null)
             {
                 historyPoints.text = $"获得的ToDo积分：<b><color=#26BFE4>{LovePlusFriendQuestState.ReadQuestPoints(state):0000}</color></b> p";
@@ -492,7 +692,20 @@ namespace LovePlus.Demo
             AddText(
                 "ToDo Title", row.transform, item.Definition.Title, 9, Ink,
                 new Vector2(20f, 0f), new Vector2(150f, 34f), TextAnchor.MiddleCenter);
-            if (item.IsNew)
+            if (item.LoverNoticeState == 2 || item.LoverNoticeState == 3)
+            {
+                var badgeColor = item.LoverNoticeState == 3
+                    ? new Color32(38, 158, 214, 255)
+                    : new Color32(230, 126, 98, 255);
+                var statusTag = AddText(
+                    "Lover ToDo State", row.transform,
+                    item.LoverNoticeState == 3 ? "进行中" : "预约中",
+                    8, badgeColor,
+                    new Vector2(68f, 13f), new Vector2(46f, 14f), TextAnchor.MiddleRight);
+                statusTag.fontStyle = FontStyle.Bold;
+                statusTag.raycastTarget = false;
+            }
+            else if (item.IsNew)
             {
                 AddNewBadge(row.transform, new Vector2(73, 14));
             }
@@ -507,18 +720,96 @@ namespace LovePlus.Demo
             });
         }
 
+        private LovePlusTodoSnapshot currentDetailItem;
+
         private void ShowDetail(LovePlusTodoSnapshot item)
         {
+            currentDetailItem = item;
             var state = stateProvider();
-            LovePlusTodoCatalog.MarkSeen(state, item);
-            persistSeenState?.Invoke();
+            if (IsLoverMode && item.Lifecycle == LovePlusTodoLifecycle.Active && item.LoverNoticeState > 0)
+            {
+                if (sessionNewlyOfferedLoverIds.Remove(item.Definition.QuestId))
+                {
+                    RefreshNewBadges();
+                }
+            }
+            else
+            {
+                LovePlusTodoCatalog.MarkSeen(state, item);
+                persistSeenState?.Invoke();
+            }
             FindText(detailOverlay.transform, "Detail Title").text = item.Definition.Title;
             FindText(detailOverlay.transform, "Deadline Label").text =
                 item.Lifecycle == LovePlusTodoLifecycle.Active ? "期限" : "达成日期";
             FindText(detailOverlay.transform, "Detail Deadline").text = FormatDeadline(item);
             FindText(detailOverlay.transform, "Detail Description").text = item.Definition.Description;
+            ConfigureDetailButtons(item);
             detailOverlay.SetActive(true);
             detailOverlay.transform.SetAsLastSibling();
+        }
+
+        private void ConfigureDetailButtons(LovePlusTodoSnapshot item)
+        {
+            var canShowReserve = IsLoverMode &&
+                                 item.Lifecycle == LovePlusTodoLifecycle.Active &&
+                                 item.LoverNoticeState == 1;
+            if (detailReserveButton != null)
+            {
+                detailReserveButton.SetActive(canShowReserve);
+            }
+            if (detailCloseRect != null)
+            {
+                SetRect(
+                    detailCloseRect,
+                    canShowReserve ? new Vector2(48f, -94f) : new Vector2(0f, -94f),
+                    canShowReserve ? new Vector2(86f, 25f) : new Vector2(92f, 25f));
+            }
+        }
+
+        private void RequestReserveCurrentDetail()
+        {
+            var item = currentDetailItem;
+            if (item == null || !IsLoverMode) return;
+            var state = stateProvider();
+            var girl = CurrentLoverGirl;
+            var now = CurrentLoverClock;
+            if (LovePlusLoverTodoRuntime.TryFindCurrentOrReserved(state, girl, now, out var existing))
+            {
+                var message = existing.Definition.QuestId == item.Definition.QuestId
+                    ? "这个ToDo已经在预约或进行中了。"
+                    : "已经有其他预约或进行中的ToDo了。";
+                ShowSingleTodoNotice(message);
+                return;
+            }
+            if (todoNoticeOverlay == null || todoNoticeDialog == null) return;
+            todoNoticeOverlay.SetActive(true);
+            todoNoticeOverlay.transform.SetAsLastSibling();
+            todoNoticeDialog.ShowConfirmation(
+                $"要预约「{item.Definition.Title}」吗？\n下次与她相见时将会触发。",
+                () =>
+                {
+                    PlayConfirm();
+                    todoNoticeOverlay.SetActive(false);
+                    if (LovePlusLoverTodoRuntime.TryReserve(state, girl, item.Definition.QuestId, now, out var error))
+                    {
+                        sessionNewlyOfferedLoverIds.Remove(item.Definition.QuestId);
+                        persistSeenState?.Invoke();
+                        RefreshLoverOverviewCard();
+                        RefreshNewBadges();
+                        CloseDetail();
+                        ShowSingleTodoNotice($"已预约「{item.Definition.Title}」。");
+                    }
+                    else
+                    {
+                        ShowSingleTodoNotice(error);
+                    }
+                },
+                () =>
+                {
+                    playSound?.Invoke(0x0100031bu);
+                    todoNoticeOverlay.SetActive(false);
+                },
+                "是", "否");
         }
 
         private static string FormatDeadline(LovePlusTodoSnapshot item)
@@ -533,6 +824,19 @@ namespace LovePlus.Demo
                     case LovePlusTodoLifecycle.Cancelled: return "已取消";
                 }
             }
+            if (item.LoverNoticeState == 3)
+            {
+                return item.DeadlineDate?.ToString("yyyy-MM-dd") ?? "────────";
+            }
+            if (item.LoverNoticeState == 2)
+            {
+                return "预约中（相见后开始）";
+            }
+            if (item.LoverNoticeState == 1)
+            {
+                var days = LovePlusLoverTodoRuntime.ArrangementDays(item.Definition.QuestId);
+                return days > 0 ? $"接受后 {days} 天内" : "────────";
+            }
             if (!item.DeadlineDifference.HasValue)
             {
                 return "────────";
@@ -544,7 +848,9 @@ namespace LovePlus.Demo
 
         private void CloseDetail()
         {
+            currentDetailItem = null;
             detailOverlay.SetActive(false);
+            RefreshLoverOverviewCard();
             if (activePage.activeSelf)
             {
                 RebuildTodoList(false);
@@ -807,7 +1113,18 @@ namespace LovePlus.Demo
             foreach (var (badge, visible) in newBadges) badge.SetActive(visible());
         }
 
-        private bool HasNewTodo() => LovePlusTodoCatalog.HasNew(stateProvider(), Math.Max(0, gameDayProvider()));
+        private bool HasNewTodo() => IsLoverMode
+            ? LovePlusLoverTodoRuntime.HasNew(
+                stateProvider(), CurrentLoverGirl, CurrentLoverClock, CreateLoverConditionEvaluator())
+            : LovePlusTodoCatalog.HasNew(stateProvider(), Math.Max(0, gameDayProvider()));
+
+        private bool HasNewActiveTodo() => IsLoverMode
+            ? sessionNewlyOfferedLoverIds.Count > 0
+            : LovePlusTodoCatalog.Active(stateProvider(), Math.Max(0, gameDayProvider())).Any(item => item.IsNew);
+
+        private bool HasNewHistoryTodo() => IsLoverMode
+            ? LovePlusLoverTodoRuntime.History(stateProvider(), CurrentLoverGirl).Any(item => item.IsNew)
+            : LovePlusTodoCatalog.History(stateProvider(), Math.Max(0, gameDayProvider())).Any(item => item.IsNew);
 
         private bool HasNewAchievement()
         {
@@ -886,12 +1203,44 @@ namespace LovePlus.Demo
             return border;
         }
 
+        private void AddDetailReserveButton(Transform parent)
+        {
+            var face = AddDetailPanel(
+                "Reserve Detail", parent,
+                new Vector2(-48f, -94f), new Vector2(86f, 25f),
+                new Color32(234, 251, 253, 255), 2f);
+            detailReserveButton = face.gameObject;
+            AddText(
+                "Label", face.transform, "预约ToDo", 10, Ink,
+                Vector2.zero, new Vector2(80f, 23f), TextAnchor.MiddleCenter).raycastTarget = false;
+            var button = face.gameObject.AddComponent<Button>();
+            button.targetGraphic = face.transform.Find("Fill").GetComponent<Graphic>();
+            button.transition = Selectable.Transition.ColorTint;
+            button.colors = new ColorBlock
+            {
+                normalColor = Color.white,
+                highlightedColor = new Color(0.90f, 1f, 1f, 1f),
+                pressedColor = new Color(0.73f, 0.95f, 0.96f, 1f),
+                selectedColor = Color.white,
+                disabledColor = new Color(0.75f, 0.75f, 0.75f, 1f),
+                colorMultiplier = 1f,
+                fadeDuration = 0.08f
+            };
+            button.onClick.AddListener(() =>
+            {
+                PlayConfirm();
+                RequestReserveCurrentDetail();
+            });
+            detailReserveButton.SetActive(false);
+        }
+
         private void AddDetailCloseButton(Transform parent)
         {
             var face = AddDetailPanel(
                 "Close Detail", parent,
                 new Vector2(0f, -94f), new Vector2(92f, 25f),
                 Color.white, 2f);
+            detailCloseRect = face.rectTransform;
             AddText(
                 "Label", face.transform, "关闭", 10, Ink,
                 Vector2.zero, new Vector2(86f, 23f), TextAnchor.MiddleCenter).raycastTarget = false;

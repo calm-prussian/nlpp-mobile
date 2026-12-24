@@ -12524,6 +12524,9 @@ namespace LovePlus.Demo
                 () => persistentSession?.Progression?.LoverMode?.IsActive == true ? persistentSession.Progression.LoverMode.GirlId : -1,
                 () => persistentSession?.Progression?.LoverMode?.Inventory,
                 () => { try { return PhotoAlbum.CountEntries(); } catch { return -1; } });
+            todoUi.ConfigureLoverTodos(
+                () => storyModeSession?.LoverCurrentDay?.ObservedAt ?? LoverLocalNow,
+                () => CreateLoverTodoConditionEvaluator(storyModeSession?.LoverCurrentDay?.ObservedAt ?? LoverLocalNow));
         }
 
         private bool pendingBrowsingFlagSave;
