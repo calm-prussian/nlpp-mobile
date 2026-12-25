@@ -200,8 +200,17 @@ namespace LovePlus.Scenario
         private bool TryEvent(int year, int query, out DateTime date)
         {
             date = default;
+            // 0x3cedbc initializes *outDate to the 1900-01-01 lower-bound sentinel
+            // and still returns true when year is outside nn::fnd::DateTime's
+            // 1900..2189 range (e.g. an imported 2189-12-31 Retrospect save
+            // advancing into 2190, or late-2189 TryEvaluateUpcoming probing year+1).
+            if (year < 1900 || year > 2189)
+            {
+                if (!TryEvent(2012, query, out _)) return false;
+                date = new DateTime(1900, 1, 1);
+                return true;
+            }
             if (query >= 93 && query <= 106) return TryTravelPoint(year, query, out date);
-            if (year < 1900 || year > 2189) return false;
             int month, day;
             if (query == 74 || query == 75)
             {

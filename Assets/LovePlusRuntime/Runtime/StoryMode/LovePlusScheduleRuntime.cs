@@ -166,20 +166,17 @@ namespace LovePlus.Scenario
             LovePlusScheduleCandidate replacement;
             if (originalEvents != null)
             {
-                replacement = originalEvents.ResolveCalendarEvent(
-                        LovePlusScheduleEventKind.SpecialDayFriend,
-                        progression,
-                        scenarioState,
-                        abilities,
-                        dayKind,
-                        slot) ??
-                    originalEvents.ResolveCalendarEvent(
-                        LovePlusScheduleEventKind.MemorialDayFriend,
-                        progression,
-                        scenarioState,
-                        abilities,
-                        dayKind,
-                        slot);
+                // code.bin FUN_00547c00 -> FUN_003b365c -> FUN_003b48c4 (and FUN_003b2cc4):
+                // Subtypes 0x07 (SpecialDayFriend, cat 0x1c) and 0x08 (MemorialDayFriend,
+                // cat 0x1b) construct their query owners via the default constructors
+                // FUN_0040527c / FUN_00405458, which zero +0x1c (RelationshipOwner*) and
+                // +0x20 (FlagOwner*). Base SetInput (FUN_00405b50) never populates those
+                // derived fields, and the parameterized constructors FUN_004051ec /
+                // FUN_004053c8 have zero callers in retail code.bin. Consequently
+                // FUN_0040517c / FUN_00405358 always invoke FUN_0040ef18(NULL, NULL) == -1
+                // and return token 0, never replacing Friend or Retrospect schedule slots
+                // with prototype Lover events (such as condition_037*_memorial_day_friend).
+                replacement = null;
             }
             else if (useContentEventFallback)
             {
