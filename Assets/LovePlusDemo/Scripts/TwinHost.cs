@@ -27,7 +27,7 @@ namespace LovePlus.Demo.Bee
         bool muted,changed,paused,picking,closed,roundRecorded;
         ScreenOrientation previous;
         bool prevAutoLeft, prevAutoRight, prevAutoPortrait, prevAutoPortraitDown;
-        bool suppressEntryFade, closingWithTransition;
+        bool suppressEntryFade, managedByWhiteTransition, closingWithTransition;
         Func<Action, bool> customExitHandler;
         int lastScreenW, lastScreenH;
         float transitionFade=1f;
@@ -172,6 +172,16 @@ namespace LovePlus.Demo.Bee
                     for(int i=rank-1;i<scores.Length;i++) PlayerPrefs.SetInt(keyPrefix+(i+1),scores[i]);
                     PlayerPrefs.Save();
                 }
+            }
+
+            if(!testing && partner>=0 && LovePlusMiniGameControllerState.Application.Created)
+            {
+                int limit=partner==1?1:0;
+                int stgZero=kung
+                    ? (duel!=null ? (won?11:Mathf.Max(0,duel.Stage-1)) : 0)
+                    : (game!=null ? (won?4:Mathf.Max(0,game.Stage.Number-1)) : 0);
+                bool failedEarly=cancelled || (!won && stgZero<=limit);
+                LovePlusMiniGameControllerState.Application.RecordOutcome(stgZero,failedEarly);
             }
 
             if(!cancelled)
@@ -436,26 +446,24 @@ namespace LovePlus.Demo.Bee
             return false;
         }
 
-        Rect GetPartnerPipRect240()
+        Rect GetPartnerPipRect240() =>
+            ArcadeCompanion.ComputeTopRightPipRect(
+                Mathf.Max(1f, Screen.width),
+                Mathf.Max(1f, Screen.height),
+                1f,
+                GetPartnerCompanionMaxBottom240());
+
+        float GetPartnerCompanionMaxBottom240()
         {
-            float sw = Mathf.Max(1f, Screen.width), sh = Mathf.Max(1f, Screen.height);
-            float s = LandscapeUiScale(sw, sh);
-            float halfW = (sw * 0.5f) / s;
-            Rect sa = (Screen.safeArea.width >= 1f && Screen.safeArea.height >= 1f) ? Screen.safeArea : new Rect(0, 0, sw, sh);
-            float safeRight = Mathf.Min(halfW, (sa.xMax - sw * 0.5f) / s);
-            float rightEdge = Mathf.Min(halfW - 3f, Mathf.Max(safeRight - 2f, halfW - 8f));
-            bool onInstCard = !InRound && page == 0 && !(testing && !previewIntro);
-            float gapLeft = onInstCard ? 163f : 176f;
-            float pipW = Mathf.Clamp(rightEdge - gapLeft, 82f, 114f);
-            pipW = Mathf.Min(pipW, Mathf.Max(68f, halfW - 6f));
-            float pipH = Mathf.Clamp(pipW * 0.84f, 70f, 88f);
-            return new Rect(rightEdge - pipW, -116f, pipW, pipH);
+            GetPadRects(out _, out _, out _, out _, out var rA, out _, out _);
+            return rA.yMin - 3f;
         }
 
         Rect GetPartnerPipZone240()
         {
             var r = GetPartnerPipRect240();
-            return new Rect(r.x - 32f, r.y, r.width + 32f, r.height + 86f);
+            float maxBottom = GetPartnerCompanionMaxBottom240();
+            return new Rect(r.x, r.y, r.width, Mathf.Max(r.height, maxBottom - r.y));
         }
 
         void StartPartnerSessionIfNeeded()
@@ -492,7 +500,7 @@ namespace LovePlus.Demo.Bee
             prevAutoPortrait=Screen.autorotateToPortrait;
             prevAutoPortraitDown=Screen.autorotateToPortraitUpsideDown;
             lastScreenW=Screen.width; lastScreenH=Screen.height;
-            transitionFade=1f;
+            transitionFade=(suppressEntryFade || managedByWhiteTransition)?0f:1f;
             floatingStick=PlayerPrefs.GetInt("MiniGames.FloatingStick",1)!=0;
             changed=true;
             if(owner && owner.enabled){canvas=owner;canvas.enabled=false;}
@@ -519,12 +527,19 @@ namespace LovePlus.Demo.Bee
             transitionFade=0f;
         }
 
+        internal void SetManagedByWhiteTransition()
+        {
+            managedByWhiteTransition=true;
+            suppressEntryFade=true;
+            transitionFade=0f;
+        }
+
         internal void SetCustomExitHandler(Func<Action, bool> handler) => customExitHandler = handler;
 
         void ApplyTargetOrientation(bool portrait)
         {
-            transitionFade=suppressEntryFade?0f:1f;
-            if(!Application.isMobilePlatform) return;
+            transitionFade=(suppressEntryFade || managedByWhiteTransition)?0f:1f;
+            if(managedByWhiteTransition || !Application.isMobilePlatform) return;
             Screen.autorotateToPortrait=false;
             Screen.autorotateToPortraitUpsideDown=false;
             Screen.autorotateToLandscapeLeft=false;
@@ -676,7 +691,12 @@ namespace LovePlus.Demo.Bee
             }
             accumulator=0; paused=false;
             ApplyTargetOrientation(Vertical);
-            if(Vertical) StartPartnerSessionIfNeeded();
+            if(Vertical)
+            {
+                StartPartnerSessionIfNeeded();
+                if(kung && companion?.State!=null && companion.Ready)
+                    companion.Speak(companion.State.PinchChatter(),force:true); // FUN_004f8d30:115 cat 0x12 on Kung-Fu PRESS START
+            }
             else companion?.StopModel();
         }
 
@@ -769,7 +789,7 @@ namespace LovePlus.Demo.Bee
                 companion.Speak(companion.State.KungHandoffTimeout(),force:true);
                 return;
             }
-            companion.Speak(selector,force:selector>=261);
+            companion.Speak(selector,force:(selector>=261 && selector<=273) || (selector>=291 && selector<=293));
         }
 
         void OnKungMiracleCandidate(int slot)
@@ -858,12 +878,14 @@ namespace LovePlus.Demo.Bee
         {
             if(closed) return;
             if(InRound && !Over && !roundRecorded) Record(cancelled:true);
+            else if(!roundRecorded && !testing && partner>=0 && LovePlusMiniGameControllerState.Application.Created)
+                LovePlusMiniGameControllerState.Application.RecordOutcome(0,failedEarly:true);
             closed=true;
             if(changed)
             {
                 if(home) home.SetModeMuted(ScenarioAudioBus.BackgroundMusic,muted);
                 if(canvas) canvas.enabled=true;
-                if(Application.isMobilePlatform)
+                if(!managedByWhiteTransition && Application.isMobilePlatform)
                 {
                     Screen.autorotateToLandscapeLeft=prevAutoLeft;
                     Screen.autorotateToLandscapeRight=prevAutoRight;
@@ -928,7 +950,7 @@ namespace LovePlus.Demo.Bee
             stickOwner=null;
             activeStickCenter=stick;
             pad=default;
-            buffered=default; takeBack=false; keepFighting=false;
+            buffered=default; takeBack=false;
         }
 
         static bool Held(int id,int count)
@@ -952,8 +974,8 @@ namespace LovePlus.Demo.Bee
             GetTopLeftHudRects240(out var hudExit, out var hudPause);
             if(ShowOverlayButtons && (hudExit.Contains(point) || (ShowPauseOverlayButton && hudPause.Contains(point))))
                 return;
-            if(ShowPartnerPip && (GetPartnerPipRect240().Contains(point) ||
-                ((companion?.Chat?.Asking==true || (!kung && game!=null && game.LoanTime>0)) && GetPartnerPipZone240().Contains(point))))
+            if(ShowPartnerPip && companion?.Ready==true && (GetPartnerPipRect240().Contains(point) ||
+                ((companion?.Chat?.Asking==true || (!kung && game!=null && game.LoanTime>0) || (kung && CanTakeBack)) && GetPartnerPipZone240().Contains(point))))
                 return;
 
             GetPadRects(out var rLeft, out var rRight, out var rUp, out var rDown, out var rA, out var rB, out var dCenter);
@@ -1000,10 +1022,11 @@ namespace LovePlus.Demo.Bee
             if(Screen.width!=lastScreenW || Screen.height!=lastScreenH)
             {
                 lastScreenW=Screen.width; lastScreenH=Screen.height;
-                if(!suppressEntryFade) transitionFade=1f;
+                if(!suppressEntryFade && !managedByWhiteTransition) transitionFade=1f;
             }
             if(Screen.width>=Screen.height || !Application.isMobilePlatform) suppressEntryFade=false;
-            if(transitionFade>0f) transitionFade=Mathf.Max(0f,transitionFade-Mathf.Min(Time.unscaledDeltaTime,.033f)/.22f);
+            if(managedByWhiteTransition) transitionFade=0f;
+            else if(transitionFade>0f) transitionFade=Mathf.Max(0f,transitionFade-Mathf.Min(Time.unscaledDeltaTime,.033f)/.22f);
             if(Input.GetKeyDown(KeyCode.Escape))
             {
                 if(testing && PortraitIntro) ResetTest(); else if(!InRound || Over) Exit(); else Pause(!paused);

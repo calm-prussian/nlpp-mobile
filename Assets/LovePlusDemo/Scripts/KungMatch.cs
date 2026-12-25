@@ -12,6 +12,7 @@ namespace LovePlus.Demo.Bee
         {
             internal int X, Lift, Facing, Pose, Stun, Active, Wait, Windup, Height, Reach;
             internal int Jump, JumpStep, Push, Points, MoveIndex=-1;
+            internal int RespawnTicks, RespawnSide;
             internal bool Struck;
             internal Fighter(int x,int facing) { X=x; Facing=facing; }
             internal void Walk(int amount) => X=Math.Max(40,Math.Min(200,X+amount));
@@ -41,19 +42,24 @@ namespace LovePlus.Demo.Bee
         internal int SparkY {get; private set;}
         internal bool SyaorinDefeated {get; private set;}
         internal bool HasHandedOff {get; private set;}
+        internal int ChangeTicks {get; private set;} // 0..60 steps @ 15 Hz = 0..120 frames @ 30 Hz (4.0s real-time overlay, FUN_004f0bf8)
+        internal bool IsHandoffCountingDown => State==Phase.Fight && ChangeTicks>0;
+        internal int LastControlOctant {get; private set;}
         internal Phase State {get; private set;}
         internal bool Over=>State==Phase.Won || State==Phase.Lost;
         internal int TimeLeft {get; private set;}
         internal int Tick {get; private set;}
         internal bool Assisted {get; private set;}
         internal Action<int> Sound, Music, Dialogue, MiracleCandidate;
+        static readonly int[] PersonalityOff5 = { 4, 3, 0, 1, 2 };
         readonly int girl;
         readonly int personality;
         readonly bool protect;
         readonly Random random;
-        int nextLife=30000, cool=450, chance=20, prepare, shotWait;
+        // FUN_004f0f70: initial cool = 0x1c2 (450 frames @ 30 Hz = 15.0s = 225 steps @ 15 Hz), chance = 0x14 (20%).
+        int nextLife=30000, cool=225, chance=20, prepare, shotWait;
         int previousDirection, previousButton;
-        bool ambushChecked;
+        bool ambushChecked, lowHealthWarned;
 
         internal KungMatch(int stage,int girl,bool protect,int seed,int initialScore=0,int personality=0)
         {
@@ -86,7 +92,10 @@ namespace LovePlus.Demo.Bee
             Shots.Clear();
             Rival=Health=8;
             Tick=prepare=previousButton=previousDirection=0;
+            ChangeTicks=0;
+            LastControlOctant=0;
             SparkTicks=SparkClip=SparkX=SparkY=0;
+            lowHealthWarned=false;
             shotWait=18;
 
             // FUN_0072f2d0 + 004fc9dc.c: entering Stage 11 (Blues) in Solo Mode with Score >= 200,000
@@ -114,8 +123,8 @@ namespace LovePlus.Demo.Bee
 
         internal void BoostHandoffFromTouch()
         {
-            chance=Math.Min(100,chance+10);
-            cool=Math.Max(0,cool-38);
+            chance=Math.Min(100,chance+12);
+            cool=Math.Max(0,cool-20);
         }
 
         // Miracle effects (0x4f1410 / 0x4f14e0 / 0x4f1688 / 0x4f1704)
@@ -131,7 +140,7 @@ namespace LovePlus.Demo.Bee
         internal void ApplyMiracleBarrier(int steps=38) { BarrierTicks=Math.Max(BarrierTicks,steps); Sound?.Invoke(9); }
         internal void ApplyMiracleHealEnemy() { Rival=8; Sound?.Invoke(6); }
 
-        internal void Step(TwinFlight.Pad pad,bool takeBack=false,bool keepPlayer=false)
+        internal void Step(TwinFlight.Pad pad,bool takeBack=false,bool canTriggerHandoff=true,bool partnerDistracted=false)
         {
             if(Over) return;
             if(State==Phase.Intrusion)
@@ -178,41 +187,10 @@ namespace LovePlus.Demo.Bee
                 }
                 return;
             }
-            if(State==Phase.Change)
-            {
-                if(!Assisted && keepPlayer)
-                {
-                    cool=225; chance=20; State=Phase.Fight; prepare=0;
-                    return;
-                }
-                bool accepted=Assisted && (takeBack || (pad.Bomb && previousButton!=2));
-                previousButton=pad.Bomb?2:pad.Shoot?1:0;
-                if(--TimeLeft>0 && !accepted) return;
-                if(Assisted && !accepted)
-                {
-                    Dialogue?.Invoke(41+random.Next(5));
-                    cool=30;
-                }
-                else
-                {
-                    Assisted=!Assisted;
-                    HasHandedOff=true;
-                    if(!Assisted) Say(261);
-                    else Say(271);
-                    cool=225;
-                    chance=20;
-                }
-                State=Phase.Fight;
-                prepare=0;
-                return;
-            }
             if(State==Phase.Ready)
             {
                 if(TimeLeft==30)
-                {
                     Music?.Invoke(Stage<=5?2:3);
-                    if(girl>=0) Say(281);
-                }
                 if(--TimeLeft==0) State=Phase.Fight;
                 return;
             }
@@ -231,6 +209,11 @@ namespace LovePlus.Demo.Bee
                     }
                 }
                 if(--TimeLeft>0) return;
+                if(girl>=0 && Health>0 && Health<=2 && !lowHealthWarned)
+                {
+                    lowHealthWarned=true;
+                    Say(171);
+                }
                 if(Health==0)
                 {
                     if(Stock==0) { State=Phase.Lost; Music?.Invoke(7); return; }
@@ -248,26 +231,68 @@ namespace LovePlus.Demo.Bee
             if(FireAuraTicks>0) FireAuraTicks--;
             if(BarrierTicks>0) BarrierTicks--;
             if(SparkTicks>0) SparkTicks--;
-            if(girl>=0 && --cool<=0)
+
+            // FUN_004e9d74 + FUN_004f0bf8 + FUN_004f06c4 + FUN_004fc01c:
+            // Handoff countdown runs in real time ON TOP of active combat without freezing fighters!
+            // - !Assisted (Player -> Girlfriend, "カノジョと交代まで 3-2-1"): non-cancellable 4.0s countdown, then hot-swaps to Girlfriend AI.
+            // - Assisted  (Girlfriend -> Player, "カノジョと交代する？"): ONLY tapping the companion-side circular "交代" touch button
+            //   (takeBack == true) accepts switching back; arcade A/B buttons never cancel or trigger handoff.
+            if(ChangeTicks>0)
+            {
+                if(Assisted && takeBack)
+                {
+                    ChangeTicks=0;
+                    Assisted=false;
+                    HasHandedOff=true;
+                    cool=112; // 0xe1 = 225 frames @ 30 Hz = 7.5s
+                    chance=20;
+                    prepare=0;
+                    Say(261); // cat 0x25: "はい、あなたの番。" / "ほら、アンタの見せ場。" / "あとはお願い！"
+                }
+                else if(--ChangeTicks==0)
+                {
+                    if(Assisted)
+                    {
+                        Dialogue?.Invoke(41+random.Next(5)); // cat 0x23: keeps fighting (+3 stress)
+                        cool=45;
+                    }
+                    else
+                    {
+                        Assisted=true;
+                        HasHandedOff=true;
+                        cool=112; // 0xe1 = 225 frames @ 30 Hz = 7.5s
+                        chance=20;
+                        prepare=0;
+                        // cat 0x24 (FUN_0072f0f0): Manaka 271/272, Rinko 272/273, Nene 272/273
+                        Dialogue?.Invoke((girl==0?271:272)+random.Next(2));
+                    }
+                }
+            }
+            else if(girl>=0 && canTriggerHandoff && --cool<=0)
             {
                 int odds=chance+(Rival<3?30:0)+(girl==1 && Health<3?30:0);
                 if(random.Next(100)<odds)
                 {
-                    State=Phase.Change;
-                    TimeLeft=120;
-                    previousButton=pad.Bomb?2:0;
-                    Say(Assisted?291:271);
-                    return;
+                    ChangeTicks=60; // 0x78 = 120 frames @ 30 Hz = 4.0s
+                    // cat 0x22 (Assisted -> 291..293) vs cat 0x21 (!Assisted -> FUN_0072f0f0 {273, 271, 271}[girl])
+                    Dialogue?.Invoke(Assisted?(291+random.Next(3)):(girl==0?273:271));
                 }
-                chance+=10;
-                cool=30;
+                else
+                {
+                    chance+=10;
+                    cool=15; // 0x1e = 30 frames @ 30 Hz = 1.0s retry interval
+                }
             }
+
             Tick++;
             if(girl>=0 && Tick==75 && random.Next(2)==0) MiracleCandidate?.Invoke(1);
             Fighter target=Enemies[0];
             foreach(var foe in Enemies)
-                if(Math.Abs(foe.X-Player.X)<Math.Abs(target.X-Player.X)) target=foe;
-            Control(pad,target);
+            {
+                if(foe.RespawnTicks>0) continue;
+                if(target.RespawnTicks>0 || Math.Abs(foe.X-Player.X)<Math.Abs(target.X-Player.X)) target=foe;
+            }
+            Control(pad,target,partnerDistracted);
             foreach(var foe in Enemies) Opponent(foe);
             Projectiles();
             foreach(var foe in Enemies)
@@ -278,6 +303,11 @@ namespace LovePlus.Demo.Bee
                 Counter(foe);
                 if(!first) Strike(foe);
             }
+            if(girl>=0 && Health>0 && Health<=2 && !lowHealthWarned)
+            {
+                lowHealthWarned=true;
+                Say(171);
+            }
             if(Health==0)
             {
                 if(girl>=0 && Stock==0) MiracleCandidate?.Invoke(0);
@@ -285,6 +315,7 @@ namespace LovePlus.Demo.Bee
             }
             if(Health==0 || Rival==0)
             {
+                ChangeTicks=0; // FUN_004f068c(..., 0): retire any active handoff overlay on round KO
                 State=Phase.Knockout;
                 Shots.Clear();
                 TimeLeft=36;
@@ -315,16 +346,18 @@ namespace LovePlus.Demo.Bee
         static readonly int[] Hop={12,26,46,52,46,26,12,0};
         static readonly int[] Leap={8,30,48,62,70,76,76,70,62,48,30,8,0};
 
-        void Control(TwinFlight.Pad pad,Fighter target)
+        void Control(TwinFlight.Pad pad,Fighter target,bool partnerDistracted)
         {
             var p=Player;
+            if(Assisted && partnerDistracted) LastControlOctant=0;
             if(p.Jump==0 && p.Active==0 && p.Stun==0) p.Face(target.X);
-            int d=Direction(pad.X,pad.Y,p.Facing);
-            int button=pad.Shoot?1:pad.Bomb?2:0;
-            bool pressed=button!=0 && (button!=previousButton || (d!=0 && d!=previousDirection));
+            int d=Assisted?0:Direction(pad.X,pad.Y,p.Facing);
+            int button=Assisted?0:(pad.Shoot?1:pad.Bomb?2:0);
+            bool pressed=!Assisted && button!=0 && (button!=previousButton || (d!=0 && d!=previousDirection));
             previousButton=button; previousDirection=d;
             if(p.Stun>0)
             {
+                LastControlOctant=0;
                 p.Stun--;
                 p.Walk(-p.Facing*3);
                 p.Lift=Math.Max(0,p.Lift-20);
@@ -343,13 +376,22 @@ namespace LovePlus.Demo.Bee
             }
             if(Assisted)
             {
-                d=Decide(target,out button);
-                pressed=button!=0;
+                // FUN_0072f3a8: when touched (181..185) and turned toward the player talking, she pauses pressing arcade buttons!
+                if(partnerDistracted)
+                {
+                    d=0; button=0; pressed=false;
+                }
+                else
+                {
+                    d=Decide(target,out button);
+                    pressed=button!=0;
+                }
             }
             else if(pressed && d==0)
             {
                 d=3;
             }
+            LastControlOctant=d;
             bool airborne=d==1 || d==2 || d==8;
             if(pressed && d!=0)
             {
@@ -367,7 +409,18 @@ namespace LovePlus.Demo.Bee
                     p.Push=(p.X-x)*p.Facing;
                 }
                 Sound?.Invoke(11+random.Next(3));
-                if(Assisted && random.Next(4)==0) Dialogue?.Invoke(251);
+                // FUN_00500d88: while Girlfriend is fighting (!IsHandoffCountingDown), Jump Kick (pose 0xb) -> 30% cat 0x20 (251), else -> 10% cat 0x13 (171..173)
+                if(Assisted && !IsHandoffCountingDown)
+                {
+                    if(airborne && button==2)
+                    {
+                        if(random.Next(100)<30) Dialogue?.Invoke(251);
+                    }
+                    else if(random.Next(100)<10)
+                    {
+                        Say(171);
+                    }
+                }
             }
             else if(!airborne)
             {
@@ -414,10 +467,41 @@ namespace LovePlus.Demo.Bee
         void Strike(Fighter foe)
         {
             var p=Player;
-            if(p.Active==0 || p.Struck || p.Stun>0 || foe.Stun>0) return;
+            if(p.Active==0 || p.Struck || p.Stun>0 || foe.Stun>0 || foe.RespawnTicks>0) return;
             int dx=(foe.X-p.X)*p.Facing;
             int h=p.Lift+p.Height-foe.Lift;
             if(dx< -3 || dx>p.Reach+11 || h<0 || h>(Stage==1?40:32)) return;
+
+            // Stage 7 (CLUB): round shield deflects frontal standing mid-attacks during guard/windup stance.
+            if(Stage==7 && foe.Windup>0 && p.Facing!=foe.Facing && p.Lift==0 && p.Height>=12 && p.Height<=24 && FireAuraTicks==0)
+            {
+                p.Struck=true;
+                SparkTicks=4;
+                SparkClip=2;
+                SparkX=Math.Max(16,Math.Min(224,(p.X+foe.X)/2+p.Facing*4));
+                SparkY=Math.Max(72,Math.Min(220,208-p.Height));
+                p.Walk(-p.Facing*4);
+                Sound?.Invoke(4);
+                return;
+            }
+
+            // Stage 4 (POLE), Stage 9 (SWORD), Stage 10 (TONFUN): simultaneous weapon-clash parry.
+            if((Stage==4 || Stage==9 || Stage==10) && foe.Active>0 && !foe.Struck && p.Facing!=foe.Facing &&
+                Math.Abs((p.Lift+p.Height)-(foe.Lift+foe.Height))<=10 && FireAuraTicks==0)
+            {
+                p.Struck=true;
+                foe.Struck=true;
+                SparkTicks=4;
+                SparkClip=2;
+                SparkX=Math.Max(16,Math.Min(224,(p.X+foe.X)/2));
+                SparkY=Math.Max(72,Math.Min(220,208-(p.Lift+p.Height+foe.Lift+foe.Height)/2));
+                p.Walk(-p.Facing*5);
+                foe.Walk(-foe.Facing*5);
+                AddScore(100);
+                Sound?.Invoke(4);
+                return;
+            }
+
             p.Struck=true;
             int damage=FireAuraTicks>0?2:1;
             Rival=Math.Max(0,Rival-damage);
@@ -426,7 +510,19 @@ namespace LovePlus.Demo.Bee
             SparkX=Math.Max(16,Math.Min(224,(p.X+foe.X)/2+p.Facing*4));
             SparkY=Math.Max(72,Math.Min(220,208-(p.Lift+p.Height)));
             AddScore(p.Points*2*(ScoreShift>1?2:1));
-            Stagger(foe,p.Facing);
+            if(Stage==5 && Rival>0)
+            {
+                // Stage 5 (FEEDLE): struck clone drops and respawns from alternating left/right swirling portal.
+                foe.Active=foe.Windup=foe.Jump=foe.Push=foe.Stun=0;
+                foe.Lift=0;
+                foe.Pose=6;
+                foe.RespawnTicks=8;
+                foe.RespawnSide=((Rival+Enemies.IndexOf(foe))&1)==0?-1:1;
+            }
+            else
+            {
+                Stagger(foe,p.Facing);
+            }
             Sound?.Invoke(3);
         }
 
@@ -439,7 +535,7 @@ namespace LovePlus.Demo.Bee
 
         void Counter(Fighter foe)
         {
-            if(foe.Active==0 || foe.Struck || foe.Stun>0 || Player.Stun>0) return;
+            if(foe.Active==0 || foe.Struck || foe.Stun>0 || foe.RespawnTicks>0 || Player.Stun>0) return;
             int dx=(Player.X-foe.X)*foe.Facing;
             if(dx< -4 || dx>foe.Reach) return;
             if(Hurt(foe.Height+foe.Lift,foe.Facing)) foe.Struck=true;
@@ -457,6 +553,8 @@ namespace LovePlus.Demo.Bee
             Stagger(Player,direction);
             Player.Pose=23;
             Sound?.Invoke(5);
+            if(girl>=0 && Assisted && !IsHandoffCountingDown && Health>0)
+                Dialogue?.Invoke(51+PersonalityOff5[personality]); // FUN_00500f70: cat 0x04 when hit under Girlfriend control
             if(girl>=0 && Health==2) MiracleCandidate?.Invoke(2);
             return true;
         }

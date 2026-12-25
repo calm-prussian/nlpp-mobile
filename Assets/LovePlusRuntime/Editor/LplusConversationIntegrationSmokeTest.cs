@@ -307,13 +307,19 @@ namespace LovePlus.Scenario.Editor
         private static void GameInvitation(int girl, short word, uint expected)
         {
             using var f = new Fixture(girl);
-            var game = new Wait { Complete = false };
+            short expectedPostWord = expected == 0u ? (short)0x295 : expected == 1u ? (short)0x9f9 : (short)0x9fb;
+            short expectedRematchWord = expected == 0u ? (short)0x296 : expected == 1u ? (short)0x9fa : (short)0x9fc;
+            short expectedDeclineWord = expected == 0u ? (short)0x297 : (short)0x560;
+            f.Qualified = new ushort[] { 0x296, 0x297, 0x298, 0x299, 0x9fa, 0x9fc, 0x560 };
+
+            Wait currentGame = null;
             var opens = 0;
             f.Session.OpenConversationMinigame = kind =>
             {
                 Need(kind == expected, "Wrong L+ game for keyword " + word);
                 opens++;
-                return game;
+                currentGame = new Wait { Complete = false };
+                return currentGame;
             };
             f.MenuRequest(9); f.ReleaseMenu();
             // Select a real invitation at the VM boundary, independent of random availability.
@@ -323,12 +329,55 @@ namespace LovePlus.Scenario.Editor
             Need(opens == 0, "Game opened before invitation playback ended.");
             f.CompletePlayback();
             f.Session.Tick(0);
-            Need(opens == 1 && !f.Session.Conversation.MinigameRequested && f.Session.NativeState == 14 &&
-                f.AfterFeedback == 1, "Invitation was not consumed exactly once.");
-            game.Complete = true;
+            Need(opens == 1 && currentGame != null && !f.Session.Conversation.MinigameRequested &&
+                f.Session.NativeState == 14 && f.AfterFeedback == 1, "Invitation was not consumed exactly once.");
+
+            // Returning from 0x6d -> 0x6c (FUN_004a8d60 -> FUN_001f89b0(24 + kind) -> state 12 -> state 14)
+            currentGame.Complete = true;
             f.Session.Tick(0);
             Need(opens == 1 && f.AfterFeedback == 1 && !f.Session.Complete && f.Host.Releases == 0 &&
-                f.Session.NativeState != 14, "Game exit repeated feedback or closed L+.");
+                f.Session.NativeState == 12 && f.Session.Conversation.CurrentId == expectedPostWord,
+                "Game exit did not enter state12 with the post-minigame keyword.");
+            f.WaitForPlayback(2);
+            Need(f.Host.Played[1].ScriptToken == f.Catalog.Find(expectedPostWord).ScriptToken,
+                "Post-minigame script token mismatch for kind " + expected);
+            f.CompletePlayback();
+            f.Shared.ObserveBits(0x30, 0x1000000, 0);
+            f.Pump(() => f.Session.NativeState == 13 && f.Session.CanTouchKeywords, "post-minigame rematch choices");
+
+            var rematchChoice = f.Session.Conversation.Choices.FirstOrDefault(
+                c => c.KeywordIds.Contains(expectedRematchWord) && f.Session.Conversation.CanTouchChoice(c.Index));
+            var declineChoice = f.Session.Conversation.Choices.FirstOrDefault(
+                c => c.KeywordIds.Contains(expectedDeclineWord) && f.Session.Conversation.CanTouchChoice(c.Index));
+            Need(rematchChoice != null && declineChoice != null, "Missing post-minigame rematch or decline choice.");
+
+            // Select rematch -> plays rematch acceptance line -> launches minigame a 2nd time -> returns to post-game line again
+            Need(f.Session.RequestKeywordTouch(rematchChoice.Index, f.Session.Conversation.ChoiceRevision, false),
+                "Post-minigame rematch touch rejected.");
+            f.Monotonic += 300000001L; f.Session.Tick(0);
+            f.WaitForPlayback(3);
+            Need(f.Host.Played[2].ScriptToken == f.Catalog.Find(expectedRematchWord).ScriptToken, "Rematch script token mismatch.");
+            f.CompletePlayback();
+            f.Session.Tick(0);
+            Need(opens == 2 && currentGame != null && !currentGame.Complete, "Rematch did not launch minigame a second time.");
+
+            currentGame.Complete = true;
+            f.Session.Tick(0);
+            f.WaitForPlayback(4);
+            Need(f.Host.Played[3].ScriptToken == f.Catalog.Find(expectedPostWord).ScriptToken,
+                "Second post-minigame script token mismatch.");
+            f.CompletePlayback();
+            f.Shared.ObserveBits(0x30, 0x1000000, 0);
+            f.Pump(() => f.Session.NativeState == 13 && f.Session.CanTouchKeywords, "second post-minigame choices");
+
+            declineChoice = f.Session.Conversation.Choices.FirstOrDefault(
+                c => c.KeywordIds.Contains(expectedDeclineWord) && f.Session.Conversation.CanTouchChoice(c.Index));
+            Need(declineChoice != null && f.Session.RequestKeywordTouch(declineChoice.Index, f.Session.Conversation.ChoiceRevision, false),
+                "Post-minigame decline touch rejected.");
+            f.Monotonic += 300000001L; f.Session.Tick(0);
+            f.WaitForPlayback(5);
+            Need(f.Host.Played[4].ScriptToken == f.Catalog.Find(expectedDeclineWord).ScriptToken && opens == 2,
+                "Decline script token mismatch or reopened game.");
         }
 
         private static void AlternateAppearance()

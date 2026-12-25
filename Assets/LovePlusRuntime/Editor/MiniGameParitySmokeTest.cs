@@ -23,6 +23,7 @@ namespace LovePlus.Scenario.Editor
             CheckFriendshipUnlocksAndNewBadges();
             CheckSegment23RecordsTitlesAndLplusMenu();
             CheckSection23BinaryImport();
+            CheckDateMiniGameControllerCommands();
             return "MINIGAME_PARITY_SMOKE_OK";
         }
 
@@ -88,9 +89,11 @@ namespace LovePlus.Scenario.Editor
             Need(specialA.TryOwns(60, out var c60) && !c60, "Cancelled session granted solo clear title 60.");
 
             // Partner VS PazzleDama win increments play count & high-score titles (61/62), NOT solo clear title (60).
-            recA.RecordPazzleSession(solo: false, hard: false, cancelled: false, cleared: false,
+            recA.RecordPazzleSession(solo: false, hard: false, cancelled: false, cleared: true,
                 finalStage: 1, score: 66000, maxChain: 6, chara: 0, shioriDefeated: false, pastelDefeated: false, "RIC");
             Need(statsA.TryRead(220, 2, out pazzleCount) && pazzleCount == 1, "Partner VS did not increment PazzleDama play count.");
+            Need(recA.PazzleVsPlayCount == 1u && recA.PazzleVsWinCount == 1u && recA.PazzleVsLoseCount == 0u,
+                "Partner VS win did not increment Segment 23 VS play/win counters.");
             Need(specialA.TryOwns(60, out c60) && !c60, "Partner VS erroneously granted solo-only title 60.");
             Need(specialA.TryOwns(61, out var c61) && c61 && specialA.TryOwns(62, out var c62) && c62,
                 "66,000 score did not grant titles 61 and 62.");
@@ -155,6 +158,9 @@ namespace LovePlus.Scenario.Editor
             PutU32(0x008, 3u); // Pazzle clears
             PutU32(0x00c, 11u); // max chain
             PutU32(0x010, 0x1Cu); // Hard + Shiori + Pastel unlocked
+            PutU32(0x018, 7u); // VS play count
+            PutU32(0x01c, 5u); // VS win count
+            PutU32(0x020, 2u); // VS lose count
             PutInitials(0x024, "RIN"); PutU32(0x028, 7u); PutU32(0x02c, 71200u); PutU32(0x030, 1u);
             PutInitials(0x034, "RIN"); PutU32(0x038, 7u); PutU32(0x03c, 71200u); PutU32(0x040, 1u);
 
@@ -171,6 +177,7 @@ namespace LovePlus.Scenario.Editor
             var rec = new LovePlusLoverMiniGameRecords(state);
             rec.RestoreImportedSection23(sec23);
             Need(rec.PazzleClearCount == 3u && rec.PazzleMaxChain == 11u && rec.PazzleUnlockFlags == 0x1Cu &&
+                 rec.PazzleVsPlayCount == 7u && rec.PazzleVsWinCount == 5u && rec.PazzleVsLoseCount == 2u &&
                  rec.PazzleHighScore == 71200 && rec.ReadPazzleTop5()[0].Initials == "RIN",
                 "Section 23 PazzleDama binary import mismatch.");
             Need(rec.TwinClearCount == 2u && rec.TwinHighScore == 510000 && rec.ReadTwinTop9()[0].Initials == "MAN",
@@ -178,6 +185,43 @@ namespace LovePlus.Scenario.Editor
             Need(rec.KungClearCount == 1u && rec.KungSyaorinDefeated && rec.KungHighScore == 233000 &&
                  rec.ReadKungTop9()[0].Initials == "NEN",
                 "Section 23 Kung-Fu binary import mismatch.");
+        }
+
+        private static void CheckDateMiniGameControllerCommands()
+        {
+            var registry = new NativeCommandRegistry();
+            var controller = new LovePlusMiniGameControllerState();
+            LovePlusMiniGameControllerState.Configure(registry, controller);
+
+            Need(registry.IsRegistered(602) && registry.IsRegistered(608) && registry.IsRegistered(1045),
+                "Date minigame native commands 602, 608, and 1045 must all be registered.");
+            bool has608 = registry.TryGetHandler(608, out var handle608);
+            bool has1045 = registry.TryGetHandler(1045, out var handle1045);
+            Need(has608 && has1045, "Could not resolve registered handlers for 608 / 1045.");
+
+            // Before native 602, native 608 returns 1u (no active failed session).
+            Need(handle608(null).ReturnValue == 1u && !controller.Created,
+                "Inactive native 608 must default to 1u.");
+
+            // Selecting Kind 2 (Kung-Fu) defaults FailedEarly=true until a qualifying stage is recorded.
+            controller.Select(2u);
+            Need(controller.Created && controller.ReadType() == 2u && handle608(null).ReturnValue == 0u,
+                "Selecting a date minigame must initialize outcome to early-exit failure (0u).");
+
+            // Reaching Stage 3 (stgZero=2, failedEarly=false) makes native 608 return 1u (date praise branch).
+            controller.RecordOutcome(2, failedEarly: false);
+            Need(controller.OutcomeValue == 2 && !controller.FailedEarly && handle608(null).ReturnValue == 1u,
+                "Qualifying outcome must make native 608 return 1u.");
+
+            // Losing on Stage 1 (stgZero=0, failedEarly=true) makes native 608 return 0u (consolation branch).
+            controller.RecordOutcome(0, failedEarly: true);
+            Need(controller.FailedEarly && handle608(null).ReturnValue == 0u,
+                "Early loss outcome must make native 608 return 0u.");
+
+            // Retiring via native 1045 resets controller cleanly.
+            handle1045(null);
+            Need(!controller.Created && controller.ReadType() == 0u && handle608(null).ReturnValue == 1u,
+                "native 1045 must retire controller and restore native 608 to 1u.");
         }
     }
 }

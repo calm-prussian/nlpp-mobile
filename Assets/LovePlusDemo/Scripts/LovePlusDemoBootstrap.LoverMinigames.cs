@@ -37,11 +37,12 @@ namespace LovePlus.Demo
             return lover?.IsActive == true ? Mathf.Clamp(lover.GirlId, 0, 2) : 0;
         }
 
-        private Experiments.PrismMobileHost OpenPrismDuelGame(int partnerGirl, Transform parent = null, bool testMode = false)
+        private Experiments.PrismMobileHost OpenPrismDuelGame(int partnerGirl, Transform parent = null, bool testMode = false, bool managedWhiteTransition = false)
         {
             var host = new GameObject("Prism Duel");
             host.transform.SetParent(parent != null ? parent : transform, false);
             var duel = host.AddComponent<Experiments.PrismMobileHost>();
+            if (managedWhiteTransition) duel.SetManagedByWhiteTransition();
             try
             {
                 LovePlusCommittedFashionState outfit = null;
@@ -75,11 +76,12 @@ namespace LovePlus.Demo
             }
         }
 
-        private Bee.TwinHost OpenArcadeGame(int girl, bool testMode = false, bool kungFu = false)
+        private Bee.TwinHost OpenArcadeGame(int girl, bool testMode = false, bool kungFu = false, bool managedWhiteTransition = false)
         {
             var host = new GameObject(kungFu ? "Kung Fu" : "Twin Flight");
             host.transform.SetParent(transform, false);
             var flight = host.AddComponent<Bee.TwinHost>();
+            if (managedWhiteTransition) flight.SetManagedByWhiteTransition();
             try
             {
                 if (testMode || (girl >= 0 && fashionPresentation != null))
@@ -108,6 +110,19 @@ namespace LovePlus.Demo
             }
         }
 
+        private sealed class LplusMinigameWait : LovePlusLplusHomeSession.IMinigameWait
+        {
+            private readonly System.Func<bool> complete;
+            private readonly System.Func<bool> failed;
+            public LplusMinigameWait(System.Func<bool> complete, System.Func<bool> failed)
+            {
+                this.complete = complete;
+                this.failed = failed;
+            }
+            public bool Complete => complete();
+            public bool Failed => failed();
+        }
+
         private LovePlusLplusHomeSession.IWait OpenLplusGame(uint kind)
         {
             var parent = lplusHomePanel.Root.transform;
@@ -122,13 +137,15 @@ namespace LovePlus.Demo
                     parent,
                     shouldContinue: () => lplusHomeSession != null && !lplusHomeSession.Complete,
                     onFinished: ok => { failed = !ok; finished = true; }));
-                return new LplusWait(() => finished && !failed ? true : (finished && ShowLplusGameOpenFailureNotice(parent)));
+                return new LplusMinigameWait(
+                    () => finished && !failed ? true : (finished && ShowLplusGameOpenFailureNotice(parent)),
+                    () => failed);
             }
             var overlay = CreateSolidPanel("Lplus Game Notice", parent, new Color(0f, 0f, 0f, 0.35f));
             LovePlusUiOverlayLayer.Apply(overlay);
             var dialog = LovePlusInformationDialog.Create(overlay.transform, uiFont, "Lplus Game Dialog", Vector2.zero);
             dialog.ShowAcknowledgement("暂时无法启动小游戏。", () => Destroy(overlay));
-            return new LplusWait(() => overlay == null);
+            return new LplusMinigameWait(() => overlay == null, () => true);
         }
 
         private GameObject lplusFailureNoticeOverlay;
@@ -191,6 +208,106 @@ namespace LovePlus.Demo
             dialog.ShowAcknowledgement(sb.ToString(), () => { if (overlay) Destroy(overlay); });
         }
 
+        private struct SavedMobileOrientationState
+        {
+            public ScreenOrientation Orientation;
+            public bool AutoLeft, AutoRight, AutoPortrait, AutoPortraitDown;
+        }
+
+        private static SavedMobileOrientationState CaptureMobileOrientationState() =>
+            new SavedMobileOrientationState
+            {
+                Orientation = Screen.orientation,
+                AutoLeft = Screen.autorotateToLandscapeLeft,
+                AutoRight = Screen.autorotateToLandscapeRight,
+                AutoPortrait = Screen.autorotateToPortrait,
+                AutoPortraitDown = Screen.autorotateToPortraitUpsideDown,
+            };
+
+        private static void PrepareAndroidInstantOrientationSwitch()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try
+            {
+                using (var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                using (var activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity"))
+                {
+                    activity?.Call("prepareInstantOrientationSwitch");
+                }
+            }
+            catch { /* non-GraphicsActivity fallback */ }
+#endif
+        }
+
+        private static void SwitchMobileOrientationToLandscapeUnderWhite()
+        {
+            if (!Application.isMobilePlatform) return;
+            PrepareAndroidInstantOrientationSwitch();
+            Screen.autorotateToPortrait = false;
+            Screen.autorotateToPortraitUpsideDown = false;
+            Screen.autorotateToLandscapeLeft = false;
+            Screen.autorotateToLandscapeRight = false;
+            bool preferRight = Screen.orientation == ScreenOrientation.LandscapeRight ||
+                               Input.deviceOrientation == DeviceOrientation.LandscapeRight;
+            Screen.orientation = preferRight ? ScreenOrientation.LandscapeRight : ScreenOrientation.LandscapeLeft;
+        }
+
+        private static void RestoreMobileOrientationToPortraitUnderWhite(SavedMobileOrientationState saved)
+        {
+            if (!Application.isMobilePlatform) return;
+            PrepareAndroidInstantOrientationSwitch();
+            Screen.autorotateToLandscapeLeft = saved.AutoLeft;
+            Screen.autorotateToLandscapeRight = saved.AutoRight;
+            Screen.autorotateToPortrait = saved.AutoPortrait;
+            Screen.autorotateToPortraitUpsideDown = saved.AutoPortraitDown;
+            Screen.orientation = (saved.Orientation == ScreenOrientation.AutoRotation && saved.AutoPortrait && !saved.AutoLeft)
+                ? ScreenOrientation.Portrait
+                : (saved.Orientation == ScreenOrientation.LandscapeLeft || saved.Orientation == ScreenOrientation.LandscapeRight)
+                    ? ScreenOrientation.Portrait
+                    : saved.Orientation;
+        }
+
+        private static IEnumerator WaitForStableScreenOrientation(bool expectLandscape)
+        {
+            if (Application.isMobilePlatform)
+            {
+                float waitStart = Time.realtimeSinceStartup;
+                while ((expectLandscape ? (Screen.width < Screen.height) : (Screen.width > Screen.height)) &&
+                       Time.realtimeSinceStartup - waitStart < 3.0f)
+                {
+                    yield return null;
+                }
+            }
+
+            // Keep rendering pure white at full frame rate while waiting for resolution & safeArea insets
+            // to remain 100% stationary across consecutive frames.
+            int prevW = Screen.width, prevH = Screen.height;
+            Rect prevSafe = Screen.safeArea;
+            int stableFrames = 0;
+            float settleElapsed = 0f;
+            while (stableFrames < 10 || settleElapsed < 0.24f)
+            {
+                yield return null;
+                settleElapsed += Mathf.Min(Time.unscaledDeltaTime, 0.033f);
+                Rect curSafe = Screen.safeArea;
+                if (Screen.width == prevW && Screen.height == prevH &&
+                    Mathf.Abs(curSafe.x - prevSafe.x) < 0.5f &&
+                    Mathf.Abs(curSafe.y - prevSafe.y) < 0.5f &&
+                    Mathf.Abs(curSafe.width - prevSafe.width) < 0.5f &&
+                    Mathf.Abs(curSafe.height - prevSafe.height) < 0.5f)
+                {
+                    stableFrames++;
+                }
+                else
+                {
+                    prevW = Screen.width;
+                    prevH = Screen.height;
+                    prevSafe = curSafe;
+                    stableFrames = 0;
+                }
+            }
+        }
+
         private IEnumerator RunCompanionMinigameWithWhiteTransition(
             int kind,
             int partnerGirl,
@@ -198,16 +315,18 @@ namespace LovePlus.Demo
             System.Func<bool> shouldContinue = null,
             System.Action<bool> onFinished = null)
         {
+            var savedOrientation = CaptureMobileOrientationState();
             var entryOverlay = CreateRootWhiteTransitionOverlay(out var entryCover);
             Experiments.PrismMobileHost prism = null;
             Bee.TwinHost arcade = null;
             bool exitIntercepted = false;
             bool exitTransitionComplete = false;
+            bool orientationRestored = false;
 
             try
             {
-                // 1. Smoothly fade Portrait scene to 100% pure white before rotating or loading minigame assets.
-                const float fadeInDuration = 0.22f;
+                // 1. Smoothly fade Portrait scene to 100% pure white BEFORE touching orientation or loading assets.
+                const float fadeInDuration = 0.20f;
                 float elapsed = 0f;
                 while (elapsed < fadeInDuration)
                 {
@@ -216,30 +335,39 @@ namespace LovePlus.Demo
                     yield return null;
                 }
                 if (entryCover) entryCover.color = Color.white;
+                SetDebugFpsVisibleForMinigameTransition(false);
                 yield return null;
                 yield return null;
+
+                // 2. Switch orientation to Landscape via Android JumpCut while main thread is unblocked and rendering pure white,
+                // and wait until Landscape dimensions & insets are 100% stationary BEFORE loading minigame assets.
+                SwitchMobileOrientationToLandscapeUnderWhite();
+                yield return WaitForStableScreenOrientation(expectLandscape: true);
 
                 bool HandleWhiteExit(System.Action closeHostImmediate)
                 {
                     if (exitIntercepted) return true;
                     exitIntercepted = true;
-                    StartCoroutine(ExitCompanionMinigameWithWhiteTransition(closeHostImmediate, () => exitTransitionComplete = true));
+                    orientationRestored = true;
+                    StartCoroutine(ExitCompanionMinigameWithWhiteTransition(
+                        closeHostImmediate,
+                        savedOrientation,
+                        () => exitTransitionComplete = true));
                     return true;
                 }
 
+                bool launchFailed = false;
                 try
                 {
                     if (kind == 0)
                     {
-                        prism = OpenPrismDuelGame(partnerGirl, hostParent != null ? hostParent : transform, testMode: false);
-                        prism.SuppressEntryFade();
+                        prism = OpenPrismDuelGame(partnerGirl, hostParent != null ? hostParent : transform, testMode: false, managedWhiteTransition: true);
                         prism.SetCustomExitHandler(HandleWhiteExit);
                     }
                     else
                     {
-                        arcade = OpenArcadeGame(partnerGirl, kungFu: kind == 2);
+                        arcade = OpenArcadeGame(partnerGirl, kungFu: kind == 2, managedWhiteTransition: true);
                         if (hostParent != null) arcade.transform.SetParent(hostParent, false);
-                        arcade.SuppressEntryFade();
                         arcade.SetCustomExitHandler(HandleWhiteExit);
                     }
                 }
@@ -248,31 +376,25 @@ namespace LovePlus.Demo
                     Debug.LogWarning("Companion minigame launch failed: " + error);
                     if (prism) Destroy(prism.gameObject);
                     if (arcade) Destroy(arcade.gameObject);
+                    launchFailed = true;
+                }
+
+                if (launchFailed)
+                {
+                    RestoreMobileOrientationToPortraitUnderWhite(savedOrientation);
+                    orientationRestored = true;
+                    yield return WaitForStableScreenOrientation(expectLandscape: false);
+                    SetDebugFpsVisibleForMinigameTransition(true);
                     if (entryOverlay) Destroy(entryOverlay);
                     entryOverlay = null;
                     onFinished?.Invoke(false);
                     yield break;
                 }
 
-                // 2. Wait under opaque pure white until Android switches dimensions to Landscape.
-                float waitStart = Time.realtimeSinceStartup;
-                while (Application.isMobilePlatform && Screen.width < Screen.height &&
-                       Time.realtimeSinceStartup - waitStart < 3.0f)
-                {
-                    yield return null;
-                }
+                // 3. Render 4 full frames of the fully-loaded Landscape minigame underneath opaque pure white, then reveal.
+                for (int f = 0; f < 4; f++) yield return null;
 
-                float settleElapsed = 0f;
-                int settleFrames = 0;
-                while (settleElapsed < 0.45f || settleFrames < 8)
-                {
-                    settleElapsed += Mathf.Min(Time.unscaledDeltaTime, 0.033f);
-                    settleFrames++;
-                    yield return null;
-                }
-
-                // 3. Fade out pure white to reveal the steady Landscape minigame.
-                const float revealDuration = 0.26f;
+                const float revealDuration = 0.24f;
                 elapsed = 0f;
                 while (elapsed < revealDuration)
                 {
@@ -293,6 +415,11 @@ namespace LovePlus.Demo
                 {
                     if (prism) Destroy(prism.gameObject);
                     if (arcade) Destroy(arcade.gameObject);
+                    if (!orientationRestored)
+                    {
+                        RestoreMobileOrientationToPortraitUnderWhite(savedOrientation);
+                        orientationRestored = true;
+                    }
                     onFinished?.Invoke(true);
                     yield break;
                 }
@@ -305,15 +432,25 @@ namespace LovePlus.Demo
                 yield return null;
             }
 
+            if (!orientationRestored)
+            {
+                RestoreMobileOrientationToPortraitUnderWhite(savedOrientation);
+                yield return WaitForStableScreenOrientation(expectLandscape: false);
+            }
+            SetDebugFpsVisibleForMinigameTransition(true);
+
             onFinished?.Invoke(true);
         }
 
-        private IEnumerator ExitCompanionMinigameWithWhiteTransition(System.Action closeHostImmediate, System.Action onComplete)
+        private IEnumerator ExitCompanionMinigameWithWhiteTransition(
+            System.Action closeHostImmediate,
+            SavedMobileOrientationState savedOrientation,
+            System.Action onComplete)
         {
             var exitOverlay = CreateRootWhiteTransitionOverlay(out var exitCover);
             try
             {
-                const float fadeIn = 0.20f;
+                const float fadeIn = 0.18f;
                 float elapsed = 0f;
                 while (elapsed < fadeIn)
                 {
@@ -325,25 +462,18 @@ namespace LovePlus.Demo
                 yield return null;
                 yield return null;
 
+                bool reenableCanvas = canvas != null && !canvas.enabled;
                 closeHostImmediate?.Invoke();
+                if (reenableCanvas && canvas != null) canvas.enabled = false;
 
-                float waitPortrait = Time.realtimeSinceStartup;
-                while (Application.isMobilePlatform && Screen.width > Screen.height &&
-                       Time.realtimeSinceStartup - waitPortrait < 3.0f)
-                {
-                    yield return null;
-                }
+                RestoreMobileOrientationToPortraitUnderWhite(savedOrientation);
+                yield return WaitForStableScreenOrientation(expectLandscape: false);
 
-                float settleElapsed = 0f;
-                int settleFrames = 0;
-                while (settleElapsed < 0.45f || settleFrames < 8)
-                {
-                    settleElapsed += Mathf.Min(Time.unscaledDeltaTime, 0.033f);
-                    settleFrames++;
-                    yield return null;
-                }
+                if (reenableCanvas && canvas != null) canvas.enabled = true;
+                SetDebugFpsVisibleForMinigameTransition(true);
+                for (int f = 0; f < 3; f++) yield return null;
 
-                const float exitReveal = 0.26f;
+                const float exitReveal = 0.24f;
                 elapsed = 0f;
                 while (elapsed < exitReveal)
                 {
@@ -354,6 +484,7 @@ namespace LovePlus.Demo
             }
             finally
             {
+                if (canvas != null && !canvas.enabled) canvas.enabled = true;
                 if (exitOverlay) Destroy(exitOverlay);
                 onComplete?.Invoke();
             }
@@ -407,12 +538,18 @@ namespace LovePlus.Demo
 
         private bool loverMinigameLaunching;
 
+        private void SetDebugFpsVisibleForMinigameTransition(bool visible)
+        {
+            if (debugFrameRate != null)
+                debugFrameRate.gameObject.SetActive(visible && IsFpsOverlayEnabled);
+        }
+
         private static GameObject CreateRootWhiteTransitionOverlay(out Image whiteCover)
         {
             var rootObj = new GameObject("Minigame White Transition", typeof(RectTransform), typeof(Canvas), typeof(GraphicRaycaster));
             var c = rootObj.GetComponent<Canvas>();
             c.renderMode = RenderMode.ScreenSpaceOverlay;
-            c.sortingOrder = 32765;
+            c.sortingOrder = short.MaxValue;
             var imgObj = new GameObject("Cover", typeof(RectTransform), typeof(Image));
             imgObj.transform.SetParent(rootObj.transform, false);
             var rt = imgObj.GetComponent<RectTransform>();
@@ -431,6 +568,8 @@ namespace LovePlus.Demo
             if (loverMinigameLaunching) yield break;
             loverMinigameLaunching = true;
 
+            var savedOrientation = CaptureMobileOrientationState();
+
             // Immediately hide the slid-up menu rows so LovePlusMenuSlide.Restore() never snaps them back on screen
             // while the white screen transition is fading in.
             if (loverInventoryRoot != null)
@@ -445,7 +584,7 @@ namespace LovePlus.Demo
             try
             {
                 // 1. Fade to pure white in Portrait right after the menu rows slid up.
-                const float fadeInDuration = 0.22f;
+                const float fadeInDuration = 0.20f;
                 float elapsed = 0f;
                 while (elapsed < fadeInDuration)
                 {
@@ -455,54 +594,42 @@ namespace LovePlus.Demo
                 }
                 if (cover) cover.color = Color.white;
 
-                // 2. Once 100% pure white, hide the Lover Minigames page and render 2 full pure-white frames
-                // BEFORE main-thread asset loading or Android screen rotation begins.
+                // 2. Once 100% pure white, hide the Portrait Lover Minigames page and render 2 full pure-white frames.
                 if (loverInventoryRoot != null) loverInventoryRoot.SetActive(false);
+                SetDebugFpsVisibleForMinigameTransition(false);
                 yield return null;
                 yield return null;
 
-                // 3. Launch the minigame under full white coverage and wire its Exit handler so exiting ALSO
-                // fades to full white BEFORE closing/rotating back to Portrait!
+                // 3. Switch Android orientation via instant JumpCut while Unity's main thread is unblocked and rendering pure white,
+                // waiting until Landscape dimensions & insets are 100% settled BEFORE loading any heavy minigame assets!
+                SwitchMobileOrientationToLandscapeUnderWhite();
+                yield return WaitForStableScreenOrientation(expectLandscape: true);
+
+                // 4. Now instantiate & load the minigame in an already-settled Landscape window under pure white.
+                bool exitTriggered = false;
                 bool TriggerExitWithWhiteTransition(System.Action closeHostImmediate)
                 {
-                    StartCoroutine(ExitLoverMinigameWithWhiteTransition(closeHostImmediate));
+                    if (exitTriggered) return true;
+                    exitTriggered = true;
+                    StartCoroutine(ExitLoverMinigameWithWhiteTransition(closeHostImmediate, savedOrientation));
                     return true;
                 }
 
                 if (kind == 0)
                 {
-                    prism = OpenPrismDuelGame(-1, transform, testMode: false);
-                    prism.SuppressEntryFade();
+                    prism = OpenPrismDuelGame(-1, transform, testMode: false, managedWhiteTransition: true);
                     prism.SetCustomExitHandler(TriggerExitWithWhiteTransition);
                 }
                 else
                 {
-                    arcade = OpenArcadeGame(-1, kungFu: kind == 2);
-                    arcade.SuppressEntryFade();
+                    arcade = OpenArcadeGame(-1, kungFu: kind == 2, managedWhiteTransition: true);
                     arcade.SetCustomExitHandler(TriggerExitWithWhiteTransition);
                 }
 
-                // 4. Wait under opaque pure white until Android switches dimensions to Landscape (measured AFTER loading!).
-                float waitStart = Time.realtimeSinceStartup;
-                while (Application.isMobilePlatform && Screen.width < Screen.height &&
-                       Time.realtimeSinceStartup - waitStart < 3.0f)
-                {
-                    yield return null;
-                }
+                // 5. Render 4 full frames of the fully-loaded Landscape minigame behind opaque pure white, then fade white out.
+                for (int f = 0; f < 4; f++) yield return null;
 
-                // 5. Hold opaque pure white across Android WindowManager's ~380ms OS rotation animation
-                // plus steady 60fps landscape frames so the minigame is 100% settled before white fades out!
-                float settleElapsed = 0f;
-                int settleFrames = 0;
-                while (settleElapsed < 0.45f || settleFrames < 8)
-                {
-                    settleElapsed += Mathf.Min(Time.unscaledDeltaTime, 0.033f);
-                    settleFrames++;
-                    yield return null;
-                }
-
-                // 6. Smoothly fade white out to reveal the completely ready landscape minigame.
-                const float revealDuration = 0.26f;
+                const float revealDuration = 0.24f;
                 elapsed = 0f;
                 while (elapsed < revealDuration)
                 {
@@ -518,13 +645,15 @@ namespace LovePlus.Demo
             }
         }
 
-        private IEnumerator ExitLoverMinigameWithWhiteTransition(System.Action closeHostImmediate)
+        private IEnumerator ExitLoverMinigameWithWhiteTransition(
+            System.Action closeHostImmediate,
+            SavedMobileOrientationState savedOrientation)
         {
             var exitOverlay = CreateRootWhiteTransitionOverlay(out var exitCover);
             try
             {
                 // 1. Fade to 100% pure white WHILE STILL IN LANDSCAPE before touching orientation or closing the game.
-                const float fadeIn = 0.20f;
+                const float fadeIn = 0.18f;
                 float elapsed = 0f;
                 while (elapsed < fadeIn)
                 {
@@ -536,30 +665,22 @@ namespace LovePlus.Demo
                 yield return null;
                 yield return null;
 
-                // 2. Under 100% pure white: close minigame, rotate back to Portrait, and rebuild the Lover Room Minigames page.
+                // 2. Under 100% pure white: close minigame host (keeping Portrait canvas hidden until orientation completes),
+                // trigger Android JumpCut switch back to Portrait, and wait at 60fps until Portrait dimensions are 100% steady.
                 closeHostImmediate?.Invoke();
+                if (canvas != null) canvas.enabled = false;
+
+                RestoreMobileOrientationToPortraitUnderWhite(savedOrientation);
+                yield return WaitForStableScreenOrientation(expectLandscape: false);
+
+                // 3. Now that the window is 100% settled in Portrait, rebuild Lover Room Minigames UI under pure white.
+                if (canvas != null) canvas.enabled = true;
+                SetDebugFpsVisibleForMinigameTransition(true);
                 ShowLoverMinigames();
+                for (int f = 0; f < 3; f++) yield return null;
 
-                // 3. Wait under opaque pure white until Android reaches Portrait dimensions.
-                float waitPortrait = Time.realtimeSinceStartup;
-                while (Application.isMobilePlatform && Screen.width > Screen.height &&
-                       Time.realtimeSinceStartup - waitPortrait < 3.0f)
-                {
-                    yield return null;
-                }
-
-                // 4. Hold opaque pure white across Android's OS rotation animation & UGUI layout rebuild until 100% steady.
-                float settleElapsed = 0f;
-                int settleFrames = 0;
-                while (settleElapsed < 0.45f || settleFrames < 8)
-                {
-                    settleElapsed += Mathf.Min(Time.unscaledDeltaTime, 0.033f);
-                    settleFrames++;
-                    yield return null;
-                }
-
-                // 5. Smoothly fade white out to reveal the steady Portrait Lover Room page.
-                const float exitReveal = 0.26f;
+                // 4. Smoothly fade white out to reveal the steady Portrait Lover Room page.
+                const float exitReveal = 0.24f;
                 elapsed = 0f;
                 while (elapsed < exitReveal)
                 {
@@ -570,6 +691,7 @@ namespace LovePlus.Demo
             }
             finally
             {
+                if (canvas != null && !canvas.enabled) canvas.enabled = true;
                 if (exitOverlay) Destroy(exitOverlay);
             }
             if (loverInventoryRoot != null)

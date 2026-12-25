@@ -121,22 +121,16 @@ namespace LovePlus.Demo.Experiments
 
         Rect GetPartnerPipRect480(float w, float h, Rect safeArea)
         {
-            float s = LandscapeUiScale(w, h);
-            float halfW = (w * 0.5f) / s;
-            Rect sa = (safeArea.width >= 1f && safeArea.height >= 1f) ? safeArea : new Rect(0, 0, w, h);
-            float safeRight = Mathf.Min(halfW, (sa.xMax - w * 0.5f) / s);
-            float rightEdge = Mathf.Min(halfW - 8f, Mathf.Max(safeRight - 6f, halfW - 18f));
-            float gapLeft = page == Page.Instructions ? 326f : 372f;
-            float pipW = Mathf.Clamp(rightEdge - gapLeft, 154f, 224f);
-            pipW = Mathf.Min(pipW, Mathf.Max(136f, halfW - 14f));
-            float pipH = Mathf.Clamp(pipW * 0.82f, 136f, 168f);
-            return new Rect(rightEdge - pipW, -230f, pipW, pipH);
+            GetLandscapePadRects(w, h, safeArea, out _, out _, out _, out _, out var btnA, out _);
+            return Bee.ArcadeCompanion.ComputeTopRightPipRect(Mathf.Max(1f, w), Mathf.Max(1f, h), 2f, btnA.yMin - 6f);
         }
 
         Rect GetPartnerPipZone480(float w, float h, Rect safeArea)
         {
             var r = GetPartnerPipRect480(w, h, safeArea);
-            return new Rect(r.x - 56f, r.y, r.width + 56f, r.height + 160f);
+            GetLandscapePadRects(w, h, safeArea, out _, out _, out _, out _, out var btnA, out _);
+            float maxBottom = btnA.yMin - 6f;
+            return new Rect(r.x, r.y, r.width, Mathf.Max(r.height, maxBottom - r.y));
         }
 
         void GetTopLeftHudRects(float w, float h, Rect safeArea,
@@ -391,7 +385,7 @@ namespace LovePlus.Demo.Experiments
             bool OnPip(Vector2 pt) =>
                 (ShowTopExitButton && hudExit.Contains(pt)) ||
                 (ShowPauseButton && hudPause.Contains(pt)) ||
-                (PartnerMode && (GetPartnerPipRect480(Screen.width, Screen.height, Screen.safeArea).Contains(pt) ||
+                (PartnerMode && Companion?.Ready == true && (GetPartnerPipRect480(Screen.width, Screen.height, Screen.safeArea).Contains(pt) ||
                 (Companion?.Chat?.Asking == true && pipZone.Contains(pt))));
 
             // Hardware Bluetooth Gamepad buttons
@@ -481,7 +475,25 @@ namespace LovePlus.Demo.Experiments
             else if (Finished)
             {
                 if (resultAge < ResultDelay) resultAge = ResultDelay;
-                else if (CanAdvance) { stage++; StartRound(true); BeginOpening(false); }
+                else if (CanAdvance)
+                {
+                    if (resultAge < ResultDelay + 4.0)
+                    {
+                        // FUN_005269f4: pressing A during STAGE BONUS skips tally & snaps 8 stars to 1P score
+                        resultAge = ResultDelay + 4.0;
+                        if (stageBonusStarsLaunched < 8)
+                        {
+                            stageBonusStarsLaunched = 8;
+                            Sound?.Cue(11);
+                        }
+                    }
+                    else
+                    {
+                        stage++;
+                        StartRound(true);
+                        BeginOpening(false);
+                    }
+                }
                 else if (PartnerMode) return true;
                 else if (resultAge < ResultDelay + 9.45) resultAge = ResultDelay + 10.3;
                 else if (resultAge < ResultDelay + 15.5) resultAge = ResultDelay + 16.5;
@@ -703,6 +715,9 @@ namespace LovePlus.Demo.Experiments
                 if (ending)
                 {
                     DrawEnding((float)(resultAge - ResultDelay));
+                    bool enteringName = !CanAdvance && place >= 0 && resultAge >= ResultDelay + 15.5;
+                    if (!enteringName && !pointerOnPad && !IsPointerOverUgui(-1))
+                        ok |= Hit(new Rect(0, 0, 800, 480));
                 }
                 else
                 {
@@ -744,16 +759,25 @@ namespace LovePlus.Demo.Experiments
                 dx = dy = 0;
                 if (layouts.ContainsKey(17) && layouts.ContainsKey(18))
                 {
-                    DrawLayout(17, 0, 0, 0, 0, 1);
-                    DrawLayout(18, 0, (float)(Now * 60 % 60), 0, quit ? 32 : 0, 1);
+                    // FUN_005110f4 / FUN_00508184 / FUN_005080b8: Layout 17 Clip 1 (34 ticks) bounce-in,
+                    // Layout 18 parented to plate Y with exact 34px option spacing (0 vs +34).
+                    float pauseTicks = Mathf.Max(0f, (float)((Now - pauseOpenedAt) * ResourceHz));
+                    if (pauseTicks < 34f)
+                        DrawLayout(17, 1, pauseTicks, 0, 0, 1);
+                    else
+                        DrawLayout(17, 0, 0, 0, 0, 1);
+                    float plateOffsetY = (pauseTicks < 34f && layouts.TryGetValue(17, out var pausePlate) && pausePlate.Nodes.Length > 0)
+                        ? -pausePlate.Nodes[0].State[1]
+                        : 0f;
+                    DrawLayout(18, 0, (float)(Now * ResourceHz), 0, plateOffsetY + (quit ? 34f : 0f), 1);
                 }
                 else
                 {
-                    Text(new Rect(-80, -16, 160, 32), "继续游戏", quit ? Color.white : Color.yellow, 18);
-                    Text(new Rect(-80, 16, 160, 35), "退出对战", quit ? Color.yellow : Color.white, 18);
+                    Text(new Rect(-80, -17, 160, 34), "继续游戏", quit ? Color.white : Color.yellow, 18);
+                    Text(new Rect(-80, 17, 160, 34), "退出对战", quit ? Color.yellow : Color.white, 18);
                 }
-                if (Hit(new Rect(-80, -16, 160, 32))) { quit = false; ok = true; }
-                if (Hit(new Rect(-80, 16, 160, 35))) return true;
+                if (Hit(new Rect(-88, -17, 176, 34))) { quit = false; ok = true; }
+                if (Hit(new Rect(-88, 17, 176, 34))) return true;
             }
 
             // 2. Always-visible translucent Scd_Calendar_T_Frame buttons: Top-Left (退出 / 切换 / 暂停), D-pad (↑↓←→), A/B, and Top-Right Girlfriend Live PiP.
@@ -796,7 +820,7 @@ namespace LovePlus.Demo.Experiments
 
             if (PartnerMode && Companion != null)
             {
-                Companion.DrawStreamerPip(pipRect, mobileFont, !paused && !Finished);
+                Companion.DrawStreamerPip(pipRect, mobileFont, !paused && !Finished, maxBottomY: rA.yMin - 6f);
                 if (testing && !menu && !paused && !Finished && Companion.Ready && !Companion.Chat.Asking)
                 {
                     float halfW = (sw * 0.5f) / uiScale;

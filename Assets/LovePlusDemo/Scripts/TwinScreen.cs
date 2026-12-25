@@ -817,13 +817,20 @@ namespace LovePlus.Demo.Bee
                             ? (game.Formation == JoinFormation.SideBySide ? "火鸟合体" : "星弹合体")
                             : NameOfPartner);
                     bool twinLoanActive = !kung && game != null && game.LoanTime > 0 && !paused && !Over;
+                    bool kungTakeBackActive = HasKungPartnerTakeBackOverlay;
                     bool pipInteractive = !paused && !Over && !twinLoanActive;
-                    companion.DrawStreamerPip(GetPartnerPipRect240(), font, pipInteractive, statusTag,
+                    var pipRect240 = GetPartnerPipRect240();
+                    float maxBottom240 = GetPartnerCompanionMaxBottom240();
+                    companion.DrawStreamerPip(pipRect240, font, pipInteractive, statusTag,
                         kung && duel != null ? () => duel.BoostHandoffFromTouch() : (System.Action)null,
                         showLoanChoices: twinLoanActive,
                         loanTicks: twinLoanActive ? game.LoanTime : 0,
                         selectedLoanChoice: twinLoanCursor,
-                        onLoanReply: GivePlane);
+                        onLoanReply: GivePlane,
+                        maxBottomY: maxBottom240,
+                        compactSubtitleForOverlay: kungTakeBackActive);
+                    if (kungTakeBackActive)
+                        DrawKungPartnerTakeBackButton240(pipRect240, maxBottom240);
 
                     if (testing && InRound && !paused && !Over && companion.Ready && !companion.Chat.Asking)
                     {

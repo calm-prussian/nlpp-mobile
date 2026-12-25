@@ -20,7 +20,9 @@ namespace LovePlus.Demo.Experiments
         uint unlockFlags;
         bool allStagesChain3 = true, anyWaveChain8, shioriQualified, pastelQualified, shioriDefeated, pastelDefeated;
         int stageClearBonusAwarded;
+        int stageBonusStarsLaunched;
         bool stageBonusApplied;
+        double pauseOpenedAt;
 
         internal bool PartnerMode => partner >= 0;
         internal bool Testing => testing;
@@ -207,6 +209,9 @@ namespace LovePlus.Demo.Experiments
             else if (next < Page.Title) Sound?.Music(null);
             if (next != Page.Duel) remaining = 30;
             menuTick = Now;
+            pageEnterTime = menuTick;
+            patternArrowKickDir = 0;
+            patternArrowKickTime = -10.0;
             if (next == Page.Title) titleStart = menuTick;
             if (next == Page.Orientation) ringStart = menuTick;
             if (page == Page.Duel)
@@ -329,7 +334,7 @@ namespace LovePlus.Demo.Experiments
             if (hasNativeTitle)
             {
                 Tile(124002, 64);
-                DrawLayout(124002, PartnerMode ? 1 : 0, 0f, 200f, 120f, 1f);
+                DrawLayout(124002, 0, 0f, 200f, 120f, 1f);
                 int phaseClip = ticks < 147f ? 0 : 1;
                 float phaseTicks = ticks < 147f ? ticks : (ticks - 147f);
                 DrawLayout(124005, phaseClip, phaseTicks, 200f, 120f, 1f);
@@ -349,10 +354,6 @@ namespace LovePlus.Demo.Experiments
                             Sprite(124004, new Rect(72, 194, 256, 32), 0, 0, 256, 32);
                     }
                     finally { GUI.color = tint; }
-                }
-                if (PartnerMode && saveState != null && layouts.ContainsKey(124000))
-                {
-                    DrawLayout(124000, 0, ticks, 200f, 120f, 1f);
                 }
                 if (t < .45f) Fill(new Rect(0, 0, 400, 240), new Color(1, 1, 1, 1f - t / .45f));
                 return;
@@ -397,6 +398,10 @@ namespace LovePlus.Demo.Experiments
             if (t<1) Fill(new Rect(0,0,400,240),new Color(1,1,1,1-t));
         }
 
+        double pageEnterTime;
+        int patternArrowKickDir;
+        double patternArrowKickTime = -10.0;
+
         void Side(int id, bool right, bool silhouette = false, bool clipToColumn = true)
         {
             float cx = right ? 337 : 63;
@@ -408,9 +413,11 @@ namespace LovePlus.Demo.Experiments
             float local = cx - clip.x;
             float animTicks = (float)((Now - titleStart) * 60.0);
             Sprite(right ? 119117 : 119116, new Rect(local - 128, cy - 128, 256, 256), 0, 0, 256, 256);
-            // Rotating curved English name + stars ring from Select.l2rg[23/24] & orbiting stars [28/29]
+            // Rotating curved English name + stars ring from Select.l2rg[23/24] (FUN_0051a610 VFP pivot: x = ±146 -> 54 / 346, y = -36 -> 156) & orbiting stars [28/29]
             int safeId = Mathf.Clamp(id, 0, Names.Length - 1);
-            DrawLayout(right ? 119024 : 119023, safeId, animTicks, local, cy, 1f);
+            float ringPivotX = (right ? 346f : 54f) - clip.x;
+            const float ringPivotY = 156f;
+            DrawLayout(right ? 119024 : 119023, safeId, animTicks, ringPivotX, ringPivotY, 1f);
             DrawLayout(right ? 119029 : 119028, 0, animTicks, 200f - clip.x, 120f, 1f);
             int portraitKey = (silhouette && art.ContainsKey(121000 + safeId)) ? 121000 + safeId : 120000 + safeId;
             if (Event.current.type == EventType.Repaint && art.TryGetValue(portraitKey, out var tex))
@@ -440,12 +447,17 @@ namespace LovePlus.Demo.Experiments
                     PrismLayout.DrawRotatedQuad(GUI.matrix, timer, new Vector2(cx, cy), 128f, 128f,
                         angle, new Rect(0f, 0f, 1f, 1f), GUI.color);
                 }
-                if (art.TryGetValue(119124, out var dotQuad))
+                if (art.TryGetValue(119124, out var dotQuad) && dotQuad)
                 {
-                    GUI.DrawTextureWithTexCoords(new Rect(cx - 64, cy - 64, 64, 64), dotQuad, new Rect(0, 0, 1, 1));
-                    GUI.DrawTextureWithTexCoords(new Rect(cx, cy - 64, 64, 64), dotQuad, new Rect(1, 0, -1, 1));
-                    GUI.DrawTextureWithTexCoords(new Rect(cx - 64, cy, 64, 64), dotQuad, new Rect(0, 1, 1, -1));
-                    GUI.DrawTextureWithTexCoords(new Rect(cx, cy, 64, 64), dotQuad, new Rect(1, 1, -1, -1));
+                    float uIn = 1f - 0.5f / Mathf.Max(1f, dotQuad.width);
+                    float vIn = 0.5f / Mathf.Max(1f, dotQuad.height);
+                    float vSpan = 1f - vIn;
+                    const float seamOverlap = 0.4f;
+                    float qSize = 64f + seamOverlap;
+                    GUI.DrawTextureWithTexCoords(new Rect(cx - 64f, cy - 64f, qSize, qSize), dotQuad, new Rect(0f, vIn, uIn, vSpan));
+                    GUI.DrawTextureWithTexCoords(new Rect(cx - seamOverlap, cy - 64f, qSize, qSize), dotQuad, new Rect(uIn, vIn, -uIn, vSpan));
+                    GUI.DrawTextureWithTexCoords(new Rect(cx - 64f, cy - seamOverlap, qSize, qSize), dotQuad, new Rect(0f, 1f, uIn, -vSpan));
+                    GUI.DrawTextureWithTexCoords(new Rect(cx - seamOverlap, cy - seamOverlap, qSize, qSize), dotQuad, new Rect(uIn, 1f, -uIn, -vSpan));
                 }
             }
             if (seconds >= 10) Sprite(119126 + seconds / 10, new Rect(cx - 29f, -10f, 32f, 64f), 0, 0, 32, 64);
@@ -468,11 +480,13 @@ namespace LovePlus.Demo.Experiments
             Side(PreviewHero, false, lockedPreview, true);
             Side(PartnerMode ? partner : 3, true, false, true);
             Countdown(200f);
-            // Authentic white+blue T-shaped grid backing frame (Select.l2rg[16], 119/66 mirrored)
-            if (Event.current.type == EventType.Repaint && art.TryGetValue(119066, out var frameTex))
+            // Authentic white+blue T-shaped grid backing frame (Select.l2rg[16], 119/66 mirrored without center seam)
+            if (Event.current.type == EventType.Repaint && art.TryGetValue(119066, out var frameTex) && frameTex)
             {
-                GUI.DrawTextureWithTexCoords(new Rect(72, 14, 128, 256), frameTex, new Rect(0, 0, 1, 1));
-                GUI.DrawTextureWithTexCoords(new Rect(200, 14, 128, 256), frameTex, new Rect(1, 0, -1, 1));
+                float uIn = 1f - 0.5f / Mathf.Max(1f, frameTex.width);
+                const float seamOverlap = 0.4f;
+                GUI.DrawTextureWithTexCoords(new Rect(72f, 14f, 128f + seamOverlap, 256f), frameTex, new Rect(0f, 0f, uIn, 1f));
+                GUI.DrawTextureWithTexCoords(new Rect(200f - seamOverlap, 14f, 128f + seamOverlap, 256f), frameTex, new Rect(uIn, 0f, -uIn, 1f));
             }
             for (int i=0;i<8;i++)
             {
@@ -496,14 +510,36 @@ namespace LovePlus.Demo.Experiments
         void Patterns(int dx)
         {
             Side(hero, false, false, false);
-            Sprite(119015,new Rect(243,24,153,39),52,13,153,39);
-            Sprite(119002,new Rect(256,74,128,128),0,0,128,128);
-            Sprite(119003+pattern,new Rect(256,74,128,128),0,0,128,128);
-            Sprite(119000,new Rect(225,105,32,64),0,0,32,64);
-            Sprite(119001,new Rect(372,105,32,64),0,0,32,64);
-            if (Hit(new Rect(206,75,55,131))) dx=-1;
-            if (Hit(new Rect(370,75,30,131))) dx=1;
-            pattern=(pattern+dx+12)%12;
+            float pageTicks = Mathf.Max(0f, (float)((Now - pageEnterTime) * 60.0));
+            // Select.l2rg[2] (FUN_00518700): Clip 0 (0..30) entry drop-in bounce -> Clip 1 (40..92, 52-tick loop) continuous bobbing
+            bool drewPrompt = pageTicks < 30f
+                ? DrawLayout(119002, 0, pageTicks, 218f, 113f, 1f)
+                : DrawLayout(119002, 1, pageTicks - 30f, 218f, 113f, 1f);
+            if (!drewPrompt)
+            {
+                float bob = pageTicks < 30f
+                    ? (pageTicks < 10f ? Mathf.Lerp(-68f, -7f, pageTicks / 10f)
+                        : pageTicks < 20f ? Mathf.Lerp(-7f, -10f, (pageTicks - 10f) / 10f)
+                        : Mathf.Lerp(-10f, 0f, (pageTicks - 20f) / 10f))
+                    : 3f * Mathf.Sin(((pageTicks - 30f) / 52f) * Mathf.PI * 2f);
+                Sprite(119015, new Rect(243f, 24f + bob, 153f, 39f), 52, 13, 153, 39);
+            }
+            if (Hit(new Rect(206, 75, 55, 131))) dx = -1;
+            if (Hit(new Rect(370, 75, 30, 131))) dx = 1;
+            if (dx != 0)
+            {
+                patternArrowKickDir = dx < 0 ? -1 : 1;
+                patternArrowKickTime = Now;
+            }
+            float kickTicks = (float)((Now - patternArrowKickTime) * 60.0);
+            float kickShift = (kickTicks >= 0f && kickTicks < 13f) ? 4f * Mathf.Sin((kickTicks / 13f) * Mathf.PI) : 0f;
+            float leftArrowX = 225f - (patternArrowKickDir < 0 ? kickShift : 0f);
+            float rightArrowX = 372f + (patternArrowKickDir > 0 ? kickShift : 0f);
+            Sprite(119002, new Rect(256, 74, 128, 128), 0, 0, 128, 128);
+            Sprite(119003 + pattern, new Rect(256, 74, 128, 128), 0, 0, 128, 128);
+            Sprite(119000, new Rect(leftArrowX, 105, 32, 64), 0, 0, 32, 64);
+            Sprite(119001, new Rect(rightArrowX, 105, 32, 64), 0, 0, 32, 64);
+            pattern = (pattern + dx + 12) % 12;
             Countdown(196f);
         }
 
@@ -588,7 +624,24 @@ namespace LovePlus.Demo.Experiments
         }
 
         int carriedScore;
-        int PlayerTotal => PrismDuel.Rules.Total(carriedScore, PrismDuel.Rules.Total(player?.Score ?? 0, stageClearBonusAwarded));
+        internal int PlayerBaseTotal => PrismDuel.Rules.Total(carriedScore, player?.Score ?? 0);
+        int PlayerTotal => PrismDuel.Rules.Total(PlayerBaseTotal, stageClearBonusAwarded);
+        // FUN_005265a0 / FUN_00525d0c / FUN_00529cf0: 1P's top-left SCORE counter holds the pre-bonus total
+        // while the STAGE BONUS card tallies, then rolls up to PlayerTotal as the 8 stars arrive (bonusAge 3.55..3.95s).
+        internal int DisplayedPlayerBoardScore
+        {
+            get
+            {
+                if (stageClearBonusAwarded <= 0 || !Finished) return PlayerBaseTotal;
+                if (!CanAdvance) return resultAge < ResultDelay ? PlayerBaseTotal : PlayerTotal;
+                double bonusAge = resultAge - ResultDelay;
+                if (bonusAge <= 3.55) return PlayerBaseTotal;
+                if (bonusAge >= 3.95) return PlayerTotal;
+                float t = Mathf.Clamp01((float)((bonusAge - 3.55) / 0.40));
+                int added = Mathf.RoundToInt(stageClearBonusAwarded * t);
+                return PrismDuel.Rules.Total(PlayerBaseTotal, added);
+            }
+        }
         const double ResultDelay=3.5;
 
         bool dangerWarned;
@@ -598,6 +651,7 @@ namespace LovePlus.Demo.Experiments
         {
             carriedScore = advance ? PlayerTotal : 0;
             stageClearBonusAwarded = 0;
+            stageBonusStarsLaunched = 0;
             stageBonusApplied = false;
             dangerWarned = false;
             armedMiracle1Timer = PartnerMode ? 900 : 0;
@@ -658,8 +712,59 @@ namespace LovePlus.Demo.Experiments
         void DrawWipeBands(float width, float height, float amount, bool enterPhase)
         {
             if (Event.current.type != EventType.Repaint || amount <= 0f) return;
+            float clamped = Mathf.Clamp01(amount);
+            float scale = width / 400f;
+            float cx = width * .5f, cy = height * .5f;
+            bool stageIntrusionWipe = page == Page.Duel && Opening;
+
+            // FUN_0050b878: Package_00109/Common.l2rg native transitions:
+            // Mode 1 (Stage 6 Shiori bubbles: Layout 6), Mode 2 (Stage 7 Pastel bells + WinBee: Layouts 3+4+5), Mode 0 (Shutter: Layout 2).
+            if (stageIntrusionWipe && stage == 6 && layouts.ContainsKey(109006))
+            {
+                int clip = clamped >= .98f ? 2 : (enterPhase ? 1 : 3);
+                float ticks = clip == 2 ? 0f : (enterPhase ? clamped * 30f : (1f - clamped) * 30f);
+                GUI.BeginGroup(new Rect(0, 0, width, height));
+                try
+                {
+                    if (layouts.ContainsKey(109002))
+                        DrawLayout(109002, clamped >= .98f ? 2 : (enterPhase ? 1 : 3),
+                            clamped >= .98f ? 0f : (enterPhase ? clamped * 28f : (1f - clamped) * 28f), cx, cy, scale);
+                    DrawLayout(109006, clip, ticks, cx, cy, scale);
+                }
+                finally { GUI.EndGroup(); }
+                return;
+            }
+            if (stageIntrusionWipe && stage == 7 && layouts.ContainsKey(109003) && layouts.ContainsKey(109004))
+            {
+                float p = enterPhase ? clamped * .5f : (.5f + (1f - clamped) * .5f);
+                GUI.BeginGroup(new Rect(0, 0, width, height));
+                try
+                {
+                    if (layouts.ContainsKey(109002))
+                        DrawLayout(109002, clamped >= .98f ? 2 : (enterPhase ? 1 : 3),
+                            clamped >= .98f ? 0f : (enterPhase ? clamped * 28f : (1f - clamped) * 28f), cx, cy, scale);
+                    DrawLayout(109003, 1, p * 98f, cx, cy, scale);
+                    DrawLayout(109004, 0, p * 113f, cx, cy, scale);
+                    if (p > .55f && layouts.ContainsKey(109005))
+                        DrawLayout(109005, 0, (p - .55f) / .45f * 30f, cx, cy, scale);
+                }
+                finally { GUI.EndGroup(); }
+                return;
+            }
+            if (layouts.ContainsKey(109002))
+            {
+                int clip = clamped >= .98f ? 2 : (enterPhase ? 1 : 3);
+                float ticks = clip == 2 ? 0f : (enterPhase ? clamped * 28f : (1f - clamped) * 28f);
+                GUI.BeginGroup(new Rect(0, 0, width, height));
+                try
+                {
+                    if (DrawLayout(109002, clip, ticks, cx, cy, scale)) return;
+                }
+                finally { GUI.EndGroup(); }
+            }
+
             EnsureWipeTile();
-            float w = width * Mathf.Clamp01(amount);
+            float w = width * clamped;
             for (int i = 0; i < 8; i++)
             {
                 bool left = (i % 2 == 0) == enterPhase;
@@ -731,6 +836,7 @@ namespace LovePlus.Demo.Experiments
         void Toggle()
         {
             paused = !paused;
+            if (paused) pauseOpenedAt = Now;
             Sound?.Pause(paused);
             Companion?.SetPaused(paused);
             if (paused && PartnerMode && Companion?.State != null)
@@ -968,12 +1074,34 @@ namespace LovePlus.Demo.Experiments
                     lastTick=Now;
                 }
                 if(!CanAdvance && !recorded) RecordResult(cancelled: false);
+                if(CanAdvance && resultAge >= ResultDelay)
+                {
+                    double bonusAge = resultAge - ResultDelay;
+                    while(stageBonusStarsLaunched < 8 && bonusAge >= 3.0 + stageBonusStarsLaunched * .055)
+                    {
+                        stageBonusStarsLaunched++;
+                        Sound?.Cue(11); // FUN_00525d0c: play star launch SE 0xb as each of the 8 stars departs
+                    }
+                }
+                if(CanAdvance && resultAge >= ResultDelay + 8.1)
+                {
+                    stage++;
+                    StartRound(true);
+                    BeginOpening(false);
+                    Repaint();
+                    return;
+                }
                 if(resultAge<ResultDelay+20)
                 {
                     resultAge+=wallDelta;
                     Repaint();
                 }
                 return;
+            }
+            if (player != null && rival != null && !(PartnerMode && Companion?.State?.Unplugged == true))
+            {
+                // FUN_00508edc & FUN_00525800: switch to Pinch BGM (BGM_MG1_002) while either board is in danger.
+                Sound?.Stage((player.InDanger || rival.InDanger) ? 10 : Opponent);
             }
             if (accumulator < Step) return;
             while (accumulator >= Step && !Finished)
@@ -1285,7 +1413,7 @@ namespace LovePlus.Demo.Experiments
             LoadGroup(114,"Emphasize_StageClear",0,1,2,3);
             LoadGroup(118,"Result",0,1,2,3,4,5);
             LoadGroup(117,"Ranking",2,3,4,5,6,7,8,9,10);
-            LoadGroup(119,"Select",23,24,28,29);
+            LoadGroup(119,"Select",2,23,24,28,29);
             LoadGroup(124,"Title",0,1,2,3,4,5,6,7);
         }
 
@@ -1333,6 +1461,8 @@ namespace LovePlus.Demo.Experiments
         {
             if (page == Page.Duel && started && !Finished && !recorded)
                 RecordResult(cancelled: true);
+            else if (!recorded && !testing && PartnerMode && LovePlusMiniGameControllerState.Application.Created)
+                LovePlusMiniGameControllerState.Application.RecordOutcome(0, failedEarly: true);
             foreach (var texture in art.Values) Release(texture);
             art.Clear();
             layouts.Clear();
@@ -1362,7 +1492,7 @@ namespace LovePlus.Demo.Experiments
                 TryReadOptionalArt(119,66);
                 TryReadOptionalArt(119,124);
                 foreach (int id in new[] { 0,1,4,20,45,46,82,85,86,87,88,89,90,91,92,93,94,96 }) ReadArt(115,id);
-                foreach (int id in new[] { 2,3,47,107 }) TryReadOptionalArt(115,id);
+                foreach (int id in new[] { 2,3,47,84,95,107,108,109,110,111,112,113,114,115,116,117 }) TryReadOptionalArt(115,id);
                 for (int id=0; id<Names.Length; id++) ReadArt(120,id);
                 for (int id=0; id<Names.Length; id++) TryReadOptionalArt(121,id); // Silhouette_White
                 for (int id=2; id<=14; id++) ReadArt(119,id);
@@ -1459,12 +1589,13 @@ namespace LovePlus.Demo.Experiments
         static readonly int[] GrowKeys={0,6,14,18,22,24,26,28,32,34,36,38,40,42};
         static readonly int[] GrowTiles={7,8,7,9,10,11,12,13,14,15,2,0,1,0};
 
-        void DrawCell(PrismDuel board,float left,int x,int y)
+        void DrawCell(PrismDuel board,float left,int x,int y,float yOffset=0f)
         {
             var wave=Finished ? null : board.CurrentWave;
             int value=wave==null ? board.Cells[x,y] : wave.Before[x,y];
             if(value==0) return;
             var center=Center(left,x,y);
+            center.y += yOffset;
             if(wave==null || wave.Age<PrismDuel.Wave.Contact)
             {
                 if(wave!=null && wave.Removed[x,y])
@@ -1545,13 +1676,22 @@ namespace LovePlus.Demo.Experiments
             else
                 pose = 0;
 
-            Rect field = new Rect(left + 32f, FieldTop, BoardWidth, FieldHeight);
-            Sprite(mine ? 115000 : 115001, new Rect(left, 0, 256, 480), 0, 8, 128, 240);
+            float bounceY = (!Finished && !Opening && board != null) ? board.BoardBounceOffset240 * 2f : 0f;
+            Rect field = new Rect(left + 32f, FieldTop + bounceY, BoardWidth, FieldHeight);
+            if (Mathf.Abs(bounceY) > .01f)
+                Sprite(mine ? 115000 : 115001, new Rect(left, -16f + bounceY, 256, 512), 0, 0, 128, 256);
+            else
+                Sprite(mine ? 115000 : 115001, new Rect(left, 0, 256, 480), 0, 8, 128, 240);
             Fill(field, Ink);
             Sprite(charaBase + pose, field, 16, 24, 96, 208);
             Fill(field, new Color(.03f, .05f, .16f, .06f));
+            if (!Finished && board.InDanger)
+            {
+                float dangerPulse = .08f + .07f * Mathf.Sin((float)clock * 11f);
+                Fill(field, new Color(1f, .16f, .22f, dangerPulse));
+            }
             if (Opening) return;
-            int score = mine ? PlayerTotal : board.Score;
+            int score = mine ? DisplayedPlayerBoardScore : board.Score;
             if (art.ContainsKey(115082))
             {
                 float sx = mine ? left + 2f : left - 14f;
@@ -1581,23 +1721,23 @@ namespace LovePlus.Demo.Experiments
             }
             for (int x = 0; x < PrismDuel.Width; x++)
             for (int y = 0; y < PrismDuel.VisibleHeight; y++)
-                DrawCell(board, left, x, y);
+                DrawCell(board, left, x, y, bounceY);
             if (!board.Settling)
             {
                 float angle = board.DisplayTurn * Mathf.PI * .5f;
                 float y = board.Y - (board.HalfRow ? .5f : 0);
-                EntryBall(left, board.DisplayX, y, board.A, board.MovingFrame);
-                EntryBall(left, board.DisplayX + Mathf.Sin(angle), y + Mathf.Cos(angle), board.B, board.MovingFrame);
+                EntryBall(left, board.DisplayX, y, board.A, board.MovingFrame, bounceY);
+                EntryBall(left, board.DisplayX + Mathf.Sin(angle), y + Mathf.Cos(angle), board.B, board.MovingFrame, bounceY);
             }
         }
 
-        void EntryBall(float left, float x, float y, int color, int frame)
+        void EntryBall(float left, float x, float y, int color, int frame, float yOffset = 0f)
         {
             float cx = left + 32f + (x + .5f) * Cell;
             float above = y - PrismDuel.VisibleHeight;
             float cy = BoardTop - (above + .5f) * Cell;
             if (above > -.5f) cy = FieldTop - 7f;
-            Ball(new Vector2(cx, cy), color, Mathf.Lerp(Cell, 14f, (above + .5f) * 2f), frame);
+            Ball(new Vector2(cx, cy + yOffset), color, Mathf.Lerp(Cell, 14f, (above + .5f) * 2f), frame);
         }
 
         const float PanelScale = 2f;
@@ -1766,13 +1906,17 @@ namespace LovePlus.Demo.Experiments
         {
             if (recorded) return;
             recorded = true;
-            bool cleared = !PartnerMode && player != null && !player.Lost && rival != null && rival.Lost && !CanAdvance;
+            bool matchWon = !cancelled && player != null && !player.Lost && rival != null && rival.Lost;
+            bool cleared = !PartnerMode && matchWon && !CanAdvance;
             int maxChain = player?.MaxChain ?? 0;
+
+            if (!testing && PartnerMode && LovePlusMiniGameControllerState.Application.Created)
+                LovePlusMiniGameControllerState.Application.RecordOutcome(matchWon ? 5 : 1, failedEarly: !matchWon);
 
             if (!testing && saveState != null)
             {
                 var rec = new LovePlusLoverMiniGameRecords(saveState);
-                int r = rec.RecordPazzleSession(!PartnerMode, courseB, cancelled, cleared,
+                int r = rec.RecordPazzleSession(!PartnerMode, courseB, cancelled, PartnerMode ? matchWon : cleared,
                     stage, PlayerTotal, maxChain, hero, shioriDefeated, pastelDefeated, CurrentInitials);
                 place = r > 0 ? r - 1 : -1;
                 LoadRanksFromSaveOrPrefs();
@@ -1933,6 +2077,109 @@ namespace LovePlus.Demo.Experiments
             }
         }
 
+        static readonly int[] StageBonusTimeX = { 27, 43, 54, 67, 83 };
+        static readonly int[] StageBonusChainX = { 67, 83 };
+        static readonly int[] StageBonusPendingX = { 51, 67, 83 };
+        static readonly int[] StageBonusTotalX = { -70, -50, -30, -10, 10, 30, 50, 70 };
+
+        void DrawStageBonusPage(float bonusAge)
+        {
+            // FUN_00525afc / FUN_005265a0..FUN_00527020: 1P Solo Stage Bonus breakdown over the duel stage.
+            DrawDuelBackground();
+            DrawBoard(player, BoardLeft1P, true);
+            DrawBoard(rival, BoardLeft2P, false);
+            DrawPanel(PanelCenterX);
+            Fill(new Rect(0, 0, 400f * Unit, 240f * Unit), new Color(0f, 0f, .06f, .36f));
+
+            int rawElapsedSec = Math.Min(3599, Math.Max(0, player?.StageTicks ?? 0) / 60);
+            int rawChain = Math.Max(0, player?.MaxChain ?? 0);
+            int rawPending = Math.Max(0, rival?.Pending ?? 0);
+            int timeBonus = Math.Max(1, 3600 - rawElapsedSec);
+            int chainBonus = 10 * rawChain;
+            int pendingBonus = 10 * rawPending;
+
+            // 3-phase tally animation (time -> max chain -> remaining garbage -> star fly-up into 1P score)
+            float p1 = Mathf.Clamp01((bonusAge - .35f) / .85f);
+            float p2 = Mathf.Clamp01((bonusAge - 1.35f) / .70f);
+            float p3 = Mathf.Clamp01((bonusAge - 2.20f) / .70f);
+
+            int shownSec = Mathf.RoundToInt(Mathf.Lerp(rawElapsedSec, 0f, p1));
+            int shownChain = Mathf.RoundToInt(Mathf.Lerp(rawChain, 0f, p2));
+            int shownPending = Mathf.RoundToInt(Mathf.Lerp(rawPending, 0f, p3));
+            int shownTotal = Mathf.RoundToInt(timeBonus * p1 + chainBonus * p2 + pendingBonus * p3);
+
+            float dropIn = 1f - Mathf.SmoothStep(0f, 1f, bonusAge / .28f);
+            float cardY = 120f - dropIn * 140f;
+
+            if (art.ContainsKey(115084))
+            {
+                Plate(115084, 200f, cardY, 256f, 256f);
+            }
+            else
+            {
+                Fill(new Rect((200f - 102f) * Unit, (cardY - 108f) * Unit, 204f * Unit, 216f * Unit), new Color(1f, .97f, .84f, .96f));
+                Text(new Rect((200f - 96f) * Unit, (cardY - 96f) * Unit, 192f * Unit, 32f * Unit), "STAGE BONUS", Pink, 26);
+            }
+
+            // Row 1: CLEAR TIME (MM:SS) at y = cardY - 38 (DAT_00800ce0)
+            int mm = Mathf.Clamp(shownSec / 60, 0, 59), ss = Mathf.Clamp(shownSec % 60, 0, 59);
+            float rowTimeY = cardY - 38f;
+            Plate(115085 + mm / 10, 200f + StageBonusTimeX[0], rowTimeY, 24f, 24f);
+            Plate(115085 + mm % 10, 200f + StageBonusTimeX[1], rowTimeY, 24f, 24f);
+            if (art.ContainsKey(115095))
+                Plate(115095, 200f + StageBonusTimeX[2], rowTimeY, 24f, 24f);
+            else
+                Text(new Rect((200f + StageBonusTimeX[2] - 8f) * Unit, (rowTimeY - 12f) * Unit, 16f * Unit, 24f * Unit), ":", Blue, 22);
+            Plate(115085 + ss / 10, 200f + StageBonusTimeX[3], rowTimeY, 24f, 24f);
+            Plate(115085 + ss % 10, 200f + StageBonusTimeX[4], rowTimeY, 24f, 24f);
+
+            // Row 2: MAX CHAIN (2 digits, leading zero suppressed) at y = cardY - 13 (DAT_00800cbc)
+            float rowChainY = cardY - 13f;
+            int clampedChain = Mathf.Clamp(shownChain, 0, 99);
+            if (clampedChain >= 10)
+                Plate(115085 + clampedChain / 10, 200f + StageBonusChainX[0], rowChainY, 24f, 24f);
+            Plate(115085 + clampedChain % 10, 200f + StageBonusChainX[1], rowChainY, 24f, 24f);
+
+            // Row 3: REMAINING GARBAGE (3 digits, leading zeros suppressed) at y = cardY + 12 (DAT_00800cf4)
+            float rowPendingY = cardY + 12f;
+            int clampedPending = Mathf.Clamp(shownPending, 0, 999);
+            if (clampedPending >= 100)
+                Plate(115085 + clampedPending / 100, 200f + StageBonusPendingX[0], rowPendingY, 24f, 24f);
+            if (clampedPending >= 10)
+                Plate(115085 + (clampedPending / 10) % 10, 200f + StageBonusPendingX[1], rowPendingY, 24f, 24f);
+            Plate(115085 + clampedPending % 10, 200f + StageBonusPendingX[2], rowPendingY, 24f, 24f);
+
+            // Row 4: TOTAL STAGE BONUS (8 gold digits 115/108..117) at y = cardY + 78 (DAT_00800d00)
+            float rowTotalY = cardY + 78f;
+            int totalDigitsKey = art.ContainsKey(115108) ? 115108 : 115085;
+            int remTotal = Mathf.Clamp(shownTotal, 0, 99999999);
+            for (int d = 7; d >= 0; d--, remTotal /= 10)
+                Plate(totalDigitsKey + remTotal % 10, 200f + StageBonusTotalX[d], rowTotalY, 28f, 28f);
+
+            // Phase 4 (FUN_00525d0c / FUN_00529cf0): 8 bonus stars fly up into 1P's top-left SCORE counter
+            if (bonusAge >= 3.0f && bonusAge < 4.2f)
+            {
+                Vector2 scoreTarget = new Vector2(180f, 16f);
+                for (int i = 0; i < 8; i++)
+                {
+                    float st = (bonusAge - 3.0f - i * .055f) / .55f;
+                    if (st <= 0f || st >= 1.25f) continue;
+                    Vector2 startPt = new Vector2((200f + StageBonusTotalX[i]) * Unit, rowTotalY * Unit);
+                    if (st < 1f)
+                    {
+                        float u = st * st * (3f - 2f * st);
+                        Vector2 cur = Vector2.Lerp(startPt, scoreTarget, u);
+                        cur.y -= 36f * Mathf.Sin(u * Mathf.PI);
+                        DrawLayout(31, i & 3, 0f, cur.x, cur.y, Unit * 1.15f);
+                    }
+                    else
+                    {
+                        DrawLayout(28, 0, (st - 1f) * 4f * ResourceHz, scoreTarget.x, scoreTarget.y, 1.15f);
+                    }
+                }
+            }
+        }
+
         static readonly (int id,int x)[] GameOverGlyphs =
             {(10,-97),(8,-64),(11,-39),(9,-11),(12,15),(14,43),(9,71),(13,97)};
 
@@ -2019,7 +2266,7 @@ namespace LovePlus.Demo.Experiments
                 }
                 if(CanAdvance)
                 {
-                    TotalPage(1.5f);
+                    DrawStageBonusPage(age - 3.5f);
                     return;
                 }
                 if(!player.Lost) age=Mathf.Max(totalAt,age+totalAt-3.5f);

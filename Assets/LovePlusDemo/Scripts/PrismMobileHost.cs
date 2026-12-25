@@ -30,6 +30,7 @@ namespace LovePlus.Demo.Experiments
         ScreenOrientation previous;
         bool prevAutoLeft, prevAutoRight, prevAutoPortrait, prevAutoPortraitDown;
         bool suppressEntryFade;
+        bool managedByWhiteTransition;
         bool closingWithTransition;
         Func<Action, bool> customExitHandler;
         int lastScreenW, lastScreenH;
@@ -196,7 +197,7 @@ namespace LovePlus.Demo.Experiments
             prevAutoPortraitDown = Screen.autorotateToPortraitUpsideDown;
             lastScreenW = Screen.width;
             lastScreenH = Screen.height;
-            transitionFade = 1f;
+            transitionFade = (suppressEntryFade || managedByWhiteTransition) ? 0f : 1f;
             ApplyOrientation();
             Load(initialZip);
         }
@@ -207,12 +208,19 @@ namespace LovePlus.Demo.Experiments
             transitionFade = 0f;
         }
 
+        internal void SetManagedByWhiteTransition()
+        {
+            managedByWhiteTransition = true;
+            suppressEntryFade = true;
+            transitionFade = 0f;
+        }
+
         internal void SetCustomExitHandler(Func<Action, bool> handler) => customExitHandler = handler;
 
         void ApplyOrientation()
         {
-            transitionFade = suppressEntryFade ? 0f : 1f;
-            if (!Application.isMobilePlatform) return;
+            transitionFade = (suppressEntryFade || managedByWhiteTransition) ? 0f : 1f;
+            if (managedByWhiteTransition || !Application.isMobilePlatform) return;
             Screen.autorotateToPortrait = false;
             Screen.autorotateToPortraitUpsideDown = false;
             Screen.autorotateToLandscapeLeft = false;
@@ -353,11 +361,12 @@ namespace LovePlus.Demo.Experiments
             {
                 lastScreenW = Screen.width;
                 lastScreenH = Screen.height;
-                if (!suppressEntryFade) transitionFade = 1f;
+                if (!suppressEntryFade && !managedByWhiteTransition) transitionFade = 1f;
             }
-            if (!readyOrientation) { if (!suppressEntryFade) transitionFade = 1f; return; }
+            if (!readyOrientation) { if (!suppressEntryFade && !managedByWhiteTransition) transitionFade = 1f; return; }
             suppressEntryFade = false;
-            if (transitionFade > 0f) transitionFade = Mathf.Max(0f, transitionFade - Mathf.Min(Time.unscaledDeltaTime, .033f) / .22f);
+            if (managedByWhiteTransition) transitionFade = 0f;
+            else if (transitionFade > 0f) transitionFade = Mathf.Max(0f, transitionFade - Mathf.Min(Time.unscaledDeltaTime, .033f) / .22f);
             companion?.UpdateFrame();
             sound.Update();
             view.Touch();
@@ -441,7 +450,7 @@ namespace LovePlus.Demo.Experiments
         {
             if (closed) return;
             closed = true;
-            if (Application.isMobilePlatform)
+            if (!managedByWhiteTransition && Application.isMobilePlatform)
             {
                 Screen.autorotateToLandscapeLeft = prevAutoLeft;
                 Screen.autorotateToLandscapeRight = prevAutoRight;

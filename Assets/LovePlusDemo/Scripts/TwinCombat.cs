@@ -157,15 +157,15 @@ namespace LovePlus.Demo.Bee
                     it.Y=112-122*Cos(t*.017);
                     break;
                 case 1:
-                    it.X=it.Start+dir*t*1.6f;
-                    it.Y=t*.9f+30*Sin(t*.044);
+                    it.X=it.Start+dir*(t*1.48f+18*Sin(t*.045));
+                    it.Y=128-138*Cos(Math.Min(Math.PI*1.32,t*.023));
                     break;
                 case 2:
                     it.X=it.Start+dir*(t*.85f+36*Sin(t*.032));
                     it.Y=t*1.15f-6;
                     break;
                 case 3:
-                    it.X=it.Start+20*Sin(.065*t);
+                    it.X=it.Start+22*Sin(.068*t+it.Index*.45);
                     it.Y+=1.65f;
                     break;
                 case 4:
@@ -181,8 +181,8 @@ namespace LovePlus.Demo.Bee
                     it.Y=t-10+it.Index*8;
                     break;
                 case 7:
-                    it.X=it.Start+dir*t*1.85f;
-                    it.Y=68+40*Sin(t*.053);
+                    it.X=120-dir*94*Cos(t*.026);
+                    it.Y=Math.Min(108f,-10f+t*1.5f)+(t>72?32*Sin((t-72)*.054):0f)+(t>250?(t-250)*1.8f:0f);
                     break;
                 case 8:
                     it.X=it.Start+32*Sin(t*.05+it.Index);

@@ -211,9 +211,31 @@ namespace LovePlus.Demo.Experiments
         int slideTicks,turnTicks,blinkTicks;
         float slideOffset,turnOffset;
         bool quickDrop;
+        int bouncePos256, bounceVel256;
         internal float DisplayX => X+slideOffset*slideTicks/SlideDuration;
         internal float DisplayTurn => Rotation+turnOffset*turnTicks/TurnDuration;
         internal int MovingFrame => blinkTicks>0 ? 3 : 0;
+        internal float BoardBounceOffset240 => bouncePos256 / 256f;
+
+        // FUN_00513d54(..., 4) & FUN_00513dd8: 8.8 fixed-point damped board bounce on hard-drop landing
+        void TriggerBoardBounce(int impulse = 4)
+        {
+            bouncePos256 = 0;
+            bounceVel256 += impulse * 256;
+        }
+
+        void StepBoardBounce()
+        {
+            if (bouncePos256 == 0 && bounceVel256 == 0) return;
+            int pos = bouncePos256 + bounceVel256 * 2;
+            int vel = bounceVel256 - (pos / 2) * 2;
+            vel -= ((vel * 2) / 10) * 2;
+            if ((pos >> 8) * (pos >> 8) < 2) pos = 0;
+            if (pos == 0 && Math.Abs(vel) < 32) vel = 0;
+            bouncePos256 = pos;
+            bounceVel256 = vel;
+        }
+
         internal void QuickDrop()
         {
             if (!Settling && !Lost) quickDrop=true;
@@ -221,22 +243,59 @@ namespace LovePlus.Demo.Experiments
 
         internal bool Move(int dx, int dy, int turn)
         {
+            if (CurrentWave!=null || Lost) return false;
             int r = (Rotation + turn + 4) % 4;
-            if (CurrentWave!=null || Lost || !Fits(X + dx, Y + dy, r)) return false;
-            if(dx!=0)
+            int nx = X + dx, ny = Y + dy, appliedTurn = turn;
+            if (!Fits(nx, ny, r))
             {
-                slideOffset=DisplayX-(X+dx);
+                if (dx != 0 || dy != 0 || turn == 0) return false;
+                // FUN_0050fb40: Left/Right wall-kick & floor-kick
+                if (r == 3 && Fits(X + 1, Y, 3))
+                {
+                    nx = X + 1;
+                }
+                else if (r == 1 && Fits(X - 1, Y, 1))
+                {
+                    nx = X - 1;
+                }
+                else if (r == 2 && Fits(X, Y + 1, 2))
+                {
+                    ny = Y + 1;
+                }
+                // FUN_0050ffa4 + FUN_0050f664 + FUN_00516ad8 (flag 0x400):
+                // Vertical pair trapped in a 1-column well (both X-1 and X+1 blocked) flips 180 degrees in-place.
+                else if (Rotation == 0 && !Free(X - 1, Y) && !Free(X + 1, Y) && Fits(X, Y + 1, 2))
+                {
+                    ny = Y + 1;
+                    r = 2;
+                    appliedTurn = turn > 0 ? 2 : -2;
+                }
+                else if (Rotation == 2 && !Free(X - 1, Y) && !Free(X + 1, Y) && Fits(X, Y - 1, 0))
+                {
+                    ny = Y - 1;
+                    r = 0;
+                    appliedTurn = turn > 0 ? 2 : -2;
+                }
+                else
+                {
+                    return false;
+                }
+            }
+            int actualDx = nx - X;
+            if(actualDx!=0)
+            {
+                slideOffset=DisplayX-nx;
                 slideTicks=SlideDuration;
                 blinkTicks=5;
             }
-            if(turn!=0)
+            if(appliedTurn!=0)
             {
-                // Keep the signed quarter turn across the 3 <-> 0 boundary.
-                turnOffset=DisplayTurn-Rotation-turn;
+                // Keep the signed turn arc across the 3 <-> 0 boundary.
+                turnOffset=DisplayTurn-Rotation-appliedTurn;
                 turnTicks=TurnDuration;
             }
-            X += dx;
-            Y += dy;
+            X = nx;
+            Y = ny;
             Rotation = r;
             return true;
         }
@@ -244,7 +303,9 @@ namespace LovePlus.Demo.Experiments
         internal void Drop(PrismDuel opponent)
         {
             if (CurrentWave!=null || Lost || opponent.Lost) return;
+            bool wasQuickDrop = quickDrop;
             while (Move(0, -1, 0)) { }
+            if (wasQuickDrop) TriggerBoardBounce(4);
             Cells[X, Y] = A;
             Cells[X + Dx[Rotation], Y + Dy[Rotation]] = B;
             landed[X,Y]=landed[X+Dx[Rotation],Y+Dy[Rotation]]=visualTick+1;
@@ -662,6 +723,7 @@ namespace LovePlus.Demo.Experiments
         {
             if (Lost || other.Lost) return;
             visualTick++;
+            StepBoardBounce();
             if(slideTicks>0) slideTicks--;
             if(turnTicks>0) turnTicks--;
             if(blinkTicks>0) blinkTicks--;

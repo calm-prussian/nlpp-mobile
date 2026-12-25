@@ -80,6 +80,23 @@ namespace LovePlus.Demo.Bee
         void Opponent(Fighter f)
         {
             int stgIdx=Stage-1;
+            if(f.RespawnTicks>0)
+            {
+                f.RespawnTicks--;
+                if(f.RespawnTicks>3)
+                {
+                    f.Pose=6;
+                    return;
+                }
+                if(f.RespawnTicks==3)
+                {
+                    f.X=f.RespawnSide<0?40:200;
+                    f.Facing=-f.RespawnSide;
+                    f.Lift=0;
+                    f.Pose=0;
+                }
+                return;
+            }
             if(f.Stun>0)
             {
                 f.Stun--;

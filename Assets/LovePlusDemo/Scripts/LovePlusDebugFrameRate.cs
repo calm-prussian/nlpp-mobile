@@ -72,6 +72,11 @@ namespace LovePlus.Demo
 
         private void LateUpdate()
         {
+            if (label != null)
+            {
+                bool portrait = Screen.height >= Screen.width;
+                if (label.enabled != portrait) label.enabled = portrait;
+            }
             var now = Time.realtimeSinceStartupAsDouble;
             SampleFrame(now - previousFrameTime);
             previousFrameTime = now;

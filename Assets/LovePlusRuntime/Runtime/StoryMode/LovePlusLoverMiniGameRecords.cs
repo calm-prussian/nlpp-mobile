@@ -23,6 +23,8 @@ namespace LovePlus.Scenario
         public const uint PazzleBestStageKey = AvailabilityKey + 6;
         public const uint PazzleBestScoreKey = AvailabilityKey + 7;
         public const uint PazzleBestCharaKey = AvailabilityKey + 8;
+        public const uint PazzleVsWinCountKey = AvailabilityKey + 9;
+        public const uint PazzleVsLoseCountKey = AvailabilityKey + 10;
         public const uint PazzleTop5BaseKey = AvailabilityKey + 16; // 5 * 4 u32 = 20 keys (16..35)
 
         // Kind 1: TwinBee+ (+0x84..+0xe7)
@@ -109,6 +111,8 @@ namespace LovePlus.Scenario
             state.WriteNativeValue(PazzleMaxChainKey, 0u);
             state.WriteNativeValue(PazzleUnlockFlagsKey, 0u);
             state.WriteNativeValue(PazzleWirelessCountKey, 0u);
+            state.WriteNativeValue(PazzleVsWinCountKey, 0u);
+            state.WriteNativeValue(PazzleVsLoseCountKey, 0u);
             WritePazzleEntry(PazzleBestInitialsKey, new PazzleRankEntry("KON", 5, 2865, 0));
             for (var i = 0; i < 5; i++)
             {
@@ -138,6 +142,8 @@ namespace LovePlus.Scenario
             state.WriteNativeValue(PazzleMaxChainKey, ReadU32(sec23, 0x00c));
             state.WriteNativeValue(PazzleUnlockFlagsKey, ReadU32(sec23, 0x010));
             state.WriteNativeValue(PazzleWirelessCountKey, ReadU32(sec23, 0x018));
+            state.WriteNativeValue(PazzleVsWinCountKey, ReadU32(sec23, 0x01c));
+            state.WriteNativeValue(PazzleVsLoseCountKey, ReadU32(sec23, 0x020));
             WritePazzleEntry(PazzleBestInitialsKey, ReadBinaryPazzleEntry(sec23, 0x024));
             for (var i = 0; i < 5; i++)
                 WritePazzleEntry(PazzleTop5BaseKey + (uint)(i * 4), ReadBinaryPazzleEntry(sec23, 0x034 + i * 16));
@@ -159,6 +165,9 @@ namespace LovePlus.Scenario
         public uint PazzleClearCount { get { EnsureInitialized(); return state.ReadNativeValue(PazzleClearCountKey); } }
         public uint PazzleMaxChain { get { EnsureInitialized(); return state.ReadNativeValue(PazzleMaxChainKey); } }
         public uint PazzleUnlockFlags { get { EnsureInitialized(); return state.ReadNativeValue(PazzleUnlockFlagsKey); } }
+        public uint PazzleVsPlayCount { get { EnsureInitialized(); return state.ReadNativeValue(PazzleWirelessCountKey); } }
+        public uint PazzleVsWinCount { get { EnsureInitialized(); return state.ReadNativeValue(PazzleVsWinCountKey); } }
+        public uint PazzleVsLoseCount { get { EnsureInitialized(); return state.ReadNativeValue(PazzleVsLoseCountKey); } }
         public int PazzleHighScore { get { EnsureInitialized(); return (int)Math.Min(int.MaxValue, state.ReadNativeValue(PazzleBestScoreKey)); } }
         public uint TwinClearCount { get { EnsureInitialized(); return state.ReadNativeValue(TwinClearCountKey); } }
         public int TwinHighScore { get { EnsureInitialized(); return (int)Math.Min(int.MaxValue, state.ReadNativeValue(TwinHighScoreKey)); } }
@@ -212,6 +221,14 @@ namespace LovePlus.Scenario
                     var clears = state.ReadNativeValue(PazzleClearCountKey);
                     if (clears < 0x7fffffffu) state.WriteNativeValue(PazzleClearCountKey, clears + 1u);
                     flags |= hard ? PazzleFlagHardCleared : PazzleFlagEasyCleared;
+                }
+                else if (!solo)
+                {
+                    var vsPlays = state.ReadNativeValue(PazzleWirelessCountKey);
+                    if (vsPlays < 0x7fffffffu) state.WriteNativeValue(PazzleWirelessCountKey, vsPlays + 1u);
+                    var vsOutcomeKey = cleared ? PazzleVsWinCountKey : PazzleVsLoseCountKey;
+                    var vsOutcomeCount = state.ReadNativeValue(vsOutcomeKey);
+                    if (vsOutcomeCount < 0x7fffffffu) state.WriteNativeValue(vsOutcomeKey, vsOutcomeCount + 1u);
                 }
                 if (shioriDefeated) flags |= PazzleFlagShioriUnlocked;
                 if (pastelDefeated) flags |= PazzleFlagPastelUnlocked;

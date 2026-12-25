@@ -16,7 +16,9 @@ namespace LovePlus.Demo.Bee
         public static readonly uint[,] TestClothes = { { 89, 101, 113 }, { 172, 184, 196 }, { 254, 266, 278 } };
         static readonly string[] PartnerNames = { "爱花", "凛子", "宁宁" };
 
-        const float GameYaw = 198f, PlayerYaw = 180f;
+        // Authentic 3DS side-profile orientation: seated sideways (~82 deg left) watching the arcade screen on her left,
+        // and turning her head/eyes over her left shoulder (~52 deg torso + head/eye gaze) when addressing the player.
+        const float GameYaw = 262f, PlayerYaw = 232f, PlayerYawNoGaze = 206f;
 
         readonly MonoBehaviour host;
         readonly AudioSource dialogue;
@@ -69,7 +71,47 @@ namespace LovePlus.Demo.Bee
 
         int loadedGirl = -1, requestId, speechId, queuedEnding;
         float remaining, delay, idle, yaw, turnStart, turnTime, turnWait, pendingTime;
+        float glanceTimer, touchTalkCooldown, speechElapsed;
+        int watchReactionTicks60 = 420;
+        float calibratedHeadX, calibratedTopY;
+        bool framingCalibrated;
         bool paused, disposed, lending;
+
+        /// <summary>
+        /// Ensures every pixel rendered into the portrait RenderTexture has alpha = 1.0 so
+        /// Unity IMGUI's rounded-corner SDF shader clips all 4 corners cleanly without needing any border frame
+        /// and without semi-transparent hair strands blending against the background behind the PiP.
+        /// </summary>
+        sealed class PortraitOpaqueAlphaPass : MonoBehaviour
+        {
+            static Material alphaMat;
+            void OnPostRender()
+            {
+                if (alphaMat == null)
+                {
+                    var sh = Shader.Find("Hidden/Internal-Colored");
+                    if (sh == null) return;
+                    alphaMat = new Material(sh) { hideFlags = HideFlags.HideAndDontSave };
+                    alphaMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.One);
+                    alphaMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.One);
+                    alphaMat.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
+                    alphaMat.SetInt("_ZWrite", 0);
+                    alphaMat.SetInt("_ZTest", (int)UnityEngine.Rendering.CompareFunction.Always);
+                    alphaMat.SetInt("_ColorWriteMask", (int)UnityEngine.Rendering.ColorWriteMask.Alpha);
+                }
+                alphaMat.SetPass(0);
+                GL.PushMatrix();
+                GL.LoadOrtho();
+                GL.Begin(GL.QUADS);
+                GL.Color(new Color(0f, 0f, 0f, 1f));
+                GL.Vertex3(0f, 0f, 0f);
+                GL.Vertex3(1f, 0f, 0f);
+                GL.Vertex3(1f, 1f, 0f);
+                GL.Vertex3(0f, 1f, 0f);
+                GL.End();
+                GL.PopMatrix();
+            }
+        }
 
         internal ArcadeCompanion(MonoBehaviour owner, LovePlusExternalScenarioVoiceLoader voiceLoader, float voiceVolume)
         {
@@ -129,7 +171,10 @@ namespace LovePlus.Demo.Bee
             State = new MgCompanionState(partner, Personality, s ^ 0x55aa);
             queuedEnding = speechId = 0;
             remaining = delay = idle = pendingTime = 0;
+            glanceTimer = touchTalkCooldown = speechElapsed = 0f;
+            watchReactionTicks60 = 360 + State.NextRandom(120);
             lending = false;
+            forcedPlayerFacing = false;
             FocusPartner = false;
             Speaking = null;
             if (dialogue) dialogue.Stop();
@@ -147,7 +192,7 @@ namespace LovePlus.Demo.Bee
             StopModel();
             loadedGirl = partner;
             Ready = false;
-            ActorStatus = "正在准备" + Name + "的模型…";
+            ActorStatus = null;
             var romDir = LovePlusResources.ActiveRomDirectoryPath;
             if (!string.IsNullOrEmpty(romDir))
             {
@@ -290,10 +335,10 @@ namespace LovePlus.Demo.Bee
             actor.layer = 31;
             var cameraObject = new GameObject("Arcade portrait camera");
             cameraObject.transform.SetParent(studio.transform, false);
-            cameraObject.transform.localPosition = new Vector3(0, Partner == 1 ? 1.12f : 1.20f, 0);
+            cameraObject.transform.localPosition = new Vector3(-0.042f, Partner == 1 ? 1.34f : 1.42f, 0);
             portrait = cameraObject.AddComponent<Camera>();
             portrait.orthographic = true;
-            portrait.orthographicSize = .45f;
+            portrait.orthographicSize = .184f;
             portrait.clearFlags = CameraClearFlags.SolidColor;
             portrait.backgroundColor = Color.white;
             portrait.cullingMask = 1 << 31;
@@ -301,7 +346,8 @@ namespace LovePlus.Demo.Bee
             portrait.farClipPlane = 9;
             portrait.allowHDR = false;
             portrait.allowMSAA = false;
-            picture = new RenderTexture(720, 540, 24, RenderTextureFormat.ARGB32)
+            cameraObject.AddComponent<PortraitOpaqueAlphaPass>();
+            picture = new RenderTexture(640, 480, 24, RenderTextureFormat.ARGB32)
             { name = "Arcade partner", filterMode = FilterMode.Bilinear };
             if (!picture.Create()) throw new InvalidOperationException("Partner render texture");
             portrait.targetTexture = picture;
@@ -330,11 +376,13 @@ namespace LovePlus.Demo.Bee
             foreach (var smr in actor.GetComponentsInChildren<SkinnedMeshRenderer>(true))
                 smr.updateWhenOffscreen = true;
             yaw = GameYaw; turnTime = 1; turnWait = 0;
+            framingCalibrated = false;
             actor.transform.localRotation = Quaternion.Euler(0, yaw, 0);
             Animate(1303, 0);
             if (dressed != null) { dressed.Tick(0); dressed.Tick(.05f); }
             else { motion.TickNativePresentation(0); motion.TickNativePresentation(.05f); }
             UpdatePortraitFraming(0f, snap: true);
+            if (portrait) portrait.Render();
             ActorStatus = null; Ready = true;
             dressed?.SetPlaybackPaused(paused);
             motion.SetPlaybackPaused(paused);
@@ -344,6 +392,8 @@ namespace LovePlus.Demo.Bee
         void UpdatePortraitFraming(float dt, bool snap)
         {
             if (!portrait || !studio || !actor) return;
+            portrait.orthographic = true;
+            portrait.aspect = 4f / 3f;
             Vector3 origin = studio.transform.position;
             bool hasBounds = false;
             Bounds worldBounds = default;
@@ -360,27 +410,48 @@ namespace LovePlus.Demo.Bee
                 }
             }
 
-            float targetOrtho = FocusPartner ? .36f : .45f;
-            float targetX = 0f;
-            float topY = Partner == 1 ? 1.48f : 1.56f;
+            // Close-up 4:3 head-and-shoulders bust framing (~36.8 cm vertical span, matching 3DS bottom-screen portrait)
+            float targetOrtho = FocusPartner ? .170f : .184f;
+            float measuredHeadX = 0f;
+            float measuredTopY = Partner == 1 ? 1.51f : (Partner == 2 ? 1.63f : 1.58f);
 
             if (hasBounds)
             {
-                targetX = worldBounds.center.x - origin.x;
-                topY = worldBounds.max.y - origin.y;
+                measuredHeadX = worldBounds.center.x - origin.x;
+                measuredTopY = worldBounds.max.y - origin.y;
             }
             if (headBone != null)
             {
-                float headX = headBone.position.x - origin.x;
-                if (neckBone != null) headX = (headX + (neckBone.position.x - origin.x)) * 0.5f;
-                targetX = hasBounds ? Mathf.Lerp(targetX, headX, 0.75f) : headX;
-                float headTopEstimate = (headBone.position.y - origin.y) + 0.19f;
-                topY = hasBounds ? Mathf.Max(topY, headTopEstimate) : headTopEstimate;
+                float hx = headBone.position.x - origin.x;
+                if (neckBone != null) hx = Mathf.Lerp(hx, neckBone.position.x - origin.x, 0.35f);
+                measuredHeadX = hx;
+                float headTopEstimate = (headBone.position.y - origin.y) + 0.182f;
+                measuredTopY = hasBounds
+                    ? Mathf.Clamp(worldBounds.max.y - origin.y, headTopEstimate - 0.025f, headTopEstimate + 0.085f)
+                    : headTopEstimate;
             }
 
-            // Leave ~5.5 cm pure-white headroom above the top of her hair crown and frame upper torso cleanly.
-            float targetY = Mathf.Clamp(topY + 0.055f - targetOrtho, 0.45f, 1.45f);
-            float t = snap ? 1f : (1f - Mathf.Exp(-dt * 10f));
+            // Anchor the camera to her neutral standing height rather than chasing headBone every frame,
+            // so nods, excited leans, cheers, and body sways remain clearly visible inside the 4:3 window!
+            if (snap || !framingCalibrated)
+            {
+                calibratedHeadX = measuredHeadX;
+                calibratedTopY = measuredTopY;
+                framingCalibrated = true;
+            }
+            else
+            {
+                // Soft safety deadband: only drift anchor if a deep bow/crouch moves her > 5.5 cm outside neutral
+                if (Mathf.Abs(measuredTopY - calibratedTopY) > 0.055f)
+                    calibratedTopY = Mathf.Lerp(calibratedTopY, measuredTopY, 1f - Mathf.Exp(-dt * 2.2f));
+                if (Mathf.Abs(measuredHeadX - calibratedHeadX) > 0.065f)
+                    calibratedHeadX = Mathf.Lerp(calibratedHeadX, measuredHeadX, 1f - Mathf.Exp(-dt * 2.2f));
+            }
+
+            float yawRad = actor.transform.localEulerAngles.y * Mathf.Deg2Rad;
+            float targetX = calibratedHeadX + 0.042f * Mathf.Sin(yawRad);
+            float targetY = Mathf.Clamp(calibratedTopY + 0.015f - targetOrtho, 0.85f, 1.85f);
+            float t = snap ? 1f : (1f - Mathf.Exp(-dt * 8f));
             portrait.orthographicSize = Mathf.Lerp(portrait.orthographicSize, targetOrtho, t);
             Vector3 cur = portrait.transform.localPosition;
             portrait.transform.localPosition = new Vector3(
@@ -421,15 +492,30 @@ namespace LovePlus.Demo.Bee
             }
         }
 
+        bool forcedPlayerFacing;
+        internal bool IsDistractedByTouchTalk => remaining > 0f && speechId >= 181 && speechId <= 185;
+
+        internal void SetForcedPlayerFacing(bool active)
+        {
+            if (forcedPlayerFacing == active) return;
+            forcedPlayerFacing = active;
+            if (Ready) Turn(active || IsPlayerFacingSelector(speechId));
+        }
+
+        // Only Q&A (21..30), TwinBee Loan (221..243), Kung-Fu Take-Back prompt (291..293), touch talk (181..185),
+        // pause/end/miracle (81..163), and start greeting (1..3) face the player;
+        // Kung-Fu combat cries (251), handoff take/return (261..273), and cheering (281..283) keep facing the arcade screen!
         static bool IsPlayerFacingSelector(int selector) =>
             (selector >= 1 && selector <= 3) || (selector >= 21 && selector <= 30) ||
-            (selector >= 81 && selector <= 163) || (selector >= 181 && selector <= 185) || selector >= 221;
+            (selector >= 81 && selector <= 163) || (selector >= 181 && selector <= 185) ||
+            (selector >= 221 && selector <= 243) || (selector >= 291 && selector <= 293);
 
         void Turn(bool lookAtPlayer)
         {
-            bool effective = lookAtPlayer || FocusPartner;
-            float target = effective ? PlayerYaw : GameYaw;
-            if (partnerGaze && partnerGaze.State != null)
+            bool effective = lookAtPlayer || FocusPartner || forcedPlayerFacing;
+            bool hasNativeGaze = partnerGaze != null && partnerGaze.State != null;
+            float target = effective ? (hasNativeGaze ? PlayerYaw : PlayerYawNoGaze) : GameYaw;
+            if (hasNativeGaze)
             {
                 partnerGaze.State.SetHead(effective, 0);
                 partnerGaze.State.SetEyes(effective, 0);
@@ -460,7 +546,7 @@ namespace LovePlus.Demo.Bee
             }
             if (!actor || turnTime >= 1) return;
             if (turnWait > 0) { turnWait -= dt; return; }
-            turnTime = Mathf.Min(1, turnTime + dt / (Mathf.Approximately(yaw, PlayerYaw) ? .78f : 1.02f));
+            turnTime = Mathf.Min(1, turnTime + dt / (!Mathf.Approximately(yaw, GameYaw) ? .78f : 1.02f));
             float eased = Mathf.SmoothStep(0, 1, turnTime);
             actor.transform.localRotation = Quaternion.Euler(0, Mathf.LerpAngle(turnStart, yaw, eased), 0);
         }
@@ -470,7 +556,7 @@ namespace LovePlus.Demo.Bee
             if (!motion || move == 0) return;
             try
             {
-                var args = new uint[] { 480, move };
+                var args = new uint[] { move };
                 if (dressed != null)
                 {
                     dressed.PlayMotion(move, false, args);
@@ -509,10 +595,12 @@ namespace LovePlus.Demo.Bee
             }
             Speaking = line;
             speechId = selector;
+            speechElapsed = 0f;
+            glanceTimer = 0f;
             Turn(IsPlayerFacingSelector(selector));
             if (line.Motion != 0) Animate(line.Motion, line.Face);
             if (dialogue) dialogue.Stop();
-            remaining = Mathf.Clamp(.75f + line.Text.Length * .095f, 1.2f, 3.6f);
+            remaining = Mathf.Clamp(.85f + line.Text.Length * .115f, 1.35f, 4.8f);
             if (voices && line.Voice > 0 && dialogue && dialogue.volume > 0)
             {
                 try
@@ -522,7 +610,7 @@ namespace LovePlus.Demo.Bee
                     {
                         dialogue.clip = clip;
                         dialogue.Play();
-                        remaining = Mathf.Max(1.15f, clip.length + .12f);
+                        remaining = Mathf.Max(remaining, Mathf.Max(1.25f, clip.length + .18f));
                         if (lips) lips.StartVoice(line.Voice);
                     }
                 }
@@ -537,9 +625,17 @@ namespace LovePlus.Demo.Bee
             if (Partner < 0 || !Ready || State == null || Chat.Asking || lending || State.Chanting) return false;
             touchRippleTicks = 0f;
             touchRipplePos = localPos ?? new Vector2(0f, 320f);
-            int sel = State.TryTouch();
-            if (sel > 0) Speak(sel, force: true);
-            else Turn(true);
+            // Speak her personality touch line immediately when not on spam cooldown; otherwise glance over and turn back after glanceTimer!
+            if (touchTalkCooldown <= 0f)
+            {
+                touchTalkCooldown = 2.4f;
+                Speak(State.TouchReactionSelector(), force: true);
+            }
+            else if (remaining <= 0f)
+            {
+                glanceTimer = 1.6f;
+                Turn(true);
+            }
             return true;
         }
 
@@ -586,7 +682,7 @@ namespace LovePlus.Demo.Bee
             }
         }
 
-        internal void StepQuestion60Hz(bool activeGameplay)
+        internal void StepQuestion60Hz(bool activeGameplay, bool kungWatching = false, int kungPlayerHp = 8)
         {
             if (Partner < 0 || !Ready || Chat == null || State == null || lending || State.Chanting) return;
             if (Chat.Asking)
@@ -600,7 +696,12 @@ namespace LovePlus.Demo.Bee
             }
             else if (activeGameplay)
             {
-                TryAskQuestion(false);
+                if (!TryAskQuestion(false) && --watchReactionTicks60 <= 0)
+                {
+                    // FUN_004f036c case 0 + FUN_004e9c84: periodic 6..8s gameplay watching/cheering reaction
+                    watchReactionTicks60 = 360 + State.NextRandom(150);
+                    React(kungWatching ? State.KungWatchReaction(kungPlayerHp) : State.GameplayWatchReaction());
+                }
             }
         }
 
@@ -627,8 +728,11 @@ namespace LovePlus.Demo.Bee
                 return;
             }
             float dt = Mathf.Min(Time.unscaledDeltaTime, 1f / 15f);
+            if (touchTalkCooldown > 0f) touchTalkCooldown = Mathf.Max(0f, touchTalkCooldown - Time.unscaledDeltaTime);
+            if (Speaking != null) speechElapsed += Time.unscaledDeltaTime;
             AdvanceTurn(dt);
-            dressed?.Tick(dt);
+            if (dressed != null) dressed.Tick(dt);
+            else if (motion != null) motion.TickNativePresentation(dt);
             UpdatePortraitFraming(dt, snap: false);
 
             if (remaining > 0)
@@ -637,11 +741,23 @@ namespace LovePlus.Demo.Bee
                 if (remaining == 0 && Chat?.Asking != true && !lending)
                 {
                     ScriptVm?.CompleteDialogue();
-                    Turn(false);
                     uint move = Speaking?.ReturnMotion ?? 1303;
-                    Animate(move >= 1303 && move <= 1305 ? move : 1303, Speaking?.ReturnFace ?? 0);
+                    uint returnFace = Speaking?.ReturnFace ?? 0;
                     Speaking = null;
+                    speechId = 0;
+                    glanceTimer = 0f;
+                    Turn(false);
+                    Animate(move >= 1303 && move <= 1305 ? move : 1303, returnFace);
                     delay = .45f;
+                }
+            }
+            else if (glanceTimer > 0f)
+            {
+                glanceTimer = Mathf.Max(0f, glanceTimer - Time.unscaledDeltaTime);
+                if (glanceTimer == 0f && Chat?.Asking != true && !lending)
+                {
+                    speechId = 0;
+                    Turn(false);
                 }
             }
             else if (delay > 0) delay -= Time.unscaledDeltaTime;
@@ -651,10 +767,19 @@ namespace LovePlus.Demo.Bee
                 queuedEnding = 0;
                 Speak(line, force: true);
             }
-            else if (Chat?.Asking != true && !lending && (idle += Time.unscaledDeltaTime) > 4f)
+            else if (Chat?.Asking != true && !lending && !forcedPlayerFacing)
             {
-                idle = 0;
-                Animate((uint)(1303 + (State?.NextRandom(3) ?? 0)), 0);
+                speechId = 0;
+                if (!FocusPartner && !Mathf.Approximately(yaw, GameYaw))
+                    Turn(false);
+                if ((idle += Time.unscaledDeltaTime) > 4.2f)
+                {
+                    idle = 0;
+                    uint[] watchMoves = { 1303, 1304, 1305, 1306, 1310 };
+                    uint pick = watchMoves[State?.NextRandom(watchMoves.Length) ?? 0];
+                    uint face = (uint)((State?.NextRandom(3) ?? 0) == 0 ? 1 : 0);
+                    Animate(pick, face);
+                }
             }
         }
 
@@ -696,150 +821,217 @@ namespace LovePlus.Demo.Bee
         }
 
         /// <summary>
-        /// Draws a clean white-background live PiP camera window in the top-right corner of landscape gameplay,
-        /// with touch interaction, docked speech subtitle, and Q&amp;A choices (no text clutter overlays).
+        /// Single source of truth for the Girlfriend Live PiP rect across all 3 minigames
+        /// (PazzleDama 480p with unitScale=2, TwinBee+ &amp; Kung-Fu+ 240p with unitScale=1):
+        /// flush top-right against the screen edge (0 gap), strict 4:3 (320x240) aspect ratio,
+        /// extending leftward to the arcade cabinet bezel (~148u @ 240p) with clearance above the A button.
+        /// </summary>
+        internal static Rect ComputeTopRightPipRect(float sw, float sh, float unitScale, float maxBottomY)
+        {
+            float baseScale = Mathf.Min(sh / (240f * unitScale), sw / (400f * unitScale));
+            float halfW = (sw * 0.5f) / Mathf.Max(0.01f, baseScale);
+            float halfH = (sh * 0.5f) / Mathf.Max(0.01f, baseScale);
+            float top = -halfH;
+            float right = halfW;
+            float gapLeft = 148f * unitScale;
+            float maxPipH = Mathf.Max(56f * unitScale, maxBottomY - top - 42f * unitScale);
+            float maxPipW = Mathf.Min(118f * unitScale, maxPipH / 0.75f);
+            float pipW = Mathf.Clamp(right - gapLeft, 92f * unitScale, maxPipW);
+            pipW = Mathf.Min(pipW, Mathf.Max(72f * unitScale, halfW));
+            float pipH = pipW * 0.75f;
+            return new Rect(right - pipW, top, pipW, pipH);
+        }
+
+        /// <summary>
+        /// Draws a borderless rounded-corner 4:3 (320x240) live PiP window in the top-right corner of landscape gameplay,
+        /// keeping subtitles and choice plates strictly inside [pipRect.yMax .. maxBottomY] above the A/B buttons.
         /// </summary>
         internal bool DrawStreamerPip(Rect pipRect, Font font, bool interactive, string statusTag = null, Action onTouched = null,
-            bool showLoanChoices = false, int loanTicks = 0, int selectedLoanChoice = 0, Action<bool> onLoanReply = null)
+            bool showLoanChoices = false, int loanTicks = 0, int selectedLoanChoice = 0, Action<bool> onLoanReply = null,
+            float maxBottomY = float.PositiveInfinity, bool compactSubtitleForOverlay = false)
         {
-            if (Partner < 0) return false;
-            var oldColor = GUI.color;
-            float unit = Mathf.Max(0.5f, pipRect.height / 76f);
-            float border = Mathf.Max(1.5f, 1.8f * unit);
-            bool activeTalk = !string.IsNullOrEmpty(Speaking?.Text) || Chat?.Asking == true || showLoanChoices;
-            Color frameColor = activeTalk
-                ? new Color(1f, .48f, .68f, .96f)
-                : new Color(.84f, .88f, .94f, .94f);
+            // Hide the PiP window completely until the 3D model is loaded, posed, and has rendered its first frame.
+            if (Partner < 0 || !Ready || !picture || !actor) return false;
 
-            // Soft drop shadow + clean rounded frame border
+            var oldColor = GUI.color;
+            float unit = Mathf.Max(0.5f, pipRect.height / 72f);
+            float cornerRadius = Mathf.Round(5.5f * unit);
+
+            if (portrait) portrait.aspect = 4f / 3f;
+
             if (Event.current.type == EventType.Repaint)
             {
-                GUI.DrawTexture(new Rect(pipRect.x + 1.5f * unit, pipRect.y + 2f * unit, pipRect.width, pipRect.height),
-                    Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, new Color(0f, 0f, 0f, .50f), 0, 4.5f * unit);
-                GUI.DrawTexture(pipRect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, frameColor, 0, 4.5f * unit);
+                GUI.DrawTexture(pipRect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, Color.white, 0f, cornerRadius);
+                GUI.DrawTexture(pipRect, picture, ScaleMode.StretchToFill, true, 0f, Color.white, 0f, cornerRadius);
             }
 
-            var inner = new Rect(pipRect.x + border, pipRect.y + border,
-                pipRect.width - border * 2f, pipRect.height - border * 2f);
-            GUI.BeginGroup(inner);
+            GUI.BeginGroup(pipRect);
             try
             {
-                DrawPortraitBox(new Rect(0f, 0f, inner.width, inner.height), font);
-                if (interactive && GUI.Button(new Rect(0f, 0f, inner.width, inner.height), GUIContent.none, GUIStyle.none))
+                var localArea = new Rect(0f, 0f, pipRect.width, pipRect.height);
+                if (touchRippleTicks >= 0f && localArea.Contains(touchRipplePos) && Event.current.type == EventType.Repaint)
+                {
+                    if (commonBtnTouchLayout != null)
+                    {
+                        commonBtnTouchLayout.Draw(1, touchRippleTicks * 2f, touchRipplePos.x, touchRipplePos.y, .55f,
+                            idx => idx >= 0 && idx < commonUiTextures.Length ? commonUiTextures[idx] : null);
+                    }
+                    else
+                    {
+                        float r = 10f + touchRippleTicks * .45f;
+                        GUI.color = new Color(1f, .62f, .78f, Mathf.Clamp01(1f - touchRippleTicks / 30f) * .45f);
+                        GUI.DrawTexture(new Rect(touchRipplePos.x - r, touchRipplePos.y - r, r * 2f, r * 2f), Texture2D.whiteTexture);
+                        GUI.color = Color.white;
+                    }
+                }
+                if (interactive && GUI.Button(localArea, GUIContent.none, GUIStyle.none))
                 {
                     if (TryTouchPortrait(Event.current.mousePosition))
                         onTouched?.Invoke();
+                    GUI.color = oldColor;
                     return true;
                 }
             }
             finally { GUI.EndGroup(); }
 
-            // Docked speech subtitle right below the PiP window
-            float cursorY = pipRect.yMax + 2.5f * unit;
+            float topY = pipRect.yMax + 2.5f * unit;
+            float safeBottom = float.IsInfinity(maxBottomY) ? (pipRect.yMax + 56f * unit) : maxBottomY;
+            float availBandH = Mathf.Max(14f * unit, safeBottom - topY);
+            bool hasLoanChoices = showLoanChoices && onLoanReply != null;
+            bool hasQnaChoices = !hasLoanChoices && interactive && Chat?.Asking == true && Speaking?.Options != null && Speaking.Options.Length == 3;
+            int choiceCount = hasLoanChoices ? 2 : (hasQnaChoices ? 3 : 0);
+
+            float cursorY = topY;
             var sp = Speaking;
             if (!string.IsNullOrEmpty(sp?.Text))
             {
-                float subW = Mathf.Max(pipRect.width + 14f * unit, 92f * unit);
-                float subH = (sp.Text.Length > 14 ? 26f : 16f) * unit;
-                var subRect = new Rect(pipRect.xMax - subW, cursorY, subW, subH);
+                float subW = pipRect.width;
+                int fontSize = Mathf.Clamp(Mathf.RoundToInt(7.3f * unit), 8, 16);
+                float padX = Mathf.Max(2f, 3f * unit);
+                float padY = Mathf.Max(1.5f, 2f * unit);
+                var tStyle = new GUIStyle(GUI.skin.label)
+                {
+                    font = font,
+                    fontSize = fontSize,
+                    alignment = TextAnchor.UpperCenter,
+                    wordWrap = true,
+                    clipping = TextClipping.Overflow,
+                    padding = new RectOffset(0, 0, 0, 0),
+                    normal = { textColor = Color.white }
+                };
+                float innerW = Mathf.Max(24f, subW - padX * 2f);
+                float textH = tStyle.CalcHeight(new GUIContent(sp.Text), innerW);
+
+                float maxSubH = choiceCount > 0
+                    ? Mathf.Clamp(availBandH * 0.27f, 11.5f * unit, 15f * unit)
+                    : compactSubtitleForOverlay
+                        ? Mathf.Min(13.5f * unit, availBandH * 0.30f)
+                        : Mathf.Min(availBandH, 42f * unit);
+                float subH = Mathf.Clamp(textH + padY * 2f, Mathf.Min(13.5f * unit, maxSubH), maxSubH);
+                var subRect = new Rect(pipRect.x, cursorY, subW, subH);
+
                 if (Event.current.type == EventType.Repaint)
                 {
-                    GUI.DrawTexture(subRect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0,
-                        new Color(.04f, .08f, .16f, .90f), 0, 4f * unit);
-                    var tStyle = new GUIStyle(GUI.skin.label)
+                    GUI.DrawTexture(subRect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f,
+                        new Color(.04f, .08f, .16f, .88f), 0f, 3.8f * unit);
+
+                    var textViewport = new Rect(subRect.x + padX, subRect.y + padY, innerW, Mathf.Max(4f, subH - padY * 2f));
+                    float overflow = textH - textViewport.height;
+                    float scrollOffset = 0f;
+                    if (overflow > 1f)
                     {
-                        font = font,
-                        fontSize = Mathf.Clamp(Mathf.RoundToInt(7.4f * unit), 8, 16),
-                        alignment = TextAnchor.MiddleCenter,
-                        wordWrap = true,
-                        clipping = TextClipping.Clip,
-                        padding = new RectOffset(Mathf.RoundToInt(3f * unit), Mathf.RoundToInt(3f * unit), Mathf.RoundToInt(1.5f * unit), Mathf.RoundToInt(1.5f * unit)),
-                        normal = { textColor = Color.white }
-                    };
-                    GUI.color = Color.white;
-                    GUI.Label(subRect, sp.Text, tStyle);
+                        float scrollDur = choiceCount > 0 ? 2.2f : Mathf.Max(0.85f, remaining + speechElapsed - 1.0f);
+                        float tScroll = Mathf.Clamp01((speechElapsed - 0.55f) / scrollDur);
+                        scrollOffset = overflow * Mathf.SmoothStep(0f, 1f, tScroll);
+                    }
+                    else
+                    {
+                        tStyle.alignment = TextAnchor.MiddleCenter;
+                    }
+
+                    GUI.BeginGroup(textViewport);
+                    try
+                    {
+                        GUI.color = Color.white;
+                        float drawH = overflow > 1f ? (textH + 2f) : textViewport.height;
+                        GUI.Label(new Rect(0f, -scrollOffset, innerW, drawH), sp.Text, tStyle);
+                    }
+                    finally { GUI.EndGroup(); }
                 }
-                cursorY = subRect.yMax + 2.5f * unit;
+                cursorY = subRect.yMax + 1.8f * unit;
             }
 
-            // 2-choice plane-lending stack right below the subtitle using authentic Common.l2rg choice plates
-            if (showLoanChoices && onLoanReply != null)
+            // 2-choice TwinBee plane-lending or 3-choice Q&A stack strictly clamped above maxBottomY (never touching A/B buttons)
+            if (choiceCount > 0)
             {
-                float optW = Mathf.Max(pipRect.width + 26f * unit, 106f * unit);
-                float optH = 14.5f * unit;
-                float optGap = 2f * unit;
-                float optX = pipRect.xMax - optW;
-                string yesLbl = LoanOptions?.Length >= 2 && !string.IsNullOrEmpty(LoanOptions[0]) ? LoanOptions[0] : "借给你";
-                string noLbl = LoanOptions?.Length >= 2 && !string.IsNullOrEmpty(LoanOptions[1]) ? LoanOptions[1] : "不借";
+                float remH = Mathf.Max(18f * unit, safeBottom - cursorY);
+                float barReserve = 2.4f * unit;
+                float optGap = 1.4f * unit;
+                float optH = Mathf.Clamp((remH - barReserve - (choiceCount - 1) * optGap) / choiceCount, 9.5f * unit, 13.5f * unit);
+                float optW = pipRect.width;
+                float optX = pipRect.x;
+
                 var cStyle = new GUIStyle(GUI.skin.label)
                 {
                     font = font,
-                    fontSize = Mathf.Clamp(Mathf.RoundToInt(7.2f * unit), 8, 15),
+                    fontSize = Mathf.Clamp(Mathf.RoundToInt(6.8f * unit), 8, 14),
                     alignment = TextAnchor.MiddleLeft,
                     clipping = TextClipping.Clip,
-                    padding = new RectOffset(Mathf.RoundToInt(5f * unit), Mathf.RoundToInt(4f * unit), 0, 0),
+                    padding = new RectOffset(Mathf.RoundToInt(4f * unit), Mathf.RoundToInt(3f * unit), 0, 0),
                     normal = { textColor = Color.white }
                 };
-                for (int i = 0; i < 2; i++)
+
+                if (hasLoanChoices)
                 {
-                    var r = new Rect(optX, cursorY + i * (optH + optGap), optW, optH);
+                    string yesLbl = LoanOptions?.Length >= 2 && !string.IsNullOrEmpty(LoanOptions[0]) ? LoanOptions[0] : "借给她";
+                    string noLbl = LoanOptions?.Length >= 2 && !string.IsNullOrEmpty(LoanOptions[1]) ? LoanOptions[1] : "不借";
+                    for (int i = 0; i < 2; i++)
+                    {
+                        var r = new Rect(optX, cursorY + i * (optH + optGap), optW, optH);
+                        if (Event.current.type == EventType.Repaint)
+                        {
+                            DrawChoicePlate(r, i == selectedLoanChoice);
+                            GUI.color = Color.white;
+                            GUI.Label(r, (i + 1) + ". " + (i == 0 ? yesLbl : noLbl), cStyle);
+                        }
+                        if (GUI.Button(r, GUIContent.none, GUIStyle.none))
+                        {
+                            onLoanReply(i == 0);
+                            GUI.color = oldColor;
+                            return true;
+                        }
+                    }
+                    if (Event.current.type == EventType.Repaint && loanTicks > 0)
+                    {
+                        float barY = Mathf.Min(safeBottom - 1.8f * unit, cursorY + 2 * (optH + optGap));
+                        GUI.color = new Color(.27f, .80f, 1f, 1f);
+                        GUI.DrawTexture(new Rect(optX, barY, optW * Mathf.Clamp01(loanTicks / 150f), 1.8f * unit), Texture2D.whiteTexture);
+                    }
+                }
+                else if (hasQnaChoices)
+                {
+                    for (int i = 0; i < 3; i++)
+                    {
+                        var r = new Rect(optX, cursorY + i * (optH + optGap), optW, optH);
+                        if (Event.current.type == EventType.Repaint)
+                        {
+                            DrawChoicePlate(r, i == 0);
+                            GUI.color = Color.white;
+                            GUI.Label(r, (i + 1) + ". " + sp.Options[i], cStyle);
+                        }
+                        if (GUI.Button(r, GUIContent.none, GUIStyle.none))
+                        {
+                            ReplyQuestion(i);
+                            GUI.color = oldColor;
+                            return true;
+                        }
+                    }
                     if (Event.current.type == EventType.Repaint)
                     {
-                        DrawChoicePlate(r, i == selectedLoanChoice);
-                        GUI.color = Color.white;
-                        GUI.Label(r, (i + 1) + ". " + (i == 0 ? yesLbl : noLbl), cStyle);
+                        float barY = Mathf.Min(safeBottom - 1.8f * unit, cursorY + 3 * (optH + optGap));
+                        GUI.color = new Color(.27f, .80f, 1f, 1f);
+                        GUI.DrawTexture(new Rect(optX, barY, optW * Mathf.Clamp01(Chat.AnswerTicks / 135f), 1.8f * unit), Texture2D.whiteTexture);
                     }
-                    if (GUI.Button(r, GUIContent.none, GUIStyle.none))
-                    {
-                        onLoanReply(i == 0);
-                        GUI.color = oldColor;
-                        return true;
-                    }
-                }
-                if (Event.current.type == EventType.Repaint && loanTicks > 0)
-                {
-                    float barY = cursorY + 2 * (optH + optGap);
-                    GUI.color = new Color(.27f, .80f, 1f, 1f);
-                    GUI.DrawTexture(new Rect(optX, barY, optW * Mathf.Clamp01(loanTicks / 150f), 2f * unit), Texture2D.whiteTexture);
-                }
-            }
-            // Compact 3-choice Q&A stack right below the subtitle
-            else if (interactive && Chat?.Asking == true && sp?.Options != null && sp.Options.Length == 3)
-            {
-                float optW = Mathf.Max(pipRect.width + 26f * unit, 106f * unit);
-                float optH = 14.5f * unit;
-                float optGap = 2f * unit;
-                float optX = pipRect.xMax - optW;
-                var cStyle = new GUIStyle(GUI.skin.label)
-                {
-                    font = font,
-                    fontSize = Mathf.Clamp(Mathf.RoundToInt(7.2f * unit), 8, 15),
-                    alignment = TextAnchor.MiddleLeft,
-                    clipping = TextClipping.Clip,
-                    padding = new RectOffset(Mathf.RoundToInt(5f * unit), Mathf.RoundToInt(4f * unit), 0, 0),
-                    normal = { textColor = Color.white }
-                };
-                for (int i = 0; i < 3; i++)
-                {
-                    var r = new Rect(optX, cursorY + i * (optH + optGap), optW, optH);
-                    if (Event.current.type == EventType.Repaint)
-                    {
-                        DrawChoicePlate(r, i == 0);
-                        GUI.color = Color.white;
-                        GUI.Label(r, (i + 1) + ". " + sp.Options[i], cStyle);
-                    }
-                    if (GUI.Button(r, GUIContent.none, GUIStyle.none))
-                    {
-                        ReplyQuestion(i);
-                        GUI.color = oldColor;
-                        return true;
-                    }
-                }
-                if (Event.current.type == EventType.Repaint)
-                {
-                    float barY = cursorY + 3 * (optH + optGap);
-                    GUI.color = new Color(.27f, .80f, 1f, 1f);
-                    GUI.DrawTexture(new Rect(optX, barY, optW * Mathf.Clamp01(Chat.AnswerTicks / 135f), 2f * unit), Texture2D.whiteTexture);
                 }
             }
 

@@ -177,6 +177,18 @@ namespace LovePlus.Scenario
             if (catalog.Find(id) == null) throw Missing("requested keyword descriptor "+id);
             CurrentId = id; return true;
         }
+        //4a8d60 (previousScene == 0x6d) -> 1f89b0(24 + kind) -> state12.
+        public bool RequestPostMinigameReturn(uint minigameKind)
+        {
+            Alive();
+            if (playing || minigameKind > 2u) return false;
+            ClearKeywordMode();
+            normal.Clear(); forced.Clear(); answers.Clear(); timedAnswers.Clear();
+            ChoiceRevision++;
+            selectedClock = Clock;
+            input.CaptureProcessClock?.Invoke(selectedClock);
+            return RequestKind(24u + minigameKind);
+        }
         public bool RequestItem(uint rawMenuItem) => rawMenuItem switch
         {
             4 => RequestKind(27), 9 => RequestKind(5), 10 => RequestKind(1),

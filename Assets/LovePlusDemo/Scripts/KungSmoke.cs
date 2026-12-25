@@ -197,19 +197,35 @@ namespace LovePlus.Demo.Bee
             for(int g=0;g<3;g++)
             {
                 var m=Ready(1,g);
-                for(int i=0;i<450;i++) m.Step(default);
-                for(int i=0;i<260 && m.State!=KungMatch.Phase.Change;i++) m.Step(default);
-                Check(m.State==KungMatch.Phase.Change && !m.Assisted,"Handoff");
-                int px=m.Player.X,h=m.Health;
-                for(int i=0;i<120;i++) m.Step(default);
-                Check(m.Assisted && m.Health==h && m.Player.X==px,"Continuity");
-                for(int i=0;i<1600 && m.State!=KungMatch.Phase.Change;i++) m.Step(default);
-                Check(m.State==KungMatch.Phase.Change && m.Assisted,"Request player");
-                for(int i=0;i<120;i++) m.Step(default);
-                Check(m.Assisted,"Timeout");
-                for(int i=0;i<1600 && m.State!=KungMatch.Phase.Change;i++) m.Step(default);
-                m.Step(default,true);
-                Check(!m.Assisted,"Return");
+                // FUN_004f0f70: initial cool = 225 steps (15.0s @ 15 Hz); combat continues in real time during ChangeTicks!
+                for(int i=0;i<225;i++) m.Step(default);
+                for(int i=0;i<160 && !m.IsHandoffCountingDown;i++) m.Step(default);
+                Check(m.IsHandoffCountingDown && !m.Assisted && m.State==KungMatch.Phase.Fight,"Real-time Player -> Girlfriend countdown starts");
+                int enemyXBefore=m.Enemies[0].X;
+                // Pressing Shoot or Bomb during Player -> Girlfriend countdown cannot cancel the handoff, and combat keeps moving!
+                m.Step(new TwinFlight.Pad{Shoot=true,Bomb=true});
+                Check(m.IsHandoffCountingDown && !m.Assisted,"Player -> Girlfriend countdown is non-cancellable");
+                bool enemyMoved=m.Enemies[0].X!=enemyXBefore;
+                for(int i=0;i<59;i++)
+                {
+                    m.Step(default);
+                    if(m.Enemies[0].X!=enemyXBefore) enemyMoved=true;
+                }
+                Check(m.Assisted && !m.IsHandoffCountingDown && enemyMoved,"Combat continues during 3-2-1 and hands over to Girlfriend");
+                for(int i=0;i<800 && !m.IsHandoffCountingDown;i++) m.Step(default);
+                Check(m.IsHandoffCountingDown && m.Assisted,"Girlfriend -> Player prompt starts");
+                // Arcade B (Bomb) button must NOT accidentally switch back; only circular 交代 touch button (takeBack: true) switches back!
+                m.Step(new TwinFlight.Pad{Bomb=true});
+                Check(m.IsHandoffCountingDown && m.Assisted,"Arcade B button does not trigger take-back");
+                for(int i=0;i<59;i++) m.Step(default);
+                Check(m.Assisted && !m.IsHandoffCountingDown,"4.0s timeout keeps Girlfriend playing");
+                for(int i=0;i<800 && !m.IsHandoffCountingDown;i++) m.Step(default);
+                Check(m.IsHandoffCountingDown && m.Assisted,"Second Girlfriend -> Player prompt");
+                // Verify FUN_0072f3a8 distraction pause when touched during Assisted control
+                for(int i=0;i<14;i++) m.Step(default,partnerDistracted:true);
+                Check(m.LastControlOctant==0 && m.Player.Active==0 && m.Player.Jump==0,"Touch talk distraction pauses Girlfriend AI inputs");
+                m.Step(default,takeBack:true);
+                Check(!m.Assisted && !m.IsHandoffCountingDown,"Tapping circular 交代 button returns control to Player");
             }
             // Verify all 3 heroines × 5 personality Assisted AI profiles execute cleanly
             for(int g=0;g<3;g++)
@@ -224,6 +240,26 @@ namespace LovePlus.Demo.Bee
             var loss=Ready(1,-1,false);
             for(int i=0;i<4000 && !loss.Over;i++) loss.Step(default);
             Check(loss.State==KungMatch.Phase.Lost && loss.Stock==0,"Game over");
+
+            // Stage 5 Feedle dual-portal wave respawn, Stage 7 Club frontal shield deflection, Stage 4 Pole weapon clash parry
+            var s5=Ready(5);
+            s5.Player.X=154; s5.Player.Facing=1;
+            s5.Step(new TwinFlight.Pad{X=1,Shoot=true});
+            Check(s5.Rival==7 && s5.Enemies[0].RespawnTicks>0 && s5.Enemies[0].Pose==6,"Stage 5 Feedle hit triggers portal respawn");
+            for(int i=0;i<8;i++) s5.Step(default);
+            Check(s5.Enemies[0].RespawnTicks==0 && (s5.Enemies[0].X<=50 || s5.Enemies[0].X>=190),"Stage 5 Feedle emerges from arena portal");
+
+            var s7=Ready(7);
+            s7.Player.X=150; s7.Player.Facing=1;
+            s7.Enemies[0].X=172; s7.Enemies[0].Facing=-1; s7.Enemies[0].Windup=3;
+            s7.Step(new TwinFlight.Pad{X=1,Shoot=true});
+            Check(s7.Rival==8 && s7.SparkClip==2,"Stage 7 Club shield deflects frontal mid-punch during guard windup");
+
+            var s4=Ready(4);
+            s4.Player.X=146; s4.Player.Facing=1;
+            s4.Enemies[0].X=172; s4.Enemies[0].Facing=-1; s4.Enemies[0].Active=3; s4.Enemies[0].Height=19; s4.Enemies[0].Reach=52;
+            s4.Step(new TwinFlight.Pad{X=1,Shoot=true});
+            Check(s4.Rival==8 && s4.Health==8 && s4.SparkClip==2,"Stage 4 Pole weapon clash parry");
         }
     }
 }

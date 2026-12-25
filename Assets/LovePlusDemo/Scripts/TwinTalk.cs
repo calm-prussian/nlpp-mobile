@@ -461,6 +461,11 @@ namespace LovePlus.Demo.Bee
         internal int StartGreeting() => 1 + Off3[Personality];
         internal int PreStartGreeting() => 71 + rng.Next(3);
         internal int IdleChatter() => 11 + rng.Next(5);
+        internal int GameplayWatchReaction() => rng.Next(4) == 0 ? (201 + rng.Next(3)) : (11 + rng.Next(5));
+        /// <summary>FUN_004e9c84: while watching Kung-Fu+ (!Assisted &amp;&amp; !Change), cheers with cat 0x12 (75% when HP &lt; 6 else 50%).</summary>
+        internal int KungWatchReaction(int playerHp) =>
+            rng.Next(100) < (playerHp < 6 ? 75 : 50) ? PinchChatter() : IdleChatter();
+        internal int TouchReactionSelector() => 181 + Off5[Personality];
         internal int PinchChatter() { AddStress(-2); return 281 + Off3[Personality]; }
         internal int DangerWarning() { AddStress(-1); return 171 + rng.Next(3); }
         internal int PauseIdle() => 81 + rng.Next(3);
