@@ -13,7 +13,7 @@ namespace LovePlus.Demo
     [RequireComponent(typeof(CanvasRenderer))]
     public sealed class LovePlusDataManagementIcon : MaskableGraphic
     {
-        public enum Kind { GameDelete, GalleryDelete, Saved, Empty, Import3ds, LocalTransfer }
+        public enum Kind { GameDelete, GalleryDelete, Saved, Empty, Import3ds, LocalTransfer, ResourcePatch }
         private sealed class Part
         {
             public string name, pane;
@@ -25,6 +25,7 @@ namespace LovePlus.Demo
         private static bool missingReported;
         private static Texture2D importDrawing;
         private static Texture2D localTransferDrawing;
+        private static Texture2D resourceUpdateDrawing;
         private Kind kind;
         private bool disabled, configured;
         private Texture2D[] nativeTextures;
@@ -41,7 +42,8 @@ namespace LovePlus.Demo
         public string NativeAct => disabled ? "02" : "01";
         public override Texture mainTexture => NativeAnimationReady ? nativeTextures[nativeTextureIndex] :
             kind == Kind.Import3ds && importDrawing != null ? importDrawing :
-            kind == Kind.LocalTransfer && localTransferDrawing != null ? localTransferDrawing : base.mainTexture;
+            kind == Kind.LocalTransfer && localTransferDrawing != null ? localTransferDrawing :
+            kind == Kind.ResourcePatch && resourceUpdateDrawing != null ? resourceUpdateDrawing : base.mainTexture;
 
         public void Configure(Kind value, bool isDisabled)
         {
@@ -52,6 +54,8 @@ namespace LovePlus.Demo
                 importDrawing = LovePlusResources.Load<Texture2D>("LovePlusDemo/UI/DataManagementRedraw/DD_Data_iconImport3ds");
             else if (kind == Kind.LocalTransfer && localTransferDrawing == null)
                 localTransferDrawing = LovePlusResources.Load<Texture2D>("LovePlusDemo/UI/DataManagementRedraw/DD_Data_iconLocalTransfer");
+            else if (kind == Kind.ResourcePatch && resourceUpdateDrawing == null)
+                resourceUpdateDrawing = LovePlusResources.Load<Texture2D>("LovePlusDemo/UI/DataManagementRedraw/DD_Data_iconResourceUpdate");
             PrepareNativeAnimation();
             SetAllDirty();
         }
@@ -143,7 +147,8 @@ namespace LovePlus.Demo
             mesh.Clear();
             if (NativeAnimationReady ||
                 (kind == Kind.Import3ds && importDrawing != null) ||
-                (kind == Kind.LocalTransfer && localTransferDrawing != null))
+                (kind == Kind.LocalTransfer && localTransferDrawing != null) ||
+                (kind == Kind.ResourcePatch && resourceUpdateDrawing != null))
             {
                 var rect = rectTransform.rect;
                 var tint = color;
@@ -213,6 +218,22 @@ namespace LovePlus.Demo
                 Frame(48, 5, 61, 25, edge);
                 Heart(54.5f, 16, .59f, accent);
                 Line(new Vector2(51, 9), new Vector2(58, 9), 1, edge);
+            }
+            else if (kind == Kind.ResourcePatch)
+            {
+                // Pure monochrome line-art fallback: folder -> smartphone
+                Box(3, 6, 26, 22, Color.white);
+                Frame(3, 6, 26, 22, edge);
+                Box(3, 22, 13, 25, Color.white);
+                Frame(3, 22, 13, 25, edge);
+                Line(new Vector2(3.5f, 18.5f), new Vector2(25.5f, 18.5f), 0.9f, edge);
+                Line(new Vector2(29.5f, 16), new Vector2(39.5f, 16), 1.8f, edge);
+                Polygon(edge, new Vector2(36.5f, 19.2f), new Vector2(41, 16), new Vector2(36.5f, 12.8f));
+                Box(43, 3, 61, 29, Color.white);
+                Frame(43, 3, 61, 29, edge);
+                Frame(46, 7, 58, 24, edge);
+                Line(new Vector2(49.5f, 26.8f), new Vector2(54.5f, 26.8f), 1.0f, edge);
+                Disc(52, 5, 1.0f, edge);
             }
             else
             {

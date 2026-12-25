@@ -12,6 +12,7 @@ extern "C" UIViewController *UnityGetGLViewController(void);
 @property(atomic) BOOL cancelled;
 @property(nonatomic) BOOL copying;
 @property(nonatomic) BOOL saveArchive;
+@property(nonatomic) BOOL patchArchive;
 @property(nonatomic) BOOL exportArchive;
 @end
 
@@ -93,24 +94,45 @@ static void sendUnityMessageOnMainThread(NSString *receiver, NSString *method, N
     NSString *rawName = url ? url.lastPathComponent : @"";
     NSString *trimmedName = [rawName stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     NSString *pickedExt = trimmedName.length > 0 ? trimmedName.pathExtension.lowercaseString : @"";
-    BOOL validExt = self.saveArchive
-        ? [pickedExt isEqualToString:@"zip"]
-        : ([pickedExt isEqualToString:@"lpk"] || [pickedExt isEqualToString:@"lpcontent"]);
+    BOOL validExt = self.patchArchive
+        ? ([pickedExt isEqualToString:@"zip"] || [pickedExt isEqualToString:@"lpk"] || [pickedExt isEqualToString:@"lpcontent"])
+        : self.saveArchive
+            ? [pickedExt isEqualToString:@"zip"]
+            : ([pickedExt isEqualToString:@"lpk"] || [pickedExt isEqualToString:@"lpcontent"]);
     if (!url || !validExt)
     {
         NSString *shownName = trimmedName.length > 0 ? trimmedName : @"未知文件";
-        NSString *message = self.saveArchive
-            ? [NSString stringWithFormat:@"请选择存档 .zip 文件（当前选择：%@）。", shownName]
-            : [NSString stringWithFormat:@"请选择 .lpk 完整资源包（当前选择：%@）。", shownName];
+        NSString *message = self.patchArchive
+            ? [NSString stringWithFormat:@"请选择覆盖 .zip 或补丁 .lpk 文件（当前选择：%@）。", shownName]
+            : self.saveArchive
+                ? [NSString stringWithFormat:@"请选择存档 .zip 文件（当前选择：%@）。", shownName]
+                : [NSString stringWithFormat:@"请选择 .lpk 完整资源包（当前选择：%@）。", shownName];
         [self finish:nil error:[NSError errorWithDomain:@"LovePlus" code:1
             userInfo:@{NSLocalizedDescriptionKey: message}]];
         return;
     }
 
-    NSString *extension = self.saveArchive ? @"zip" : @"lpk";
+    NSString *extension = self.patchArchive
+        ? pickedExt
+        : (self.saveArchive ? @"zip" : @"lpk");
     self.copying = YES;
-    NSString *destination = [self.cache stringByAppendingPathComponent:
-        [NSString stringWithFormat:@"selected-%@.%@", NSUUID.UUID.UUIDString, extension]];
+    NSString *destFilename = nil;
+    if (self.patchArchive && trimmedName.length > 0)
+    {
+        NSString *stem = [trimmedName stringByDeletingPathExtension];
+        NSRegularExpression *regex = [NSRegularExpression regularExpressionWithPattern:@"[^A-Za-z0-9._\\-\\u4e00-\\u9fa5]"
+            options:0 error:nil];
+        NSString *safeStem = regex
+            ? [regex stringByReplacingMatchesInString:stem options:0 range:NSMakeRange(0, stem.length) withTemplate:@"_"]
+            : @"";
+        if ([safeStem hasPrefix:@"."]) safeStem = [@"_" stringByAppendingString:safeStem];
+        if (safeStem.length > 80) safeStem = [safeStem substringToIndex:80];
+        if (safeStem.length > 0)
+            destFilename = [NSString stringWithFormat:@"%@.%@", safeStem, extension];
+    }
+    if (!destFilename.length)
+        destFilename = [NSString stringWithFormat:@"selected-%@.%@", NSUUID.UUID.UUIDString, extension];
+    NSString *destination = [self.cache stringByAppendingPathComponent:destFilename];
 
     NSFileManager *files = NSFileManager.defaultManager;
     NSError *dirError = nil;
@@ -119,6 +141,8 @@ static void sendUnityMessageOnMainThread(NSString *receiver, NSString *method, N
         [self finish:nil error:dirError];
         return;
     }
+    if ([files fileExistsAtPath:destination])
+        [files removeItemAtPath:destination error:nil];
 
     // Fast path for asCopy:YES / UIDocumentPickerModeImport: iOS stages a temporary
     // copy (APFS Copy-on-Write clone on local storage) in tmp/*-Inbox and deletes it
@@ -229,7 +253,7 @@ static void sendUnityMessageOnMainThread(NSString *receiver, NSString *method, N
 }
 @end
 
-static UIDocumentPickerViewController *createDocumentPicker(BOOL saveArchive)
+static UIDocumentPickerViewController *createDocumentPicker(BOOL saveArchive, BOOL patchArchive)
 {
     if (@available(iOS 14.0, *))
     {
@@ -250,7 +274,9 @@ static UIDocumentPickerViewController *createDocumentPicker(BOOL saveArchive)
         // Explicitly query all system-registered UTTypes for our extensions without
         // supertype constraints, so third-party apps hijacking .lpk with non-data or
         // package UTIs can never grey out the resource pack.
-        NSArray<NSString *> *extensions = saveArchive ? @[@"zip"] : @[@"lpk", @"lpcontent"];
+        NSArray<NSString *> *extensions = patchArchive
+            ? @[@"zip", @"lpk", @"lpcontent"]
+            : (saveArchive ? @[@"zip"] : @[@"lpk", @"lpcontent"]);
         for (NSString *ext in extensions)
         {
             NSArray<UTType *> *matched = [UTType typesWithTag:ext
@@ -291,7 +317,7 @@ static UIViewController *findTopPresenter(void)
     return presenter;
 }
 
-static void presentPickerOnMainThread(NSString *receiver, NSString *cache, BOOL saveArchive)
+static void presentPickerOnMainThread(NSString *receiver, NSString *cache, BOOL saveArchive, BOOL patchArchive)
 {
     if (!picker) picker = [LovePlusContentPicker new];
     if (picker.controller || picker.copying) return;
@@ -302,9 +328,10 @@ static void presentPickerOnMainThread(NSString *receiver, NSString *cache, BOOL 
     picker.cache = cache;
     picker.cancelled = NO;
     picker.saveArchive = saveArchive;
+    picker.patchArchive = patchArchive;
     picker.exportArchive = NO;
 
-    UIDocumentPickerViewController *controller = createDocumentPicker(saveArchive);
+    UIDocumentPickerViewController *controller = createDocumentPicker(saveArchive, patchArchive);
     controller.delegate = picker;
     controller.allowsMultipleSelection = NO;
     if (controller.presentationController)
@@ -342,6 +369,7 @@ static void presentExportPickerOnMainThread(NSString *receiver, NSString *filePa
     picker.cache = nil;
     picker.cancelled = NO;
     picker.saveArchive = YES;
+    picker.patchArchive = NO;
     picker.exportArchive = YES;
 
     NSURL *fileURL = [NSURL fileURLWithPath:filePath];
@@ -367,30 +395,35 @@ static void presentExportPickerOnMainThread(NSString *receiver, NSString *filePa
     }];
 }
 
-static void chooseFile(const char *receiver, const char *cache, BOOL saveArchive)
+static void chooseFile(const char *receiver, const char *cache, BOOL saveArchive, BOOL patchArchive)
 {
     NSString *receiverStr = receiver ? [NSString stringWithUTF8String:receiver] : @"";
     NSString *cacheStr = cache ? [NSString stringWithUTF8String:cache] : @"";
     if (NSThread.isMainThread)
     {
-        presentPickerOnMainThread(receiverStr, cacheStr, saveArchive);
+        presentPickerOnMainThread(receiverStr, cacheStr, saveArchive, patchArchive);
     }
     else
     {
         dispatch_async(dispatch_get_main_queue(), ^{
-            presentPickerOnMainThread(receiverStr, cacheStr, saveArchive);
+            presentPickerOnMainThread(receiverStr, cacheStr, saveArchive, patchArchive);
         });
     }
 }
 
 extern "C" void lp_content_choose(const char *receiver, const char *cache)
 {
-    chooseFile(receiver, cache, NO);
+    chooseFile(receiver, cache, NO, NO);
 }
 
 extern "C" void lp_save_choose(const char *receiver, const char *cache)
 {
-    chooseFile(receiver, cache, YES);
+    chooseFile(receiver, cache, YES, NO);
+}
+
+extern "C" void lp_patch_choose(const char *receiver, const char *cache)
+{
+    chooseFile(receiver, cache, NO, YES);
 }
 
 extern "C" void lp_save_export(const char *receiver, const char *sourcePath)

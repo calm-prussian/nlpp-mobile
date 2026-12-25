@@ -534,43 +534,47 @@ namespace LovePlus.Demo
             }
             pngBytes = null;
             if (string.IsNullOrEmpty(romDir)) return false;
-            var indexPath = Path.Combine(romDir, "images/all/index.json");
-            if (!File.Exists(indexPath)) return false;
-            try
+            foreach (var subFolder in new[] { "images/patch-overlay", "images/all" })
             {
-                if (!TryFindPackedImageEntry(indexPath, CesaImagePackEntryId, out var entry) || entry == null)
-                    return false;
-                if (!string.IsNullOrEmpty(entry.sha256) &&
-                    string.Equals(entry.sha256, RetailJapaneseCesaPngSha256, StringComparison.OrdinalIgnoreCase))
+                var indexPath = Path.Combine(romDir, subFolder, "index.json");
+                if (!File.Exists(indexPath)) continue;
+                try
                 {
-                    return false;
+                    if (!TryFindPackedImageEntry(indexPath, CesaImagePackEntryId, out var entry) || entry == null)
+                        continue;
+                    if (!string.IsNullOrEmpty(entry.sha256) &&
+                        string.Equals(entry.sha256, RetailJapaneseCesaPngSha256, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                    if (string.IsNullOrEmpty(entry.pack) || Path.GetFileName(entry.pack) != entry.pack ||
+                        entry.offset < 0 || entry.length <= 0 || entry.length > 16 * 1024 * 1024)
+                    {
+                        continue;
+                    }
+                    var packPath = Path.Combine(romDir, subFolder, entry.pack);
+                    if (!File.Exists(packPath)) continue;
+                    using var stream = File.OpenRead(packPath);
+                    if (entry.offset + entry.length > stream.Length) continue;
+                    stream.Position = entry.offset;
+                    var buffer = new byte[entry.length];
+                    var totalRead = 0;
+                    while (totalRead < buffer.Length)
+                    {
+                        var count = stream.Read(buffer, totalRead, buffer.Length - totalRead);
+                        if (count <= 0) break;
+                        totalRead += count;
+                    }
+                    if (totalRead != buffer.Length) continue;
+                    pngBytes = buffer;
+                    return true;
                 }
-                if (string.IsNullOrEmpty(entry.pack) || Path.GetFileName(entry.pack) != entry.pack ||
-                    entry.offset < 0 || entry.length <= 0 || entry.length > 16 * 1024 * 1024)
+                catch (Exception error)
                 {
-                    return false;
+                    Debug.LogWarning("LOVEPLUS_STARTUP_CESA_READ_SKIPPED: " + error.Message);
                 }
-                var packPath = Path.Combine(romDir, "images/all", entry.pack);
-                if (!File.Exists(packPath)) return false;
-                using var stream = File.OpenRead(packPath);
-                if (entry.offset + entry.length > stream.Length) return false;
-                stream.Position = entry.offset;
-                var buffer = new byte[entry.length];
-                var totalRead = 0;
-                while (totalRead < buffer.Length)
-                {
-                    var count = stream.Read(buffer, totalRead, buffer.Length - totalRead);
-                    if (count <= 0) return false;
-                    totalRead += count;
-                }
-                pngBytes = buffer;
-                return true;
             }
-            catch (Exception error)
-            {
-                Debug.LogWarning("LOVEPLUS_STARTUP_CESA_READ_SKIPPED: " + error.Message);
-                return false;
-            }
+            return false;
         }
 
         private static bool TryFindPackedImageEntry(string indexPath, string entryId, out PackedImageIndexEntry entry)

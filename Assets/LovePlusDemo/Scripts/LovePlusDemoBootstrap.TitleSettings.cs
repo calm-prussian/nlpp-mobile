@@ -65,6 +65,13 @@ namespace LovePlus.Demo
                 value => new LovePlusPasswordService(saveStore).Redeem(value), () => titleOptionsMenu.SetActive(true));
             titlePasswordPage.TryPageTransition = TryTitleSettingsTransition;
             settingsOverlay.TryTitlePageTransition = TryTitleSettingsTransition;
+            settingsOverlay.OpenResourceManagementHandler = () =>
+            {
+                settingsOverlay.HideImmediately();
+                titleOptionsRoot.SetActive(false);
+                ShowDataManagement();
+                dataManagementUi?.ShowResourcePatch();
+            };
             titleOptionsRoot.SetActive(false);
         }
 

@@ -15,20 +15,145 @@ from unittest.mock import patch
 
 from tools.LovePlusPlayerPack import verify_lpk
 from tools.LovePlusRomDirectPack import LPAR_MAGIC, SCHEMA as ROM_INDEX_SCHEMA
+from tools.LovePlusRomRawTail import build_rom_raw_tail, read_raw_tail_entry, verify_rom_raw_tail
 from tools.resource_builder import (
     BuilderError,
+    build_diff_patch_lpk,
     build_final_resource_lpk,
+    build_rom_upgrade_patch_lpk,
+    bump_patch_version,
     clear_rom_checkpoint,
     create_extra_lpk,
+    extract_localization_overlay_zip,
     inspect_rom_checkpoint,
     load_resource_contract,
+    pack_custom_patch_lpk,
     run_rom_rebuild_step,
+    upgrade_existing_lpk,
+    validate_custom_patch_folder,
     validate_extra_input,
+    validate_override_source,
     validate_patch_input,
     validate_rom_file,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def _build_synthetic_img_bin(packages: list[list[tuple[str, bytes, bytes]]] | None = None) -> bytes:
+    """Construct a valid sector-aligned LovePlus+ img.bin with one or more v10 PACK groups."""
+    if not packages:
+        packages = [[("dummy.yaml", b"YAML", b"key: 1\n")]]
+    sector = 0x800
+    out = bytearray()
+    for entries in packages:
+        if not entries:
+            entries = [("empty.bin", b"    ", b"")]
+        count = len(entries)
+        names_off = 32 + 32 * count
+        name_pool = bytearray()
+        ptrs: list[int] = []
+        for fn, _tag, _payload in entries:
+            ptrs.append(len(name_pool))
+            name_pool.extend(fn.encode("utf-8") + b"\x00")
+        while (names_off + len(name_pool)) % 4:
+            name_pool.append(0)
+        indices_off = names_off + len(name_pool)
+        body_off = (indices_off + 4 * count + 15) & ~15
+
+        rec_buf = bytearray(32 * count)
+        body_buf = bytearray()
+        for idx, (_fn, tag, payload) in enumerate(entries):
+            tag4 = (tag + b"    ")[:4]
+            rel_off = body_off + len(body_buf)
+            body_buf.extend(payload)
+            while len(body_buf) % 4:
+                body_buf.append(0)
+            struct.pack_into("<4s7I", rec_buf, idx * 32, tag4, 0, len(payload), rel_off, 0, 0, 0, 0)
+
+        packed_end = body_off + len(body_buf)
+        pack_bytes = bytearray(body_off)
+        struct.pack_into(
+            "<4sBBH6I",
+            pack_bytes,
+            0,
+            b"PACK",
+            10,
+            0,
+            count,
+            indices_off,
+            names_off,
+            body_off,
+            packed_end,
+            0,
+            0,
+        )
+        pack_bytes[32 : 32 + len(rec_buf)] = rec_buf
+        pack_bytes[names_off : names_off + len(name_pool)] = name_pool
+        for idx, p in enumerate(ptrs):
+            struct.pack_into("<I", pack_bytes, indices_off + 4 * idx, p)
+        pack_bytes.extend(body_buf)
+        while len(pack_bytes) % sector:
+            pack_bytes.append(0)
+        out.extend(pack_bytes)
+    return bytes(out)
+
+
+def _build_synthetic_darc(files: dict[str, bytes]) -> bytes:
+    """Construct a valid little-endian Nintendo DARC (.arc) archive supporting 1-level subdirectories."""
+    root_files: list[tuple[str, bytes]] = []
+    subdirs: dict[str, list[tuple[str, bytes]]] = {}
+    for rel, data in sorted(files.items()):
+        if "/" in rel:
+            d, f = rel.split("/", 1)
+            subdirs.setdefault(d, []).append((f, data))
+        else:
+            root_files.append((rel, data))
+
+    name_pool = bytearray()
+
+    def _add_name(s: str) -> int:
+        off = len(name_pool)
+        name_pool.extend(s.encode("utf-16-le") + b"\x00\x00")
+        return off
+
+    # Pre-count entries: root + root_files + each subdir + its files
+    total_count = 1 + len(root_files) + sum(1 + len(items) for items in subdirs.values())
+    raw_entries: list[tuple[int, int, bytes | None]] = []  # (flags, size_or_end, file_bytes)
+    raw_entries.append((0x01000000 | _add_name(""), total_count, None))
+    for fn, fbytes in root_files:
+        raw_entries.append((_add_name(fn), len(fbytes), fbytes))
+    for dname, items in sorted(subdirs.items()):
+        dir_end = len(raw_entries) + 1 + len(items)
+        raw_entries.append((0x01000000 | _add_name(dname), dir_end, None))
+        for fn, fbytes in items:
+            raw_entries.append((_add_name(fn), len(fbytes), fbytes))
+
+    table_off = 0x1C
+    table_size = total_count * 12 + len(name_pool)
+    payload_off = (table_off + table_size + 3) & ~3
+
+    table_buf = bytearray(total_count * 12)
+    payload_buf = bytearray()
+    for idx, (flags, sz_or_end, fbytes) in enumerate(raw_entries):
+        if fbytes is None:
+            struct.pack_into("<3I", table_buf, idx * 12, flags, 0, sz_or_end)
+        else:
+            abs_off = payload_off + len(payload_buf)
+            payload_buf.extend(fbytes)
+            while len(payload_buf) % 4:
+                payload_buf.append(0)
+            struct.pack_into("<3I", table_buf, idx * 12, flags, abs_off, sz_or_end)
+
+    out = bytearray(payload_off)
+    out[0:4] = b"darc"
+    out[4:6] = b"\xff\xfe"
+    struct.pack_into("<HI", out, 6, 0x1C, 0x01000000)
+    out[table_off : table_off + len(table_buf)] = table_buf
+    out[table_off + len(table_buf) : table_off + len(table_buf) + len(name_pool)] = name_pool
+    out.extend(payload_buf)
+    struct.pack_into("<4I", out, 12, len(out), table_off, table_size, payload_off)
+    return bytes(out)
 
 
 def _build_synthetic_ncch(
@@ -38,12 +163,13 @@ def _build_synthetic_ncch(
     title_id: int = 0x00040000000F4E00,
     romfs_entries: dict[str, bytes] | None = None,
     include_code: bool = True,
+    extra_exefs: dict[str, bytes] | None = None,
 ) -> bytes:
     """Construct a minimal valid 3DS NCCH image in memory for fast, zero-copyright ROM validation tests."""
     media = 0x200
     if romfs_entries is None:
         romfs_entries = {
-            "img.bin": b"PACK_DUMMY",
+            "img.bin": _build_synthetic_img_bin(),
             "Plus/Sound/Siren14voice.bin": b"IDX",
             "Plus/Sound/Siren14Voice.dpb": b"0" * 16,
             "Plus/Sound/Siren14Voice.spp": b"SPP",
@@ -55,10 +181,19 @@ def _build_synthetic_ncch(
     # Build ExeFS section
     exefs_hdr = bytearray(0x200)
     exefs_body = bytearray()
+    slot_idx = 0
     if include_code:
         code_payload = b"\x00\x00\x00\x00" * 4
         struct.pack_into("<8sII", exefs_hdr, 0, b".code\x00\x00\x00", 0, len(code_payload))
         exefs_body.extend(code_payload)
+        slot_idx += 1
+    for ename, epayload in sorted((extra_exefs or {}).items()):
+        while len(exefs_body) % 16:
+            exefs_body.append(0)
+        raw_ename = ename.encode("ascii")[:8].ljust(8, b"\x00")
+        struct.pack_into("<8sII", exefs_hdr, slot_idx * 16, raw_ename, len(exefs_body), len(epayload))
+        exefs_body.extend(epayload)
+        slot_idx += 1
     while len(exefs_body) % media:
         exefs_body.append(0)
     exefs_bytes = bytes(exefs_hdr + exefs_body)
@@ -260,14 +395,17 @@ class ResourceBuilderTests(unittest.TestCase):
 
     def test_shared_resource_contract_matches_unity_runtime(self) -> None:
         contract = load_resource_contract()
-        self.assertEqual(contract.resource_version, "1.0.0")
-        self.assertEqual(contract.builder_version, "1.0.0")
+        self.assertEqual(contract.resource_version, "1.1.0")
+        self.assertEqual(contract.minimum_resource_version, "1.0.0")
+        self.assertEqual(contract.builder_version, "1.1.0")
         self.assertEqual(contract.pack_extension, ".lpk")
-        self.assertEqual(contract.full_pack_filename, "LovePlus-resources-1.0.0.lpk")
+        self.assertEqual(contract.full_pack_filename, "LovePlus-resources-1.1.0.lpk")
+        self.assertEqual(contract.default_upgrade_patch_filename, "LovePlus-patch-1.0.0-to-1.1.0.lpk")
         self.assertEqual(contract.extra_pack_name, "extra.lpk")
 
         cs_src = (ROOT / "Assets/LovePlusRuntime/Runtime/LovePlusOfflineContent.cs").read_text(encoding="utf-8")
         self.assertIn(f'DefaultRequiredResourceVersion = "{contract.resource_version}"', cs_src)
+        self.assertIn(f'DefaultMinimumResourceVersion = "{contract.minimum_resource_version}"', cs_src)
         self.assertIn('ContractResourcePath = "LovePlusDemo/Runtime/resource_contract"', cs_src)
 
     def test_step1_rom_validation_detects_valid_encrypted_and_wrong_game(self) -> None:
@@ -396,8 +534,10 @@ class ResourceBuilderTests(unittest.TestCase):
             check=True,
         )
         doc = json.loads(res.stdout)
-        self.assertEqual(doc["builderVersion"], "1.0.0")
-        self.assertEqual(doc["fullPackFilename"], "LovePlus-resources-1.0.0.lpk")
+        self.assertEqual(doc["builderVersion"], "1.1.0")
+        self.assertEqual(doc["minimumResourceVersion"], "1.0.0")
+        self.assertEqual(doc["fullPackFilename"], "LovePlus-resources-1.1.0.lpk")
+        self.assertEqual(doc["upgradePatchFilename"], "LovePlus-patch-1.0.0-to-1.1.0.lpk")
 
     def test_step3_checkpoint_resume_skips_completed_stages_and_invalidates_on_changed_rom(self) -> None:
         rom_a = self.root / "rom_a.cci"
@@ -861,6 +1001,596 @@ class ResourceBuilderTests(unittest.TestCase):
         self.assertEqual(slots[0]["acts"][6], "skinship_mov_left_tag_act08")
         self.assertEqual(slots[1]["name"], "skinship_mov_right")
         self.assertEqual(slots[1]["acts"][7], "skinship_mov_right_tag_act06")
+
+    def test_rom_raw_tail_archive_and_fast_upgrade_patch_builder(self) -> None:
+        import io
+        from PIL import Image
+
+        buf_jpg = io.BytesIO()
+        Image.new("RGB", (4, 4), (40, 120, 200)).save(buf_jpg, format="JPEG")
+        sample_jpg = buf_jpg.getvalue()
+
+        base_darc = _build_synthetic_darc({
+            "blyt/main.bclyt": b"CLYT_JP_LAYOUT_PAYLOAD" * 4,
+            "anim/open.bclan": b"CLAN_OPEN_ANIM_PAYLOAD" * 4,
+            "timg/logo.bclim": b"FAKE_BCLIM_ALREADY_IN_IMAGES_ALL",
+        })
+        cn_darc = _build_synthetic_darc({
+            "blyt/main.bclyt": b"CLYT_CN_LOCALIZED_LAYOUT" * 4,
+            "anim/open.bclan": b"CLAN_OPEN_ANIM_PAYLOAD" * 4,
+            "timg/logo.bclim": b"FAKE_BCLIM_ALREADY_IN_IMAGES_ALL",
+        })
+
+        def _make_pkgs(darc_bytes: bytes, yaml_bytes: bytes) -> list[list[tuple[str, bytes, bytes]]]:
+            pkgs: list[list[tuple[str, bytes, bytes]]] = [[("stub.txt", b"TXT ", b"0")] for _ in range(136)]
+            pkgs[0] = [
+                ("MenuMain.arc", b"ARC ", darc_bytes),
+                ("Config.yaml", b"YAML", yaml_bytes),
+                ("MenuSkinship.dmst", b"DMST", b"DMST_STATE_TABLE"),
+                ("char_tex.texi", b"TEXI", b"TEXI_HEADER_36B"),
+                ("char_tex.texi", b"TEX ", b"HEAVY_PIXEL_BYTES_SKIPPED"),
+            ]
+            pkgs[4] = [("WP01_LV.jpg", b"JPG ", sample_jpg)]
+            pkgs[132] = [("EnemyStage1.l2rg", b"L2RG", b"L2RG_MINIGAME_ENEMY_LAYOUT")]
+            pkgs[135] = [
+                ("Stage1.twbdat", b"TWBD", b"TWBDAT_STAGE_DATA"),
+                ("Stage1.twbpat", b"TWBP", b"TWBPAT_PATTERN_DATA"),
+            ]
+            return pkgs
+
+        base_img_bin = _build_synthetic_img_bin(_make_pkgs(base_darc, b"lang: jp\n"))
+        cn_img_bin = _build_synthetic_img_bin(_make_pkgs(cn_darc, b"lang: cn\n"))
+
+        rom_file = self.root / "synthetic_full.cci"
+        rom_file.write_bytes(
+            _build_synthetic_ncch(
+                romfs_entries={
+                    "img.bin": base_img_bin,
+                    "dictionary/all2_u.bin": b"DICT_ALL2_U_PAYLOAD" * 8,
+                    "script/bin/NLP_01/m001.sbin2": b"LEGACY_LP1_SBIN2",
+                    "script/bin/NLP_02/n002.sbin2": b"LEGACY_LP2_SBIN2",
+                    "script/bin/script/common.sobj2": b"COMMON_SOBJ2_SYMBOLS",
+                    "script/bin/script/p000.sbin2": b"ALREADY_IN_SCENARIOS_SKIP",
+                    "lp2_scriptsys_funclist.bin": b"FUNCLIST_TABLE",
+                    "Plus/Sound/Siren14voice.bin": b"IDX",
+                    "Plus/Sound/Siren14Voice.dpb": b"DPB_VOICE_MAPPING",
+                    "Plus/Sound/Siren14Voice.spp": b"SPP_SKIP",
+                    "Plus/Sound/LP2_CTR.bcsar": b"BCSAR_MAIN_SKIP",
+                    "Plus/Sound/MG2_Twinbee.bcsar": b"BCSAR_TWINBEE_COMPACT",
+                    "SystemData/TextResource/textresource_jpn.trb": b"TRB_JP_TEXT",
+                },
+                extra_exefs={
+                    "icon": b"SMDH_ICON_BYTES",
+                    "banner": b"CBMD_BANNER_BYTES",
+                },
+            )
+        )
+
+        patch_zip = self.root / "cn_patch.zip"
+        with zipfile.ZipFile(patch_zip, "w") as zf:
+            zf.writestr("romfs/img.bin", cn_img_bin)
+            zf.writestr("romfs/SystemData/TextResource/textresource_jpn.trb", b"TRB_CN_TEXT")
+
+        # 1) Direct raw-tail build & deep verification
+        stage_rom = self.root / "stage_rom"
+        rep = build_rom_raw_tail(rom_file, stage_rom, patch=patch_zip)
+        self.assertGreater(rep["entries"], 10)
+        v_rep = verify_rom_raw_tail(stage_rom, deep=True)
+        self.assertTrue(v_rep["valid"])
+
+        self.assertEqual(read_raw_tail_entry(stage_rom, "romfs/dictionary/all2_u.bin"), b"DICT_ALL2_U_PAYLOAD" * 8)
+        self.assertEqual(read_raw_tail_entry(stage_rom, "romfs/script/bin/NLP_01/m001.sbin2"), b"LEGACY_LP1_SBIN2")
+        self.assertEqual(read_raw_tail_entry(stage_rom, "romfs/script/bin/NLP_02/n002.sbin2"), b"LEGACY_LP2_SBIN2")
+        self.assertEqual(read_raw_tail_entry(stage_rom, "romfs/script/bin/script/common.sobj2"), b"COMMON_SOBJ2_SYMBOLS")
+        self.assertEqual(read_raw_tail_entry(stage_rom, "romfs/Plus/Sound/MG2_Twinbee.bcsar"), b"BCSAR_TWINBEE_COMPACT")
+        self.assertEqual(read_raw_tail_entry(stage_rom, "romfs/SystemData/TextResource/textresource_jpn.trb"), b"TRB_CN_TEXT")
+        self.assertEqual(read_raw_tail_entry(stage_rom, "romfs-base/SystemData/TextResource/textresource_jpn.trb"), b"TRB_JP_TEXT")
+        self.assertEqual(read_raw_tail_entry(stage_rom, "exefs/icon"), b"SMDH_ICON_BYTES")
+        self.assertEqual(read_raw_tail_entry(stage_rom, "exefs/banner"), b"CBMD_BANNER_BYTES")
+        self.assertEqual(
+            read_raw_tail_entry(stage_rom, "darc/Package_00000/MenuMain.arc/blyt/main.bclyt"),
+            b"CLYT_CN_LOCALIZED_LAYOUT" * 4,
+        )
+        self.assertEqual(
+            read_raw_tail_entry(stage_rom, "darc-base/Package_00000/MenuMain.arc/blyt/main.bclyt"),
+            b"CLYT_JP_LAYOUT_PAYLOAD" * 4,
+        )
+        self.assertEqual(
+            read_raw_tail_entry(stage_rom, "darc/Package_00000/MenuMain.arc/anim/open.bclan"),
+            b"CLAN_OPEN_ANIM_PAYLOAD" * 4,
+        )
+        self.assertEqual(read_raw_tail_entry(stage_rom, "img/Package_00000/Config.yaml"), b"lang: cn\n")
+        self.assertEqual(read_raw_tail_entry(stage_rom, "img-base/Package_00000/Config.yaml"), b"lang: jp\n")
+        self.assertEqual(read_raw_tail_entry(stage_rom, "img/Package_00000/MenuSkinship.dmst"), b"DMST_STATE_TABLE")
+        self.assertEqual(read_raw_tail_entry(stage_rom, "img/Package_00000/char_tex.texi"), b"TEXI_HEADER_36B")
+
+        idx_keys = {e["key"] for e in json.loads((stage_rom / "raw-archive/index.json").read_text(encoding="utf-8"))["entries"]}
+        self.assertNotIn("romfs/script/bin/script/p000.sbin2", idx_keys)
+        self.assertNotIn("romfs/Plus/Sound/Siren14Voice.spp", idx_keys)
+        self.assertNotIn("exefs/code", idx_keys)
+        self.assertNotIn("img/Package_00000/MenuMain.arc", idx_keys)
+        self.assertNotIn("darc/Package_00000/MenuMain.arc/timg/logo.bclim", idx_keys)
+
+        # 2) Fast v1.0.0 -> v1.1.0 upgrade patch .lpk builder (API + CLI)
+        delta_out_dir = self.root / "delta_out"
+        delta_res = build_rom_upgrade_patch_lpk(rom_file, delta_out_dir, patch_path=patch_zip)
+        self.assertEqual(delta_res.output_lpk.name, "LovePlus-patch-1.0.0-to-1.1.0.lpk")
+        self.assertEqual(delta_res.base_version, "1.0.0")
+        self.assertEqual(delta_res.target_version, "1.1.0")
+        manifest = verify_lpk(delta_res.output_lpk, allow_extra=True, allow_patch=True, verify_hashes=True)
+        self.assertEqual(manifest["group"], "patch")
+        self.assertEqual(manifest["baseContentVersion"], "1.0.0")
+        self.assertEqual(manifest["targetContentVersion"], "1.1.0")
+        patch_paths = {r["path"] for r in manifest["files"]}
+        self.assertIn("rom/raw-archive/index.json", patch_paths)
+        self.assertIn("rom/raw-archive/raw-tail-000.lpar", patch_paths)
+        self.assertIn("rom/ui/minigames/Package_00132/EnemyStage1.l2rg", patch_paths)
+        self.assertIn("rom/ui/minigames/Package_00135/Stage1.twbdat", patch_paths)
+        self.assertIn("rom/ui/minigames/Package_00135/Stage1.twbpat", patch_paths)
+        self.assertIn("rom/backgrounds/extra_source_jpeg/Package_00004/WP01_LV.jpg", patch_paths)
+        self.assertNotIn("rom/catalog.json", patch_paths)
+
+        cli_patch = self.root / "cli_upgrade.lpk"
+        cli_run = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "tools.resource_builder",
+                "--rom",
+                str(rom_file),
+                "--patch",
+                str(patch_zip),
+                "--build-upgrade-patch",
+                "--patch-output",
+                str(cli_patch),
+            ],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertTrue(cli_patch.is_file(), cli_run.stderr)
+        verify_lpk(cli_patch, allow_extra=True, allow_patch=True, verify_hashes=True)
+
+    def test_diff_patch_and_custom_patch_folder_builders(self) -> None:
+        from tools.resource_builder.backend import pack_resource_folder_to_lpk
+
+        v10_dir = self.root / "v10_res"
+        _create_minimal_rom_dir(v10_dir / "rom", version="1.0.0")
+        (v10_dir / "rom/ui/common").mkdir(parents=True)
+        (v10_dir / "rom/ui/common/unchanged.json").write_text('{"v":1}', encoding="utf-8")
+        (v10_dir / "rom/ui/common/modified.json").write_text('{"old":true}', encoding="utf-8")
+
+        v11_dir = self.root / "v11_res"
+        _create_minimal_rom_dir(v11_dir / "rom", version="1.1.0")
+        (v11_dir / "rom/ui/common").mkdir(parents=True)
+        (v11_dir / "rom/ui/common/unchanged.json").write_text('{"v":1}', encoding="utf-8")
+        (v11_dir / "rom/ui/common/modified.json").write_text('{"old":false,"new":true}', encoding="utf-8")
+        (v11_dir / "rom/ui/minigames/Package_00132").mkdir(parents=True)
+        (v11_dir / "rom/ui/minigames/Package_00132/EnemyStage1.l2rg").write_bytes(b"NEW_MINIGAME_L2RG")
+        (v11_dir / "extra/HighDefinition/UI").mkdir(parents=True)
+        (v11_dir / "extra/HighDefinition/UI/new_badge.png").write_bytes(b"\x89PNG\r\n\x1a\nBADGE_PNG")
+
+        lpk_10 = self.root / "LovePlus-resources-1.0.0.lpk"
+        lpk_11 = self.root / "LovePlus-resources-1.1.0.lpk"
+        pack_resource_folder_to_lpk(v10_dir, lpk_10, version="1.0.0")
+        pack_resource_folder_to_lpk(v11_dir, lpk_11, version="1.1.0")
+
+        diff_lpk = self.root / "diff-10-to-11.lpk"
+        diff_res = build_diff_patch_lpk(lpk_10, lpk_11, diff_lpk)
+        self.assertEqual(diff_res.file_count, 3)
+        self.assertEqual(diff_res.rom_file_count, 2)
+        self.assertEqual(diff_res.extra_file_count, 1)
+        self.assertEqual(diff_res.base_version, "1.0.0")
+        self.assertEqual(diff_res.target_version, "1.1.0")
+        diff_manifest = verify_lpk(diff_lpk, allow_extra=True, allow_patch=True, verify_hashes=True)
+        diff_paths = {r["path"] for r in diff_manifest["files"]}
+        self.assertEqual(
+            diff_paths,
+            {
+                "rom/ui/common/modified.json",
+                "rom/ui/minigames/Package_00132/EnemyStage1.l2rg",
+                "extra/HighDefinition/UI/new_badge.png",
+            },
+        )
+
+        # Identical packs must raise a clear BuilderError rather than creating an empty patch
+        with self.assertRaisesRegex(BuilderError, "完全一致"):
+            build_diff_patch_lpk(lpk_11, lpk_11, self.root / "empty-diff.lpk")
+
+        # Custom override directory packing & validation
+        custom_dir = self.root / "my_override"
+        (custom_dir / "rom/ui/minigames/Package_00132").mkdir(parents=True)
+        (custom_dir / "rom/ui/minigames/Package_00132/Custom.l2rg").write_bytes(b"CUSTOM_L2RG")
+        (custom_dir / "extra/UI").mkdir(parents=True)
+        (custom_dir / "extra/UI/custom_btn.png").write_bytes(b"\x89PNG\r\n\x1a\nCUSTOM_BTN")
+
+        # Corrupted PNG header inside custom patch folder must be rejected
+        bad_png = custom_dir / "extra/UI/broken.png"
+        bad_png.write_bytes(b"NOT_A_PNG")
+        bad_chk = validate_custom_patch_folder(custom_dir)
+        self.assertFalse(bad_chk.ok)
+        self.assertIn("PNG", bad_chk.error)
+        bad_png.unlink()
+
+        # Stray rom/catalog.json in folder is automatically excluded, while tampered manifest with catalog.json is rejected
+        (custom_dir / "rom/catalog.json").write_text("{}", encoding="utf-8")
+        ok_chk = validate_custom_patch_folder(custom_dir)
+        self.assertTrue(ok_chk.ok, ok_chk.error)
+        custom_lpk = self.root / "custom-override.lpk"
+        c_res = pack_custom_patch_lpk(custom_dir, custom_lpk, target_version="1.1.0")
+        self.assertEqual(c_res.file_count, 2)
+        c_manifest = verify_lpk(custom_lpk, allow_extra=True, allow_patch=True, verify_hashes=True)
+        self.assertEqual(
+            {r["path"] for r in c_manifest["files"]},
+            {
+                "rom/ui/minigames/Package_00132/Custom.l2rg",
+                "extra/HighDefinition/UI/custom_btn.png",
+            },
+        )
+        from tools.LovePlusPlayerPack import validate_manifest
+
+        tampered = dict(c_manifest)
+        tampered["files"] = list(c_manifest["files"]) + [{"path": "rom/catalog.json", "size": 2, "sha256": "0" * 64}]
+        tampered["totalBytes"] = int(c_manifest["totalBytes"]) + 2
+        with self.assertRaisesRegex(ValueError, "catalog.json"):
+            validate_manifest(tampered, allow_patch=True)
+
+    def test_extract_localization_overlay_zip_full_delta_and_zip_outputs(self) -> None:
+        from tools.LovePlusRomDirectRecipe import ROM_INDEX_PATCH_SCHEMA
+        from tools.resource_builder.backend import pack_resource_folder_to_lpk
+
+        rom_file = self.root / "nlpp_base.cci"
+        rom_file.write_bytes(_build_synthetic_ncch())
+
+        patch_221 = self.root / "cn_221.zip"
+        with zipfile.ZipFile(patch_221, "w") as zf:
+            zf.writestr("romfs/SystemData/TextResource/textresource_jpn.trb", b"CN_TRB_221")
+        patch_222 = self.root / "cn_222.zip"
+        with zipfile.ZipFile(patch_222, "w") as zf:
+            zf.writestr("romfs/SystemData/TextResource/textresource_jpn.trb", b"CN_TRB_222")
+
+        runtime_shard = LPAR_MAGIC + b'{"sys":"same"}'
+        ui_shard_221 = LPAR_MAGIC + b'{"ui":"2.2.1"}'
+        ui_shard_222 = LPAR_MAGIC + b'{"ui":"2.2.2_fixed"}'
+
+        def fake_stage_l10n(rom_p: Path, patch_p: Path, stage_rom: Path, **_kw) -> None:
+            is_new = patch_p.name == "cn_222.zip"
+            (stage_rom / "packs").mkdir(parents=True, exist_ok=True)
+            (stage_rom / "scene-data").mkdir(parents=True, exist_ok=True)
+            (stage_rom / "images/patch-overlay").mkdir(parents=True, exist_ok=True)
+            (stage_rom / "scene-data/loveplus_scene_data_v1.pack").write_bytes(b"SCENE_SAME_PAYLOAD")
+            (stage_rom / "images/patch-overlay/00001.png").write_bytes(
+                b"\x89PNG\r\n\x1a\nCN_222" if is_new else b"\x89PNG\r\n\x1a\nCN_221"
+            )
+            ui_bytes = ui_shard_222 if is_new else ui_shard_221
+            (stage_rom / "packs/runtime-000.lpar").write_bytes(runtime_shard)
+            (stage_rom / "packs/ui-000.lpar").write_bytes(ui_bytes)
+            pidx = {
+                "schema": ROM_INDEX_PATCH_SCHEMA,
+                "replacedGroups": ["runtime", "ui"],
+                "replacedPacks": ["rom/packs/runtime-000.lpar", "rom/packs/ui-000.lpar"],
+                "packs": [
+                    {
+                        "path": "rom/packs/runtime-000.lpar",
+                        "size": len(runtime_shard),
+                        "sha256": hashlib.sha256(runtime_shard).hexdigest(),
+                    },
+                    {
+                        "path": "rom/packs/ui-000.lpar",
+                        "size": len(ui_bytes),
+                        "sha256": hashlib.sha256(ui_bytes).hexdigest(),
+                    },
+                ],
+                "entries": [
+                    {
+                        "resource": "LovePlusDemo/Runtime/Sys",
+                        "pack": "rom/packs/runtime-000.lpar",
+                        "offset": len(LPAR_MAGIC),
+                        "length": len(runtime_shard) - len(LPAR_MAGIC),
+                        "kind": "text",
+                        "format": "json",
+                    },
+                    {
+                        "resource": "LovePlusDemo/UI/Label",
+                        "pack": "rom/packs/ui-000.lpar",
+                        "offset": len(LPAR_MAGIC),
+                        "length": len(ui_bytes) - len(LPAR_MAGIC),
+                        "kind": "text",
+                        "format": "json",
+                    },
+                ],
+            }
+            (stage_rom / "rom-index.patch.json").write_text(json.dumps(pidx), encoding="utf-8")
+
+        with patch("tools.resource_builder.backend._stage_localization_rom_tree", side_effect=fake_stage_l10n):
+            # 1) Full Chinese overlay .zip (no old_patch_path)
+            full_cn_zip = self.root / "cn_222_full.zip"
+            full_res = extract_localization_overlay_zip(rom_file, patch_222, full_cn_zip)
+            self.assertEqual(full_res.mode, "full")
+            self.assertEqual(full_res.replaced_pack_count, 2)
+            with zipfile.ZipFile(full_cn_zip, "r") as zf:
+                full_names = set(zf.namelist())
+            self.assertNotIn("manifest.json", full_names)
+            self.assertIn("rom/scene-data/loveplus_scene_data_v1.pack", full_names)
+            self.assertIn("rom/packs/runtime-000.lpar", full_names)
+            self.assertIn("rom/packs/ui-000.lpar", full_names)
+            self.assertIn("rom/rom-index.patch.json", full_names)
+            self.assertIn("rom/images/patch-overlay/00001.png", full_names)
+            self.assertTrue(validate_override_source(full_cn_zip).ok)
+
+            # 2) Delta Chinese overlay .zip (2.2.1 -> 2.2.2): unchanged scene-data and runtime-000.lpar pruned!
+            delta_cn_zip = self.root / "cn_221_to_222_delta.zip"
+            delta_res = extract_localization_overlay_zip(
+                rom_file,
+                patch_222,
+                delta_cn_zip,
+                old_patch_path=patch_221,
+            )
+            self.assertEqual(delta_res.mode, "delta")
+            self.assertEqual(delta_res.replaced_pack_count, 1)
+            self.assertLess(delta_res.file_count, full_res.file_count)
+            with zipfile.ZipFile(delta_cn_zip, "r") as zf:
+                delta_names = set(zf.namelist())
+                delta_pidx = json.loads(zf.read("rom/rom-index.patch.json").decode("utf-8"))
+            self.assertEqual(
+                delta_names,
+                {
+                    "rom/images/patch-overlay/00001.png",
+                    "rom/packs/ui-000.lpar",
+                    "rom/rom-index.patch.json",
+                },
+            )
+            self.assertEqual(delta_pidx["replacedGroups"], ["ui"])
+            self.assertEqual(delta_pidx["replacedPacks"], ["rom/packs/ui-000.lpar"])
+
+            # 3) Identical old_patch == new_patch raises BuilderError
+            with self.assertRaisesRegex(BuilderError, "完全一致"):
+                extract_localization_overlay_zip(
+                    rom_file,
+                    patch_222,
+                    self.root / "identical.zip",
+                    old_patch_path=patch_222,
+                )
+
+        # 4) Standard .zip output mode for pack_custom_patch_lpk and validate_override_source safety rejections
+        ov_dir = self.root / "ov_src"
+        (ov_dir / "rom/ui/minigames/Package_00132").mkdir(parents=True)
+        (ov_dir / "rom/ui/minigames/Package_00132/Enemy.l2rg").write_bytes(b"L2RG_ZIP")
+        (ov_dir / "extra/UI").mkdir(parents=True)
+        (ov_dir / "extra/UI/btn.png").write_bytes(b"\x89PNG\r\n\x1a\nBTN")
+        ov_zip = self.root / "custom_overlay.zip"
+        z_res = pack_custom_patch_lpk(ov_dir, ov_zip)
+        self.assertEqual(z_res.file_count, 2)
+        with zipfile.ZipFile(ov_zip, "r") as zf:
+            self.assertNotIn("manifest.json", zf.namelist())
+            self.assertIn("extra/HighDefinition/UI/btn.png", zf.namelist())
+        self.assertTrue(validate_override_source(ov_zip).ok)
+
+        # Reject raw 3DS LayeredFS patch ZIP, save backup ZIP, and full .lpk when passed to validate_override_source
+        self.assertFalse(validate_override_source(patch_222).ok)
+        self.assertIn("LayeredFS", validate_override_source(patch_222).error)
+
+        save_zip = self.root / "save_backup.zip"
+        with zipfile.ZipFile(save_zip, "w") as zf:
+            zf.writestr("backup-manifest.json", "{}")
+            zf.writestr("save01.json", "{}")
+        self.assertFalse(validate_override_source(save_zip).ok)
+        self.assertIn("存档", validate_override_source(save_zip).error)
+
+        base_dir = self.root / "base_for_full_check"
+        _create_minimal_rom_dir(base_dir / "rom", version="1.0.0")
+        full_lpk = self.root / "LovePlus-resources-1.0.0.lpk"
+        pack_resource_folder_to_lpk(base_dir, full_lpk, version="1.0.0")
+        self.assertFalse(validate_override_source(full_lpk).ok)
+        self.assertIn("完整游戏资源包", validate_override_source(full_lpk).error)
+
+    def test_upgrade_existing_lpk_streaming_with_zip_folder_and_cli(self) -> None:
+        from tools.LovePlusRomDirectRecipe import ROM_INDEX_PATCH_SCHEMA
+        from tools.resource_builder.backend import pack_resource_folder_to_lpk
+
+        self.assertEqual(bump_patch_version("1.0.0"), "1.0.1")
+        self.assertEqual(bump_patch_version("1.1.0"), "1.1.1")
+
+        # Build a base 1.0.0.lpk with audio-000.lpar (untouched) and two ui shards (ui-000 + ui-001)
+        base_tree = self.root / "base_100"
+        (base_tree / "rom/packs").mkdir(parents=True)
+        (base_tree / "rom/scene-data").mkdir(parents=True)
+        (base_tree / "extra/HighDefinition/UI").mkdir(parents=True)
+
+        audio_shard = LPAR_MAGIC + b'{"bgm":1}'
+        old_ui_0 = LPAR_MAGIC + b'{"ui":"old0"}'
+        old_ui_1 = LPAR_MAGIC + b'{"ui":"old1"}'
+        scene_orig = b"SCENE_V100"
+        (base_tree / "rom/packs/audio-000.lpar").write_bytes(audio_shard)
+        (base_tree / "rom/packs/ui-000.lpar").write_bytes(old_ui_0)
+        (base_tree / "rom/packs/ui-001.lpar").write_bytes(old_ui_1)
+        (base_tree / "rom/scene-data/scenes.pack").write_bytes(scene_orig)
+        (base_tree / "extra/HighDefinition/UI/orig.png").write_bytes(b"\x89PNG\r\n\x1a\nORIG")
+
+        (base_tree / "rom/rom-index.json").write_text(
+            json.dumps(
+                {
+                    "schema": ROM_INDEX_SCHEMA,
+                    "packs": [
+                        {"path": "rom/packs/audio-000.lpar", "size": len(audio_shard), "sha256": hashlib.sha256(audio_shard).hexdigest()},
+                        {"path": "rom/packs/ui-000.lpar", "size": len(old_ui_0), "sha256": hashlib.sha256(old_ui_0).hexdigest()},
+                        {"path": "rom/packs/ui-001.lpar", "size": len(old_ui_1), "sha256": hashlib.sha256(old_ui_1).hexdigest()},
+                    ],
+                    "entries": [
+                        {"resource": "LovePlusDemo/Audio/Bgm", "pack": "rom/packs/audio-000.lpar", "offset": 8, "length": len(audio_shard) - 8, "kind": "text", "format": "json"},
+                        {"resource": "LovePlusDemo/UI/Old0", "pack": "rom/packs/ui-000.lpar", "offset": 8, "length": len(old_ui_0) - 8, "kind": "text", "format": "json"},
+                        {"resource": "LovePlusDemo/UI/Old1", "pack": "rom/packs/ui-001.lpar", "offset": 8, "length": len(old_ui_1) - 8, "kind": "text", "format": "json"},
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        (base_tree / "rom/catalog.json").write_text(
+            json.dumps(
+                {
+                    "schema": "loveplus-external-content-v1",
+                    "runtimeVersion": 1,
+                    "contentVersion": "1.0.0",
+                    "packages": [
+                        {
+                            "id": "core",
+                            "dependencies": [],
+                            "files": [
+                                {
+                                    "id": "scene-data-pack",
+                                    "path": "scene-data/scenes.pack",
+                                    "size": len(scene_orig),
+                                    "sha256": hashlib.sha256(scene_orig).hexdigest(),
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        base_100_lpk = self.root / "LovePlus-resources-1.0.0.lpk"
+        pack_resource_folder_to_lpk(base_tree, base_100_lpk, version="1.0.0")
+
+        # Create an override .zip with an outer wrapper folder, OS junk, partial rom-index.patch.json, new rom file, and loose extra/UI image
+        new_ui_0 = LPAR_MAGIC + b'{"ui":"upgraded_101"}'
+        patch_ridx = {
+            "schema": ROM_INDEX_PATCH_SCHEMA,
+            "replacedGroups": ["ui"],
+            "replacedPacks": ["rom/packs/ui-000.lpar"],
+            "packs": [
+                {"path": "rom/packs/ui-000.lpar", "size": len(new_ui_0), "sha256": hashlib.sha256(new_ui_0).hexdigest()}
+            ],
+            "entries": [
+                {"resource": "LovePlusDemo/UI/Upgraded0", "pack": "rom/packs/ui-000.lpar", "offset": 8, "length": len(new_ui_0) - 8, "kind": "text", "format": "json"}
+            ],
+        }
+        mod_zip = self.root / "user_mod_bundle.zip"
+        with zipfile.ZipFile(mod_zip, "w") as zf:
+            zf.writestr("__MACOSX/._mod", b"junk")
+            zf.writestr("my_mod/.DS_Store", b"junk")
+            zf.writestr("my_mod/rom/scene-data/scenes.pack", b"SCENE_V101_PATCHED")
+            zf.writestr("my_mod/rom/ui/minigames/Package_00132/Stage1.l2rg", b"MINIGAME_STAGE1")
+            zf.writestr("my_mod/rom/packs/ui-000.lpar", new_ui_0)
+            zf.writestr("my_mod/rom/rom-index.patch.json", json.dumps(patch_ridx))
+            zf.writestr("my_mod/extra/UI/mod_badge.png", b"\x89PNG\r\n\x1a\nMOD_BADGE")
+
+        out_101_lpk = self.root / "LovePlus-resources-1.0.1.lpk"
+        up_res = upgrade_existing_lpk(base_100_lpk, out_101_lpk, override_source=mod_zip)
+        self.assertEqual(up_res.base_version, "1.0.0")
+        self.assertEqual(up_res.output_version, "1.0.1")
+        self.assertEqual(up_res.added_file_count, 2)
+        self.assertEqual(up_res.overwritten_file_count, 3)
+
+        manifest_101 = verify_lpk(out_101_lpk, allow_extra=False, verify_hashes=True)
+        self.assertEqual(manifest_101["contentVersion"], "1.0.1")
+        paths_101 = {r["path"] for r in manifest_101["files"]}
+        self.assertIn("rom/packs/audio-000.lpar", paths_101)
+        self.assertIn("rom/packs/ui-000.lpar", paths_101)
+        self.assertNotIn("rom/packs/ui-001.lpar", paths_101, "obsolete ui-001.lpar must be evicted")
+        self.assertNotIn("rom/rom-index.patch.json", paths_101)
+        self.assertIn("rom/ui/minigames/Package_00132/Stage1.l2rg", paths_101)
+        self.assertIn("extra/HighDefinition/UI/orig.png", paths_101)
+        self.assertIn("extra/HighDefinition/UI/mod_badge.png", paths_101)
+
+        with zipfile.ZipFile(out_101_lpk, "r") as zf:
+            self.assertEqual(zf.read("rom/scene-data/scenes.pack"), b"SCENE_V101_PATCHED")
+            self.assertEqual(zf.read("rom/packs/audio-000.lpar"), audio_shard)
+            self.assertEqual(zf.read("rom/packs/ui-000.lpar"), new_ui_0)
+            merged_ridx = json.loads(zf.read("rom/rom-index.json").decode("utf-8"))
+            merged_cat = json.loads(zf.read("rom/catalog.json").decode("utf-8"))
+
+        self.assertEqual({p["path"] for p in merged_ridx["packs"]}, {"rom/packs/audio-000.lpar", "rom/packs/ui-000.lpar"})
+        self.assertEqual(merged_cat["contentVersion"], "1.0.1")
+        cat_paths = {f["path"] for pkg in merged_cat["packages"] for f in pkg["files"]}
+        self.assertIn("ui/minigames/Package_00132/Stage1.l2rg", cat_paths)
+
+        # CLI --upgrade-lpk with an override folder -> 1.0.2.lpk
+        folder_ov = self.root / "folder_ov"
+        (folder_ov / "extra/HighDefinition/UI").mkdir(parents=True)
+        (folder_ov / "extra/HighDefinition/UI/v102.png").write_bytes(b"\x89PNG\r\n\x1a\nV102")
+        out_102_lpk = self.root / "LovePlus-resources-1.0.2.lpk"
+        cli_up = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "tools.resource_builder",
+                "--upgrade-lpk",
+                str(out_101_lpk),
+                "--override",
+                str(folder_ov),
+                "--lpk-output",
+                str(out_102_lpk),
+            ],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        cli_doc = json.loads(cli_up.stdout)
+        self.assertEqual(cli_doc["baseVersion"], "1.0.1")
+        self.assertEqual(cli_doc["outputVersion"], "1.0.2")
+        verify_lpk(out_102_lpk, allow_extra=False, verify_hashes=True)
+
+        # Direct 1.0.0.lpk -> 1.1.0.lpk upgrade using upgrade_v11_rom=True (+ synthetic 3DS ROM)
+        from tools.resource_builder.backend import validate_full_lpk
+
+        self.assertFalse(validate_full_lpk(base_100_lpk).has_raw_tail)
+        darc_v11 = _build_synthetic_darc({"blyt/main.bclyt": b"CLYT_V11" * 4})
+        pkgs_v11: list[list[tuple[str, bytes, bytes]]] = [[("stub.txt", b"TXT ", b"0")] for _ in range(136)]
+        pkgs_v11[0] = [("MenuMain.arc", b"ARC ", darc_v11)]
+        pkgs_v11[132] = [("EnemyStage1.l2rg", b"L2RG", b"L2RG_V11_MINIGAME")]
+        rom_for_v11 = self.root / "rom_for_10_to_11.cci"
+        rom_for_v11.write_bytes(
+            _build_synthetic_ncch(
+                romfs_entries={
+                    "img.bin": _build_synthetic_img_bin(pkgs_v11),
+                    "dictionary/all2_u.bin": b"DICT_V11" * 4,
+                    "Plus/Sound/Siren14voice.bin": b"IDX",
+                    "Plus/Sound/Siren14Voice.dpb": b"0" * 16,
+                    "Plus/Sound/Siren14Voice.spp": b"SPP",
+                    "Plus/Sound/NLPP.bcsar": b"CSAR",
+                    "script/bin/script/p000.sbin2": b"SBN2",
+                    "SystemData/TextResource/textresource_jpn.trb": b"TRB",
+                }
+            )
+        )
+        out_110_lpk = self.root / "LovePlus-resources-1.1.0.lpk"
+        up_110 = upgrade_existing_lpk(
+            base_100_lpk,
+            out_110_lpk,
+            rom_path=rom_for_v11,
+            upgrade_v11_rom=True,
+        )
+        self.assertEqual(up_110.base_version, "1.0.0")
+        self.assertEqual(up_110.output_version, "1.1.0")
+        chk_110 = validate_full_lpk(out_110_lpk)
+        self.assertTrue(chk_110.ok)
+        self.assertTrue(chk_110.has_raw_tail)
+        manifest_110 = verify_lpk(out_110_lpk, allow_extra=False, verify_hashes=True)
+        paths_110 = {r["path"] for r in manifest_110["files"]}
+        self.assertIn("rom/raw-archive/index.json", paths_110)
+        self.assertIn("rom/ui/minigames/Package_00132/EnemyStage1.l2rg", paths_110)
+        self.assertIn("rom/packs/audio-000.lpar", paths_110)
+
+        # Combined v1.0 -> v1.1 delta + Chinese localization compilation (include_localization=True)
+        def fake_l10n_overlay(_rom: Path, _patch: Path | None, stage_rom: Path, **_kw) -> None:
+            (stage_rom / "scene-data").mkdir(parents=True, exist_ok=True)
+            (stage_rom / "scene-data/loveplus_scene_data_v1.pack").write_bytes(b"NEW_CN_SCENES")
+
+        with patch("tools.resource_builder.backend._stage_localization_rom_tree", side_effect=fake_l10n_overlay):
+            combined_delta = self.root / "combined-10-to-11-with-cn.lpk"
+            comb_res = build_rom_upgrade_patch_lpk(
+                rom_for_v11,
+                combined_delta,
+                include_localization=True,
+            )
+            comb_m = verify_lpk(comb_res.output_lpk, allow_extra=True, allow_patch=True, verify_hashes=True)
+            comb_paths = {r["path"] for r in comb_m["files"]}
+            self.assertIn("rom/raw-archive/index.json", comb_paths)
+            self.assertIn("rom/ui/minigames/Package_00132/EnemyStage1.l2rg", comb_paths)
+            self.assertIn("rom/scene-data/loveplus_scene_data_v1.pack", comb_paths)
 
 
 if __name__ == "__main__":

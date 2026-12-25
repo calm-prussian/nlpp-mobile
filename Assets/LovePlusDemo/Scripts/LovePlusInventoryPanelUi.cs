@@ -284,11 +284,21 @@ namespace LovePlus.Demo
             }
         }
 
-        [Serializable] private sealed class ImageEntry { public string id, pack; public long offset; public int length; }
+        [Serializable] private sealed class ImageEntry { public string id, pack; public long offset; public int length; [NonSerialized] public string folder; }
         [Serializable] private sealed class ImageIndex { public ImageEntry[] entries; }
         private static readonly object IndexLock = new object();
         private static string indexRoot;
         private static Dictionary<string, ImageEntry> imageEntries;
+
+        internal static void InvalidateImageIndexCache()
+        {
+            lock (IndexLock)
+            {
+                indexRoot = null;
+                imageEntries = null;
+            }
+        }
+
         internal static byte[] ReadPicture(string root, string key)
         {
             root = LovePlusResources.ResolveRomRoot(root);
@@ -298,13 +308,33 @@ namespace LovePlus.Demo
                 if (imageEntries == null || root != indexRoot)
                 {
                     var index = JsonConvert.DeserializeObject<ImageIndex>(File.ReadAllText(Path.Combine(root, "images/all/index.json")));
-                    imageEntries = index.entries.ToDictionary(value => value.id, StringComparer.Ordinal); indexRoot = root;
+                    var merged = new Dictionary<string, ImageEntry>(index.entries.Length, StringComparer.Ordinal);
+                    foreach (var item in index.entries)
+                    {
+                        item.folder = "images/all";
+                        merged[item.id] = item;
+                    }
+                    var overlayIndexPath = Path.Combine(root, "images/patch-overlay/index.json");
+                    if (File.Exists(overlayIndexPath))
+                    {
+                        var overlay = JsonConvert.DeserializeObject<ImageIndex>(File.ReadAllText(overlayIndexPath));
+                        if (overlay?.entries != null)
+                        {
+                            foreach (var ov in overlay.entries)
+                            {
+                                ov.folder = "images/patch-overlay";
+                                merged[ov.id] = ov;
+                            }
+                        }
+                    }
+                    imageEntries = merged;
+                    indexRoot = root;
                 }
                 if (!imageEntries.TryGetValue(key, out entry)) throw new FileNotFoundException("Original image is absent from installed content", key);
             }
             if (Path.GetFileName(entry.pack) != entry.pack || entry.offset < 0 || entry.length <= 0 || entry.length > 16 * 1024 * 1024)
                 throw new InvalidDataException("Invalid packed inventory image entry");
-            using var stream = File.OpenRead(Path.Combine(root, "images/all", entry.pack));
+            using var stream = File.OpenRead(Path.Combine(root, entry.folder ?? "images/all", entry.pack));
             stream.Position = entry.offset;
             var result = new byte[entry.length]; var read = 0;
             while (read < result.Length)

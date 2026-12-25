@@ -1,8 +1,13 @@
 using System;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+using LovePlus.Content;
 using LovePlus.Scenario;
+using Newtonsoft.Json;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UI;
@@ -87,6 +92,10 @@ namespace LovePlus.Demo.Editor
                     var deletes = 0;
                     var exits = 0;
                     var fail = false;
+                    var patchPersistent = Path.Combine(directory, "patch-persistent-" + height);
+                    var stagedPatchLpk = CreatePatchUiFixture(patchPersistent);
+                    typeof(LovePlusDataManagementUi).GetProperty("ResourcePatchPersistentOverride", BindingFlags.Instance | BindingFlags.NonPublic)
+                        .SetValue(ui, patchPersistent);
                     ui.Initialize(font, i => store.TryLoad("save" + (i + 1).ToString("00"), out var doc) ? doc : null,
                         i => { if (fail) throw new IOException("fixture failure"); deletes++; if (i == 0) session.DeleteSave(); else store.Delete("save" + (i + 1).ToString("00")); },
                         () => exits++, store, i => "save" + (i + 1).ToString("00"));
@@ -101,7 +110,43 @@ namespace LovePlus.Demo.Editor
                     ui.ShowHome();
                     Require(!root.GetComponentsInChildren<Transform>().Any(t => t.name == "Gallery Data Delete"), "gallery deletion entry removed");
                     Require(Button("Local Save Transfer").IsInteractable(), "local save transfer card is available on all platforms");
+                    Require(Button("Resource Patch Import").IsInteractable(), "resource patch import card is available on all platforms");
                     Render("home");
+
+                    Click("Resource Patch Import");
+                    Require(!Button("Apply Resource Patch").IsInteractable(), "apply resource patch disabled until package inspected");
+                    Require(Button("Use Staged Resource Patch").IsInteractable(), "staged patch pack button exposed when .lpk/.zip exists in persistent dir");
+                    Render("resource-patch");
+                    var inspectedPatch = LovePlusOfflineContent.InspectPatchArchive(stagedPatchLpk, patchPersistent);
+                    typeof(LovePlusDataManagementUi).GetMethod("UseInspectedResourcePatch", BindingFlags.Instance | BindingFlags.NonPublic)
+                        .Invoke(ui, new object[] { inspectedPatch, stagedPatchLpk, false });
+                    Require(Button("Apply Resource Patch").IsInteractable(), "inspected patch package enables Apply button");
+                    Render("resource-patch-selected");
+                    Click("Apply Resource Patch");
+                    Render("resource-patch-confirmation");
+                    ui.Back();
+
+                    var stagedOverlayZip = CreateOverlayZipFixture(directory, height);
+                    var inspectedZip = LovePlusOfflineContent.InspectPatchArchive(stagedOverlayZip, patchPersistent);
+                    typeof(LovePlusDataManagementUi).GetMethod("UseInspectedResourcePatch", BindingFlags.Instance | BindingFlags.NonPublic)
+                        .Invoke(ui, new object[] { inspectedZip, stagedOverlayZip, false });
+                    Require(Button("Apply Resource Patch").IsInteractable(), "inspected standard .zip overlay enables Apply button");
+                    Render("resource-zip-selected");
+
+                    Click("Switch Full Lpk Mode");
+                    Require(Button("Choose Full Resource Lpk").IsInteractable() && !Button("Apply Resource Patch").IsInteractable(),
+                        "switching to Full Lpk Mode resets selection and disables Apply until full .lpk inspected");
+                    Render("resource-full-reimport");
+                    var sampleFullLpk = CreateFullLpkUiFixture(directory, height);
+                    var inspectedFull = LovePlusOfflineContent.InspectFullPackArchive(sampleFullLpk, "1.0.0", "1.1.0");
+                    typeof(LovePlusDataManagementUi).GetMethod("UseInspectedFullResourcePack", BindingFlags.Instance | BindingFlags.NonPublic)
+                        .Invoke(ui, new object[] { inspectedFull, sampleFullLpk, false });
+                    Require(Button("Apply Resource Patch").IsInteractable(), "inspected full .lpk enables Apply button");
+                    Render("resource-full-reimport-selected");
+                    Click("Apply Resource Patch");
+                    Render("resource-full-reimport-confirmation");
+                    ui.Back();
+                    ui.Back();
 
                     Click("Local Save Transfer");
                     Require(Button("Local Save Import Menu").IsInteractable() && Button("Local Save Export Menu").IsInteractable(),
@@ -278,6 +323,158 @@ namespace LovePlus.Demo.Editor
                     loaded.Progression.OpeningProfile.RoomStyle >= 0, "day and valid room style survive the cold load");
             }
         }
+        private static string CreatePatchUiFixture(string patchPersistent)
+        {
+            Directory.CreateDirectory(patchPersistent);
+            var activeRoot = Path.Combine(patchPersistent, "LovePlusContent", "versions", new string('a', 64));
+            Directory.CreateDirectory(Path.Combine(activeRoot, "rom", "packs"));
+            Directory.CreateDirectory(Path.Combine(activeRoot, "rom", "scene-data"));
+            var lpar = Encoding.ASCII.GetBytes("LPAR0001{}");
+            var sceneBytes = Encoding.ASCII.GetBytes("LPSD_FIXTURE");
+            File.WriteAllBytes(Path.Combine(activeRoot, "rom", "packs", "runtime-000.lpar"), lpar);
+            File.WriteAllBytes(Path.Combine(activeRoot, "rom", "scene-data", "scenes.pack"), sceneBytes);
+            using var sha = SHA256.Create();
+            string HexHash(byte[] b) => BitConverter.ToString(sha.ComputeHash(b)).Replace("-", "").ToLowerInvariant();
+            File.WriteAllText(Path.Combine(activeRoot, "rom", "rom-index.json"), JsonConvert.SerializeObject(new
+            {
+                schema = LovePlusRomIndex.Schema,
+                packs = new[] { new { path = "rom/packs/runtime-000.lpar", size = lpar.Length, sha256 = HexHash(lpar) } },
+                entries = new[] { new { resource = "LovePlusDemo/Test", pack = "rom/packs/runtime-000.lpar", offset = 8, length = 2, kind = "text", format = "json" } },
+            }));
+            File.WriteAllText(Path.Combine(activeRoot, "rom", "catalog.json"), JsonConvert.SerializeObject(new
+            {
+                schema = "loveplus-external-content-v1",
+                runtimeVersion = 1,
+                contentVersion = "1.0.0",
+                packages = new[]
+                {
+                    new
+                    {
+                        id = "core",
+                        dependencies = Array.Empty<string>(),
+                        files = new[]
+                        {
+                            new { id = "scene-data-pack", path = "scene-data/scenes.pack", size = sceneBytes.Length, sha256 = HexHash(sceneBytes) }
+                        },
+                    }
+                },
+            }));
+            LovePlusOfflineContent.SelectRoot(patchPersistent, activeRoot);
+
+            var payload = Encoding.UTF8.GetBytes("L2RG_PATCH_FIXTURE");
+            var manifest = new LovePlusOfflineManifest
+            {
+                schema = LovePlusOfflineContent.Schema,
+                runtimeVersion = 3,
+                contentId = new string('b', 64),
+                contentVersion = "1.1.0",
+                baseContentVersion = "1.0.0",
+                targetContentVersion = "1.1.0",
+                patchKind = "rom-upgrade",
+                group = "patch",
+                requiredGroups = new[] { "patch" },
+                totalBytes = payload.Length,
+                files = new[]
+                {
+                    new LovePlusOfflineFile
+                    {
+                        path = "rom/ui/minigames/Package_00132/EnemyStage1.l2rg",
+                        size = payload.Length,
+                        sha256 = HexHash(payload),
+                    }
+                },
+            };
+            var stagedLpk = Path.Combine(patchPersistent, "LovePlus-patch-1.0.0-to-1.1.0.lpk");
+            using (var zip = ZipFile.Open(stagedLpk, ZipArchiveMode.Create))
+            {
+                using (var w = new StreamWriter(zip.CreateEntry("manifest.json").Open(), new UTF8Encoding(false)))
+                    w.Write(JsonConvert.SerializeObject(manifest));
+                using (var s = zip.CreateEntry("rom/ui/minigames/Package_00132/EnemyStage1.l2rg").Open())
+                    s.Write(payload, 0, payload.Length);
+            }
+            return stagedLpk;
+        }
+
+        private static string CreateOverlayZipFixture(string directory, int height)
+        {
+            var zipPath = Path.Combine(directory, "LovePlus-chinese-overlay-" + height + ".zip");
+            if (File.Exists(zipPath)) File.Delete(zipPath);
+            using var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create);
+            var pngPayload = Encoding.UTF8.GetBytes("PNG_CN_UI_FIXTURE");
+            var scenePayload = Encoding.UTF8.GetBytes("CN_SCENE_FIXTURE");
+            using (var s1 = zip.CreateEntry("rom/images/patch-overlay/00001.png").Open())
+                s1.Write(pngPayload, 0, pngPayload.Length);
+            using (var s2 = zip.CreateEntry("rom/scene-data/scenes.pack").Open())
+                s2.Write(scenePayload, 0, scenePayload.Length);
+            return zipPath;
+        }
+
+        private static string CreateFullLpkUiFixture(string directory, int height)
+        {
+            var fullLpk = Path.Combine(directory, "LovePlus-resources-1.0.1-" + height + ".lpk");
+            if (File.Exists(fullLpk)) File.Delete(fullLpk);
+            var lpar = Encoding.ASCII.GetBytes("LPAR0001{}");
+            var sceneBytes = Encoding.ASCII.GetBytes("LPSD_FULL_101");
+            using var sha = SHA256.Create();
+            string HexHash(byte[] b) => BitConverter.ToString(sha.ComputeHash(b)).Replace("-", "").ToLowerInvariant();
+            var romIndexBytes = Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(new
+            {
+                schema = LovePlusRomIndex.Schema,
+                packs = new[] { new { path = "rom/packs/runtime-000.lpar", size = lpar.Length, sha256 = HexHash(lpar) } },
+                entries = new[] { new { resource = "LovePlusDemo/Test", pack = "rom/packs/runtime-000.lpar", offset = 8, length = 2, kind = "text", format = "json" } },
+            }));
+            var catBytes = Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(new
+            {
+                schema = "loveplus-external-content-v1",
+                runtimeVersion = 1,
+                contentVersion = "1.0.1",
+                packages = new[]
+                {
+                    new
+                    {
+                        id = "core",
+                        dependencies = Array.Empty<string>(),
+                        files = new[]
+                        {
+                            new { id = "scene-data-pack", path = "scene-data/scenes.pack", size = sceneBytes.Length, sha256 = HexHash(sceneBytes) }
+                        },
+                    }
+                },
+            }));
+            var entries = new (string Path, byte[] Bytes)[]
+            {
+                ("rom/catalog.json", catBytes),
+                ("rom/rom-index.json", romIndexBytes),
+                ("rom/packs/runtime-000.lpar", lpar),
+                ("rom/scene-data/scenes.pack", sceneBytes),
+            };
+            var manifest = new LovePlusOfflineManifest
+            {
+                schema = LovePlusOfflineContent.Schema,
+                runtimeVersion = 3,
+                contentId = new string('c', 64),
+                contentVersion = "1.0.1",
+                group = "all",
+                requiredGroups = new[] { "all" },
+                totalBytes = entries.Sum(e => (long)e.Bytes.Length),
+                files = entries.Select(e => new LovePlusOfflineFile
+                {
+                    path = e.Path,
+                    size = e.Bytes.Length,
+                    sha256 = HexHash(e.Bytes),
+                }).ToArray(),
+            };
+            using var zip = ZipFile.Open(fullLpk, ZipArchiveMode.Create);
+            using (var w = new StreamWriter(zip.CreateEntry("manifest.json").Open(), new UTF8Encoding(false)))
+                w.Write(JsonConvert.SerializeObject(manifest));
+            foreach (var e in entries)
+            {
+                using var s = zip.CreateEntry(e.Path).Open();
+                s.Write(e.Bytes, 0, e.Bytes.Length);
+            }
+            return fullLpk;
+        }
+
         private static void Require(bool condition, string message)
         {
             if (!condition) throw new InvalidOperationException("Data management smoke failed: " + message);

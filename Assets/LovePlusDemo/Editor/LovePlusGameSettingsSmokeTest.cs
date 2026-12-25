@@ -469,6 +469,14 @@ namespace LovePlus.Demo.Editor
             var oldTarget = RenderTexture.active;
             try
             {
+                var content = Environment.GetEnvironmentVariable("LOVEPLUS_EXTERNAL_CONTENT_ROOT");
+                if (!string.IsNullOrEmpty(content) && LovePlus.Content.LovePlusResources.MountedRoot == null)
+                {
+                    if (System.IO.File.Exists(System.IO.Path.Combine(content, "rom-index.json")))
+                        content = System.IO.Directory.GetParent(content).FullName;
+                    var mount = LovePlus.Content.LovePlusResources.Mount(content);
+                    while (mount.MoveNext()) { }
+                }
                 canvasObject = new GameObject("About Settings Test Canvas", typeof(RectTransform), typeof(Canvas));
                 host = new GameObject("About Settings Test Host");
                 var state = new LovePlusGameSettingsState();
@@ -1990,6 +1998,7 @@ namespace LovePlus.Demo.Editor
             foreach (var itemName in new[]
                      {
                          "About Version Item",
+                         "About Resource Pack Item",
                          "About Debug Mode Item",
                          "About Experimental Item",
                          "About Open Repository",
@@ -2002,6 +2011,18 @@ namespace LovePlus.Demo.Editor
                 Require(RequireTransform(root, itemName).GetComponent<LovePlusOptionMenuItem>() != null,
                     $"About item '{itemName}' must use LovePlusOptionMenuItem.CreateDataPlate.");
             }
+            var resourceItem = RequireTransform(root, "About Resource Pack Item").GetComponent<LovePlusOptionMenuItem>();
+            var openedResourceMgr = 0;
+            overlay.OpenResourceManagementHandler = () => openedResourceMgr++;
+            overlay.RefreshAboutControls();
+            resourceItem.onClick.Invoke();
+            Require(openedResourceMgr == 1, "Clicking Resource Pack item on Title host must invoke OpenResourceManagementHandler.");
+            overlay.OpenResourceManagementHandler = null;
+            overlay.RefreshAboutControls();
+            resourceItem.onClick.Invoke();
+            var inlineNotice = RequireTransform(root, "About Feedback Notice").GetComponent<Text>();
+            Require(inlineNotice.gameObject.activeSelf && inlineNotice.text.Contains("数据管理"),
+                "Clicking Resource Pack item without Title handler must show inline Data Management guidance.");
             var knownIssuesRect = (RectTransform)RequireTransform(root, "About Known Issues Item");
             var disclaimerRect = (RectTransform)RequireTransform(root, "About Disclaimer Item");
             Require(knownIssuesRect.anchoredPosition.y > disclaimerRect.anchoredPosition.y,

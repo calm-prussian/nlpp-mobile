@@ -3,11 +3,14 @@ package dev.loveplus.content;
 import android.app.Activity;
 import android.app.Fragment;
 import android.content.Intent;
+import android.database.Cursor;
 import android.net.Uri;
+import android.provider.OpenableColumns;
 import com.unity3d.player.UnityPlayer;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.util.Locale;
 
 /** SAF may return a non-seekable stream. Copy to bounded local storage for ZIP64 import. */
 public class ContentPicker extends Fragment {
@@ -15,14 +18,18 @@ public class ContentPicker extends Fragment {
     private String receiver;
     private String cachePath;
     private boolean saveArchive;
+    private boolean patchArchive;
     public static void cancel() { cancelled = true; }
     public static void choose(final String receiver, final String cachePath) {
-        chooseFile(receiver, cachePath, false);
+        chooseFile(receiver, cachePath, false, false);
     }
     public static void chooseSave(final String receiver, final String cachePath) {
-        chooseFile(receiver, cachePath, true);
+        chooseFile(receiver, cachePath, true, false);
     }
-    private static void chooseFile(final String receiver, final String cachePath, final boolean saveArchive) {
+    public static void choosePatch(final String receiver, final String cachePath) {
+        chooseFile(receiver, cachePath, false, true);
+    }
+    private static void chooseFile(final String receiver, final String cachePath, final boolean saveArchive, final boolean patchArchive) {
         cancelled = false;
         final Activity activity = UnityPlayer.currentActivity;
         activity.runOnUiThread(() -> {
@@ -30,6 +37,7 @@ public class ContentPicker extends Fragment {
             fragment.receiver = receiver;
             fragment.cachePath = cachePath;
             fragment.saveArchive = saveArchive;
+            fragment.patchArchive = patchArchive;
             activity.getFragmentManager().beginTransaction().add(fragment, "LovePlusContentPicker").commit();
             activity.getFragmentManager().executePendingTransactions();
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -62,7 +70,11 @@ public class ContentPicker extends Fragment {
             try {
                 File directory = new File(selectedCache);
                 if (!directory.exists() && !directory.mkdirs()) throw new java.io.IOException("Cannot create import cache");
-                destination = File.createTempFile("selected-", saveArchive ? ".zip" : ".lpk", directory);
+                if (patchArchive) {
+                    destination = createPatchDestinationFile(activity, uri, directory);
+                } else {
+                    destination = File.createTempFile("selected-", saveArchive ? ".zip" : ".lpk", directory);
+                }
                 long copied = 0, lastReport = 0;
                 byte[] buffer = new byte[1024 * 1024];
                 try (InputStream input = activity.getContentResolver().openInputStream(uri);
@@ -90,5 +102,42 @@ public class ContentPicker extends Fragment {
                 UnityPlayer.UnitySendMessage(target, "OnPackError", error.toString());
             }
         }, "LovePlusContentImport").start();
+    }
+
+    private static File createPatchDestinationFile(Activity activity, Uri uri, File directory) throws java.io.IOException {
+        String displayName = null;
+        try (Cursor cursor = activity.getContentResolver().query(uri, new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                displayName = cursor.getString(0);
+            }
+        } catch (Exception ignored) { }
+        if (displayName == null || displayName.trim().isEmpty()) {
+            displayName = uri.getLastPathSegment();
+        }
+        String suffix = ".zip";
+        String safeBase = "";
+        if (displayName != null) {
+            String baseName = new File(displayName.trim()).getName();
+            String lower = baseName.toLowerCase(Locale.ROOT);
+            if (lower.endsWith(".lpk")) {
+                suffix = ".lpk";
+                baseName = baseName.substring(0, baseName.length() - 4);
+            } else if (lower.endsWith(".lpcontent")) {
+                suffix = ".lpcontent";
+                baseName = baseName.substring(0, baseName.length() - 10);
+            } else if (lower.endsWith(".zip")) {
+                suffix = ".zip";
+                baseName = baseName.substring(0, baseName.length() - 4);
+            }
+            safeBase = baseName.replaceAll("[^A-Za-z0-9._\\-\\u4e00-\\u9fa5]", "_").trim();
+            if (safeBase.startsWith(".")) safeBase = "_" + safeBase;
+            if (safeBase.length() > 80) safeBase = safeBase.substring(0, 80);
+        }
+        if (!safeBase.isEmpty()) {
+            File named = new File(directory, safeBase + suffix);
+            if (named.exists()) named.delete();
+            if (named.createNewFile()) return named;
+        }
+        return File.createTempFile("selected-patch-", suffix, directory);
     }
 }

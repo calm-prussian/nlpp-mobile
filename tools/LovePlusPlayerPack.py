@@ -31,7 +31,7 @@ def content_identity(version: str, records: list[dict]) -> str:
     return hashlib.sha256(identity.encode()).hexdigest()
 
 
-def validate_manifest(manifest: dict, *, allow_extra: bool = False) -> None:
+def validate_manifest(manifest: dict, *, allow_extra: bool = False, allow_patch: bool = False) -> None:
     if not isinstance(manifest, dict) or manifest.get("schema") != SCHEMA or manifest.get("runtimeVersion") != 3:
         raise ValueError("Expected a runtime v3 manifest")
     group = manifest.get("group")
@@ -39,6 +39,8 @@ def validate_manifest(manifest: dict, *, allow_extra: bool = False) -> None:
     if group == "all" and req_groups == ["all"]:
         pass
     elif allow_extra and group == "extra" and req_groups == ["extra"]:
+        pass
+    elif allow_patch and group == "patch" and req_groups == ["patch"]:
         pass
     else:
         raise ValueError("Expected a complete runtime v3 manifest")
@@ -59,6 +61,11 @@ def validate_manifest(manifest: dict, *, allow_extra: bool = False) -> None:
             ext = Path(raw_path).suffix.lower()
             if ext not in ALLOWED_EXTRA_IMAGE_EXTS:
                 raise ValueError(f"extra.lpk may only contain image files (.png/.jpg): {raw_path}")
+        elif group == "patch":
+            if not (raw_path.startswith("rom/") or raw_path.startswith("extra/")):
+                raise ValueError(f"patch .lpk paths must reside under rom/ or extra/: {raw_path}")
+            if name == "rom/catalog.json":
+                raise ValueError("patch .lpk must not bundle rom/catalog.json directly (merged dynamically on device)")
         seen.add(name)
         size = record.get("size")
         digest = record.get("sha256")
@@ -125,6 +132,7 @@ def pack(
     output: Path,
     *,
     allow_extra: bool = False,
+    allow_patch: bool = False,
     on_progress: Callable[[int, int, str], None] | None = None,
     is_cancelled: Callable[[], bool] | None = None,
 ) -> dict:
@@ -133,7 +141,7 @@ def pack(
     if not root.is_dir() or target.is_relative_to(root) or target == manifest_path.resolve():
         raise ValueError("Choose an output file outside the resource directory and distinct from the manifest")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    validate_manifest(manifest, allow_extra=allow_extra)
+    validate_manifest(manifest, allow_extra=allow_extra, allow_patch=allow_patch)
     files = {}
     expected = {record["path"] for record in manifest["files"]}
     for directory, folders, names in os.walk(root, onerror=raise_walk_error):
@@ -241,7 +249,151 @@ def pack_extra_directory(
     return manifest
 
 
-def verify_lpk(archive_path: Path, *, allow_extra: bool = True, verify_hashes: bool = True) -> dict:
+def pack_patch_files(
+    files_map: dict[str, Path],
+    output: Path,
+    *,
+    version: str,
+    base_version: str | None = None,
+    target_version: str | None = None,
+    patch_kind: str = "custom-override",
+    known_hashes: dict[str, tuple[int, str]] | None = None,
+    on_progress: Callable[[int, int, str], None] | None = None,
+    is_cancelled: Callable[[], bool] | None = None,
+) -> dict:
+    """Pack a mapping of canonical `rom/...` and/or `extra/...` relative paths into an in-app importable patch `.lpk`."""
+    if not files_map:
+        raise ValueError("补丁包内没有任何待打包的资源文件")
+    target = output.resolve()
+    normalized_files: dict[str, Path] = {}
+    seen_cf: set[str] = set()
+    for raw_rel, src_p in sorted(files_map.items()):
+        rel = safe_path(raw_rel)
+        cf = rel.casefold()
+        if cf in ("rom/catalog.json", "rom/rom-rebuild-summary.json", "rom/.validation-cache.json"):
+            continue
+        if not (rel.startswith("rom/") or rel.startswith("extra/")):
+            raise ValueError(f"补丁资源路径必须位于 rom/ 或 extra/ 下: {rel}")
+        if cf in seen_cf:
+            raise ValueError(f"补丁资源存在大小写冲突路径: {rel}")
+        if not src_p.is_file() or src_p.is_symlink():
+            raise ValueError(f"无效的补丁源文件: {src_p}")
+        seen_cf.add(cf)
+        normalized_files[rel] = src_p
+
+    if not normalized_files:
+        raise ValueError("过滤自动索引文件后，补丁包内没有任何有效资源变更")
+
+    records: list[dict] = []
+    total_bytes = 0
+    cache = known_hashes or {}
+    for rel in sorted(normalized_files):
+        if is_cancelled is not None and is_cancelled():
+            raise InterruptedError("打包已取消")
+        p = normalized_files[rel]
+        if rel in cache and p.stat().st_size == cache[rel][0]:
+            sz, sha = cache[rel]
+        else:
+            digest = hashlib.sha256()
+            sz = 0
+            with p.open("rb") as fh:
+                for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                    if is_cancelled is not None and is_cancelled():
+                        raise InterruptedError("打包已取消")
+                    digest.update(chunk)
+                    sz += len(chunk)
+            sha = digest.hexdigest()
+        total_bytes += sz
+        records.append({"path": rel, "size": sz, "sha256": sha})
+
+    eff_target = (target_version or version).strip()
+    manifest: dict = {
+        "schema": SCHEMA,
+        "runtimeVersion": 3,
+        "contentVersion": eff_target,
+        "group": "patch",
+        "requiredGroups": ["patch"],
+        "patchKind": patch_kind,
+        "totalBytes": total_bytes,
+        "contentId": content_identity(eff_target, records),
+        "files": records,
+    }
+    if base_version:
+        manifest["baseContentVersion"] = base_version.strip()
+    if target_version:
+        manifest["targetContentVersion"] = target_version.strip()
+
+    validate_manifest(manifest, allow_patch=True)
+    write_archive(normalized_files, target, manifest, on_progress=on_progress, is_cancelled=is_cancelled)
+    return manifest
+
+
+def write_overlay_zip(
+    files: dict[str, Path],
+    target: Path,
+    *,
+    on_progress: Callable[[int, int, str], None] | None = None,
+    is_cancelled: Callable[[], bool] | None = None,
+) -> int:
+    """Write a standard manifest-less overlay `.zip` structured cleanly under `rom/` and/or `extra/`."""
+    if not files:
+        raise ValueError("Overlay ZIP must contain at least one rom/ or extra/ file")
+    normalized: dict[str, Path] = {}
+    seen_cf: set[str] = set()
+    total_bytes = 0
+    for raw_rel, src_p in sorted(files.items()):
+        rel = safe_path(raw_rel)
+        if not (rel.startswith("rom/") or rel.startswith("extra/")):
+            raise ValueError(f"Overlay ZIP paths must reside under rom/ or extra/: {rel}")
+        cf = rel.casefold()
+        if cf == "rom/catalog.json":
+            continue
+        if cf in seen_cf:
+            raise ValueError(f"Case-insensitive path collision in overlay ZIP: {rel}")
+        seen_cf.add(cf)
+        normalized[rel] = src_p
+        total_bytes += src_p.stat().st_size
+
+    if not normalized:
+        raise ValueError("Overlay ZIP contains no packable files")
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    written_total = 0
+    with tempfile.NamedTemporaryFile(dir=target.parent, suffix=".partial", delete=False) as tmp_fh:
+        temporary = Path(tmp_fh.name)
+    try:
+        with zipfile.ZipFile(temporary, "w", allowZip64=True, compresslevel=6) as archive:
+            for rel in sorted(normalized):
+                if is_cancelled is not None and is_cancelled():
+                    raise InterruptedError("打包已取消")
+                entry = zipfile.ZipInfo(rel, date_time=(2026, 1, 1, 0, 0, 0))
+                ext = Path(rel).suffix.lower()
+                entry.compress_type = (
+                    zipfile.ZIP_STORED
+                    if rel.startswith("rom/audio/") or ext in (".bundle", ".png", ".jpg", ".jpeg", ".ogg", ".lpar", ".gz")
+                    else zipfile.ZIP_DEFLATED
+                )
+                with normalized[rel].open("rb") as src, archive.open(entry, "w", force_zip64=True) as dst:
+                    for chunk in iter(lambda: src.read(1024 * 1024), b""):
+                        if is_cancelled is not None and is_cancelled():
+                            raise InterruptedError("打包已取消")
+                        dst.write(chunk)
+                        written_total += len(chunk)
+                        if on_progress is not None:
+                            on_progress(written_total, total_bytes, rel)
+        temporary.replace(target)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return total_bytes
+
+
+def verify_lpk(
+    archive_path: Path,
+    *,
+    allow_extra: bool = True,
+    allow_patch: bool = False,
+    verify_hashes: bool = True,
+) -> dict:
     """Verify an .lpk (or legacy .lpcontent) package manifest and optionally all entry SHA-256 digests."""
     with zipfile.ZipFile(archive_path, "r") as zf:
         names = zf.namelist()
@@ -250,7 +402,7 @@ def verify_lpk(archive_path: Path, *, allow_extra: bool = True, verify_hashes: b
         if "manifest.json" not in names:
             raise ValueError("资源包缺少 manifest.json")
         manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
-        validate_manifest(manifest, allow_extra=allow_extra)
+        validate_manifest(manifest, allow_extra=allow_extra, allow_patch=allow_patch)
         expected = {r["path"] for r in manifest["files"]} | {"manifest.json"}
         if set(names) != expected:
             raise ValueError("资源包内文件列表与 manifest.json 不一致")

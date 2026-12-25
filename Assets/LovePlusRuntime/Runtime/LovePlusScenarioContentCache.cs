@@ -227,5 +227,27 @@ namespace LovePlus.Scenario
                 indexKey = null;
             }
         }
+
+        internal static void ClearBinaryDiskCache(string fallbackRoot = null)
+        {
+            Clear();
+            try
+            {
+                var targetDir = !string.IsNullOrEmpty(binaryCacheRoot) ? binaryCacheRoot : fallbackRoot;
+                if (!string.IsNullOrEmpty(targetDir))
+                {
+                    if (string.IsNullOrEmpty(binaryCacheRoot))
+                        binaryCacheRoot = targetDir;
+                    if (Directory.Exists(targetDir))
+                    {
+                        foreach (var file in Directory.GetFiles(targetDir, "*.sbinir"))
+                        {
+                            try { File.Delete(file); } catch { }
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
     }
 }

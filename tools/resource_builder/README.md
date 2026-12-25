@@ -6,10 +6,13 @@
 
 ## 1. 版本绑定规则
 
-- **构建器版本 = 产出的资源契约版本**（定义于 [`unity-assets/bootstrap/LovePlusDemo/Runtime/resource_contract.json`](../../unity-assets/bootstrap/LovePlusDemo/Runtime/resource_contract.json)）：
-  - `v1.0.0` 构建器固定生成 `LovePlus-resources-1.0.0.lpk`。
-  - 当后续客户端版本新增/删改了提取资源并将契约升至 `1.1.0` 时，同步发布 `v1.1.0` 构建器生成 `LovePlus-resources-1.1.0.lpk`。
-  - 仅修改游戏 C# 代码而不涉及资源结构变动时（如客户端 `1.0.0` → `1.5.0`），资源契约保持 `1.0.0` 不变，玩家升级 APK/IPA 无需重新打包或重新导入资源。
+- **构建器版本 = 产出的完整资源契约版本**（定义于 [`unity-assets/bootstrap/LovePlusDemo/Runtime/resource_contract.json`](../../unity-assets/bootstrap/LovePlusDemo/Runtime/resource_contract.json)）：
+  - 当前 `resourceVersion: "1.1.0"`、`minimumResourceVersion: "1.0.0"`：
+    - `v1.1.0` 构建器完整向导产出 **`LovePlus-resources-1.1.0.lpk`**（含 100% 全量 ROM 原始兜底归档 `rom/raw-archive/`、小游戏关卡与图块 `rom/ui/minigames/`、补充壁纸与外置汉化 UI 贴图覆盖层 `rom/images/patch-overlay/`）。
+    - 客户端兼容已安装的 `v1.0.0` 资源直接启动进入标题页（不拦截），同时支持在 **「标题页 → 数据管理 → 资源更新 / 覆盖导入」**（以及 **「设置 → 关于 → 资源包管理」**）中：
+      - 直接覆盖导入标准 `rom/` + `extra/` 目录结构的 **`.zip` 小资源包**（含汉化补丁转换 `.zip`）、增量补丁 `.lpk` 或独立 `extra.lpk`；
+      - 或重新导入新版完整 **`.lpk` 资源包**（如 `1.0.1.lpk` / `1.1.0.lpk` / `1.1.1.lpk`，激活成功后自动删除旧版资源目录以节省手机空间，保留全部存档）。
+  - 仅修改游戏 C# 代码而不涉及资源结构变动时，资源契约版本保持不变，玩家升级 APK/IPA 无需重新打包或重新导入资源。
 
 ---
 
@@ -26,6 +29,61 @@
 桌面构建器默认启用 `deterministic_cross_platform=True` 跨平台一致模式，不依赖宿主系统安装的外部工具（跳过系统 `oggenc`、`vgmstream-cli`、macOS 独占 `AVFoundation`/`swiftc` 与 `fluidsynth`）：
 - **音频解码与合成**：macOS 与 Windows 统一使用内置纯 Python `decode_bcstm` + 纯 Python/NumPy `render_midi_sf2_numpy` + 静态链接 `libogg 1.3.5` / `libvorbis 1.3.7` 的同源 FFmpeg `n7.1`（`-fflags +bitexact` + 固定 `-serial_offset`）。
 - **目录与归档规范**：统一使用 POSIX 路径 `/`、固定排序清单、UTF-8 LF JSON 与固定 ZIP 时间戳，确保同一份 3DS 镜像在 macOS 与 Windows 下产出一致的文件结构、声道/码率体积与 `.lpk` 内容。
+
+## 2.6 升级已有 `.lpk`、汉化补丁转 `.zip` 与增量覆盖包工具（GUI + CLI）
+
+除五步全量向导外，侧边栏工具箱提供 **「升级已有 .lpk (合成新包)」** 与 **「汉化转 ZIP / 增量覆盖包」** 两大免重转语音工作流：
+
+1. **升级已有 `.lpk` 合成新版完整包（`已有 .lpk` + 可选新汉化补丁 + 可选 `rom/extra` 文件夹或 `.zip` → `1.0.1.lpk` / `1.1.1.lpk`）**：
+   流式复用旧 `.lpk` 中未改动的 9.26 万条语音、BGM 与 3D 模型分片，无需把 4 GB 旧包解压到磁盘：
+   ```sh
+   python3 -m tools.resource_builder \
+     --upgrade-lpk /path/to/LovePlus-resources-1.1.0.lpk \
+     --rom /path/to/3ds_loveplus+.cci \
+     --patch /path/to/optional_new_chinese_patch.zip \
+     --override /path/to/optional_rom_extra_dir_or.zip \
+     --target-version 1.1.1 \
+     --lpk-output Builds/tmp/LovePlus-resources-1.1.1.lpk
+   ```
+   （若不更换汉化补丁、仅叠加新增或覆盖资源，可省略 `--rom` 与 `--patch`，仅传 `--upgrade-lpk` + `--override`。）
+
+2. **提取汉化补丁直接转为手机可导入的覆盖 `.zip`（约 1 分钟，支持 `2.2.1 → 2.2.2` 极小差异包或完整汉化覆盖包）**：
+   ```sh
+   # 仅提取从旧汉化 (2.2.1) 升级到新汉化 (2.2.2) 实际改动的文件（标准 rom/ 路径 .zip）
+   python3 -m tools.resource_builder \
+     --rom /path/to/3ds_loveplus+.cci \
+     --old-patch /path/to/NLPP_CHN_2.2.1.zip \
+     --patch /path/to/NLPP_CHN_2.2.2.zip \
+     --extract-chinese-zip \
+     --patch-output Builds/tmp/LovePlus-chinese-2.2.1-to-2.2.2.zip
+
+   # 不传 --old-patch 时导出完整汉化覆盖 .zip（日版底包也能直接转汉化）
+   python3 -m tools.resource_builder \
+     --rom /path/to/3ds_loveplus+.cci \
+     --patch /path/to/NLPP_CHN_2.2.2.zip \
+     --extract-chinese-zip \
+     --patch-output Builds/tmp/LovePlus-chinese-2.2.2.zip
+   ```
+
+3. **ROM 快速升级包（`v1.0.0 → v1.1.0`，免重转语音/模型，约 10 秒，输出后缀支持 `.zip` 或 `.lpk`）**：
+   ```sh
+   python3 -m tools.resource_builder \
+     --rom /path/to/3ds_loveplus+.cci \
+     --patch /path/to/optional_patch.zip \
+     --build-upgrade-patch \
+     --patch-output Builds/tmp/LovePlus-patch-1.0.0-to-1.1.0.lpk
+   ```
+
+4. **新旧资源差值包 & 自定义 `rom/extra` 覆盖目录打包（输出后缀为 `.zip` 时生成标准无清单覆盖 ZIP，为 `.lpk` 时生成 `group: "patch"` 补丁包）**：
+   ```sh
+   python3 -m tools.resource_builder \
+     --diff-patch /path/to/old.lpk /path/to/new.lpk \
+     --patch-output Builds/tmp/diff-overlay.zip
+
+   python3 -m tools.resource_builder \
+     --pack-patch-dir /path/to/my_override_folder \
+     --patch-output Builds/tmp/custom-overlay.zip
+   ```
 
 ---
 

@@ -41,6 +41,7 @@ ENTRY_MODULES = (
     "LovePlusPlayerResources",
     "LovePlusRomRebuild",
     "LovePlusRomDirectRecipe",
+    "LovePlusRomRawTail",
     "LovePlusPlayerPack",
 )
 

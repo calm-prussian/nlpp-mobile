@@ -20,6 +20,10 @@ EXTRA_LDFLAGS=""
 case "$UNAME_S" in
   darwin*)
     OS_TAG="macos"
+    # Pin minimum macOS deployment target to 11.0 (Big Sur) so binaries built on newer
+    # macOS hosts (e.g. macOS 15 / 26) run cleanly on any Apple Silicon / Intel Mac >= 11.0.
+    export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
+    EXTRA_LDFLAGS="-Wl,-macosx_version_min,${MACOSX_DEPLOYMENT_TARGET}"
     ;;
   mingw*|msys*|cygwin*)
     OS_TAG="windows"

@@ -881,6 +881,68 @@ def _encode_wav_bytes_to_ogg(wav_bytes: bytes, work: Path, stem: str, start: flo
         return ogg_p.read_bytes()
 
 
+ROM_INDEX_PATCH_SCHEMA = "loveplus-rom-index-patch-v1"
+
+
+def merge_rom_index_patch(base_index: dict[str, Any], patch_index: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """Merge a partial `rom-index.patch.json` (or partial `rom-index.json`) into an existing `rom-index.json`.
+
+    Returns `(merged_index_doc, obsolete_pack_rel_paths_to_delete)`.
+    """
+    replaced_packs = {str(p) for p in (patch_index.get("replacedPacks") or []) if p}
+    replaced_groups = {str(g) for g in (patch_index.get("replacedGroups") or []) if g}
+    incoming_packs = [dict(p) for p in (patch_index.get("packs") or []) if isinstance(p, dict) and p.get("path")]
+    incoming_pack_paths = {str(p["path"]) for p in incoming_packs}
+    replaced_packs |= incoming_pack_paths
+
+    def _is_evicted_pack(pack_path: str) -> bool:
+        if pack_path in replaced_packs:
+            return True
+        if replaced_groups:
+            fname = Path(pack_path).name
+            for grp in replaced_groups:
+                prefix = f"{grp}-"
+                if fname.startswith(prefix) and fname.endswith(".lpar") and fname[len(prefix) : -5].isdigit():
+                    return True
+        return False
+
+    evicted_pack_paths: set[str] = set()
+    kept_packs: list[dict[str, Any]] = []
+    for prec in base_index.get("packs") or []:
+        if not isinstance(prec, dict) or not prec.get("path"):
+            continue
+        ppath = str(prec["path"])
+        if _is_evicted_pack(ppath):
+            evicted_pack_paths.add(ppath)
+        else:
+            kept_packs.append(dict(prec))
+
+    incoming_entries = [dict(e) for e in (patch_index.get("entries") or []) if isinstance(e, dict) and e.get("resource")]
+    incoming_rids = {str(e["resource"]) for e in incoming_entries}
+
+    kept_entries: list[dict[str, Any]] = []
+    for erec in base_index.get("entries") or []:
+        if not isinstance(erec, dict) or not erec.get("resource"):
+            continue
+        rid = str(erec["resource"])
+        epack = str(erec.get("pack") or "")
+        if rid in incoming_rids or (epack and epack in evicted_pack_paths):
+            continue
+        kept_entries.append(dict(erec))
+
+    merged_packs = sorted(kept_packs + incoming_packs, key=lambda r: str(r["path"]))
+    merged_entries = sorted(kept_entries + incoming_entries, key=lambda r: str(r["resource"]))
+    obsolete = sorted(evicted_pack_paths - incoming_pack_paths)
+    return (
+        {
+            "schema": base_index.get("schema") or ROM_INDEX_SCHEMA,
+            "packs": merged_packs,
+            "entries": merged_entries,
+        },
+        obsolete,
+    )
+
+
 def execute_recipe(
     rom: Path,
     output_rom_dir: Path,
@@ -891,6 +953,9 @@ def execute_recipe(
     limit: int | None = None,
     workers: int = 4,
     extra_items: list[tuple[str, str, str, str, bytes]] | None = None,
+    skip_groups: set[str] | frozenset[str] | None = None,
+    skip_unchanged_loose_glbs: bool = False,
+    emit_patch_index: bool = False,
 ) -> dict[str, Any]:
     """Player-time: rebuild rom/packs/*.lpar + rom/rom-index.json directly from a 3DS ROM via the recipe.
 
@@ -904,6 +969,8 @@ def execute_recipe(
     raw_r = recipe_path.read_bytes()
     recipe = json.loads((gzip.decompress(raw_r) if recipe_path.suffix == ".gz" else raw_r).decode("utf-8"))
     all_rows: list[dict[str, Any]] = recipe.get("entries", [])
+    if skip_groups:
+        all_rows = [r for r in all_rows if r.get("group") not in skip_groups]
     all_rows_by_id: dict[str, dict[str, Any]] = {r["resource"]: r for r in all_rows}
     rows = all_rows
     if limit is not None:
@@ -1536,6 +1603,8 @@ def execute_recipe(
         # Materialize loose runtime ui/ files (40 SD animated GLBs, 270 PNGs, 137 BCLAN JSONs) directly from img.bin
         loose_written = 0
         loose_rows_all = list(recipe.get("looseFiles", []))
+        if skip_unchanged_loose_glbs:
+            loose_rows_all = [lr for lr in loose_rows_all if lr.get("src") != "single_animated_glb"]
         if limit is not None and loose_rows_all:
             l_by_src: dict[str, list[dict[str, Any]]] = defaultdict(list)
             for lr in loose_rows_all:
@@ -1632,6 +1701,8 @@ def execute_recipe(
     # Merge any caller-provided extra_items (e.g. CapsuleGallery already built in stage)
     if extra_items:
         for grp, rid, kind, fmt, raw in extra_items:
+            if skip_groups and grp in skip_groups:
+                continue
             if rid not in built:
                 built[rid] = (grp, kind, fmt, raw)
 
@@ -1705,15 +1776,28 @@ def execute_recipe(
 
     index_entries.sort(key=lambda r: r["resource"])
     packs_meta.sort(key=lambda r: r["path"])
-    index_doc = {
-        "schema": ROM_INDEX_SCHEMA,
-        "packs": packs_meta,
-        "entries": index_entries,
-    }
-    (output_rom_dir / "rom-index.json").write_text(
-        json.dumps(index_doc, ensure_ascii=False, separators=(",", ":")) + "\n",
-        encoding="utf-8",
-    )
+    if emit_patch_index:
+        patch_doc = {
+            "schema": ROM_INDEX_PATCH_SCHEMA,
+            "replacedGroups": sorted(by_group.keys()),
+            "replacedPacks": [p["path"] for p in packs_meta],
+            "packs": packs_meta,
+            "entries": index_entries,
+        }
+        (output_rom_dir / "rom-index.patch.json").write_text(
+            json.dumps(patch_doc, ensure_ascii=False, separators=(",", ":")) + "\n",
+            encoding="utf-8",
+        )
+    else:
+        index_doc = {
+            "schema": ROM_INDEX_SCHEMA,
+            "packs": packs_meta,
+            "entries": index_entries,
+        }
+        (output_rom_dir / "rom-index.json").write_text(
+            json.dumps(index_doc, ensure_ascii=False, separators=(",", ":")) + "\n",
+            encoding="utf-8",
+        )
     return {
         "packs": len(packs_meta),
         "entries": len(index_entries),
