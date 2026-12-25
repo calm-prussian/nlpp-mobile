@@ -335,15 +335,26 @@ namespace LovePlus.Demo.Editor
             Need(kwSession.ChooseRecognizedVoice(firstActive.Id) && kwSession.CurrentId != -1,
                 "ChooseRecognizedVoice did not select keyword when L+ voice option is enabled.");
 
-            // Verify 7-frame top-right VoiceRecognitionIndicator creation & frame cycling
+            // Verify 7-frame top-right VoiceRecognitionIndicator creation, world-center L+ alignment & frame cycling
             var canvasGo = new GameObject("MicIconTestCanvas", typeof(RectTransform), typeof(Canvas));
             try
             {
-                var ind = LovePlusVoiceRecognitionIndicator.Attach((RectTransform)canvasGo.transform);
+                var canvasRect = (RectTransform)canvasGo.transform;
+                canvasRect.sizeDelta = new Vector2(240f, 520f);
+                var ind = LovePlusVoiceRecognitionIndicator.Attach(canvasRect);
                 Need(!ind.IsShowing, "VoiceRecognitionIndicator should start hidden.");
-                ind.SetState(true, 33f);
-                Need(ind.IsShowing && ind.CurrentFrameIndex == 0, "VoiceRecognitionIndicator did not show frame 0.");
-                ind.SetState(false, 33f);
+                var targetWorld = canvasRect.TransformPoint(new Vector3(100f, 212f, 0f));
+                ind.SetStateWorldCenter(targetWorld, iconSize: 24f);
+                var iconTransform = ind.transform.Find("Com_Mike_Ico_Anm") as RectTransform;
+                Need(ind.IsShowing && ind.CurrentFrameIndex == 0 && iconTransform != null &&
+                     Mathf.Abs(iconTransform.position.y - targetWorld.y) < 0.01f &&
+                     Mathf.Abs(iconTransform.position.x - targetWorld.x) < 0.01f,
+                    "VoiceRecognitionIndicator SetStateWorldCenter did not align horizontally with L+ HUD row.");
+                ind.SetState(true, 41f, rightInset: 38f, iconSize: 24f);
+                Need(Mathf.Abs(iconTransform.anchoredPosition.x + 38f) < 0.01f &&
+                     Mathf.Abs(iconTransform.anchoredPosition.y + 41f) < 0.01f,
+                    "VoiceRecognitionIndicator top-right offset left of fast-forward button failed.");
+                ind.SetState(false, 41f);
                 Need(!ind.IsShowing, "VoiceRecognitionIndicator did not hide.");
             }
             finally

@@ -27,6 +27,24 @@ namespace LovePlus.Demo
         private LovePlusTexturedButton blowButton;
         private int queuedBlows;
         private bool blowRelease;
+        private double blowStartedAt;
+
+        private bool CanUsePureLiveTravelBlow()
+        {
+            if (microphoneService == null || !microphoneService.EnableBlowSetting)
+                return false;
+            if (Application.isBatchMode || microphoneService.DisableHardwareMicrophoneForTests)
+                return false;
+            try
+            {
+                var devices = Microphone.devices;
+                return devices != null && devices.Length > 0;
+            }
+            catch
+            {
+                return false;
+            }
+        }
         private Sprite fireflySprite;
         private Sprite[] steamSprites;
         private List<byte[]> recognitionModels;
@@ -239,6 +257,7 @@ namespace LovePlus.Demo
             }
             if (blowLease == null && microphoneService != null)
                 blowLease = microphoneService.AcquireLease("travel-dream-blow", needBlow: true, needSpeech: false);
+            blowStartedAt = Time.realtimeSinceStartupAsDouble;
             if (blowButton == null)
             {
                 blowButton = LovePlusTexturedButton.Create(aperture, inputFont, "Travel Dream Blow",
@@ -253,7 +272,10 @@ namespace LovePlus.Demo
             }
             LayoutBlowButton();
             blowButton.transform.SetAsLastSibling();
-            blowButton.gameObject.SetActive(true);
+            // Original TripDream (code.bin 0x5a2bfc..0x5a2c88 / 0x5a3028..0x5a3088) has no bottom
+            // text button; it shows the top-right 7-frame Com_Mike_Ico_Anm indicator via 0x457c48.
+            // Keep the touch button hidden unless mic blowing is disabled, permission is denied, or in batchmode tests.
+            blowButton.gameObject.SetActive(!CanUsePureLiveTravelBlow());
         }
 
         private void LayoutBlowButton()
@@ -270,6 +292,16 @@ namespace LovePlus.Demo
 
         public int ReadBlowLevel()
         {
+            if (blowButton != null &&
+                !blowButton.gameObject.activeSelf &&
+                microphoneService != null &&
+                Application.isFocused &&
+                Time.realtimeSinceStartupAsDouble - blowStartedAt > 0.75 &&
+                !microphoneService.HasMicrophonePermission())
+            {
+                LayoutBlowButton();
+                blowButton.gameObject.SetActive(true);
+            }
             if (blowRelease)
             {
                 blowRelease = false;

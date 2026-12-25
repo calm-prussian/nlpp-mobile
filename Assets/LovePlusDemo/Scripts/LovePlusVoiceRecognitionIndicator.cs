@@ -69,7 +69,40 @@ namespace LovePlus.Demo
             return indicator;
         }
 
-        public void SetState(bool visible, float topInset, float rightInset = 8f, bool speechActive = false)
+        public void SetState(bool visible, float topInset, float rightInset = 8f, bool speechActive = false, float iconSize = 24f)
+        {
+            ApplyVisibility(visible);
+            if (!visible || iconRect == null)
+                return;
+
+            isSpeechActive = speechActive;
+            iconRect.anchorMin = new Vector2(1f, 1f);
+            iconRect.anchorMax = new Vector2(1f, 1f);
+            iconRect.pivot = new Vector2(1f, 1f);
+            iconRect.sizeDelta = new Vector2(iconSize, iconSize);
+            var targetPos = new Vector2(-rightInset, -topInset);
+            if ((iconRect.anchoredPosition - targetPos).sqrMagnitude > 0.01f)
+                iconRect.anchoredPosition = targetPos;
+        }
+
+        public void SetStateWorldCenter(Vector3 worldCenter, float iconSize = 24f, bool speechActive = false)
+        {
+            ApplyVisibility(true);
+            if (iconRect == null)
+                return;
+
+            isSpeechActive = speechActive;
+            var parentRect = (RectTransform)transform;
+            var localPos = (Vector2)parentRect.InverseTransformPoint(worldCenter);
+            iconRect.anchorMin = new Vector2(0.5f, 0.5f);
+            iconRect.anchorMax = new Vector2(0.5f, 0.5f);
+            iconRect.pivot = new Vector2(0.5f, 0.5f);
+            iconRect.sizeDelta = new Vector2(iconSize, iconSize);
+            if ((iconRect.anchoredPosition - localPos).sqrMagnitude > 0.01f)
+                iconRect.anchoredPosition = localPos;
+        }
+
+        private void ApplyVisibility(bool visible)
         {
             if (isVisible != visible)
             {
@@ -84,14 +117,6 @@ namespace LovePlus.Demo
                 if (gameObject.activeSelf != visible)
                     gameObject.SetActive(visible);
             }
-
-            if (!visible || iconRect == null)
-                return;
-
-            isSpeechActive = speechActive;
-            var targetPos = new Vector2(-rightInset, -topInset);
-            if ((iconRect.anchoredPosition - targetPos).sqrMagnitude > 0.01f)
-                iconRect.anchoredPosition = targetPos;
         }
 
         private void Update()

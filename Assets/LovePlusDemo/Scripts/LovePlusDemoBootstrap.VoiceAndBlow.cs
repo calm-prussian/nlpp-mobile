@@ -102,20 +102,28 @@ namespace LovePlus.Demo
 
         private void UpdateVoiceRecognitionIndicator()
         {
-            if (safeAreaRoot == null)
+            var hostRect = canvas != null ? (RectTransform)canvas.transform : safeAreaRoot;
+            if (hostRect == null)
                 return;
 
             var voiceSettingOn = gameSettings != null && gameSettings.EnableVoiceRecognition;
-            var photographyListening = loverPhotographyMicLease != null &&
-                                       loverPhotographyFeedback != null &&
-                                       !loverPhotographyFeedback.Suspended &&
-                                       loverPhotographyRoot != null &&
-                                       loverPhotographyRoot.activeInHierarchy &&
-                                       (loverPhotographySpeechPanel == null || !loverPhotographySpeechPanel.activeInHierarchy);
-            var scriptListening = activeScriptRecVoiceLease != null || storyRecoveryVoiceLease != null;
-            var lplusListening = lplusVoiceLease != null && activePlayMode == DemoPlayMode.LplusHome;
-            var shouldShow = voiceSettingOn && (scriptListening || lplusListening || photographyListening);
+            var blowSettingOn = gameSettings != null && gameSettings.EnableMicrophoneBlow;
+            var photographyVoice = voiceSettingOn &&
+                                   loverPhotographyMicLease != null &&
+                                   loverPhotographyFeedback != null &&
+                                   !loverPhotographyFeedback.Suspended &&
+                                   loverPhotographyRoot != null &&
+                                   loverPhotographyRoot.activeInHierarchy &&
+                                   (loverPhotographySpeechPanel == null || !loverPhotographySpeechPanel.activeInHierarchy);
+            var scriptVoice = voiceSettingOn && (activeScriptRecVoiceLease != null || storyRecoveryVoiceLease != null);
+            var lplusVoice = voiceSettingOn && lplusVoiceLease != null && activePlayMode == DemoPlayMode.LplusHome;
+            // Original TripDream (code.bin 0x5a4c4c / 0x5a2c04 / 0x5a3030) displays the exact same
+            // 7-frame Com_Mike_Ico_Anm indicator via 0x457c48 during active steam-blowing windows.
+            var travelDreamBlow = blowSettingOn &&
+                                  microphoneService != null &&
+                                  microphoneService.HasActiveLeaseWithTag("travel-dream-blow");
 
+            var shouldShow = scriptVoice || lplusVoice || photographyVoice || travelDreamBlow;
             if (!shouldShow)
             {
                 voiceRecognitionIndicator?.SetState(false, 0f);
@@ -123,51 +131,88 @@ namespace LovePlus.Demo
             }
 
             if (voiceRecognitionIndicator == null)
-                voiceRecognitionIndicator = LovePlusVoiceRecognitionIndicator.Attach(safeAreaRoot);
+                voiceRecognitionIndicator = LovePlusVoiceRecognitionIndicator.Attach(hostRect);
+            else if (voiceRecognitionIndicator.transform.parent != hostRect)
+                voiceRecognitionIndicator.transform.SetParent(hostRect, false);
 
-            var topInset = ComputeNonOverlappingVoiceIconTopInset(photographyListening, lplusListening);
-            var speechDetected = microphoneService != null &&
-                                 (microphoneService.Vad.IsInSpeech || microphoneService.ReadMeterVolume3() >= 8);
-            voiceRecognitionIndicator.SetState(true, topInset, rightInset: 8f, speechActive: speechDetected);
-        }
+            var micActive = microphoneService != null &&
+                            (microphoneService.Vad.IsInSpeech ||
+                             microphoneService.ReadMeterVolume3() >= 8 ||
+                             (travelDreamBlow && microphoneService.ReadBlowVolume10() >= 8));
 
-        private float ComputeNonOverlappingVoiceIconTopInset(bool inPhotography, bool inLplus)
-        {
-            float topInset;
-            if (inPhotography)
+            // 1. L+ Mode: align center horizontally on the exact same line as LovePlusLplusHud's
+            //    mail/call/alarm icons (TitleBar local y = -35f, size 24x24, symmetric right x = +100f).
+            if (lplusVoice && lplusHomePanel?.TitleBar != null)
             {
-                // Photography Shutter button occupies top-right 46x46 (0..-46). Place cleanly below it.
-                topInset = 52f;
-            }
-            else if (inLplus)
-            {
-                // L+ TitleBar occupies top 27px. If timer countdown + 3 status icons push an icon
-                // to the right row (-36..-60), drop below that row; otherwise sit right below TitleBar.
                 var rightHudOccupied = lplusHomeSession?.TimeTools?.TimerEnabled == true &&
                                        ((persistentSession?.Progression?.FriendMode?.Communications?.UnreadCount ?? 0) > 0 ? 1 : 0) +
                                        (IsLoverIncomingTelephoneRinging ? 1 : 0) +
                                        (lplusHomeSession?.TimeTools?.AlarmEnabled == true ? 1 : 0) >= 3;
-                topInset = rightHudOccupied ? 64f : 33f;
+                var rightX = rightHudOccupied ? 72f : 100f;
+                var worldCenter = lplusHomePanel.TitleBar.transform.TransformPoint(new Vector3(rightX, -35f, 0f));
+                voiceRecognitionIndicator.SetStateWorldCenter(worldCenter, iconSize: 24f, speechActive: micActive);
+                return;
             }
-            else
+
+            // 2. 3D Photography: sit cleanly beneath top-right 46x46 Shutter button (respecting safe-area top).
+            var safeTop = ComputeSafeTopInsetInCanvas(hostRect);
+            if (photographyVoice)
             {
-                // Scenario / StoryRecovery: check if Original Top Bar (40px) or Story Photography button is visible.
-                var topBarVisible = dialogueRoot != null && dialogueRoot.activeInHierarchy &&
-                                    dialogueHud?.TopBarRoot != null && dialogueHud.TopBarRoot.activeInHierarchy &&
-                                    (scenarioTopBarGroup == null || scenarioTopBarGroup.alpha > 0.05f);
-                var cameraBtnVisible = storyPhotographyButton != null && storyPhotographyButton.gameObject.activeInHierarchy;
-                if (cameraBtnVisible)
-                    topInset = 88f;
-                else if (topBarVisible)
-                    topInset = 46f;
-                else
-                    topInset = 10f;
+                voiceRecognitionIndicator.SetState(true, safeTop + 50f, rightInset: 10f, speechActive: micActive, iconSize: 24f);
+                return;
             }
 
-            if (IsVoiceBlowDebugActive)
-                topInset = Mathf.Max(topInset, 36f);
+            // 3. Travel Dream Blowing: top-right corner respecting safe-area top.
+            if (travelDreamBlow)
+            {
+                voiceRecognitionIndicator.SetState(true, safeTop + 8f, rightInset: 8f, speechActive: micActive, iconSize: 24f);
+                return;
+            }
 
-            return topInset;
+            // 4. Story / Scenario / StoryRecovery:
+            //    Sit immediately below Original Top Bar (40px) on the right side.
+            //    If the fast-forward Skip button (▶▶, 34px wide at top-right below top bar) is visible,
+            //    place immediately to its left; otherwise flush near the right edge.
+            var topBarVisible = dialogueRoot != null && dialogueRoot.activeInHierarchy &&
+                                dialogueHud?.TopBarRoot != null && dialogueHud.TopBarRoot.activeInHierarchy &&
+                                (scenarioTopBarGroup == null || scenarioTopBarGroup.alpha > 0.05f);
+            var fastForwardRightVisible = IsRightSideFastForwardButtonVisible(hostRect);
+            var cameraBtnVisible = !fastForwardRightVisible &&
+                                   storyPhotographyButton != null &&
+                                   storyPhotographyButton.gameObject.activeInHierarchy;
+
+            var topInset = topBarVisible ? ScenarioTopBarHeight + 1f : safeTop + 8f;
+            var rightInset = fastForwardRightVisible ? 38f : (cameraBtnVisible ? 50f : 6f);
+            voiceRecognitionIndicator.SetState(true, topInset, rightInset, speechActive: micActive, iconSize: 24f);
+        }
+
+        private float ComputeSafeTopInsetInCanvas(RectTransform canvasRect)
+        {
+            if (safeAreaRoot == null || canvasRect == null)
+                return 0f;
+            var canvasTopLocal = canvasRect.rect.yMax;
+            var safeTopWorld = safeAreaRoot.TransformPoint(new Vector3(0f, safeAreaRoot.rect.yMax, 0f));
+            var safeTopInCanvas = canvasRect.InverseTransformPoint(safeTopWorld).y;
+            return Mathf.Max(0f, canvasTopLocal - safeTopInCanvas);
+        }
+
+        private bool IsRightSideFastForwardButtonVisible(RectTransform canvasRect)
+        {
+            if (scriptBankSkipButton != null && scriptBankSkipButton.gameObject.activeInHierarchy)
+                return true;
+            if (canvasRect == null)
+                return false;
+            var skipButtons = canvasRect.GetComponentsInChildren<LovePlusGallerySkipButton>(false);
+            for (var i = 0; i < skipButtons.Length; i++)
+            {
+                var btn = skipButtons[i];
+                if (btn == null || !btn.gameObject.activeInHierarchy)
+                    continue;
+                var localX = canvasRect.InverseTransformPoint(btn.transform.position).x;
+                if (localX > 20f)
+                    return true;
+            }
+            return false;
         }
 
         private void ReadActivePlayerNames(out string fullName, out string kanaReading)

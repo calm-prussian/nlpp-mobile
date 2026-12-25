@@ -428,6 +428,8 @@ namespace LovePlus.Content
         public bool IsHardwareCapturing => hardwareCapturing;
         public bool HasAnySpeechLease => leases.Exists(l => l.NeedSpeech) && EnableVoiceSetting;
         public bool HasAnyBlowLease => leases.Exists(l => l.NeedBlow) && EnableBlowSetting;
+        public bool HasActiveLeaseWithTag(string tag) =>
+            !string.IsNullOrEmpty(tag) && leases.Exists(l => string.Equals(l.Tag, tag, StringComparison.Ordinal));
 
         public LovePlusMicrophoneService()
         {

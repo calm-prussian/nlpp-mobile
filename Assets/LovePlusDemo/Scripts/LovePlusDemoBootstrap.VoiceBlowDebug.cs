@@ -562,8 +562,10 @@ namespace LovePlus.Demo
 
             var exitHost = CreateRectObject("Voice Blow Exit Container", host.transform);
             var exitRect = (RectTransform)exitHost.transform;
-            exitRect.anchorMin = exitRect.anchorMax = exitRect.pivot = new Vector2(1f, 1f);
-            exitRect.anchoredPosition = new Vector2(-4f, -34f);
+            // Place below the top-left telemetry pill so the top-right fast-forward button (▶▶)
+            // and the top-right 7-frame microphone indicator stay completely unobstructed.
+            exitRect.anchorMin = exitRect.anchorMax = exitRect.pivot = new Vector2(0f, 1f);
+            exitRect.anchoredPosition = new Vector2(4f, -68f);
             exitRect.sizeDelta = new Vector2(56f, 21f);
             LovePlusTexturedButton.Create(exitRect, uiFont, "Voice Blow Debug Exit", "退出测试",
                 Vector2.zero, new Vector2(56f, 21f), () =>
