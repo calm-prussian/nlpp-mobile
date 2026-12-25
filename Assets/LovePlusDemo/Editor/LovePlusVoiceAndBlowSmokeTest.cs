@@ -436,6 +436,69 @@ namespace LovePlus.Demo.Editor
                     .GetValue(boot);
                 Need(activeRec != null && activeRec.MinScore == 20 && activeRec.ActiveMode == 6 && activeRec.ActiveGirl == 2,
                     "Command 651 did not decode vm_push_order [minScore=20, mode=6, girl=2].");
+
+                // Regression: StoryRecovery overlays ConfigureStoryRecoveryResponses on top of
+                // ConfigureLiveScriptVoiceRecognition. Command 655 MUST NOT suspend on
+                // script-rec-voice:wait (which PlayStoryRecovery does not handle); 656 must suspend
+                // on reset-penalty:response with group=6.
+                var recoveryRegistry = new NativeCommandRegistry();
+                typeof(LovePlusDemoBootstrap).GetMethod("ConfigureLiveScriptVoiceRecognition", instFlags)
+                    .Invoke(boot, new object[] { recoveryRegistry });
+                typeof(LovePlusDemoBootstrap).GetMethod("ConfigureStoryRecoveryResponses",
+                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)
+                    .Invoke(null, new object[] { recoveryRegistry });
+                var recoveryIr = new ScenarioObjectIr
+                {
+                    index = 0,
+                    route = new ScenarioDispatchRoute(),
+                    entry_points = new[] { new ScenarioEntryPoint { selector = 0, target = "L0", code_offset = 0 } },
+                    blocks = new[]
+                    {
+                        new ScenarioBasicBlock
+                        {
+                            label = "L0",
+                            offset = 0,
+                            operations = new[]
+                            {
+                                new ScenarioOperation { op = "call_native", function = "initRecVoice", function_id = 649, argument_count = 0, source_offsets = new[] { 0, 2 }, arguments = Array.Empty<ScenarioArgument>() },
+                                new ScenarioOperation
+                                {
+                                    op = "call_native", function = "setRecVoiceDict", function_id = 651, argument_count = 3, source_offsets = new[] { 2, 8 },
+                                    arguments = new[]
+                                    {
+                                        new ScenarioArgument { value = new ScenarioExpression { kind = "constant", value = 20 } },
+                                        new ScenarioArgument { value = new ScenarioExpression { kind = "constant", value = 6 } },
+                                        new ScenarioArgument { value = new ScenarioExpression { kind = "constant", value = 0 } },
+                                    },
+                                },
+                                new ScenarioOperation { op = "call_native", function = "startRecVoice", function_id = 652, argument_count = 0, source_offsets = new[] { 8, 10 }, arguments = Array.Empty<ScenarioArgument>() },
+                                new ScenarioOperation
+                                {
+                                    op = "call_native", function = "setRecVoiceTimer", function_id = 654, argument_count = 1, source_offsets = new[] { 10, 12 },
+                                    arguments = new[] { new ScenarioArgument { value = new ScenarioExpression { kind = "constant", value = 10 } } },
+                                },
+                                new ScenarioOperation { op = "call_native", function = "waitRecVoice", function_id = 655, argument_count = 0, source_offsets = new[] { 12, 14 }, arguments = Array.Empty<ScenarioArgument>() },
+                                new ScenarioOperation { op = "call_native", function = "getRecVoiceIndex", function_id = 656, argument_count = 0, source_offsets = new[] { 14, 16 }, arguments = Array.Empty<ScenarioArgument>() },
+                            },
+                            state_out = new ScenarioBlockState
+                            {
+                                accumulator = new ScenarioExpression { kind = "constant", value = 0 },
+                                condition_flag = new ScenarioExpression { kind = "constant", value = 0 },
+                            },
+                            terminator = new ScenarioTerminator { op = "end_stream" },
+                        },
+                    },
+                };
+                var recoveryVm = new ScenarioRuntime(new ScenarioGameState(), recoveryRegistry);
+                var recoveryStatus = recoveryVm.Start(recoveryIr, 0);
+                Need(recoveryStatus == ScenarioRuntimeStatus.Suspended &&
+                     recoveryVm.PendingTicket != null &&
+                     recoveryVm.PendingTicket.Label == "reset-penalty:response" &&
+                     recoveryVm.PendingTicket.Payload == 6u,
+                    $"StoryRecovery 649..656 suspended unexpectedly: status={recoveryStatus}, ticket={recoveryVm.PendingTicket}, err={recoveryVm.Error}");
+                var resumed = recoveryVm.Resume(recoveryVm.PendingTicket, 1u);
+                Need(resumed == ScenarioRuntimeStatus.Completed,
+                    "StoryRecovery 656 resume did not complete cleanly: " + recoveryVm.Error);
             }
             finally
             {

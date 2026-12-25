@@ -19,7 +19,9 @@ namespace LovePlus.Demo
         private IReadOnlyList<LovePlusSpeechCandidate> lplusVoiceCandidates;
         private LovePlusScriptRecognitionVoiceSession activeScriptRecVoice;
         private Coroutine activeScriptRecVoiceCoroutine;
+        private LovePlusMicrophoneService.Lease activeScriptRecVoiceLease;
         private Coroutine storyRecoveryVoiceCoroutine;
+        private LovePlusMicrophoneService.Lease storyRecoveryVoiceLease;
 
         internal bool ForceScriptVoiceRecognitionInTests { get; set; }
 
@@ -157,6 +159,8 @@ namespace LovePlus.Demo
                 StopCoroutine(storyRecoveryVoiceCoroutine);
                 storyRecoveryVoiceCoroutine = null;
             }
+            storyRecoveryVoiceLease?.Dispose();
+            storyRecoveryVoiceLease = null;
         }
 
         private IEnumerator RunStoryRecoveryVoiceListener(
@@ -168,24 +172,35 @@ namespace LovePlus.Demo
             var candidates = LovePlusScriptRecognitionVoiceSession.BuildStaticModeCandidates(
                 girl, dictMode, null, null, out var outcomeMap, out _, out var jaHint, out var zhHint);
             mic.Asr.ClearPendingTranscripts();
-            using var lease = mic.AcquireLease("story-recovery-voice", needBlow: false, needSpeech: true, jaHint, zhHint);
-            while (activePlayMode == DemoPlayMode.StoryRecovery && dialogueRoot != null && dialogueRoot.activeSelf)
+            storyRecoveryVoiceLease?.Dispose();
+            var lease = mic.AcquireLease("story-recovery-voice", needBlow: false, needSpeech: true, jaHint, zhHint);
+            storyRecoveryVoiceLease = lease;
+            try
             {
-                mic.Tick();
-                while (mic.Asr.TryDequeueTranscript(out var transcript))
+                while (activePlayMode == DemoPlayMode.StoryRecovery && dialogueRoot != null && dialogueRoot.activeSelf)
                 {
-                    if (LovePlusBilingualSpeechMatcher.TryMatchBilingual(transcript, candidates, out var match, minScore: 0.68f) &&
-                        outcomeMap.TryGetValue(match.CandidateId, out var outcome))
+                    mic.Tick();
+                    while (mic.Asr.TryDequeueTranscript(out var transcript))
                     {
-                        storyRecoveryVoiceCoroutine = null;
-                        dialoguePresenter.HideScenarioContent();
-                        finish(outcome.RecVoiceIndex);
-                        yield break;
+                        if (LovePlusBilingualSpeechMatcher.TryMatchBilingual(transcript, candidates, out var match, minScore: 0.68f) &&
+                            outcomeMap.TryGetValue(match.CandidateId, out var outcome))
+                        {
+                            storyRecoveryVoiceCoroutine = null;
+                            dialoguePresenter.HideScenarioContent();
+                            finish(outcome.RecVoiceIndex);
+                            yield break;
+                        }
                     }
+                    yield return null;
                 }
-                yield return null;
             }
-            storyRecoveryVoiceCoroutine = null;
+            finally
+            {
+                if (ReferenceEquals(storyRecoveryVoiceLease, lease))
+                    storyRecoveryVoiceLease = null;
+                lease?.Dispose();
+                storyRecoveryVoiceCoroutine = null;
+            }
         }
 
         // =====================================================================
@@ -296,6 +311,8 @@ namespace LovePlus.Demo
                 StopCoroutine(activeScriptRecVoiceCoroutine);
                 activeScriptRecVoiceCoroutine = null;
             }
+            activeScriptRecVoiceLease?.Dispose();
+            activeScriptRecVoiceLease = null;
         }
 
         private IEnumerator RunScriptVoiceRecognitionWait(
@@ -347,7 +364,9 @@ namespace LovePlus.Demo
             if (canListenLive)
             {
                 mic.Asr.ClearPendingTranscripts();
+                activeScriptRecVoiceLease?.Dispose();
                 lease = mic.AcquireLease("script-rec-voice", needBlow: false, needSpeech: true, jaHint, zhHint);
+                activeScriptRecVoiceLease = lease;
             }
 
             try
@@ -381,7 +400,10 @@ namespace LovePlus.Demo
             }
             finally
             {
+                if (ReferenceEquals(activeScriptRecVoiceLease, lease))
+                    activeScriptRecVoiceLease = null;
                 lease?.Dispose();
+                activeScriptRecVoiceCoroutine = null;
             }
         }
     }
