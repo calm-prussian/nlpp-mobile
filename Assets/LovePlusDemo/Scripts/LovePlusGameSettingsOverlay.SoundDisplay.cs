@@ -87,11 +87,6 @@ namespace LovePlus.Demo
             Divider("Voice Mic Divider", -195);
             SettingsLabel(panel, "Voice Mic Label", "语音与吹气", 11, new Vector2(-62, -215),
                 new Vector2(74, 20), TextAnchor.MiddleLeft);
-            voiceMicSummaryText = SettingsLabel(panel, "Voice Mic Summary", string.Empty, 10,
-                new Vector2(18, -215), new Vector2(86, 20), TextAnchor.MiddleLeft);
-            voiceMicSummaryText.resizeTextForBestFit = true;
-            voiceMicSummaryText.resizeTextMinSize = 8;
-            voiceMicSummaryText.resizeTextMaxSize = 10;
             LovePlusTexturedButton.Create(panel, font, "Voice Mic Settings", "设置",
                 new Vector2(81, -215), new Vector2(38, 20), ShowVoiceMicSettings, fontSize: 10);
 

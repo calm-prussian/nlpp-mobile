@@ -22,7 +22,6 @@ namespace LovePlus.Demo
         private GameObject voiceMicSettingsRoot;
         private RectTransform voiceMicPanelArea;
         private RectTransform voiceMicPanel;
-        private Text voiceMicSummaryText;
         private LovePlusTexturedButton micBlowOnButton, micBlowOffButton;
         private LovePlusTexturedButton voiceRecOnButton, voiceRecOffButton;
         private Slider micSensitivitySlider;
@@ -62,34 +61,34 @@ namespace LovePlus.Demo
             voiceMicPanelArea.offsetMax = new Vector2(0, -40);
 
             var frame = LovePlusWindowFrame.Create(voiceMicPanelArea, "Voice Mic Background",
-                LovePlusWindowStyle.TelephonePlus, Vector2.zero, new Vector2(226, 404));
+                LovePlusWindowStyle.TelephonePlus, Vector2.zero, new Vector2(226, 344));
             voiceMicPanel = frame.rectTransform;
 
             SettingsLabel(voiceMicPanel, "Mic Blow Heading", "麦克风吹气互动", 11,
-                new Vector2(-48, 178), new Vector2(102, 20), TextAnchor.MiddleLeft);
+                new Vector2(-48, 148), new Vector2(102, 20), TextAnchor.MiddleLeft);
             micBlowOnButton = LovePlusTexturedButton.Create(voiceMicPanel, font, "Mic Blow On", "开",
-                new Vector2(-51, 155), new Vector2(90, 24), () => SetMicrophoneBlowEnabled(true), fontSize: 11);
+                new Vector2(-51, 125), new Vector2(90, 24), () => SetMicrophoneBlowEnabled(true), fontSize: 11);
             micBlowOffButton = LovePlusTexturedButton.Create(voiceMicPanel, font, "Mic Blow Off", "关",
-                new Vector2(51, 155), new Vector2(90, 24), () => SetMicrophoneBlowEnabled(false), fontSize: 11);
+                new Vector2(51, 125), new Vector2(90, 24), () => SetMicrophoneBlowEnabled(false), fontSize: 11);
 
             AddSolidImage("Voice Mic Divider 1", voiceMicPanel, new Color32(204, 210, 211, 255),
-                new Vector2(0, 134), new Vector2(198, 1));
+                new Vector2(0, 104), new Vector2(198, 1));
 
             SettingsLabel(voiceMicPanel, "Voice Rec Heading", "离线语音识别（中/日）", 11,
-                new Vector2(-34, 114), new Vector2(130, 20), TextAnchor.MiddleLeft);
+                new Vector2(-34, 84), new Vector2(130, 20), TextAnchor.MiddleLeft);
             voiceRecOnButton = LovePlusTexturedButton.Create(voiceMicPanel, font, "Voice Rec On", "开",
-                new Vector2(-51, 91), new Vector2(90, 24), () => SetVoiceRecognitionEnabled(true), fontSize: 11);
+                new Vector2(-51, 61), new Vector2(90, 24), () => SetVoiceRecognitionEnabled(true), fontSize: 11);
             voiceRecOffButton = LovePlusTexturedButton.Create(voiceMicPanel, font, "Voice Rec Off", "关",
-                new Vector2(51, 91), new Vector2(90, 24), () => SetVoiceRecognitionEnabled(false), fontSize: 11);
+                new Vector2(51, 61), new Vector2(90, 24), () => SetVoiceRecognitionEnabled(false), fontSize: 11);
 
             AddSolidImage("Voice Mic Divider 2", voiceMicPanel, new Color32(204, 210, 211, 255),
-                new Vector2(0, 70), new Vector2(198, 1));
+                new Vector2(0, 40), new Vector2(198, 1));
 
             SettingsLabel(voiceMicPanel, "Mic Sensitivity Label", "麦克风灵敏度", 11,
-                new Vector2(-55, 50), new Vector2(88, 20), TextAnchor.MiddleLeft);
+                new Vector2(-55, 20), new Vector2(88, 20), TextAnchor.MiddleLeft);
             micSensitivityValueText = SettingsLabel(voiceMicPanel, "Mic Sensitivity Value", "2 (标准)", 10,
-                new Vector2(62, 50), new Vector2(74, 20), TextAnchor.MiddleRight);
-            micSensitivitySlider = CreateSoundDisplaySlider(voiceMicPanel, "Mic Sensitivity Slider", 26, 4);
+                new Vector2(62, 20), new Vector2(74, 20), TextAnchor.MiddleRight);
+            micSensitivitySlider = CreateSoundDisplaySlider(voiceMicPanel, "Mic Sensitivity Slider", -4, 4);
             micSensitivitySlider.minValue = LovePlusGameSettingsState.MinimumMicrophoneSensitivity;
             micSensitivitySlider.maxValue = LovePlusGameSettingsState.MaximumMicrophoneSensitivity;
             micSensitivitySlider.wholeNumbers = true;
@@ -106,11 +105,11 @@ namespace LovePlus.Demo
             BindSettingsSliderSound(micSensitivitySlider);
 
             SettingsLabel(voiceMicPanel, "Mic Meter Heading", "实时吹气测试（达标 ≥ 20）", 10,
-                new Vector2(-34, -2), new Vector2(130, 18), TextAnchor.MiddleLeft);
+                new Vector2(-34, -32), new Vector2(130, 18), TextAnchor.MiddleLeft);
             micMeterValueText = SettingsLabel(voiceMicPanel, "Mic Meter Value", "0", 10,
-                new Vector2(66, -2), new Vector2(66, 18), TextAnchor.MiddleRight);
+                new Vector2(66, -32), new Vector2(66, 18), TextAnchor.MiddleRight);
 
-            var meterBg = RoundedSurface(voiceMicPanel, "Mic Meter Track", new Vector2(0, -22),
+            var meterBg = RoundedSurface(voiceMicPanel, "Mic Meter Track", new Vector2(0, -52),
                 new Vector2(196, 14), 4, new Color32(62, 67, 69, 255));
             var fillObj = CreateRectObject("Mic Meter Fill", meterBg.transform);
             micMeterFillRect = (RectTransform)fillObj.transform;
@@ -129,20 +128,17 @@ namespace LovePlus.Demo
             thresholdTick.raycastTarget = false;
 
             AddSolidImage("Voice Mic Divider 3", voiceMicPanel, new Color32(204, 210, 211, 255),
-                new Vector2(0, -42), new Vector2(198, 1));
+                new Vector2(0, -72), new Vector2(198, 1));
 
             SettingsLabel(voiceMicPanel, "Voice Model Heading", "本地离线语音模型 (Whisper .bin)", 10,
-                new Vector2(0, -60), new Vector2(196, 18), TextAnchor.MiddleLeft);
+                new Vector2(0, -90), new Vector2(196, 18), TextAnchor.MiddleLeft);
             voiceModelStatusText = SettingsLabel(voiceMicPanel, "Voice Model Status", string.Empty, 9,
-                new Vector2(0, -96), new Vector2(196, 48), TextAnchor.UpperLeft);
+                new Vector2(0, -117), new Vector2(196, 34), TextAnchor.UpperLeft);
             voiceModelStatusText.lineSpacing = 1.15f;
 
             importVoiceModelButton = LovePlusTexturedButton.Create(voiceMicPanel, font,
                 "Import Voice Model Button", "导入语音模型 (.bin)",
-                new Vector2(0, -142), new Vector2(168, 26), PickVoiceModelFile, fontSize: 11);
-
-            SettingsLabel(voiceMicPanel, "Voice Privacy Note", "所有语音与吹气均在本地离线处理，保留触屏双模式。", 9,
-                new Vector2(0, -176), new Vector2(198, 22), TextAnchor.MiddleCenter);
+                new Vector2(0, -147), new Vector2(168, 26), PickVoiceModelFile, fontSize: 11);
 
             var back = LovePlusTexturedButton.CreateArced(safe, font, "Voice Mic Back", "返回",
                 Vector2.zero, arcOnRight: true, onClick: BackFromVoiceMicSettings, height: 29);
@@ -242,15 +238,6 @@ namespace LovePlus.Demo
                         modelPath = discovered;
                     }
                 }
-            }
-
-            if (voiceMicSummaryText != null)
-            {
-                var blowPart = settings.EnableMicrophoneBlow ? "吹气开" : "吹气关";
-                var voicePart = !settings.EnableVoiceRecognition
-                    ? "语音关"
-                    : (modelReady ? "语音就绪" : "待导入模型");
-                voiceMicSummaryText.text = blowPart + " · " + voicePart;
             }
 
             if (micBlowOnButton != null) micBlowOnButton.Selected = settings.EnableMicrophoneBlow;
