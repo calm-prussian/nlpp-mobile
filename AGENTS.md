@@ -96,4 +96,4 @@ python3 -m tools.LovePlusBclytPreview --open
    - 架构与原版格式：[`docs/architecture/overview.md`](docs/architecture/overview.md)、[`docs/architecture/original-3ds-save-format.md`](docs/architecture/original-3ds-save-format.md)
    - 公共 UI 组件：[`docs/guide/ui-components.md`](docs/guide/ui-components.md)
 3. 涉及目录结构、公共契约或构建流程改动时，同步更新 [`README.md`](README.md)、本文件与对应 `docs/` 文档。
-4. Bug 使用 [GitHub Issues](https://github.com/dongxuan/nlpp-mobile/issues) 跟踪，先查重，再登记或补充已有 Issue。具体流程见 [Bug 报告与跟踪](CONTRIBUTING.md#5-bug-报告与跟踪)。
+4. Bug 使用 [GitHub Issues](https://github.com/dongxuan/nlpp-mobile/issues) 跟踪，先查重，再登记或补充已有 Issue；**修复完成后须在对应 GitHub Issue 中回复修复说明与验证结果，并同步更新状态（如关闭为 `completed` / 标注状态）**。具体流程见 [Bug 报告与跟踪](CONTRIBUTING.md#5-bug-报告与跟踪)。
