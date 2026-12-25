@@ -38,7 +38,7 @@ namespace LovePlus.Demo.Editor
                     Need(Find(panel, "Lplus Tool Back") is LovePlusTexturedButton,
                         "L+ menu Back did not use the shared arced action.");
                     Click(panel, "Lplus Tool Item 0");
-                    Need(!Find(panel, "Lplus Tool Setting 0").interactable, "Recognition UI became enabled.");
+                    Need(Find(panel, "Lplus Tool Setting 0").interactable, "Recognition UI should be enabled when speech recognition is available.");
                     for (var i = 0; i < 5; i++)
                     {
                         var row = Find(panel, "Lplus Tool Setting " + i);
@@ -53,7 +53,10 @@ namespace LovePlus.Demo.Editor
                     var retired = Find(panel, "Lplus Tool Setting 1");
                     var before = shared.ToNativePayload(); Click(panel, "Lplus Tool Settings Cancel"); retired.onClick.Invoke();
                     Need(before.SequenceEqual(shared.ToNativePayload()), "Cancelled/old settings UI wrote shared data.");
-                    Click(panel, "Lplus Tool Item 0"); Click(panel, "Lplus Tool Setting 1"); Click(panel, "Lplus Tool Settings Apply");
+                    Click(panel, "Lplus Tool Item 0");
+                    Click(panel, "Lplus Tool Setting 0");
+                    Click(panel, "Lplus Tool Setting 1");
+                    Click(panel, "Lplus Tool Settings Apply");
                     Need((shared.Flags & 0x300000) == 0x300000, "Real settings buttons did not apply flags.");
                     Click(panel, "Lplus Tool Item 1"); Click(panel, "Lplus Tool Item 10");
                     Click(panel, "Lplus Tool Alarm Day 0"); Click(panel, "Lplus Tool Alarm Days Apply");

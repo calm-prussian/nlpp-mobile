@@ -15,7 +15,9 @@ namespace LovePlus.Scenario
         private readonly Func<DateTime> clock;
         private readonly Action validate, settingsApplied;
         private readonly Func<bool> lowBatteryReminderAvailable;
+        private readonly Func<bool> speechRecognitionAvailable;
         public bool LowBatteryReminderAvailable => lowBatteryReminderAvailable?.Invoke() ?? true;
+        public bool SpeechRecognitionAvailable => speechRecognitionAvailable?.Invoke() ?? true;
         private bool disposed;
         private uint draftFlags;
         public PageKind Page { get; private set; } = PageKind.Main;
@@ -29,13 +31,14 @@ namespace LovePlus.Scenario
 
         public LovePlusLplusToolMenu(LovePlusLplusSharedState shared, LovePlusLplusTimeTools tools,
             Func<DateTime> clock, Action settingsApplied = null, Action validate = null,
-            Func<bool> lowBatteryReminderAvailable = null)
+            Func<bool> lowBatteryReminderAvailable = null, Func<bool> speechRecognitionAvailable = null)
         {
             this.shared = shared ?? throw new ArgumentNullException(nameof(shared));
             this.tools = tools ?? throw new ArgumentNullException(nameof(tools));
             this.clock = clock ?? throw new ArgumentNullException(nameof(clock));
             this.settingsApplied = settingsApplied; this.validate = validate;
             this.lowBatteryReminderAvailable = lowBatteryReminderAvailable;
+            this.speechRecognitionAvailable = speechRecognitionAvailable;
         }
         public IReadOnlyList<int> Items()
         {
@@ -86,11 +89,16 @@ namespace LovePlus.Scenario
             }
         }
         public bool SettingEnabled(int index)
-        { RequireOpen(); RequireSettings(index); return index != 0 && (index != 3 || LowBatteryReminderAvailable) && (draftFlags & (0x100000u << index)) == 0; }
+        {
+            RequireOpen(); RequireSettings(index);
+            return (index != 0 || SpeechRecognitionAvailable) &&
+                   (index != 3 || LowBatteryReminderAvailable) &&
+                   (draftFlags & (0x100000u << index)) == 0;
+        }
         public void SetSettingEnabled(int index, bool enabled)
         {
             RequireOpen(); RequireSettings(index);
-            if (index == 0 && enabled) throw new NotSupportedException("Speech recognition is excluded by the migration decision.");
+            if (index == 0 && enabled && !SpeechRecognitionAvailable) throw new NotSupportedException("Speech recognition is currently unavailable.");
             if (index == 3 && enabled && !LowBatteryReminderAvailable) throw new NotSupportedException("This device does not provide a battery observation.");
             var mask = 0x100000u << index;
             draftFlags = enabled ? draftFlags & ~mask : draftFlags | mask;
@@ -98,9 +106,9 @@ namespace LovePlus.Scenario
         public void ConfirmSettings()
         {
             RequireOpen(); RequireSettings(0);
-            //The original five checkboxes preserve all other bits. Recognition
-            //stays disabled under the user's explicit platform scope decision.
-            shared.ObserveBits(0x30, 0x1f00000, (draftFlags & 0x1f00000u) | 0x100000);
+            var committed = draftFlags & 0x1f00000u;
+            if (!SpeechRecognitionAvailable) committed |= 0x100000u;
+            shared.ObserveBits(0x30, 0x1f00000, committed);
             settingsApplied?.Invoke(); Page = PageKind.Main;
         }
         public void SetAlarmDay(LovePlusLplusTimeTools.AlarmDays day, bool enabled)

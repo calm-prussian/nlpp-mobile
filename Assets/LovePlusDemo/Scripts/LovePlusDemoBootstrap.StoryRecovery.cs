@@ -82,7 +82,9 @@ namespace LovePlus.Demo
                         {
                             motions.GetAwaiter().GetResult();
                             var commands = CreateScriptBankScenarioCommands(loaded.Presentations, loaded.Entry.script, false);
-                            ConfigureStoryRecoveryResponses(commands);
+                            var useOriginalPureVoice = CanRunPureLiveVoiceRecognition();
+                            if (!useOriginalPureVoice)
+                                ConfigureStoryRecoveryResponses(commands);
 
                             var driver = gameObject.AddComponent<ScenarioRuntimeDriver>();
                             scenarioDriver = driver;
@@ -93,6 +95,8 @@ namespace LovePlus.Demo
                                     AllPresentationBarrier));
                             driver.Suspended += ticket =>
                             {
+                                if (TryHandleScriptVoiceRecognitionTicket(ticket))
+                                    return;
                                 if (ticket.Label != StoryRecoveryResponseTicket) return;
                                 try
                                 {
@@ -130,6 +134,7 @@ namespace LovePlus.Demo
             }
             finally
             {
+                StopActiveScriptVoiceWait();
                 StopStoryRecoveryVoiceListener();
                 if (entered)
                 {

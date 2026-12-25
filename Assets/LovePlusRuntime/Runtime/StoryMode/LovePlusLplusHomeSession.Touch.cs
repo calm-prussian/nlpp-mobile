@@ -30,7 +30,8 @@ namespace LovePlus.Scenario
                 (NativeState == 13 || NativeState == 15) && step == 1);
         public bool CanTouchKeywords => !HasPendingKeywordTouch && KeywordInputWindow &&
             Shared.ReadBits(0x30, 0x1000000) == 0;
-        public bool CanListenVoiceKeywords => !HasPendingKeywordTouch && KeywordInputWindow;
+        public bool CanListenVoiceKeywords => !HasPendingKeywordTouch && KeywordInputWindow &&
+            !Conversation.RecognitionDisabled;
 
         public bool SubmitRecognizedVoiceKeyword(int index, int revision, bool answer)
         {

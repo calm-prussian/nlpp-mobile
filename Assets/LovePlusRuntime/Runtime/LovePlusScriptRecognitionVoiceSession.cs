@@ -206,6 +206,15 @@ namespace LovePlus.Scenario
             IsListening = false;
         }
 
+        public void RecordUnrecognizedSpeech()
+        {
+            // Original code.bin 0x3e74f0: speech heard with score below threshold stores 0
+            // so scripts like 925 immediately play the heroine's "couldn't hear clearly" line.
+            LastResultIndex = 0u;
+            LastWordIndex = 0u;
+            IsListening = false;
+        }
+
         public IReadOnlyList<LovePlusSpeechCandidate> BuildCandidates(
             string playerFullName,
             string playerKanaReading,

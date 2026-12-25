@@ -153,7 +153,8 @@ namespace LovePlus.Scenario
             return CurrentId != -1;
         }
         public bool CanRecognizeVoiceChoice(int index) => !disposed && !playing && CurrentId == -1 &&
-            index >= 0 && index < normal.Count && normal[index].Kind == 0 && !string.IsNullOrWhiteSpace(normal[index].DecodedReading);
+            !RecognitionDisabled && index >= 0 && index < normal.Count &&
+            normal[index].Kind == 0 && !string.IsNullOrWhiteSpace(normal[index].DecodedReading);
         public bool ChooseRecognizedVoice(int index)
         {
             Alive(); if (!CanRecognizeVoiceChoice(index)) return false;

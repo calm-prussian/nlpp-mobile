@@ -74,7 +74,9 @@ namespace LovePlus.Scenario.Editor
                 menu.SetSettingEnabled(1, false); menu.Cancel();
                 Need(menu.Page == LovePlusLplusToolMenu.PageKind.Main && before == Hex(shared.ToNativePayload()), "Settings cancel wrote flags.");
                 menu.Select(0); menu.SetSettingEnabled(1, false); menu.ConfirmSettings();
-                Need((shared.Flags & 0x300000) == 0x300000 && !menu.IsClosed, "Settings/recognition decision not retained.");
+                Need((shared.Flags & 0x300000) == 0x200000 && !menu.IsClosed, "Settings confirm did not retain voice=enabled and effects=disabled.");
+                menu.Select(0); menu.SetSettingEnabled(0, false); menu.ConfirmSettings();
+                Need((shared.Flags & 0x300000) == 0x300000 && !menu.IsClosed, "Settings confirm did not apply voice-disable bit 0x100000.");
                 menu.Select(1); menu.Select(10);
                 menu.SetAlarmDay(LovePlusLplusTimeTools.AlarmDays.EveryDay, true); menu.ConfirmAlarmDays();
                 Need(menu.Page == LovePlusLplusToolMenu.PageKind.AlarmClock && menu.DraftClock == now, "Alarm clock does not start from actual RTC.");

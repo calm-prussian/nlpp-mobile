@@ -298,14 +298,20 @@ namespace LovePlus.Demo
                 .Replace("任天堂3DS主机", "手机")
                 .Replace("3DS主机", "手机")
                 .Replace("3DS", "手机");
-            var blowLive = microphoneService != null && microphoneService.EnableBlowSetting;
-            var voiceLive = microphoneService != null && microphoneService.EnableVoiceSetting && microphoneService.Asr.IsReady;
+            var blowLive = CanUseLiveDreamBlow();
+            var voiceLive = CanUseLiveDreamSpeech();
             if (result.Contains("对着麦克风"))
             {
                 if (result.Contains("吹气"))
-                    result = result.Replace("对着麦克风吹气", blowLive ? "对着麦克风吹气（或点击按钮）" : "点击「吹气」按钮");
+                {
+                    if (!blowLive)
+                        result = result.Replace("对着麦克风吹气", "点击「吹气」按钮");
+                }
                 else if (result.Contains("打喷嚏"))
-                    result = result.Replace("对着麦克风打喷嚏", voiceLive ? "对着麦克风打喷嚏（或点击按钮）" : "点击对应按钮打喷嚏");
+                {
+                    if (!voiceLive)
+                        result = result.Replace("对着麦克风打喷嚏", "点击对应按钮打喷嚏");
+                }
                 else if (!voiceLive)
                     result = result
                         .Replace("对着麦克风喊出", "点击选择")
@@ -327,7 +333,37 @@ namespace LovePlus.Demo
             gestureControls.SetActive(false);
         }
 
-        private void PresentTextInput()
+        private bool liveDreamInputActive;
+        private double liveDreamInputStartTime;
+
+        private static bool HasDreamSystemMicrophone()
+        {
+            try
+            {
+                var devices = Microphone.devices;
+                return devices != null && devices.Length > 0;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private bool CanUseLiveDreamBlow() =>
+            microphoneService != null &&
+            microphoneService.EnableBlowSetting &&
+            !Application.isBatchMode &&
+            !microphoneService.DisableHardwareMicrophoneForTests &&
+            HasDreamSystemMicrophone();
+
+        private bool CanUseLiveDreamSpeech() =>
+            microphoneService != null &&
+            microphoneService.EnableVoiceSetting &&
+            microphoneService.Asr.EnsureLoaded() &&
+            (microphoneService.Asr.TestTranscriberOverride != null ||
+             (!Application.isBatchMode && !microphoneService.DisableHardwareMicrophoneForTests && HasDreamSystemMicrophone()));
+
+        private void PresentTextInput(bool forceFallbackChoices = false)
         {
             gameDialogue.Hide();
             var inputSession = session;
@@ -352,8 +388,21 @@ namespace LovePlus.Demo
                     activeInputLease = microphoneService.AcquireLease("dream-speech", needBlow: false, needSpeech: true, jaHint, zhHint);
                 }
             }
-            // Deduplicate identical localized labels (e.g., original katakana/hiragana pronunciation aliases
-            // that map to the same Chinese line and script outcome) so the touch choice list stays clean.
+
+            var usePureLive = !forceFallbackChoices &&
+                              (prompt.Kind == LovePlusDreamTextInputKind.Microphone ? CanUseLiveDreamBlow() : CanUseLiveDreamSpeech());
+            if (usePureLive)
+            {
+                // Original 3DS Dream behavior: keep Dream unpaused so TouchMike animates at its
+                // authentic .bclyt position and the native 150-poll window runs in real time.
+                liveDreamInputActive = true;
+                liveDreamInputStartTime = Time.realtimeSinceStartupAsDouble;
+                waitingForText = false;
+                return;
+            }
+
+            liveDreamInputActive = false;
+            // Fallback when voice/blow is disabled, mic permission denied, or running headless tests:
             var uniqueReplies = new List<LovePlusDreamTextReply>(prompt.Replies.Count);
             var seenLabels = new HashSet<string>(StringComparer.Ordinal);
             foreach (var reply in prompt.Replies)
@@ -383,6 +432,7 @@ namespace LovePlus.Demo
         {
             submittedSpeechAttempt = session.SpeechAttempt;
             waitingForText = false;
+            liveDreamInputActive = false;
             activeTextPrompt = null;
             activeInputLease?.Dispose();
             activeInputLease = null;
@@ -444,6 +494,13 @@ namespace LovePlus.Demo
             view.SetInteractionFocusBounds(hasFocusBounds, focusMinX, focusMaxX, focusMinY, focusMaxY);
             view.Advance(delta);
             UpdateHintAvoidance(hasFocusBounds, focusMinX, focusMaxX, focusMinY, focusMaxY);
+            if (liveDreamInputActive && (session == null || !session.SpeechListening))
+            {
+                liveDreamInputActive = false;
+                activeTextPrompt = null;
+                activeInputLease?.Dispose();
+                activeInputLease = null;
+            }
             if ((session.SpeechResultRequested || session.MicrophoneInputRequested) &&
                 presentedSpeechAttempt != session.TextInputAttempt)
             {
@@ -451,12 +508,25 @@ namespace LovePlus.Demo
                 PresentTextInput();
             }
             advance.interactable = !waitingForText && !hintDialoguePending && Runtime?.PendingTicket?.Kind == ScenarioTicketKind.Dialogue;
-            retryText.gameObject.SetActive(!waitingForText && session.CanRetryTextInput &&
+            retryText.gameObject.SetActive(!waitingForText && !liveDreamInputActive && session.CanRetryTextInput &&
                 Runtime?.PendingTicket?.Kind != ScenarioTicketKind.Dialogue);
             if (waitingForText)
             {
                 UpdateLiveVoiceOrBlowInput();
                 return;
+            }
+            if (liveDreamInputActive)
+            {
+                if (microphoneService != null &&
+                    microphoneService.Asr.TestTranscriberOverride == null &&
+                    Application.isFocused &&
+                    Time.realtimeSinceStartupAsDouble - liveDreamInputStartTime > 0.75 &&
+                    !microphoneService.HasMicrophonePermission())
+                {
+                    PresentTextInput(forceFallbackChoices: true);
+                    return;
+                }
+                UpdateLiveVoiceOrBlowInput();
             }
             UpdateInput();
         }
@@ -474,7 +544,12 @@ namespace LovePlus.Demo
                     return;
                 var required = (int)Math.Max(1u, activeTextPrompt.MicrophoneLevel);
                 var currentBlow = microphoneService.ReadBlowVolume10();
-                if (currentBlow >= required)
+                if (liveDreamInputActive)
+                {
+                    if (currentBlow > 0)
+                        session.SubmitMicrophoneLevel((uint)currentBlow);
+                }
+                else if (currentBlow >= required)
                 {
                     session.SubmitMicrophoneLevel((uint)currentBlow);
                     CompleteTextInput();

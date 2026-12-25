@@ -223,9 +223,6 @@ namespace LovePlus.Demo
         {
             if (recognizedText == null) throw new ArgumentNullException(nameof(recognizedText));
             ReleaseLoverPhotographySpeechPanel();
-            loverPhotographyMicLease?.Dispose();
-            loverPhotographyMicLease = null;
-            loverPhotographyMicInput = null;
             loverPhotographyRecognizedText = GuardLoverPhotographyCallback<int>(recognizedText);
             loverPhotographySpeechPanel = CreateRectObject("Photography Speech", loverPhotographyRoot.transform);
             var panelRect = (RectTransform)loverPhotographySpeechPanel.transform;

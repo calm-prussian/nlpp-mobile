@@ -22,7 +22,8 @@ namespace LovePlus.Scenario
             return SelectAnswer(index);
         }
         public bool CanRecognizeVoiceAnswer(int index) => !disposed && !playing && CurrentId == -1 &&
-            index >= 0 && index < answers.Count && answers[index].Kind == 0 && !string.IsNullOrWhiteSpace(answers[index].DecodedReading);
+            !RecognitionDisabled && index >= 0 && index < answers.Count &&
+            answers[index].Kind == 0 && !string.IsNullOrWhiteSpace(answers[index].DecodedReading);
         public bool ChooseRecognizedVoiceAnswer(int index)
         {
             Alive(); if (!CanRecognizeVoiceAnswer(index)) return false;

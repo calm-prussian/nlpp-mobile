@@ -294,8 +294,9 @@ namespace LovePlus.Demo.Editor
         {
             var game = new ScenarioGameState();
             LovePlusLplusHomeSession.InitializeNewSave(game);
+            LovePlusLplusSettings.EnableVoiceRecognitionForFirstVoicePortUse(game);
             var shared = game.LplusShared;
-            shared.ObserveBits(0x30, 0x100000, 0x100000);
+            Need((shared.Flags & 0x100000u) == 0u, "First voice-port migration did not enable L+ voice option bit 0x100000.");
             var now = new DateTime(2026, 11, 16, 19, 0, 0);
             var catalog = LovePlusLplusKeywordCatalog.ForGirl(0);
             var qualified = catalog.Keywords
@@ -318,6 +319,12 @@ namespace LovePlus.Demo.Editor
                 "L+ BuildVoiceCandidates produced no recognizable groups.");
 
             var firstActive = voiceCands.First(c => !c.IsGarbageSink);
+            // Verify L+ setting toggle (0x100000) actively gates voice keyword selection!
+            shared.ObserveBits(0x30, 0x100000, 0x100000);
+            Need(!kwSession.CanRecognizeVoiceChoice(firstActive.Id),
+                "Disabling L+ voice option (0x100000) did not block CanRecognizeVoiceChoice.");
+            shared.ObserveBits(0x30, 0x100000, 0);
+
             if (firstActive.ChinesePhrases.Length > 0)
             {
                 var trZh = new LovePlusBilingualTranscript("", 0f, 1f, firstActive.ChinesePhrases[0], 0.9f, 0.01f, 5, 1);
@@ -326,7 +333,23 @@ namespace LovePlus.Demo.Editor
                     "L+ Chinese voice phrase failed to match candidate group.");
             }
             Need(kwSession.ChooseRecognizedVoice(firstActive.Id) && kwSession.CurrentId != -1,
-                "ChooseRecognizedVoice did not select keyword while keeping 0x100000 intact.");
+                "ChooseRecognizedVoice did not select keyword when L+ voice option is enabled.");
+
+            // Verify 7-frame top-right VoiceRecognitionIndicator creation & frame cycling
+            var canvasGo = new GameObject("MicIconTestCanvas", typeof(RectTransform), typeof(Canvas));
+            try
+            {
+                var ind = LovePlusVoiceRecognitionIndicator.Attach((RectTransform)canvasGo.transform);
+                Need(!ind.IsShowing, "VoiceRecognitionIndicator should start hidden.");
+                ind.SetState(true, 33f);
+                Need(ind.IsShowing && ind.CurrentFrameIndex == 0, "VoiceRecognitionIndicator did not show frame 0.");
+                ind.SetState(false, 33f);
+                Need(!ind.IsShowing, "VoiceRecognitionIndicator did not hide.");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(canvasGo);
+            }
         }
 
         private static void VerifyScriptRecognitionVoiceAllNineModes()

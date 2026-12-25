@@ -22,6 +22,7 @@ namespace LovePlus.Demo
         private LovePlusMicrophoneService.Lease activeScriptRecVoiceLease;
         private Coroutine storyRecoveryVoiceCoroutine;
         private LovePlusMicrophoneService.Lease storyRecoveryVoiceLease;
+        private LovePlusVoiceRecognitionIndicator voiceRecognitionIndicator;
 
         internal bool ForceScriptVoiceRecognitionInTests { get; set; }
 
@@ -52,6 +53,7 @@ namespace LovePlus.Demo
         private void TickMicrophoneAndVoiceSubsystem()
         {
             microphoneService?.Tick();
+            UpdateVoiceRecognitionIndicator();
         }
 
         private void DisposeMicrophoneAndVoiceSubsystem()
@@ -59,8 +61,113 @@ namespace LovePlus.Demo
             StopActiveScriptVoiceWait();
             StopStoryRecoveryVoiceListener();
             ReleaseLplusVoiceLease();
+            if (voiceRecognitionIndicator != null)
+            {
+                if (Application.isPlaying)
+                    Destroy(voiceRecognitionIndicator.gameObject);
+                else
+                    DestroyImmediate(voiceRecognitionIndicator.gameObject);
+                voiceRecognitionIndicator = null;
+            }
             microphoneService?.Dispose();
             microphoneService = null;
+        }
+
+        private static bool HasSystemMicrophoneDevice()
+        {
+            try
+            {
+                var devices = Microphone.devices;
+                return devices != null && devices.Length > 0;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        internal bool CanRunPureLiveVoiceRecognition()
+        {
+            if (gameSettings == null || !gameSettings.EnableVoiceRecognition)
+                return false;
+            var mic = EnsureMicrophoneService();
+            if (!mic.Asr.EnsureLoaded())
+                return false;
+            if (mic.Asr.TestTranscriberOverride != null)
+                return true;
+            if (Application.isBatchMode || mic.DisableHardwareMicrophoneForTests)
+                return false;
+            return HasSystemMicrophoneDevice();
+        }
+
+        private void UpdateVoiceRecognitionIndicator()
+        {
+            if (safeAreaRoot == null)
+                return;
+
+            var voiceSettingOn = gameSettings != null && gameSettings.EnableVoiceRecognition;
+            var photographyListening = loverPhotographyMicLease != null &&
+                                       loverPhotographyFeedback != null &&
+                                       !loverPhotographyFeedback.Suspended &&
+                                       loverPhotographyRoot != null &&
+                                       loverPhotographyRoot.activeInHierarchy &&
+                                       (loverPhotographySpeechPanel == null || !loverPhotographySpeechPanel.activeInHierarchy);
+            var scriptListening = activeScriptRecVoiceLease != null || storyRecoveryVoiceLease != null;
+            var lplusListening = lplusVoiceLease != null && activePlayMode == DemoPlayMode.LplusHome;
+            var shouldShow = voiceSettingOn && (scriptListening || lplusListening || photographyListening);
+
+            if (!shouldShow)
+            {
+                voiceRecognitionIndicator?.SetState(false, 0f);
+                return;
+            }
+
+            if (voiceRecognitionIndicator == null)
+                voiceRecognitionIndicator = LovePlusVoiceRecognitionIndicator.Attach(safeAreaRoot);
+
+            var topInset = ComputeNonOverlappingVoiceIconTopInset(photographyListening, lplusListening);
+            var speechDetected = microphoneService != null &&
+                                 (microphoneService.Vad.IsInSpeech || microphoneService.ReadMeterVolume3() >= 8);
+            voiceRecognitionIndicator.SetState(true, topInset, rightInset: 8f, speechActive: speechDetected);
+        }
+
+        private float ComputeNonOverlappingVoiceIconTopInset(bool inPhotography, bool inLplus)
+        {
+            float topInset;
+            if (inPhotography)
+            {
+                // Photography Shutter button occupies top-right 46x46 (0..-46). Place cleanly below it.
+                topInset = 52f;
+            }
+            else if (inLplus)
+            {
+                // L+ TitleBar occupies top 27px. If timer countdown + 3 status icons push an icon
+                // to the right row (-36..-60), drop below that row; otherwise sit right below TitleBar.
+                var rightHudOccupied = lplusHomeSession?.TimeTools?.TimerEnabled == true &&
+                                       ((persistentSession?.Progression?.FriendMode?.Communications?.UnreadCount ?? 0) > 0 ? 1 : 0) +
+                                       (IsLoverIncomingTelephoneRinging ? 1 : 0) +
+                                       (lplusHomeSession?.TimeTools?.AlarmEnabled == true ? 1 : 0) >= 3;
+                topInset = rightHudOccupied ? 64f : 33f;
+            }
+            else
+            {
+                // Scenario / StoryRecovery: check if Original Top Bar (40px) or Story Photography button is visible.
+                var topBarVisible = dialogueRoot != null && dialogueRoot.activeInHierarchy &&
+                                    dialogueHud?.TopBarRoot != null && dialogueHud.TopBarRoot.activeInHierarchy &&
+                                    (scenarioTopBarGroup == null || scenarioTopBarGroup.alpha > 0.05f);
+                var cameraBtnVisible = storyPhotographyButton != null && storyPhotographyButton.gameObject.activeInHierarchy;
+                if (cameraBtnVisible)
+                    topInset = 88f;
+                else if (topBarVisible)
+                    topInset = 46f;
+                else
+                    topInset = 10f;
+            }
+
+            if (IsVoiceBlowDebugActive)
+                topInset = Mathf.Max(topInset, 36f);
+
+            return topInset;
         }
 
         private void ReadActivePlayerNames(out string fullName, out string kanaReading)
@@ -333,24 +440,30 @@ namespace LovePlus.Demo
                 out var zhHint);
 
             var resolved = false;
-            void CompleteWith(LovePlusScriptRecognitionVoiceSession.MatchOutcome? chosen)
+            var fallbackChoicesShown = false;
+            void CompleteWith(LovePlusScriptRecognitionVoiceSession.MatchOutcome? chosen, bool unrecognizedSpeech = false)
             {
                 if (resolved)
                     return;
                 resolved = true;
                 if (chosen.HasValue)
                     recSession.RecordOutcome(chosen.Value);
+                else if (unrecognizedSpeech)
+                    recSession.RecordUnrecognizedSpeech();
                 else
                     recSession.RecordTimeout();
 
-                dialoguePresenter?.HideScenarioContent();
+                if (fallbackChoicesShown)
+                    dialoguePresenter?.HideScenarioContent();
                 if (ReferenceEquals(scenarioDriver, driver) && ReferenceEquals(driver.Runtime?.PendingTicket, ticket))
                     driver.ResumePending(1u);
             }
 
-            // Dual-mode UI: show touch options alongside live bilingual speech listening
-            if (dialoguePresenter != null && touchOptions.Count > 0)
+            void ShowFallbackTouchChoices()
             {
+                if (fallbackChoicesShown || dialoguePresenter == null || touchOptions.Count == 0)
+                    return;
+                fallbackChoicesShown = true;
                 var shownOptions = touchOptions.Take(5).ToList();
                 var labels = shownOptions.Select(o => o.Label).Concat(new[] { "保持沉默" }).ToArray();
                 dialoguePresenter.ShowTextChoices(
@@ -359,9 +472,14 @@ namespace LovePlus.Demo
                     keepDialogueVisible: true);
             }
 
-            var canListenLive = gameSettings != null && gameSettings.EnableVoiceRecognition && mic.Asr.EnsureLoaded();
+            var pureLiveVoice = CanRunPureLiveVoiceRecognition();
+            if (!pureLiveVoice)
+            {
+                ShowFallbackTouchChoices();
+            }
+
             LovePlusMicrophoneService.Lease lease = null;
-            if (canListenLive)
+            if (pureLiveVoice)
             {
                 mic.Asr.ClearPendingTranscripts();
                 activeScriptRecVoiceLease?.Dispose();
@@ -371,13 +489,27 @@ namespace LovePlus.Demo
 
             try
             {
-                var deadline = Time.realtimeSinceStartupAsDouble + Math.Max(3.0, recSession.TimeoutSeconds);
+                var startTime = Time.realtimeSinceStartupAsDouble;
+                var deadline = startTime + Math.Max(3.0, recSession.TimeoutSeconds);
 
                 while (!resolved && ReferenceEquals(scenarioDriver, driver) && ReferenceEquals(driver.Runtime?.PendingTicket, ticket))
                 {
-                    if (canListenLive)
+                    if (pureLiveVoice)
                     {
                         mic.Tick();
+                        UpdateVoiceRecognitionIndicator();
+
+                        // If the player explicitly denied OS microphone permission, reveal fallback choices
+                        // so they are not forced to wait out multiple timeouts in silence.
+                        if (!fallbackChoicesShown &&
+                            mic.Asr.TestTranscriberOverride == null &&
+                            Application.isFocused &&
+                            Time.realtimeSinceStartupAsDouble - startTime > 0.75 &&
+                            !mic.HasMicrophonePermission())
+                        {
+                            ShowFallbackTouchChoices();
+                        }
+
                         while (mic.Asr.TryDequeueTranscript(out var transcript))
                         {
                             if (LovePlusBilingualSpeechMatcher.TryMatchBilingual(transcript, candidates, out var match, minScore: 0.68f) &&
@@ -385,6 +517,13 @@ namespace LovePlus.Demo
                             {
                                 Debug.Log($"LOVEPLUS_SCRIPT_VOICE_RECOGNIZED: mode={recSession.ActiveMode}, idx={matchedOutcome.RecVoiceIndex}, word={matchedOutcome.RecVoiceWordIndex}");
                                 CompleteWith(matchedOutcome);
+                                yield break;
+                            }
+
+                            if (HasMeaningfulUnmatchedSpeech(transcript))
+                            {
+                                Debug.Log($"LOVEPLUS_SCRIPT_VOICE_UNRECOGNIZED: mode={recSession.ActiveMode}, ja='{transcript.JapaneseText}', zh='{transcript.ChineseText}'");
+                                CompleteWith(null, unrecognizedSpeech: true);
                                 yield break;
                             }
                         }
@@ -404,7 +543,21 @@ namespace LovePlus.Demo
                     activeScriptRecVoiceLease = null;
                 lease?.Dispose();
                 activeScriptRecVoiceCoroutine = null;
+                UpdateVoiceRecognitionIndicator();
             }
+        }
+
+        private static bool HasMeaningfulUnmatchedSpeech(LovePlusBilingualTranscript transcript)
+        {
+            if (!transcript.HasAnyText)
+                return false;
+            var jaConfident = !string.IsNullOrWhiteSpace(transcript.JapaneseText) &&
+                              transcript.JapaneseText.Trim().Length >= 2 &&
+                              transcript.JapaneseNoSpeech < 0.45f;
+            var zhConfident = !string.IsNullOrWhiteSpace(transcript.ChineseText) &&
+                              transcript.ChineseText.Trim().Length >= 2 &&
+                              transcript.ChineseNoSpeech < 0.45f;
+            return jaConfident || zhConfident;
         }
     }
 }
