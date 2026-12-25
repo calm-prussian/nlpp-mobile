@@ -32,11 +32,17 @@ namespace LovePlus.Content.Editor
                 var shopCatalog = LovePlusResources.Load<TextAsset>("LovePlusDemo/UI/Shop/catalog");
                 Require(shopCatalog != null && shopCatalog.text.Length > 10, "Failed to load JSON TextAsset from ROM direct store.");
 
-                // 3. Binary LoadBytes (exact non-UTF-8 bytes, e.g. NativeLipSync)
+                // 3. Binary LoadBytes (exact non-UTF-8 bytes, e.g. NativeLipSync and i_00010.mot)
                 var lipBytes = LovePlusResources.LoadBytes("LovePlusDemo/NativeLipSync");
                 Require(lipBytes != null && lipBytes.Length > 12 &&
                     Encoding.ASCII.GetString(lipBytes, 0, 8) == "LPLIP01\0",
                     "Failed to load bit-exact NativeLipSync bytes from ROM direct store.");
+                var bikeMotBytes = LovePlusResources.LoadBytes("LovePlusDemo/Animations/i_00010");
+                Require(bikeMotBytes != null && bikeMotBytes.Length == 1808,
+                    "Failed to load bit-exact i_00010.mot bytes from ROM direct store.");
+                var bikeMotClip = LovePlusMotClip.Parse(bikeMotBytes);
+                Require(bikeMotClip.DurationFrames == 96 && bikeMotClip.TrackCount == 7,
+                    $"Unexpected i_00010.mot metadata from ROM direct store: frames={bikeMotClip.DurationFrames}, tracks={bikeMotClip.TrackCount}.");
 
                 // 4. Texture2D + Sprite
                 var tex = LovePlusResources.Load<Texture2D>("LovePlusDemo/SceneEffects/cherry_blossom");

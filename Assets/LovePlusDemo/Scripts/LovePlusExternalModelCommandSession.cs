@@ -3324,8 +3324,11 @@ namespace LovePlus.Demo
         {
             if (component?.Container == null || (selector != 166u && selector != 167u && selector != 168u))
                 return;
-            var asset = LovePlus.Content.LovePlusResources.Load<TextAsset>("LovePlusDemo/Animations/i_00010");
-            if (asset == null || asset.bytes == null || asset.bytes.Length == 0)
+            // i_00010.mot is binary ("kind": "bytes" in rom-index.json), where
+            // LovePlusRomDirectStore.LoadTextAsset returns an empty TextAsset.
+            // Use LoadBytes so ROM direct store, loose store, and AssetBundles all work.
+            var bytes = LovePlus.Content.LovePlusResources.LoadBytes("LovePlusDemo/Animations/i_00010");
+            if (bytes == null || bytes.Length == 0)
                 return;
             var bones = component.Container.GetComponent<LovePlusModelIdentity>()?.BoneTransforms();
             if (bones == null || bones.Count == 0)
@@ -3338,7 +3341,7 @@ namespace LovePlus.Demo
                 format = "MOT",
                 package = package
             };
-            var player = LovePlusAnimationRuntimePlayer.Create(entry, asset.bytes);
+            var player = LovePlusAnimationRuntimePlayer.Create(entry, bytes);
             player.Loop = true;
             player.Speed = 1f;
             player.Bind(bones);
