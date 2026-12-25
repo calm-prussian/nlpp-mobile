@@ -737,12 +737,23 @@ namespace LovePlus.Demo
                 throw new ArgumentOutOfRangeException(nameof(openType));
             }
             mouthOpenType = openType;
-            if (database != null && currentFaceAssets != null)
+            if (database != null)
             {
-                var mouthClip = currentFaceAssets.mouth_open_type_0_to_5[mouthOpenType];
-                // 0x1fe740 loads the voice mouth duration/hold from
-                // 0x8915d8 + 0x20; repeated resource requests do not restart.
-                RequestMouthResource(mouthClip, 100, 30000);
+                var faceAssets = currentFaceAssets;
+                if (faceAssets == null && database.TryGetFace(0, out var defaultFace))
+                {
+                    // 0x2200d4..0x2200f8: when FaceOwner+0x18 is -1 (before any
+                    // setFace, e.g. L+ entry greeting voice), fall back to face 0.
+                    var girl = LovePlusCharacterAxes.CharacterNameFromPresentationAxis(motionCharacterAxis);
+                    defaultFace.assets_by_character.TryGetValue(girl, out faceAssets);
+                }
+                if (faceAssets != null)
+                {
+                    var mouthClip = faceAssets.mouth_open_type_0_to_5[mouthOpenType];
+                    // 0x1fe740 loads the voice mouth duration/hold from
+                    // 0x8915d8 + 0x20; repeated resource requests do not restart.
+                    RequestMouthResource(mouthClip, 100, 30000);
+                }
             }
         }
 
@@ -1378,15 +1389,22 @@ namespace LovePlus.Demo
         private void ApplyNativeBlinkPose()
         {
             var blink = GazeState.Blink;
-            if (database == null || !blink.ActiveFace.HasValue || !database.TryGetFace(blink.ActiveFace.Value, out var preset)) return;
-            var character = LovePlusCharacterAxes.CharacterNameFromPresentationAxis(motionCharacterAxis);
-            var pair = preset.assets_by_character[character].eye_pose_pair;
-            if (currentEyePrimaryClip != pair[0] || currentEyeSecondaryClip != pair[1])
-                if (!SelectEyePair(pair[0], pair[1])) return;
-            ApplyEyeClosedWeight(blink.Weight);
+            var appliedEye = false;
+            if (database != null && blink.ActiveFace.HasValue && database.TryGetFace(blink.ActiveFace.Value, out var preset))
+            {
+                var character = LovePlusCharacterAxes.CharacterNameFromPresentationAxis(motionCharacterAxis);
+                var pair = preset.assets_by_character[character].eye_pose_pair;
+                if (currentEyePrimaryClip == pair[0] && currentEyeSecondaryClip == pair[1] ||
+                    SelectEyePair(pair[0], pair[1]))
+                {
+                    ApplyEyeClosedWeight(blink.Weight);
+                    blinkCount = blink.CompletedCount;
+                    appliedEye = true;
+                }
+            }
+            if (!appliedEye && GazeState.Brow.Source == null && GazeState.Mouth.Source == null) return;
             ApplyFaceBlendWeights(brow, GazeState.Brow);
             ApplyFaceBlendWeights(mouth, GazeState.Mouth);
-            blinkCount = blink.CompletedCount;
             SampleLegacyAnimation();
         }
 

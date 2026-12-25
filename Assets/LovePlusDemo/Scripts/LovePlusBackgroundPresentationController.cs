@@ -863,14 +863,17 @@ namespace LovePlus.Demo
 
         private void ScaleToCover(Sprite sprite)
         {
-            var cameraHeight = worldCamera.orthographic
+            var activeCameraHeight = worldCamera.orthographic
                 ? worldCamera.orthographicSize * 2f
                 : 2f * BackgroundDistance * Mathf.Tan(worldCamera.fieldOfView * Mathf.Deg2Rad * 0.5f);
             var pixelRect = worldCamera.pixelRect;
             var viewportAspect = pixelRect.height > 0f
                 ? pixelRect.width / pixelRect.height
                 : worldCamera.aspect;
-            var cameraWidth = cameraHeight * viewportAspect;
+            var activeCameraWidth = activeCameraHeight * viewportAspect;
+            var backdropMagnification = sprite != solidColorSprite ? CurrentPhotographyBackdropScale : 1f;
+            var cameraHeight = activeCameraHeight * backdropMagnification;
+            var cameraWidth = activeCameraWidth * backdropMagnification;
             // Original JPEGs are stored sideways. HD replacements are authored upright.
             var visibleWidth = currentStaticImageIsUpright
                 ? sprite.bounds.size.x
@@ -880,7 +883,7 @@ namespace LovePlus.Demo
                 : sprite.bounds.size.x;
             var scale = Mathf.Max(cameraWidth / visibleWidth, cameraHeight / visibleHeight) *
                 CameraEffectOverscan;
-            scale = CoverStoryPhotographyBackdrop(cameraWidth, cameraHeight, visibleWidth, visibleHeight, scale);
+            scale = CoverStoryPhotographyBackdrop(activeCameraWidth, activeCameraHeight, visibleWidth, visibleHeight, scale);
             // Travel banquet spread 10898 (bs_6380_90_00 + table_016) uses dual-screen
             // book-mode split (E9+0x205=1): center the right character screen (+160/672)
             // behind the heroine and align its painted tablecloth edge behind 3D table_016.
@@ -907,17 +910,18 @@ namespace LovePlus.Demo
                 if (sceneObjectCoordinates != null && sceneObjectModel != null)
                 {
                     var rear = worldCamera.WorldToViewportPoint(SceneObjectRearEdge);
-                    if (rear.z > 0f && rear.y > 0f && rear.y < 0.6f)
+                    var rearY = .5f + (rear.y - .5f) / backdropMagnification;
+                    if (rear.z > 0f && rearY > 0f && rearY < 0.6f)
                     {
                         var top = 0.5f + 0.5f * CameraEffectOverscan;
                         var isOutpaintedPortraitHd = currentStaticImageIsHighDefinition &&
                             sprite.rect.height > sprite.rect.width;
                         var paintedEdgeFromTop = isOutpaintedPortraitHd ? 0.574f : 0.707f;
-                        scale = Mathf.Max(scale, (top - rear.y + 0.015f) * cameraHeight /
+                        scale = Mathf.Max(scale, (top - rearY + 0.015f) * cameraHeight /
                             (paintedEdgeFromTop * visibleHeight));
-                        scale = Mathf.Max(scale, (rear.y + 0.005f) * cameraHeight /
+                        scale = Mathf.Max(scale, (rearY + 0.005f) * cameraHeight /
                             ((1f - paintedEdgeFromTop) * visibleHeight));
-                        yOffset = (rear.y - 0.515f) * cameraHeight +
+                        yOffset = (rearY - 0.515f) * cameraHeight +
                             (paintedEdgeFromTop - 0.5f) * visibleHeight * scale;
                     }
                 }
@@ -943,14 +947,15 @@ namespace LovePlus.Demo
             else if (isSeatedRoomTable)
             {
                 var rear = worldCamera.WorldToViewportPoint(SceneObjectRearEdge);
-                if (rear.z > 0f && rear.y > 0f && rear.y < .5f)
+                var rearY = .5f + (rear.y - .5f) / backdropMagnification;
+                if (rear.z > 0f && rearY > 0f && rearY < .5f)
                 {
                     var top = .5f + .5f * CameraEffectOverscan;
                     var isOutpaintedPortraitHd = currentStaticImageIsHighDefinition &&
                         sprite.rect.height > sprite.rect.width;
                     var paintedEdgeFromTop = isOutpaintedPortraitHd ? .50f : .70f;
                     // Keep the source aspect and the overscan margin at the top.
-                    scale = Mathf.Max(scale, (top - rear.y + .015f) * cameraHeight /
+                    scale = Mathf.Max(scale, (top - rearY + .015f) * cameraHeight /
                         (paintedEdgeFromTop * visibleHeight));
                     spriteRenderer.transform.localPosition = new Vector3(0f,
                         (top - .5f) * cameraHeight - .5f * visibleHeight * scale, BackgroundDistance);
@@ -981,6 +986,10 @@ namespace LovePlus.Demo
             }
             else RestoreRoomBackdropPose();
             spriteRenderer.transform.localScale = new Vector3(scale, scale, 1f);
+            if (backgroundOffset.Value != 0f)
+            {
+                ApplyBackgroundVibration();
+            }
         }
 
         private void RestoreRoomBackdropPose()

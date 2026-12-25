@@ -17,7 +17,7 @@ namespace LovePlus.Demo
         private readonly Action exit;
         private readonly Text activity;
         private readonly Text date;
-        private readonly Func<bool> hasMail, hasCall;
+        private readonly Func<bool> hasMail, hasCall, isObjectInterruptBlocked;
         private readonly LovePlusLplusHud hud;
         private readonly LovePlusLplusKeywordBubbles keywords;
         internal bool HasReplyBubbles => keywords.HasVisibleChoices;
@@ -31,12 +31,12 @@ namespace LovePlus.Demo
 
         public LovePlusLplusHomePanel(Transform parent, Font font, Func<int, int, string> originalText, Action exit,
             Action settings = null, Action tools = null, Transform titleParent = null,
-            Func<bool> hasMail = null, Func<bool> hasCall = null)
+            Func<bool> hasMail = null, Func<bool> hasCall = null, Func<bool> isObjectInterruptBlocked = null)
         {
             this.font = font ?? throw new ArgumentNullException(nameof(font));
             this.originalText = originalText ?? throw new ArgumentNullException(nameof(originalText));
             this.exit = exit ?? throw new ArgumentNullException(nameof(exit));
-            this.hasMail = hasMail; this.hasCall = hasCall;
+            this.hasMail = hasMail; this.hasCall = hasCall; this.isObjectInterruptBlocked = isObjectInterruptBlocked;
             if (parent == null) throw new ArgumentNullException(nameof(parent));
             Root = Rect("Lplus Home", parent, Vector2.zero, Vector2.zero);
             var rect = (RectTransform)Root.transform; rect.anchorMin=Vector2.zero;rect.anchorMax=Vector2.one;
@@ -87,16 +87,20 @@ namespace LovePlus.Demo
             if (status.IsKnown)
                 activity.text = status.TextItem.HasValue ? originalText(0x4000,status.TextItem.Value) : string.Empty;
             var modal = pendingGuide != null || session.NativeState == 17;
-            var showActions = !modal && (session.CanExit || session.CanEndConversation || session.CanOpenTools);
+            var canInterruptObject = session.CanInterruptObject && isObjectInterruptBlocked?.Invoke() != true;
+            var showExit = !modal && (session.CanExit || session.CanEndConversation || canInterruptObject);
+            var showTools = !modal && (session.CanExit || session.CanEndConversation || session.CanOpenTools);
             var showWords = !modal && session.Conversation != null && session.Shared.ReadBits(0x30, 0x1000000) == 0 &&
                 session.NativeState is 9 or 13 or 15;
             keywords.Refresh(session, showWords);
-            exitButton.interactable = (session.CanExit || session.CanEndConversation) && pendingGuide==null;
-            ((LovePlusTexturedButton)exitButton).Label.text = session.CanEndConversation && session.NativeState == 13 &&
-                session.Conversation.KeywordMode != 0 ? "返回" : "结束对话";
-            exitButton.gameObject.SetActive(showActions);
+            exitButton.interactable = (session.CanExit || session.CanEndConversation || canInterruptObject) && pendingGuide==null;
+            ((LovePlusTexturedButton)exitButton).Label.text = canInterruptObject ||
+                (session.CanEndConversation && session.NativeState == 13 && session.Conversation.KeywordMode != 0)
+                    ? "返回"
+                    : "结束对话";
+            exitButton.gameObject.SetActive(showExit);
             if (toolsButton != null) toolsButton.interactable = session.CanOpenTools && pendingGuide == null;
-            if (toolsButton != null) toolsButton.gameObject.SetActive(showActions);
+            if (toolsButton != null) toolsButton.gameObject.SetActive(showTools);
         }
         public LovePlusLplusHomeSession.IWait ShowSettings(LovePlusLplusSettings settings, Action applied)
         {

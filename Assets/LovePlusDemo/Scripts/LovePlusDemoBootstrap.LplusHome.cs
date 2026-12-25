@@ -151,9 +151,11 @@ namespace LovePlus.Demo
                 var texts=LovePlusFriendMailTextCatalog.LoadFromResources();
                 lplusHomePanel=new LovePlusLplusHomePanel(safeAreaRoot,uiFont,(category,id)=>category==0x4000?texts.Resolve(0x4000,id):category==0x9600?texts.Resolve(0x9600,id):category==0x11?texts.Resolve(0x1900,LovePlusLplusPresentation.GuideTextIndex(category,id)):texts.Resolve(0x1901,LovePlusLplusPresentation.DialogTextIndex(category,id)),
                     ()=>{if(lplusHomeSession?.CanEndConversation==true)lplusHomeSession.RequestEndConversation();
+                        else if(lplusHomeSession?.CanInterruptObject==true && !IsLplusObjectInterruptOverlayActive())lplusHomeSession.RequestInterruptObject();
                         else lplusHomeSession?.RequestExit();},null,()=>lplusHomeSession?.RequestTools(),canvas.transform,
                     ()=>persistentSession.Progression.FriendMode.Communications.UnreadCount>0,
-                    ()=>IsLoverIncomingTelephoneRinging);
+                    ()=>IsLoverIncomingTelephoneRinging,
+                    IsLplusObjectInterruptOverlayActive);
                 lplusHomeSession=CreateLplusHomeSession();
                 RefreshScenarioChromeVisibility();
                 fashionPresentation.SelectScriptItemMaskOwner(EnsureHomeScenePresentation().FashionManagerOwner);
@@ -178,6 +180,24 @@ namespace LovePlus.Demo
                 ReturnLplusHome("暂时无法进入 L+："+error.Message);
                 Debug.LogWarning("LOVEPLUS_LPLUS_START_FAILED: "+error);
             }
+        }
+
+        private bool IsLplusObjectInterruptOverlayActive()
+        {
+            if (lplusPendingScript == null || lplusPendingScript.Loading) return true;
+            if (screenPresentation != null && (screenPresentation.IsFading || screenPresentation.OverlayAlpha > .01f))
+                return true;
+            if (dialogueRoot != null && dialogueRoot.activeInHierarchy &&
+                ((dialoguePresenter != null && (dialoguePresenter.IsScenarioWindowVisible || dialoguePresenter.HasActiveOptions)) ||
+                 (dialogueLineText != null && dialogueLineText.gameObject.activeInHierarchy)))
+                return true;
+            var pendingTicket = scenarioDriver?.Runtime?.PendingTicket;
+            if (pendingTicket != null &&
+                pendingTicket.Kind is ScenarioTicketKind.Dialogue or ScenarioTicketKind.Choice or ScenarioTicketKind.Touch)
+                return true;
+            if (tutorialPopupRuntime != null || lplusPendingScript.FoodInput != null || loverDateFoodPresenter != null)
+                return true;
+            return false;
         }
 
         private LovePlusLplusHomeSession CreateLplusHomeSession()
@@ -433,7 +453,7 @@ namespace LovePlus.Demo
         }
         private int ReadLplusSharedLevel() => LovePlusLplusHomeSession.ReadSharedLevel(activeScenarioState);
         private void SeedLplusRandom(uint seed) => activeScenarioState.ReseedRandom(seed);
-        private sealed class LplusHost : LovePlusLplusHomeSession.IHost, LovePlusLplusHomeSession.ISettingsHost, LovePlusLplusHomeSession.IToolHost, LovePlusLplusHomeSession.IContextAppearanceHost, LovePlusLplusHomeSession.IRecognitionExcludedHost
+        private sealed class LplusHost : LovePlusLplusHomeSession.IHost, LovePlusLplusHomeSession.ISettingsHost, LovePlusLplusHomeSession.IToolHost, LovePlusLplusHomeSession.IContextAppearanceHost, LovePlusLplusHomeSession.IRecognitionExcludedHost, LovePlusLplusHomeSession.IObjectInterruptHost
         {
             private readonly LovePlusDemoBootstrap owner;
             private readonly LovePlusLplusAppearanceCache appearanceCache = new LovePlusLplusAppearanceCache();
@@ -461,6 +481,10 @@ namespace LovePlus.Demo
                     owner.scenarioFashionSession.RegisterCharacterSceneSurface);
                 owner.ConfigureScenarioBackgroundOwner(owner.activeOpeningProfile,false);
                 owner.backgroundPresentation.SetBackground(0x2b61,0);
+                // 0x1fdd30 / 0x1fc33c initializes a new L+ Actor/C2 with +0x1d7 = 1.
+                // A prior Story/Lover script's CALL_NATIVE 34 (off) or 25/648 may
+                // have left the shared Unity lip-sync component disabled.
+                owner.audioPresentation?.SetLipSync(true);
                 var task=owner.scenarioFashionSession.ActivateAsync(context.Girl);
                 return TaskWait(task);
             }
@@ -470,6 +494,9 @@ namespace LovePlus.Demo
                 //4a6590(mode0) and4a6924(mode2) both pass apply1;
                 //only4a5d44(mode3) passes the actual1f4788 result.
                 PrepareOutfit(context, forcePublication: LovePlusLplusAppearanceCache.ForceMainStatePublication(context.Mode));
+                //1f48c8 -> 230e24 -> 1fc33c re-enables C2+0x1d7 mouth lip-sync
+                //when restoring the L+ actor (including after a script called off/34).
+                owner.audioPresentation?.SetLipSync(true);
                 //1f48c8 restores the actual actor/C2 with Context+18 raw girl
                 //before an object script can issue28, independently of33.
                 owner.EnsureHomeScenePresentation().State.ObserveCharacterAxis((uint)context.Girl);
@@ -491,13 +518,17 @@ namespace LovePlus.Demo
             }
             public LovePlusLplusHomeSession.IWait RefreshContextAppearance(LovePlusLplusHomeSession.Context context)
             {
-                //1f4630 updates the coordinate only; it does not restart the
-                //activity's camera, motion or independent table/model owner.
-                PrepareOutfit(context, forcePublication: false);
+                // 0x1f4630 -> 0x1f4788 -> 0x230da0 (0x1fc730) updates Fashion and
+                // stages the new descriptor into GirlTask+0x60 / C2+0x12c only; it
+                // does NOT call 0x230e24/0x1fc33c to rebuild the visible 3D model.
+                // The follow-up reward script (e.g. a057/k057/t057 object 201) runs
+                // fadeout(1, 1333) -> off -> waitTime(1000) -> on(girl) -> fadein,
+                // publishing the new outfit underneath the white cover.
+                PrepareOutfit(context, forcePublication: false, publishModel: false);
                 return new LplusWait(()=>!owner.scenarioFashionSession.IsAppearanceLoading &&
                     owner.scenarioFashionSession.HasVisiblePublishedAppearance);
             }
-            private void PrepareOutfit(LovePlusLplusHomeSession.Context context, bool forcePublication)
+            private void PrepareOutfit(LovePlusLplusHomeSession.Context context, bool forcePublication, bool publishModel = true)
             {
                 //1f4788 uses the Girl task cache, not the current published
                 //Actor descriptor (which a child script may have replaced).
@@ -525,7 +556,7 @@ namespace LovePlus.Demo
                     //422384 clears all seven manual slots before activity props.
                     owner.fashionPresentation.RestoreLplusCachedCoordinate((uint)context.Girl,appearanceCache.Capture());
                     owner.fashionPresentation.SetLplusActivityProps((uint)context.Girl,props);
-                    PublishPreparedOutfit(context,forcePublication);
+                    PublishPreparedOutfit(context,forcePublication,publishModel);
                     return;
                 }
                 if(category==10||category==15)
@@ -603,14 +634,14 @@ namespace LovePlus.Demo
                 //the candidate comparison/resource publication decision.
                 owner.lplusHomeSession.AcknowledgeContextAppearancePrepared();
                 owner.fashionPresentation.SetLplusActivityProps((uint)context.Girl,props);
-                PublishPreparedOutfit(context,forcePublication);
+                PublishPreparedOutfit(context,forcePublication,publishModel);
             }
-            private void PublishPreparedOutfit(LovePlusLplusHomeSession.Context context,bool forcePublication)
+            private void PublishPreparedOutfit(LovePlusLplusHomeSession.Context context,bool forcePublication,bool publishModel)
             {
                 var candidate=owner.fashionPresentation.CaptureVisibleCoordinateAppearance((uint)context.Girl);
                 var changed=appearanceCache.Accept(candidate);
                 owner.fashionPresentation.CompleteLplusCachedAppearance((uint)context.Girl,
-                    appearanceCache.Capture(),forcePublication||changed);
+                    appearanceCache.Capture(),publishModel && (forcePublication||changed));
             }
             public LovePlusLplusHomeSession.IWait Fade(bool show)
             {
@@ -684,6 +715,33 @@ namespace LovePlus.Demo
                 if(!started)throw new InvalidOperationException("Original L+ voice failed to start: "+sound);
                 var ticket=owner.audioPresentation.CreateWaitTicket(ScenarioAudioWaitKind.Voice);var done=false;
                 return new LplusWait(()=>done||(done=owner.audioPresentation.IsComplete(ticket)));
+            }
+            public void StopObjectScript(LovePlusLplusHomeSession.Context context)
+            {
+                if (owner.lplusScriptCoroutine != null)
+                {
+                    owner.StopCoroutine(owner.lplusScriptCoroutine);
+                    owner.lplusScriptCoroutine = null;
+                }
+                owner.RetireLplusScriptContext();
+                if (owner.scenarioDriver != null)
+                {
+                    owner.UnsubscribeScenarioDebugTrace();
+                    owner.UnsubscribeScenarioDriver(owner.scenarioDriver);
+                    Destroy(owner.scenarioDriver);
+                    owner.scenarioDriver = null;
+                }
+                if (owner.lplusTableTask != null) owner.lplusTableTask.Release();
+                else { owner.ClearLplusCameraTableGate(); owner.lplusSceneObjects?.Clear(); }
+                owner.touchPresentation?.CancelPendingTouches();
+                owner.eventSpritePresentation?.ResetForScenarioBoundary();
+                owner.dialoguePresenter?.HideScenarioContent(stopVoice: true);
+                owner.scenarioPresentation?.StopVoiceSequence();
+                if (owner.audioPresentation?.Document != null)
+                {
+                    owner.audioPresentation.StopScriptSoundEffects();
+                    owner.audioPresentation.PlayHomeMusic(LovePlusLoverHomeBgmResolver.ResolveSelector(context.Clock));
+                }
             }
             public void Release(LovePlusLplusHomeSession.Context context)
             {owner.RetireLplusScriptContext();owner.fashionPresentation?.SetLplusActivityProps((uint)context.Girl,null);owner.ClearLplusCameraTableGate();owner.lplusSceneObjects?.Dispose();owner.scenarioPresentation?.StopVoiceSequence();owner.screenPresentation?.ResetAtPortableBoundary();}

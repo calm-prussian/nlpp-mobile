@@ -1444,7 +1444,7 @@ namespace LovePlus.Scenario
                 var query = string.Format(SleepDreamQuerySuffixes[0], GirlCodes[girl]);
                 // 404b50 -> 4056d8: shared collector and mode-1 picker.
                 var result = LovePlusFriendConditionSelection.Pick(
-                    LovePlusFriendConditionSelection.Collect(database, new[] { query }, context.Evaluate),
+                    LovePlusFriendConditionSelection.Collect(database, new[] { query }, context.Evaluate, scenarioState.ReadBitFlag),
                     scenarioState)?.Result;
                 if (result == null)
                 {
@@ -1743,7 +1743,7 @@ namespace LovePlus.Scenario
                     scheduleGrades,
                     previousActionCategory);
                 var matches = LovePlusFriendConditionSelection.Collect(database,
-                    queryTemplates.Select(query => string.Format(query, GirlCodes[girl])), context.Evaluate);
+                    queryTemplates.Select(query => string.Format(query, GirlCodes[girl])), context.Evaluate, scenarioState.ReadBitFlag);
                 var selected = LovePlusFriendConditionSelection.Pick(matches, scenarioState, randomize);
                 if (selected == null || selected.Result.Token == 0)
                 {
@@ -1955,7 +1955,7 @@ namespace LovePlus.Scenario
             // callback's Friend mode (+b8=1) makes that selector compare -1.
             var context = new LovePlusFriendConditionContext(progression, scenarioState,
                 abilities, dayKind, slot, actionCategory, -1);
-            var matches = LovePlusFriendConditionSelection.Collect(database, queries, context.Evaluate);
+            var matches = LovePlusFriendConditionSelection.Collect(database, queries, context.Evaluate, scenarioState.ReadBitFlag);
             // 404bd0 reads the array directly; calendar owners call mode 0.
             var result = (directFirst ? matches.FirstOrDefault() :
                 LovePlusFriendConditionSelection.Pick(matches, scenarioState, randomize: false))?.Result;

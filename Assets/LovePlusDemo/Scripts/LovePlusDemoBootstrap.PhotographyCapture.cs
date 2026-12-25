@@ -13,6 +13,26 @@ namespace LovePlus.Demo
             for (var alpha = 3; alpha < rgba.Length; alpha += 4) rgba[alpha] = byte.MaxValue;
         }
 
+        public static byte[] ApplyCapturedFilter(
+            Scenario.LovePlusPhotographySession owner,
+            byte[] capturedRgba,
+            int width,
+            int height,
+            byte[] mask)
+        {
+            if (owner == null) throw new ArgumentNullException(nameof(owner));
+            // Original 1daa58 writes opaque alpha (0xFF) for every pixel inside
+            // the photo crop before 178738 runs any camera filter. Face overlay
+            // materials output their native TEV mask into framebuffer alpha
+            // (0 on parts of the skin); forcing opaque alpha first prevents
+            // 1d6c50 (AdjustExposure) and 1d6074 (Exposure) from treating skin
+            // pixels as out-of-crop padding and creating a sharp face boundary.
+            ForceOpaqueAlphaInPlace(capturedRgba);
+            var filtered = owner.FilterCapturedPixels(capturedRgba, width, height, mask);
+            ForceOpaqueAlphaInPlace(filtered);
+            return filtered;
+        }
+
         private static byte[] EncodeCapturedPhotographPng(
             byte[] rawRgba,
             GraphicsFormat format,
@@ -135,9 +155,8 @@ namespace LovePlus.Demo
                 byte[] rawBytes;
                 if (owner.CapturedFilterItem >= 0)
                 {
-                    rawBytes = owner.FilterCapturedPixels(
-                        pixels.GetRawTextureData<byte>().ToArray(), width, height, mask);
-                    ForceOpaqueAlphaInPlace(rawBytes);
+                    rawBytes = ApplyCapturedFilter(
+                        owner, pixels.GetRawTextureData<byte>().ToArray(), width, height, mask);
                     alphaAlreadyOpaque = true;
                     if (retainPreviewTexture)
                         previewTexture = CreateCpuDownsampledPreviewTexture(rawBytes, width, height);

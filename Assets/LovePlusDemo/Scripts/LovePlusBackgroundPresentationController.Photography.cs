@@ -8,6 +8,20 @@ namespace LovePlus.Demo
     public sealed partial class LovePlusBackgroundPresentationController
     {
         private Quaternion storyPhotographyViewRotation = Quaternion.identity;
+        private Func<float> photographyBackdropScale;
+
+        public void BindPhotographyBackdropScale(Func<float> scaleResolver) =>
+            photographyBackdropScale = scaleResolver;
+
+        private float CurrentPhotographyBackdropScale
+        {
+            get
+            {
+                if (photographyBackdropScale == null) return 1f;
+                var scale = photographyBackdropScale();
+                return float.IsFinite(scale) && scale > 1f ? scale : 1f;
+            }
+        }
 
         public void SetStoryPhotographyBackdrop(Quaternion viewRotation)
         {

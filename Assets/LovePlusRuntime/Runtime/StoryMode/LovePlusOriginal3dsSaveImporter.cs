@@ -1273,6 +1273,10 @@ namespace LovePlus.Scenario
             if (year < 1900 || year > 9999 || month < 1 || month > 12 || day < 1 ||
                 day > DateTime.DaysInMonth(year, month) || hour > 23 || minute > 59 || second > 59 || ms > 999)
                 return null;
+            // 3DS nn::fnd::DateTime::MAX_DATETIME (2189-12-31 23:59:59.999) is stored
+            // as an uninitialized sentinel in unused Plan+4 clocks (e.g. section 18 retroPlan+4).
+            if (year == 2189 && month == 12 && day == 31 && hour == 23 && minute == 59 && second == 59)
+                return null;
             return new DateTime(year, month, day, hour, minute, second, ms);
         }
 
