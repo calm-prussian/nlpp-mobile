@@ -49,6 +49,162 @@ namespace LovePlus.Demo.Experiments
         internal int[] Starts,Ends;
         internal bool[] Loops;
         readonly List<Track> tracks=new List<Track>();
+        UnityEngine.Matrix4x4[] drawTransforms;
+        float[] drawOpacity;
+
+        static UnityEngine.Material rotatedQuadMaterial;
+
+        static UnityEngine.Material GetRotatedQuadMaterial()
+        {
+            if (rotatedQuadMaterial != null) return rotatedQuadMaterial;
+            var baseMat = UnityEngine.UI.Graphic.defaultGraphicMaterial;
+            if (baseMat == null) return null;
+            rotatedQuadMaterial = new UnityEngine.Material(baseMat)
+            {
+                name = "PrismLayout Rotated Quad",
+                hideFlags = UnityEngine.HideFlags.HideAndDontSave
+            };
+            rotatedQuadMaterial.DisableKeyword("UNITY_UI_CLIP_RECT");
+            rotatedQuadMaterial.DisableKeyword("UNITY_UI_ALPHACLIP");
+            rotatedQuadMaterial.SetColor("_Color", UnityEngine.Color.white);
+            rotatedQuadMaterial.SetVector("_TextureSampleAdd", UnityEngine.Vector4.zero);
+            rotatedQuadMaterial.SetVector("_MainTex_ST", new UnityEngine.Vector4(1f, 1f, 0f, 0f));
+            rotatedQuadMaterial.SetInt("unity_GUIZTestMode", (int)UnityEngine.Rendering.CompareFunction.Always);
+            return rotatedQuadMaterial;
+        }
+
+        static UnityEngine.Vector2 GetGuiClipOffset(UnityEngine.Matrix4x4 saved)
+        {
+            UnityEngine.GUI.matrix = UnityEngine.Matrix4x4.identity;
+            UnityEngine.GUIUtility.RotateAroundPivot(90f, UnityEngine.Vector2.zero);
+            var m = UnityEngine.GUI.matrix;
+            UnityEngine.GUI.matrix = saved;
+            return new UnityEngine.Vector2((m.m03 - m.m13) * 0.5f, (m.m03 + m.m13) * 0.5f);
+        }
+
+        /// <summary>
+        /// Draws a rotated 2D quad directly via GL in screen pixel space so Unity IMGUI's
+        /// pre-rotation axis-aligned GUIClip.visibleRect never slices diagonal chords across circles/rings.
+        /// </summary>
+        internal static void DrawRotatedQuad(UnityEngine.Matrix4x4 baseMatrix, UnityEngine.Texture2D tex,
+            UnityEngine.Vector2 localPivot, float w, float h, float degrees, UnityEngine.Rect uv, UnityEngine.Color tint)
+        {
+            if (!tex) return;
+            var mat = GetRotatedQuadMaterial();
+            if (mat == null)
+            {
+                ApplyRotatedMatrix(baseMatrix, degrees, localPivot);
+                var dst = new UnityEngine.Rect(localPivot.x - w * 0.5f, localPivot.y - h * 0.5f, w, h);
+                var old = UnityEngine.GUI.color;
+                UnityEngine.GUI.color = tint;
+                UnityEngine.GUI.DrawTextureWithTexCoords(dst, tex, uv);
+                UnityEngine.GUI.color = old;
+                UnityEngine.GUI.matrix = baseMatrix;
+                return;
+            }
+
+            var groupOffset = GetGuiClipOffset(baseMatrix);
+            float rad = degrees * UnityEngine.Mathf.Deg2Rad;
+            float cos = UnityEngine.Mathf.Cos(rad), sin = UnityEngine.Mathf.Sin(rad);
+            float hw = w * 0.5f, hh = h * 0.5f;
+            float cx = localPivot.x + groupOffset.x, cy = localPivot.y + groupOffset.y;
+
+            UnityEngine.Vector3 p0 = baseMatrix.MultiplyPoint3x4(new UnityEngine.Vector3(cx - hw * cos + hh * sin, cy - hw * sin - hh * cos, 0f));
+            UnityEngine.Vector3 p1 = baseMatrix.MultiplyPoint3x4(new UnityEngine.Vector3(cx + hw * cos + hh * sin, cy + hw * sin - hh * cos, 0f));
+            UnityEngine.Vector3 p2 = baseMatrix.MultiplyPoint3x4(new UnityEngine.Vector3(cx + hw * cos - hh * sin, cy + hw * sin + hh * cos, 0f));
+            UnityEngine.Vector3 p3 = baseMatrix.MultiplyPoint3x4(new UnityEngine.Vector3(cx - hw * cos - hh * sin, cy - hw * sin + hh * cos, 0f));
+
+            float u0 = uv.xMin, u1 = uv.xMin + uv.width;
+            float vBot = uv.yMin, vTop = uv.yMin + uv.height;
+
+            mat.mainTexture = tex;
+            mat.SetPass(0);
+            UnityEngine.GL.PushMatrix();
+            try
+            {
+                UnityEngine.GL.LoadPixelMatrix(0f, UnityEngine.Screen.width, UnityEngine.Screen.height, 0f);
+                UnityEngine.GL.Begin(UnityEngine.GL.QUADS);
+                UnityEngine.GL.Color(tint);
+                UnityEngine.GL.TexCoord2(u0, vTop); UnityEngine.GL.Vertex3(p0.x, p0.y, 0f);
+                UnityEngine.GL.TexCoord2(u1, vTop); UnityEngine.GL.Vertex3(p1.x, p1.y, 0f);
+                UnityEngine.GL.TexCoord2(u1, vBot); UnityEngine.GL.Vertex3(p2.x, p2.y, 0f);
+                UnityEngine.GL.TexCoord2(u0, vBot); UnityEngine.GL.Vertex3(p3.x, p3.y, 0f);
+                UnityEngine.GL.End();
+            }
+            finally
+            {
+                UnityEngine.GL.PopMatrix();
+            }
+        }
+
+        internal static void ApplyRotatedMatrix(UnityEngine.Matrix4x4 baseMatrix, float degrees, UnityEngine.Vector2 localPivot)
+        {
+            // Unity's GUIUtility.RotateAroundPivot multiplies (TRS(Unclip(p),R,1)*TRS(-Unclip(p))) * baseMatrix,
+            // which misplaces pivots whenever baseMatrix has non-unit scale. Multiplying baseMatrix on the left
+            // rotates around the exact unclipped local pivot before applying uniform viewport scaling.
+            UnityEngine.GUI.matrix = UnityEngine.Matrix4x4.identity;
+            UnityEngine.GUIUtility.RotateAroundPivot(degrees, localPivot);
+            UnityEngine.GUI.matrix = baseMatrix * UnityEngine.GUI.matrix;
+        }
+
+        internal bool Draw(int clip,float elapsed,float x,float y,float scale,Func<int,UnityEngine.Texture2D> resolveTexture,bool repeatUv=false)
+        {
+            if(Starts==null || Starts.Length==0) return false;
+            int c=UnityEngine.Mathf.Clamp(clip,0,Starts.Length-1);
+            if(UnityEngine.Event.current!=null && UnityEngine.Event.current.type!=UnityEngine.EventType.Repaint) return true;
+            Sample(c,elapsed);
+            if(drawTransforms==null || drawTransforms.Length<Nodes.Length)
+            {
+                drawTransforms=new UnityEngine.Matrix4x4[Nodes.Length];
+                drawOpacity=new float[Nodes.Length];
+            }
+            var root=UnityEngine.Matrix4x4.TRS(new UnityEngine.Vector3(x,y,0),UnityEngine.Quaternion.identity,new UnityEngine.Vector3(scale,scale,1));
+            var saved=UnityEngine.GUI.matrix;
+            var tint=UnityEngine.GUI.color;
+            try
+            {
+                foreach(int i in Order)
+                {
+                    var node=Nodes[i];
+                    var v=node.State;
+                    var parent=node.Parent<0 ? root : drawTransforms[node.Parent];
+                    drawTransforms[i]=parent*UnityEngine.Matrix4x4.TRS(
+                        new UnityEngine.Vector3(v[0],-v[1],0),
+                        UnityEngine.Quaternion.Euler(v[2],v[3],-v[4]),
+                        new UnityEngine.Vector3(v[7],v[8],1));
+                    drawOpacity[i]=(node.Parent<0 ? 1f : drawOpacity[node.Parent])*UnityEngine.Mathf.Clamp01(v[10]);
+                    int local=(int)v[9];
+                    if(node.Texture<0 || local<0 || local>=Textures.Length || drawOpacity[i]<=0f) continue;
+                    var tex=resolveTexture(Textures[local]);
+                    if(!tex) continue;
+                    var matrix=drawTransforms[i];
+                    var pivot=new UnityEngine.Vector2(matrix.m03,matrix.m13);
+                    float w=v[5]*UnityEngine.Mathf.Sqrt(matrix.m00*matrix.m00+matrix.m10*matrix.m10);
+                    float h=v[6]*UnityEngine.Mathf.Sqrt(matrix.m01*matrix.m01+matrix.m11*matrix.m11);
+                    if(w<.5f || h<.5f) continue;
+                    bool reverse=matrix.m00*matrix.m11-matrix.m01*matrix.m10<0f;
+                    var drawTint=new UnityEngine.Color(tint.r,tint.g,tint.b,tint.a*drawOpacity[i]);
+                    float degrees=UnityEngine.Mathf.Atan2(matrix.m10,matrix.m00)*UnityEngine.Mathf.Rad2Deg;
+                    if(UnityEngine.Mathf.Abs(degrees)>.01f)
+                    {
+                        var uv = repeatUv
+                            ? new UnityEngine.Rect(0f,0f,node.RepeatX,node.RepeatY)
+                            : reverse
+                                ? new UnityEngine.Rect(0f,1f,1f,-1f)
+                                : new UnityEngine.Rect(0f,0f,1f,1f);
+                        DrawRotatedQuad(saved,tex,pivot,w,h,degrees,uv,drawTint);
+                        continue;
+                    }
+                    UnityEngine.GUI.color=drawTint;
+                    var dst=new UnityEngine.Rect(pivot.x-w/2f,pivot.y-h/2f,w,h);
+                    if(repeatUv) UnityEngine.GUI.DrawTextureWithTexCoords(dst,tex,new UnityEngine.Rect(0,0,node.RepeatX,node.RepeatY));
+                    else if(reverse) UnityEngine.GUI.DrawTextureWithTexCoords(dst,tex,new UnityEngine.Rect(0,1,1,-1));
+                    else UnityEngine.GUI.DrawTexture(dst,tex);
+                }
+            }
+            finally { UnityEngine.GUI.matrix=saved; UnityEngine.GUI.color=tint; }
+            return true;
+        }
 
         internal void Sample(int clip,float elapsed)
         {

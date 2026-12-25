@@ -83,36 +83,79 @@ namespace LovePlus.Demo.Experiments
 
         internal int X, Y, Rotation, A, B, Pending, Chain, Pairs;
         internal int NextA, NextB, LaterA, LaterB, ThirdA, ThirdB;
-        internal bool Lost;
+        internal bool Lost, SoftDrop;
         internal int Score { get; private set; }
         internal int MaxChain { get; private set; }
         internal int Cleared { get; private set; }
+        internal int StageTicks => visualTick;
         internal event Action<int, int, int> AttackSent;
         internal event Action AttackReceived;
         bool hitAfterCascade;
 
-        // Visual warning only. The spawn column matters more than the outer stacks.
-        internal bool InDanger => (CurrentWave?.Before ?? Cells)[2, VisibleHeight-3]!=0;
+        internal int TotalBalls()
+        {
+            int n = 0;
+            for (int x = 0; x < Width; x++)
+            for (int y = 0; y < Height; y++)
+                if (Cells[x, y] != 0) n++;
+            return n;
+        }
+
+        internal int ConvertAllToDormant(System.Collections.Generic.List<(int x, int y)> converted = null)
+        {
+            int count = 0;
+            for (int x = 0; x < Width; x++)
+            for (int y = 0; y < Height; y++)
+                if (Cells[x, y] > 0)
+                {
+                    Cells[x, y] = -Cells[x, y];
+                    count++;
+                    converted?.Add((x, y));
+                }
+            return count;
+        }
+
+        internal void CancelIncoming() => Pending = 0;
+
+        internal static int PartnerLevel(int girl) => girl == 1 ? 15 : girl == 0 ? 10 : 9;
+
+        // Visual warning only. Matches 3DS pinch threshold (spawn lane row 10).
+        internal bool InDanger => (CurrentWave?.Before ?? Cells)[2, VisibleHeight - 3] != 0;
         int clearX, clearY;
         readonly Random random;
-        // Experimental tuning. These values are not verified cartridge constants.
+        // Verified 3DS code.bin constants (FUN_0050ded8 & FUN_005265a0).
         internal static class Rules
         {
             internal const int SpawnColumn = 2, WaveLimit = 24;
-            // CHN r4: clear points only. Keep the attack calculation independent.
-            internal const int ScoreLimit=9999999;
-            static readonly int[] ClearFactors={0,1,2,8,8,9,10,11,12,13,14,14,15,16,17,18};
-            internal static int ClearPoints(int count,int chain)
-            {
-                if(count<3 || chain<1) return 0;
-                int factor=ClearFactors[Math.Min(count,18)-3]+(chain>1 ? 15 : 0);
-                return Math.Max(1,factor)*(chain<=3 ? 40 : 36+2*chain);
-            }
-            internal static int Total(int previous,int points) => Math.Min(ScoreLimit,previous+points);
+            internal const int ScoreLimit = 9999999;
+            static readonly int[] ClearFactors = {0,1,2,8,8,9,10,11,12,13,14,14,15,16,17,18};
 
-            const int ExtraChain = 6, Simultaneous = 6, Bonus = 3;
-            internal static int Attack(int count, int chain) =>
-                (chain > 1 ? ExtraChain : 0) + (count >= Simultaneous ? Bonus + count - Simultaneous : 0);
+            internal static int RawWaveValue(int count, int chain)
+            {
+                if (count < 3 || chain < 1) return 0;
+                int factor = ClearFactors[Math.Min(count, 18) - 3] + (chain > 1 ? 15 : 0);
+                return factor * (chain <= 3 ? 40 : 36 + 2 * chain);
+            }
+
+            internal static int ClearPoints(int count, int chain)
+            {
+                if (count < 3 || chain < 1) return 0;
+                int raw = RawWaveValue(count, chain);
+                return raw > 0 ? raw : (chain <= 3 ? 40 : 36 + 2 * chain);
+            }
+
+            internal static int Total(int previous, int points) => Math.Min(ScoreLimit, previous + points);
+
+            // FUN_0050ded8: wave attack garbage = raw / 100
+            internal static int Attack(int count, int chain) => RawWaveValue(count, chain) / 100;
+
+            // FUN_005265a0: 1P Solo Stage Clear Bonus = (3600 - min(3599, sec)) + 10*maxChain + 10*oppPending
+            internal static int StageClearBonus(int stageTicks, int stageMaxChain, int opponentPendingGarbage)
+            {
+                int elapsedSec = Math.Min(3599, Math.Max(0, stageTicks) / 60);
+                int timeBonus = Math.Max(1, 3600 - elapsedSec);
+                return timeBonus + 10 * Math.Max(0, stageMaxChain) + 10 * Math.Max(0, opponentPendingGarbage);
+            }
         }
 
         readonly bool cancel, rise;
@@ -168,9 +211,31 @@ namespace LovePlus.Demo.Experiments
         int slideTicks,turnTicks,blinkTicks;
         float slideOffset,turnOffset;
         bool quickDrop;
+        int bouncePos256, bounceVel256;
         internal float DisplayX => X+slideOffset*slideTicks/SlideDuration;
         internal float DisplayTurn => Rotation+turnOffset*turnTicks/TurnDuration;
         internal int MovingFrame => blinkTicks>0 ? 3 : 0;
+        internal float BoardBounceOffset240 => bouncePos256 / 256f;
+
+        // FUN_00513d54(..., 4) & FUN_00513dd8: 8.8 fixed-point damped board bounce on hard-drop landing
+        void TriggerBoardBounce(int impulse = 4)
+        {
+            bouncePos256 = 0;
+            bounceVel256 += impulse * 256;
+        }
+
+        void StepBoardBounce()
+        {
+            if (bouncePos256 == 0 && bounceVel256 == 0) return;
+            int pos = bouncePos256 + bounceVel256 * 2;
+            int vel = bounceVel256 - (pos / 2) * 2;
+            vel -= ((vel * 2) / 10) * 2;
+            if ((pos >> 8) * (pos >> 8) < 2) pos = 0;
+            if (pos == 0 && Math.Abs(vel) < 32) vel = 0;
+            bouncePos256 = pos;
+            bounceVel256 = vel;
+        }
+
         internal void QuickDrop()
         {
             if (!Settling && !Lost) quickDrop=true;
@@ -178,22 +243,59 @@ namespace LovePlus.Demo.Experiments
 
         internal bool Move(int dx, int dy, int turn)
         {
+            if (CurrentWave!=null || Lost) return false;
             int r = (Rotation + turn + 4) % 4;
-            if (CurrentWave!=null || Lost || !Fits(X + dx, Y + dy, r)) return false;
-            if(dx!=0)
+            int nx = X + dx, ny = Y + dy, appliedTurn = turn;
+            if (!Fits(nx, ny, r))
             {
-                slideOffset=DisplayX-(X+dx);
+                if (dx != 0 || dy != 0 || turn == 0) return false;
+                // FUN_0050fb40: Left/Right wall-kick & floor-kick
+                if (r == 3 && Fits(X + 1, Y, 3))
+                {
+                    nx = X + 1;
+                }
+                else if (r == 1 && Fits(X - 1, Y, 1))
+                {
+                    nx = X - 1;
+                }
+                else if (r == 2 && Fits(X, Y + 1, 2))
+                {
+                    ny = Y + 1;
+                }
+                // FUN_0050ffa4 + FUN_0050f664 + FUN_00516ad8 (flag 0x400):
+                // Vertical pair trapped in a 1-column well (both X-1 and X+1 blocked) flips 180 degrees in-place.
+                else if (Rotation == 0 && !Free(X - 1, Y) && !Free(X + 1, Y) && Fits(X, Y + 1, 2))
+                {
+                    ny = Y + 1;
+                    r = 2;
+                    appliedTurn = turn > 0 ? 2 : -2;
+                }
+                else if (Rotation == 2 && !Free(X - 1, Y) && !Free(X + 1, Y) && Fits(X, Y - 1, 0))
+                {
+                    ny = Y - 1;
+                    r = 0;
+                    appliedTurn = turn > 0 ? 2 : -2;
+                }
+                else
+                {
+                    return false;
+                }
+            }
+            int actualDx = nx - X;
+            if(actualDx!=0)
+            {
+                slideOffset=DisplayX-nx;
                 slideTicks=SlideDuration;
                 blinkTicks=5;
             }
-            if(turn!=0)
+            if(appliedTurn!=0)
             {
-                // Keep the signed quarter turn across the 3 <-> 0 boundary.
-                turnOffset=DisplayTurn-Rotation-turn;
+                // Keep the signed turn arc across the 3 <-> 0 boundary.
+                turnOffset=DisplayTurn-Rotation-appliedTurn;
                 turnTicks=TurnDuration;
             }
-            X += dx;
-            Y += dy;
+            X = nx;
+            Y = ny;
             Rotation = r;
             return true;
         }
@@ -201,7 +303,9 @@ namespace LovePlus.Demo.Experiments
         internal void Drop(PrismDuel opponent)
         {
             if (CurrentWave!=null || Lost || opponent.Lost) return;
+            bool wasQuickDrop = quickDrop;
             while (Move(0, -1, 0)) { }
+            if (wasQuickDrop) TriggerBoardBounce(4);
             Cells[X, Y] = A;
             Cells[X + Dx[Rotation], Y + Dy[Rotation]] = B;
             landed[X,Y]=landed[X+Dx[Rotation],Y+Dy[Rotation]]=visualTick+1;
@@ -619,6 +723,7 @@ namespace LovePlus.Demo.Experiments
         {
             if (Lost || other.Lost) return;
             visualTick++;
+            StepBoardBounce();
             if(slideTicks>0) slideTicks--;
             if(turnTicks>0) turnTicks--;
             if(blinkTicks>0) blinkTicks--;
@@ -630,7 +735,7 @@ namespace LovePlus.Demo.Experiments
                 return;
             }
             if (settle > 0) { settle--; return; }
-            bool fast = cpu && phase == Phase.Fall && elapsed + 2 >= Profiles[Level,5];
+            bool fast = (cpu && phase == Phase.Fall && elapsed + 2 >= Profiles[Level,5]) || (!cpu && SoftDrop);
             if (cpu) Decide();
             gravity -= 2;
             if (!quickDrop && !fast && gravity > 0) return;
@@ -640,7 +745,7 @@ namespace LovePlus.Demo.Experiments
                 halfStep = 1;
                 return;
             }
-            if (!fast) halfStep = 0;
+            halfStep = 0;
             if (!Move(0,-1,0))
             {
                 Drop(other);

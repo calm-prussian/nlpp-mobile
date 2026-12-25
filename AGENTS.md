@@ -66,9 +66,9 @@
 
 ### 小游戏验证
 
-- 资源均由玩家本地提供。[兵蜂补充包](docs/guide/player-guide.md#小游戏与兵蜂补充包)在仓库外生成，不随客户端分发。
-- Android 目标下可运行 `LovePlus.Demo.Experiments.PrismDuelSmoke.Run`、`LovePlus.Demo.Bee.TwinFlightSmoke.Run`、`LovePlus.Demo.Bee.TwinHost.RunKungSmoke`。兵蜂需将 `TWIN_TEST_PACK` 指向个人补充包，功夫需将 `KUNG_TEST_ROOT` 指向包含 rom 目录的个人内容根目录。两者都设置时，功夫测试会连带检查兵蜂。
-- 聊天邀请与回到会话的测试入口为 `LovePlus.Scenario.Editor.LplusConversationIntegrationSmokeTest.RunFromCommandLine`。自然邀请、约会返回和触屏操作需另行实测。
+- 资源均由玩家本地提供。新版重建 `rom/` / `.lpk` 已直接导出兵蜂关卡与图块；旧版 `v1.0.0` `.lpk` 可兼容在仓库外生成的[兵蜂补充包](docs/guide/player-guide.md#小游戏与兵蜂补充包)（不随客户端分发）。
+- Android 目标下可运行 `LovePlus.Demo.Experiments.PrismDuelSmoke.Run`、`LovePlus.Demo.Bee.TwinFlightSmoke.Run`、`LovePlus.Demo.Bee.TwinHost.RunKungSmoke` 及存档/解锁/L+菜单闭环冒烟 `LovePlus.Scenario.Editor.MiniGameParitySmokeTest.RunFromCommandLine`。兵蜂旧包路径需将 `TWIN_TEST_PACK` 指向个人补充包，功夫需将 `KUNG_TEST_ROOT` 指向包含 rom 目录的个人内容根目录。
+- 聊天邀请、L+ 主动菜单与回到会话的测试入口为 `LovePlus.Scenario.Editor.LplusConversationIntegrationSmokeTest.RunFromCommandLine` 与 `LovePlus.Demo.Editor.LovePlusLplusToolPanelSmokeTest.RunFromCommandLine`。自然邀请、约会返回和触屏操作需另行实测。
 
 ## 5. 常用命令
 

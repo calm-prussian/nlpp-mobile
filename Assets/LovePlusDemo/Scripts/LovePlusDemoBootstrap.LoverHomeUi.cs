@@ -320,6 +320,21 @@ namespace LovePlus.Demo
 
         private void RefreshLoverHomeNewMarkers()
         {
+            var loverMode = persistentSession?.Progression?.LoverMode;
+            if (loverMode?.IsActive == true && persistentSession?.ScenarioState != null)
+            {
+                var special = new LovePlusLoverSpecialItemState(persistentSession.ScenarioState);
+                if (special.IsAvailable)
+                {
+                    var granted = special.SyncOfflineAchievements(
+                        ResolveTodoRelationshipDays(),
+                        loverMode.GirlId,
+                        loverMode.Inventory,
+                        -1,
+                        loverMode.Friendship);
+                    if (granted.Length > 0) MarkBrowsingViewFlagDirty("lover-home-achievements-synced");
+                }
+            }
             // 6d0af4: these are original persisted notification owners, not
             // a blanket first-visit decoration on every enabled menu.
             SetLoverNew("Room Bar main_btn01", persistentSession.Progression.FriendMode.Communications.UnreadCount > 0);

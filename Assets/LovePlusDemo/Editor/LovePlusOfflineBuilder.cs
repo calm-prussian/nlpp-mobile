@@ -219,8 +219,8 @@ namespace LovePlus.Demo.Editor
             LovePlusDemoBuilder.ApplyPlayerSettings();
             PlayerSettings.Android.bundleVersionCode = androidVersionCode;
             LovePlusDemoBuilder.ApplyIosDevelopmentSettings();
-            PlayerSettings.bundleVersion = Environment.GetEnvironmentVariable("LOVEPLUS_RELEASE_VERSION") ?? "1.0.5";
-            PlayerSettings.iOS.buildNumber = Environment.GetEnvironmentVariable("LOVEPLUS_RELEASE_VERSION_CODE") ?? "1050";
+            PlayerSettings.bundleVersion = Environment.GetEnvironmentVariable("LOVEPLUS_RELEASE_VERSION") ?? "1.0.7";
+            PlayerSettings.iOS.buildNumber = Environment.GetEnvironmentVariable("LOVEPLUS_RELEASE_VERSION_CODE") ?? "1070";
             var identifier = Environment.GetEnvironmentVariable("LOVEPLUS_IOS_BUNDLE_ID");
             if (!string.IsNullOrWhiteSpace(identifier))
                 PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.iOS, identifier);
@@ -261,9 +261,9 @@ namespace LovePlus.Demo.Editor
                 development ? Il2CppCompilerConfiguration.Debug : Il2CppCompilerConfiguration.Release);
             PlayerSettings.SetIl2CppCodeGeneration(UnityEditor.Build.NamedBuildTarget.Android,
                 UnityEditor.Build.Il2CppCodeGeneration.OptimizeSpeed);
-            PlayerSettings.bundleVersion = Environment.GetEnvironmentVariable("LOVEPLUS_RELEASE_VERSION") ?? "1.0.5";
+            PlayerSettings.bundleVersion = Environment.GetEnvironmentVariable("LOVEPLUS_RELEASE_VERSION") ?? "1.0.7";
             PlayerSettings.Android.bundleVersionCode = int.Parse(
-                Environment.GetEnvironmentVariable("LOVEPLUS_RELEASE_VERSION_CODE") ?? "1050");
+                Environment.GetEnvironmentVariable("LOVEPLUS_RELEASE_VERSION_CODE") ?? "1070");
             BuildReport report = null;
             void RunAndroidBuild() => report = BuildPipeline.BuildPlayer(new BuildPlayerOptions {
                 scenes = new[] { "Assets/LovePlusDemo/Scenes/LovePlusDemo.unity" },
@@ -301,7 +301,7 @@ namespace LovePlus.Demo.Editor
             PlayerSettings.defaultScreenHeight = 960;
             PlayerSettings.resizableWindow = true;
             PlayerSettings.runInBackground = true;
-            PlayerSettings.bundleVersion = Environment.GetEnvironmentVariable("LOVEPLUS_RELEASE_VERSION") ?? "1.0.5";
+            PlayerSettings.bundleVersion = Environment.GetEnvironmentVariable("LOVEPLUS_RELEASE_VERSION") ?? "1.0.7";
             var development = Environment.GetEnvironmentVariable("LOVEPLUS_RELEASE_DEVELOPMENT") == "1";
             var exePath = Path.Combine(output, "NewLovePlus.exe");
             BuildReport report = null;

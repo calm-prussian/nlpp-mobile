@@ -1826,20 +1826,27 @@ def crop_event_sprite_padding(img: Any) -> Any:
 
 
 def export_minigame_layouts(archive, group: int, output: Path) -> int:
-    """Keep raw layout data separate from the PNG-only image library."""
+    """Keep raw minigame layouts and TwinBee stage/map files separate from the PNG-only image library."""
     count = 0
     for name, tag, *_ in archive.raw_entries(group):
-        if tag != b"L2RG" or not name.lower().endswith(".l2rg"):
+        lower = name.lower()
+        is_l2rg = tag == b"L2RG" and lower.endswith(".l2rg")
+        is_twb = tag != b"TEXI" and lower.endswith((".twbdat", ".twbpat"))
+        if not (is_l2rg or is_twb):
             continue
-        if Path(name).name != name or chr(92) in name or ":" in name:
+        if Path(name).name != name or chr(92) in name or "/" in name or ":" in name:
             raise ValueError("Invalid layout name")
         data = archive.read(group, name)
         if not data:
             print(f"Skipping empty layout {group}/{name}")
             continue
-        target = output / "ui/minigames" / f"Package_{group:05d}" / name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(data)
+        pkg_dir = output / "ui/minigames" / f"Package_{group:05d}"
+        pkg_dir.mkdir(parents=True, exist_ok=True)
+        if is_twb and lower.startswith("map") and lower.endswith(".twbdat"):
+            png_bytes = image_to_png_bytes(decode_l2mgtex(data))
+            (pkg_dir / f"{Path(name).stem}.png").write_bytes(png_bytes)
+        else:
+            (pkg_dir / name).write_bytes(data)
         count += 1
     return count
 

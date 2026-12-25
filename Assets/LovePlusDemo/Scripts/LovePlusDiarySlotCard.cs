@@ -39,14 +39,16 @@ namespace LovePlus.Demo
             CreateText(root, "Period", Periods[slot.Index], font, new Vector2(-30, -10), new Vector2(58, 17), 7, TextAnchor.MiddleLeft);
             CreateText(root, "Action title", slot.Title, font, new Vector2(30, -10), new Vector2(56, 17), 9, TextAnchor.MiddleCenter);
             var empty = slot.BadgeStateKnown && !slot.HasAction && slot.Events.Count == 0;
-            var iconId = slot.HasAction ? LovePlusStoryScheduleIconPlayer.IconIdFor(new LovePlusScheduleCandidate(
-                LovePlusScheduleCandidateSource.Normal, new LovePlusScheduleAction(slot.Category))) : slot.Events.Count > 0 ? 30 : empty ? 38 : 0;
-            // Diary stores a category, not the historical action variant. Reuse
-            // the verified category resolver's base pose; never borrow today's plan.
+            var iconId = slot.HasAction
+                ? LovePlusStoryScheduleIconPlayer.StaticDiaryIconIdFor(slot.Category)
+                : slot.Events.Count > 0 ? 30 : empty ? 38 : 0;
+            // Diary stores a category, not the historical action variant. Use
+            // native 0x545c90(category, 0) directly against Package_05246 static icons.
             var picture = iconId >= 0 ? "Scd_Acticon_L_" + iconId.ToString("00") : "Scd_Acticon_L_00";
             AtOrigin(art.Picture("Schedule icon", root, picture, new Vector2(-34, -44), new Vector2(44, 44)));
             if (slot.HasAction && slot.Grade < 5)
-                AtOrigin(art.Picture("Recorded evaluation", root, "EvaluationIcon" + (slot.Grade+1).ToString("00"),
+                // Native 0x3108d8 -> 0x7c4c18 maps grade 0..4 (worst..best) to EvaluationIcon05..01.
+                AtOrigin(art.Picture("Recorded evaluation", root, "EvaluationIcon" + (5 - slot.Grade).ToString("00"),
                     new Vector2(-18, -34), new Vector2(28, 28)));
             if (!slot.BadgeStateKnown)
                 CreateText(root, "Incomplete record", "记录不完整", font, new Vector2(25, -44), new Vector2(60, 24), 8, TextAnchor.MiddleCenter);

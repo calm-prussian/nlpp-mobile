@@ -232,10 +232,15 @@ namespace LovePlus.Scenario.Editor
                     value.Status == LovePlusStoryContentStatus.Verified),
                 "all action.btbl category definitions are mechanically verified");
             Require(
+                content.NormalActions.Single(value => value.Action.Category == 0x02)
+                    .DisplayName == "外出" &&
                 content.NormalActions.Single(value => value.Action.Category == 0x03)
                     .DisplayName == "预习复习" &&
+                // Original TextResource 0x0500[0x05] is 打扮 (Scd_Acticon_L_11 grooming mirror).
                 content.NormalActions.Single(value => value.Action.Category == 0x05)
-                    .DisplayName == "睡觉" &&
+                    .DisplayName == "打扮" &&
+                content.NormalActions.Single(value => value.Action.Category == 0x06)
+                    .DisplayName == "兴趣" &&
                 content.NormalActions.Single(value => value.Action.Category == 0x07)
                     .DisplayName == "理科课程" &&
                 content.NormalActions.Single(value => value.Action.Category == 0x08)
@@ -335,7 +340,7 @@ namespace LovePlus.Scenario.Editor
 
             var variant32 = LovePlusCategory02ActionResolver.DefinitionFor(
                 new LovePlusScheduleAction(0x02, 32, 3));
-            Require(variant32.DisplayName == "决定" &&
+            Require(variant32.DisplayName == "外出" &&
                     variant32.ActionPoint == 3 && variant32.FatiguePoint == 2 &&
                     variant32.AbilityDeltasForGrade(2).SequenceEqual(
                         new[] { 15, 0, -4, 0 }),

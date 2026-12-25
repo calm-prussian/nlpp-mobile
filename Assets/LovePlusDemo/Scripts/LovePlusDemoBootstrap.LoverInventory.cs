@@ -14,19 +14,13 @@ namespace LovePlus.Demo
         private LovePlusFriendMailTextCatalog loverInventoryText;
         private LovePlusLoverItemSession loverItemSession;
 
-        private bool HasNewLoverInventory()
-        {
-            var state = persistentSession.ScenarioState;
-            var inventory = persistentSession.Progression.LoverMode.Inventory;
-            var stock = new LovePlusLoverSharedStock(state, inventory);
-            var coupons = new LovePlusLoverCouponInventory(state);
-            return state.ReadBitFlag(0x04000699) != 0 ||
-                state.ReadBitFlag(0x0400069a) != 0 ||
-                inventory?.newGiftItems?.Any(value => value == true) == true ||
-                inventory?.newReceivedItems?.Any(value => value == true) == true ||
-                stock.HasAnyNew() ||
-                coupons.HasAnyNew();
-        }
+        // Original 0x31b594 / 0x6d0c40: the MyData "物品列表" entry badge reads
+        // only bit flag 0x04000699 (cleared on opening Inventory); 0x0400069a
+        // belongs exclusively to Camera Equipment, and per-item fresh bits are
+        // row-level badges inside each tab (retained on unviewed already-gifted
+        // or consumed items).
+        private bool HasNewLoverInventory() =>
+            persistentSession.ScenarioState.ReadBitFlag(0x04000699) != 0;
 
         private void ShowLoverInventory()
         {
@@ -81,7 +75,7 @@ namespace LovePlus.Demo
             }
             var description = loverInventoryText.Resolve((ushort)metadata.DescriptionTable, metadata.DescriptionEntry);
             inventory.MarkViewed(item, false);
-            TryPersistBrowsingMutation("inventory-gift-viewed");
+            MarkBrowsingViewFlagDirty("inventory-gift-viewed");
             ShowInventoryDetail(loverInventoryText.Resolve(0x0404, item), description, footer, metadata.Artwork);
         }
 
@@ -107,7 +101,7 @@ namespace LovePlus.Demo
                 footer = entry < 0 ? "" : loverInventoryText.Resolve(0x040d, entry);
             }
             inventory.MarkViewed(item, true);
-            TryPersistBrowsingMutation("inventory-received-viewed");
+            MarkBrowsingViewFlagDirty("inventory-received-viewed");
             ShowInventoryDetail(loverInventoryText.Resolve(0x040a, item),
                 loverInventoryText.Resolve((ushort)metadata.DescriptionTable, metadata.DescriptionEntry),
                 footer, metadata.Artwork);

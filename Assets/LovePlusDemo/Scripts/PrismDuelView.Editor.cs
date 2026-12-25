@@ -57,6 +57,7 @@ namespace LovePlus.Demo.Experiments
                     else courseB=!courseB;
                 }
             }
+            if (page>=Page.Character) DrawMenuWipe(width, 240);
             GUI.EndGroup();
             GUI.matrix=matrix;
             if (before!=page) return;
@@ -213,23 +214,21 @@ namespace LovePlus.Demo.Experiments
                 return;
             }
             EditorGUI.DrawRect(new Rect(0,0,position.width,position.height),new Color(1,.97f,.91f));
-            GUI.BeginGroup(new Rect((position.width-656)/2,(position.height-696)/2,656,696));
+            GUI.BeginGroup(new Rect((position.width-800)/2,(position.height-696)/2,800,696));
 
-            const float x = 8;
-            Sprite(115045,new Rect(0,0,328,480),0,0,128,256);
-            Sprite(115046,new Rect(328,0,328,480),0,0,128,256);
-            EditorGUI.DrawRect(new Rect(0,0,656,480),new Color(1,1,1,.62f));
-            GUI.BeginGroup(new Rect(0,0,656,480));
-            float slide=Mathf.SmoothStep(226,0,(openingTime-2.21f)/.32f);
-            DrawBoard(player,x-slide,true);
-            DrawBoard(rival,x+430+slide,false);
-            DrawPanel(x);
-            DrawShots(x);
+            const float x = 80;
+            GUI.BeginGroup(new Rect(0,0,800,480));
+            DrawDuelBackground();
+            float slide=Mathf.SmoothStep(260,0,(openingTime-2.21f)/.32f);
+            DrawBoard(player,BoardLeft1P-slide,true);
+            DrawBoard(rival,BoardLeft2P+slide,false);
+            DrawPanel(PanelCenterX);
+            DrawShots(0);
             if (Opening) DrawOpening(openingTime);
             if (Finished && resultAge>=ResultDelay)
             {
                 if(HasEnding) DrawEnding((float)(resultAge-ResultDelay));
-                else Text(new Rect(190,390,276,60),$"SCORE   {PlayerTotal:D7}",Ink,21);
+                else Text(new Rect(260,390,280,60),$"SCORE   {PlayerTotal:D8}",Ink,21);
             }
             GUI.EndGroup();
             if(Finished && HasEnding && !CanAdvance && resultAge<ResultDelay+19)

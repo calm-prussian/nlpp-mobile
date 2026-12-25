@@ -3,6 +3,7 @@ package dev.loveplus.content;
 import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Looper;
 import android.view.Display;
 import android.view.Surface;
 import android.view.SurfaceHolder;
@@ -12,6 +13,8 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import com.unity3d.player.UnityPlayerActivity;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 public final class GraphicsActivity extends UnityPlayerActivity {
     private static final int BACKEND_COUNT = 3;
@@ -24,6 +27,7 @@ public final class GraphicsActivity extends UnityPlayerActivity {
         int savedFps = prefs.getInt("target_fps", 60);
         if (savedFps > 0) requestedFps = savedFps;
         super.onCreate(savedInstanceState);
+        applyJumpCutRotationAnimation();
         applyWindowRefreshRate(requestedFps);
     }
 
@@ -44,12 +48,48 @@ public final class GraphicsActivity extends UnityPlayerActivity {
 
     @Override protected void onResume() {
         super.onResume();
+        applyJumpCutRotationAnimation();
         applyWindowRefreshRate(requestedFps);
     }
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) applyWindowRefreshRate(requestedFps);
+        if (hasFocus) {
+            applyJumpCutRotationAnimation();
+            applyWindowRefreshRate(requestedFps);
+        }
+    }
+
+    public void prepareInstantOrientationSwitch() {
+        if (isFinishing() || isDestroyed()) return;
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            applyJumpCutRotationAnimation();
+            return;
+        }
+        final CountDownLatch latch = new CountDownLatch(1);
+        runOnUiThread(() -> {
+            try {
+                applyJumpCutRotationAnimation();
+            } finally {
+                latch.countDown();
+            }
+        });
+        try {
+            latch.await(60L, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private void applyJumpCutRotationAnimation() {
+        if (isFinishing() || isDestroyed()) return;
+        Window window = getWindow();
+        if (window == null) return;
+        WindowManager.LayoutParams params = window.getAttributes();
+        if (params != null && params.rotationAnimation != WindowManager.LayoutParams.ROTATION_ANIMATION_JUMPCUT) {
+            params.rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_JUMPCUT;
+            window.setAttributes(params);
+        }
     }
 
     public void applyTargetFrameRate(int targetFps) {
@@ -119,10 +159,18 @@ public final class GraphicsActivity extends UnityPlayerActivity {
         if (chosen == null) return;
 
         WindowManager.LayoutParams params = window.getAttributes();
+        boolean changedAttrs = false;
+        if (params.rotationAnimation != WindowManager.LayoutParams.ROTATION_ANIMATION_JUMPCUT) {
+            params.rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_JUMPCUT;
+            changedAttrs = true;
+        }
         if (params.preferredDisplayModeId != chosen.getModeId() ||
             Math.abs(params.preferredRefreshRate - chosen.getRefreshRate()) > 0.01f) {
             params.preferredDisplayModeId = chosen.getModeId();
             params.preferredRefreshRate = chosen.getRefreshRate();
+            changedAttrs = true;
+        }
+        if (changedAttrs) {
             window.setAttributes(params);
         }
 

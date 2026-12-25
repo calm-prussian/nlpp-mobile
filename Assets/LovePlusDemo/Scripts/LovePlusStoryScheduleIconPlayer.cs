@@ -145,6 +145,12 @@ namespace LovePlus.Demo
             return iconId == 35 ? 36 : iconId;
         }
 
+        // Native 0x310818 -> 0x545c90(category, 0) -> 0x007c4c2c[category] for static
+        // Package_05246/Schedule (Calendar/Diary) icons: Scd_Acticon_L_13 is the outing
+        // runner and Scd_Acticon_L_35 is ToDo, with no CmdJudge slot-skip remapping.
+        public static int StaticDiaryIconIdFor(byte category) =>
+            category < OriginalCategoryIconIds.Length ? OriginalCategoryIconIds[category] : -1;
+
         public static string EventFaceResourceFor(LovePlusScheduleCandidate candidate)
         {
             if (candidate == null)

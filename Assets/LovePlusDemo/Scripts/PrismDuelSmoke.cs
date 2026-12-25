@@ -63,8 +63,16 @@ namespace LovePlus.Demo.Experiments
             a.QuickDrop();
             a.Tick(b,false);
             Check(a.HalfRow && a.Pairs==0,"fast fall shows intermediate row");
-            for(int i=0;i<30;i++) a.Tick(b,false);
+            bool sawBoardBounce = false;
+            for(int i=0;i<30;i++)
+            {
+                a.Tick(b,false);
+                if (a.BoardBounceOffset240 > 0.5f) sawBoardBounce = true;
+            }
             Check(a.Pairs==1 && !a.HalfRow && a.Y==13 && a.DisplayTurn==0,"fast fall ends at spawn");
+            Check(sawBoardBounce, "hard-drop triggers damped board bounce (FUN_00513d54)");
+            for(int i=0;i<24;i++) a.Tick(b,false);
+            Check(Math.Abs(a.BoardBounceOffset240) < 0.01f, "hard-drop board bounce damps to rest");
         }
 
         public static void Run()
@@ -123,8 +131,29 @@ namespace LovePlus.Demo.Experiments
             a = new PrismDuel(2);
             while (a.Move(-1, 0, 0)) { }
             Check(a.X == 0 && !a.Move(-1, 0, 0), "wall");
-            Check(!a.Move(0, 0, -1) && a.Rotation == 0, "blocked rotation");
-            Check(a.Move(0, 0, 1), "rotate away from wall");
+            // FUN_0050fb40: CCW rotation against left wall kicks pivot +1 right to X == 1, Rotation == 3
+            Check(a.Move(0, 0, -1) && a.X == 1 && a.Rotation == 3, "left wall-kick rotation");
+            Check(a.Move(0, 0, 1) && a.X == 1 && a.Rotation == 0, "return to vertical");
+            while (a.Move(1, 0, 0)) { }
+            Check(a.X == 5 && !a.Move(1, 0, 0), "right wall");
+            // FUN_0050fb40: CW rotation against right wall kicks pivot -1 left to X == 4, Rotation == 1
+            Check(a.Move(0, 0, 1) && a.X == 4 && a.Rotation == 1, "right wall-kick rotation");
+
+            // FUN_0050fb40: Floor-kick when horizontal pair above stack rotates satellite downward (r == 2)
+            a = new PrismDuel(2);
+            a.Move(0, -13, 0);
+            Check(a.Y == 0, "at floor");
+            Check(a.Move(0, 0, 1) && a.Rotation == 1 && a.Y == 0, "horizontal on floor");
+            Check(a.Move(0, 0, 1) && a.Rotation == 2 && a.Y == 1, "floor-kick raises pivot +1 row");
+
+            // FUN_0050ffa4 + FUN_0050f664 + FUN_00516ad8: 180-degree quick-turn when trapped in 1-wide well
+            a = new PrismDuel(2);
+            while (a.Move(-1, 0, 0)) { }
+            a.Cells[1, a.Y] = -1; // Block X+1 while X-1 is left wall
+            int origY = a.Y;
+            Check(a.Move(0, 0, -1) && a.X == 0 && a.Y == origY + 1 && a.Rotation == 2, "1-wide well 180 flip 0 -> 2");
+            a.Cells[1, a.Y] = -1;
+            Check(a.Move(0, 0, 1) && a.X == 0 && a.Y == origY && a.Rotation == 0, "1-wide well 180 flip 2 -> 0");
 
             b = new PrismDuel(2);
             int spawnColumn = b.X;
@@ -138,7 +167,7 @@ namespace LovePlus.Demo.Experiments
             {
                 a = new PrismDuel(2);
                 for (int y = 0; y < size; y++) a.Cells[0, y] = 1;
-                int expected = size < 6 ? 0 : size - 3;
+                int expected = PrismDuel.Rules.RawWaveValue(size, 1) / 100;
                 Check(a.Resolve() == expected && a.Chain == 1, "single-wave attack size");
             }
 
@@ -403,6 +432,32 @@ namespace LovePlus.Demo.Experiments
                 }
                 Check(a.Pairs > 0 && b.Pairs > 0, "bot progress for seed " + seed);
             }
+
+            // Stage clear bonus, soft drop, partner levels, secret stage qualification, and Miracle board actions.
+            Check(PrismDuel.Rules.StageClearBonus(600, 4, 5) == (3600 - 10) + 40 + 50, "stage clear bonus formula");
+            Check(PrismDuel.PartnerLevel(0) == 10 && PrismDuel.PartnerLevel(1) == 15 && PrismDuel.PartnerLevel(2) == 9,
+                "partner AI levels");
+            Check(!PrismDuelView.QualifiesForShiori(false, true, true, true) &&
+                  !PrismDuelView.QualifiesForShiori(true, false, true, true) &&
+                  PrismDuelView.QualifiesForShiori(true, true, true, false) &&
+                  PrismDuelView.QualifiesForShiori(true, true, false, true) &&
+                  !PrismDuelView.QualifiesForShiori(true, true, false, false), "Shiori intrusion qualification");
+            Check(PrismDuelView.QualifiesForPastel(true, 7) && !PrismDuelView.QualifiesForPastel(true, 6),
+                "Pastel intrusion qualification");
+
+            var soft = new PrismDuel(11) { SoftDrop = true };
+            var opp = new PrismDuel(12);
+            soft.Tick(opp, false);
+            Check(soft.Y == 12 && !soft.HalfRow, "soft drop advances immediately");
+            soft.SoftDrop = false;
+            soft.Tick(opp, false);
+            Check(soft.Y == 12 && !soft.HalfRow && soft.Pairs == 0, "releasing soft drop restores normal gravity");
+
+            soft.Cells[0, 0] = 2; soft.Cells[1, 0] = -3; soft.Pending = 15;
+            Check(soft.TotalBalls() == 2, "total balls");
+            soft.ConvertAllToDormant();
+            soft.CancelIncoming();
+            Check(soft.Cells[0, 0] == -2 && soft.Cells[1, 0] == -3 && soft.Pending == 0, "Miracle board helpers");
         }
     }
 }

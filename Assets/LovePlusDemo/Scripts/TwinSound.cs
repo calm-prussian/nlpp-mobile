@@ -11,8 +11,8 @@ namespace LovePlus.Demo.Bee
         readonly AudioSource music, intro, effects, voice;
         readonly string root;
         readonly Dictionary<int,AudioClip> clips=new Dictionary<int,AudioClip>();
-        bool disabled;
         readonly bool kung;
+
         internal TwinSound(GameObject host,Vector3 volume,bool kungFu=false)
         {
             kung=kungFu;
@@ -42,20 +42,25 @@ namespace LovePlus.Demo.Bee
         internal void Cue(int n)
         {
             var output=n>=(kung?11:36)?voice:effects;
-            if(root==null || disabled || output.volume<=0) return;
-            try
+            if(root==null || output.volume<=0) return;
+            if(!clips.TryGetValue(n,out var clip))
             {
-                if(!clips.TryGetValue(n,out var clip))
+                try
                 {
                     int index=kung || n<36?n-1:n;
                     string bank=kung?"MG3_YieAr":"MG2_Twinbee";
                     string key=kung ? (n>10?$"VX_MG3_{n-10:D3}":$"SE_MG3_{n:D3}")
                         : (n>=36?$"VX_MG2_{n-35:D3}":$"SE_MG2_{n:D3}");
-                    clips[n]=clip=Read($"sequences/LP2_CTR_{bank}/{index:D4}_SAR_{key}_layer00");
+                    clip=Read($"sequences/LP2_CTR_{bank}/{index:D4}_SAR_{key}_layer00");
                 }
-                if(clip) output.PlayOneShot(clip);
+                catch(Exception e)
+                {
+                    Debug.LogWarning($"TwinSound cue {n} failed: {e.Message}");
+                    clip=null;
+                }
+                clips[n]=clip;
             }
-            catch(Exception e){ disabled=true; Debug.LogWarning(e.Message); }
+            if(clip) output.PlayOneShot(clip);
         }
 
         void Stop(AudioSource source)
@@ -66,10 +71,16 @@ namespace LovePlus.Demo.Bee
             if(clip) UnityEngine.Object.Destroy(clip);
         }
 
+        internal void StopMusic()
+        {
+            Stop(music);
+            Stop(intro);
+        }
+
         internal void Track(int n)
         {
             Stop(music); Stop(intro);
-            if(root==null || disabled || music.volume<=0) return;
+            if(root==null || music.volume<=0) return;
             try
             {
                 string stem=kung?$"sequences/LP2_CTR/{645+n:D4}_BGM_MG3_{n:D3}_layer00":$"streams/STRM_BGM_MG2_{n:D3}";
@@ -83,7 +94,11 @@ namespace LovePlus.Demo.Bee
                 intro.PlayScheduled(start);
                 music.PlayScheduled(start+(double)intro.clip.samples/intro.clip.frequency);
             }
-            catch(Exception e){disabled=true; Debug.LogWarning(e.Message);}
+            catch(Exception e)
+            {
+                Stop(music); Stop(intro);
+                Debug.LogWarning($"TwinSound track {n} failed: {e.Message}");
+            }
         }
 
         public void Dispose()

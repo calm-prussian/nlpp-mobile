@@ -2929,8 +2929,8 @@ namespace LovePlus.Demo.Editor
         {
             PlayerSettings.productName = "NLPP";
             PlayerSettings.companyName = "LovePlus Fan Port Prototype";
-            PlayerSettings.bundleVersion = "1.0.5";
-            PlayerSettings.Android.bundleVersionCode = 1050;
+            PlayerSettings.bundleVersion = "1.0.7";
+            PlayerSettings.Android.bundleVersionCode = 1070;
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
             PlayerSettings.SplashScreen.show = false;
             PlayerSettings.SplashScreen.showUnityLogo = false;

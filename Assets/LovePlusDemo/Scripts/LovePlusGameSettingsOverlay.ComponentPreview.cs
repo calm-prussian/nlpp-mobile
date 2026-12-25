@@ -17,13 +17,15 @@ namespace LovePlus.Demo
         private RectTransform componentDetailArea;
         private LovePlusTitleBar componentDetailTitleBar;
         private GameObject debugUiComponentsEntry;
-        private GameObject twinTestEntry, kungTestEntry;
-        private System.Action twinTestStart, kungTestStart;
+        private GameObject prismTestEntry, twinTestEntry, kungTestEntry;
+        private System.Action prismTestStart, twinTestStart, kungTestStart;
 
-        public void ConfigureTwinTest(System.Action start, System.Action kung = null)
+        public void ConfigureTwinTest(System.Action start, System.Action kung = null, System.Action prism = null)
         {
+            prismTestStart = prism;
             twinTestStart = start;
             kungTestStart = kung;
+            if (prismTestEntry != null) prismTestEntry.SetActive(prism != null);
             if (kungTestEntry != null) kungTestEntry.SetActive(kung != null);
             if (twinTestEntry != null) twinTestEntry.SetActive(start != null);
             LayoutDebugMenuEntries();
@@ -184,6 +186,7 @@ namespace LovePlus.Demo
             {
                 debugUiComponentsEntry,
                 scriptBankEntry,
+                prismTestEntry,
                 twinTestEntry,
                 kungTestEntry,
                 cameraTestEntry,
@@ -407,6 +410,9 @@ namespace LovePlus.Demo
             scriptBankEntry = LovePlusOptionMenuItem.Create(debugMenuPanel, font, "Debug Script Bank", "脚本播放",
                 Vector2.zero, () => scriptBankStart?.Invoke(), width: 202, alignment: TextAnchor.MiddleCenter, height: debugItemHeight).gameObject;
             scriptBankEntry.SetActive(false);
+            prismTestEntry = LovePlusOptionMenuItem.Create(debugMenuPanel, font, "Debug Prism Duel", "对战方块测试",
+                Vector2.zero, () => prismTestStart?.Invoke(), width: 202, alignment: TextAnchor.MiddleCenter, height: debugItemHeight).gameObject;
+            prismTestEntry.SetActive(false);
             twinTestEntry = LovePlusOptionMenuItem.Create(debugMenuPanel, font, "Debug Twin Flight", "兵蜂测试",
                 Vector2.zero, () => twinTestStart?.Invoke(), width: 202, alignment: TextAnchor.MiddleCenter, height: debugItemHeight).gameObject;
             twinTestEntry.SetActive(false);

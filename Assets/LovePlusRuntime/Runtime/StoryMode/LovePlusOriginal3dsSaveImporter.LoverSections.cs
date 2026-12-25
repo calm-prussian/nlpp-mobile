@@ -93,6 +93,7 @@ namespace LovePlus.Scenario
                 kind0: U32(sec23, 0x004),
                 kind1: U32(sec23, 0x084),
                 kind2: U32(sec23, 0x0e8));
+            new LovePlusLoverMiniGameRecords(state).RestoreImportedSection23(sec23);
         }
 
         private static void ImportSharedStockAndPledges(ReadOnlySpan<byte> items,

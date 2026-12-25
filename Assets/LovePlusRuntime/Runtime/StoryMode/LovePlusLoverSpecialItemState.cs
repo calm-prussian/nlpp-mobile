@@ -129,10 +129,19 @@ namespace LovePlus.Scenario
             state.WriteNativeValue(wordKey, state.ReadNativeValue(wordKey) | (1u << (int)(index % 32)));
         }
 
+        private static readonly (int Threshold, uint Item)[] FriendshipThresholds =
+        {
+            (1, 144), (100, 145), (250, 146), (750, 147), (1200, 148),
+            (2500, 149), (3500, 150), (5000, 151), (7500, 152), (10000, 153),
+            (13000, 154), (14500, 155), (16250, 156), (18250, 157), (20500, 158),
+            (23000, 159), (25750, 160), (28750, 161), (32000, 162), (35500, 163),
+            (39250, 164), (43250, 165), (47500, 166)
+        };
+
         // Offline evaluation of native 4ad938..4addc4 conditions whose counters
         // exist locally in Unity saves.
         public int[] SyncOfflineAchievements(int relationshipDays, int girlId = -1,
-            LovePlusLoverItemInventory inventory = null, int photoCount = -1)
+            LovePlusLoverItemInventory inventory = null, int photoCount = -1, int? friendship = null)
         {
             if (!IsAvailable) return Array.Empty<int>();
             var acquired = new System.Collections.Generic.List<int>();
@@ -141,8 +150,23 @@ namespace LovePlus.Scenario
                 if (TryOwns(item, out var owned) && !owned)
                 {
                     Acquire(item);
+                    if (item == 145u) state.WriteBitFlag(0x04000693u, 1u); // FUN_004addc4: TwinBee+ NEW badge
+                    else if (item == 147u) state.WriteBitFlag(0x04000694u, 1u); // FUN_004addc4: Kung-Fu NEW badge
                     acquired.Add((int)item);
                 }
+            }
+
+            if (friendship.HasValue)
+            {
+                foreach (var pair in FriendshipThresholds)
+                    if (friendship.Value >= pair.Threshold) Grant(pair.Item);
+            }
+
+            var miniRecords = new LovePlusLoverMiniGameRecords(state);
+            if (miniRecords.IsAvailable)
+            {
+                foreach (var id in miniRecords.SyncSpecialItems(this))
+                    acquired.Add(id);
             }
 
             if (LovePlusFriendQuestState.ReadQuestPoints(state) >= 500) Grant(73);

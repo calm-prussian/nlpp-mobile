@@ -362,6 +362,99 @@ namespace LovePlus.Scenario
             };
         }
 
+        public ScenarioGameState CloneInMemory() => ForkForMailPulse();
+
+        public void CopyFrom(ScenarioGameState source, bool restoreRandomState = true)
+        {
+            if (source == null) throw new ArgumentNullException(nameof(source));
+            if (source.globals.Length != globals.Length)
+                throw new FormatException(
+                    $"ScenarioGameState source has {source.globals.Length} globals; expected {globals.Length}.");
+            var nextAppearance = new LovePlusSavedAppearance[source.savedAppearance.Length];
+            for (var i = 0; i < nextAppearance.Length; i++) nextAppearance[i] = source.savedAppearance[i]?.Copy();
+            var nextWeather = source.NativeWeather.Copy();
+            var nextLplusShared = source.LplusShared == null
+                ? LovePlusLplusSharedState.MigrateKnownLegacy(source.nativeValues)
+                : LovePlusLplusSharedState.Restore(source.LplusShared.CaptureSnapshot());
+            var nextBand = LovePlusSharedBandSettings.Restore(source.SharedBandSettings?.Capture());
+            Array.Copy(source.globals, globals, globals.Length);
+            bitFlags.Clear();
+            foreach (var pair in source.bitFlags) bitFlags.Add(pair.Key, pair.Value);
+            u8Flags.Clear();
+            foreach (var pair in source.u8Flags) u8Flags.Add(pair.Key, pair.Value);
+            nativeValues.Clear();
+            foreach (var pair in source.nativeValues) nativeValues.Add(pair.Key, pair.Value);
+            Array.Copy(source.encounterLog, encounterLog, encounterLog.Length);
+            savedAppearance = nextAppearance;
+            NativeWeather = nextWeather;
+            LplusShared = nextLplusShared;
+            SharedBandSettings = nextBand;
+            if (restoreRandomState) Array.Copy(source.randomStateWords, randomStateWords, randomStateWords.Length);
+        }
+
+        private static ulong SplitMix64(ulong z)
+        {
+            z = unchecked((z ^ (z >> 30)) * 0xbf58476d1ce4e5b9UL);
+            z = unchecked((z ^ (z >> 27)) * 0x94d049bb133111ebUL);
+            return z ^ (z >> 31);
+        }
+
+        public (ulong Low, ulong High, long Length) ComputeInMemoryFingerprint(bool includeRandomState = true)
+        {
+            var h1 = 14695981039346656037UL;
+            var h2 = 7809847782465536322UL;
+            for (var i = 0; i < globals.Length; i++)
+            {
+                h1 = SplitMix64(h1 ^ globals[i]);
+                h2 = SplitMix64(h2 + globals[i] + (ulong)i);
+            }
+            for (var i = 0; i < encounterLog.Length; i++)
+            {
+                var v = unchecked((uint)encounterLog[i]);
+                h1 = SplitMix64(h1 ^ v);
+                h2 = SplitMix64(h2 + v + 0x100UL + (ulong)i);
+            }
+            if (includeRandomState)
+            {
+                for (var i = 0; i < randomStateWords.Length; i++)
+                {
+                    h1 = SplitMix64(h1 ^ randomStateWords[i]);
+                    h2 = SplitMix64(h2 + randomStateWords[i] + 0x200UL + (ulong)i);
+                }
+            }
+            // Order-independent 128-bit accumulators over dictionary entries.
+            ulong sum1 = 0, xor1 = 0, sum2 = 0, xor2 = 0;
+            foreach (var pair in bitFlags)
+            {
+                var a = SplitMix64(0x1100000000000000UL ^ ((ulong)pair.Key << 1) ^ pair.Value);
+                var b = SplitMix64(a ^ 0x9e3779b97f4a7c15UL);
+                unchecked { sum1 += a; xor1 ^= b; sum2 += b; xor2 ^= a; }
+            }
+            foreach (var pair in u8Flags)
+            {
+                var a = SplitMix64(0x2200000000000000UL ^ ((ulong)pair.Key << 8) ^ pair.Value);
+                var b = SplitMix64(a ^ 0x517cc1b727220a95UL);
+                unchecked { sum1 += a; xor1 ^= b; sum2 += b; xor2 ^= a; }
+            }
+            foreach (var pair in nativeValues)
+            {
+                var a = SplitMix64(0x3300000000000000UL ^ ((ulong)pair.Key << 32) ^ pair.Value);
+                var b = SplitMix64(a ^ 0x85ebca6b27d4eb2fUL);
+                unchecked { sum1 += a; xor1 ^= b; sum2 += b; xor2 ^= a; }
+            }
+            h1 = SplitMix64(h1 ^ sum1) ^ SplitMix64(xor1);
+            h2 = SplitMix64(h2 ^ sum2) ^ SplitMix64(xor2);
+            var tail = LovePlusPersistentSession.ComputeSnapshotFingerprint((
+                savedAppearance,
+                NativeWeather,
+                LplusShared?.CaptureSnapshot(),
+                SharedBandSettings?.Capture()));
+            h1 = SplitMix64(h1 ^ tail.Low);
+            h2 = SplitMix64(h2 ^ tail.High);
+            var totalCount = (long)globals.Length + bitFlags.Count + u8Flags.Count + nativeValues.Count + tail.Length;
+            return (h1, h2, totalCount);
+        }
+
         // A synchronous MailHost transaction forks a live state. Copy its
         // in-memory owners directly and reserve sorted records for disk saves.
         internal ScenarioGameState ForkForMailPulse()

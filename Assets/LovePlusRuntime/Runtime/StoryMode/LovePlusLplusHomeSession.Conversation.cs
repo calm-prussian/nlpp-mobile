@@ -5,6 +5,7 @@ namespace LovePlus.Scenario
     public sealed partial class LovePlusLplusHomeSession
     {
         public Func<uint, IWait> OpenConversationMinigame { get; set; }
+        public interface IMinigameWait : IWait { bool Failed { get; } }
         public interface IToolWait : IWait { int? PendingRequestItem { get; } }
         public interface IContextAppearanceHost { IWait RefreshContextAppearance(Context context); }
         public interface IRecognitionExcludedHost { void LogRecognitionSkipped(byte originalState); }
@@ -20,6 +21,7 @@ namespace LovePlus.Scenario
         private long conversationClock, conversationStepStart;
         public Func<long> ConversationMonotonicClock { get; set; }
         private byte emptyConversationCycles, toolsReturnState;
+        private int pendingPostMinigameKind = -1;
         private uint lastPreemptedTimeFlags;
         private IToolWait toolWait;
         public bool CanOpenTools => !disposed && !HasPendingKeywordTouch && Conversation != null && host is IToolHost &&
@@ -198,12 +200,27 @@ namespace LovePlus.Scenario
         }
         private void FinishKeywordPlayback()
         {
+                if (step == 5 && pendingPostMinigameKind >= 0)
+                {
+                    var completedKind = (uint)pendingPostMinigameKind;
+                    var minigameFailed = wait is IMinigameWait minigameWait && minigameWait.Failed;
+                    pendingPostMinigameKind = -1;
+                    if ((Shared.Flags & 0x40000) != 0) { FadeTo(false, 6); return; }
+                    if (!minigameFailed && Conversation.RequestPostMinigameReturn(completedKind))
+                    {
+                        ObserveInteractionStarted(null);
+                        ClearResponse();
+                        Go(12);
+                        return;
+                    }
+                }
                 // Consume even when an exit takes precedence. A later keyword
                 // must never replay an earlier invitation.
                 var requested = Conversation.TakeMinigameRequest(out var kind);
-                if ((Shared.Flags & 0x40000) != 0) { FadeTo(false, 6); return; }
+                if ((Shared.Flags & 0x40000) != 0) { pendingPostMinigameKind = -1; FadeTo(false, 6); return; }
                 if (requested && OpenConversationMinigame != null)
                 {
+                    pendingPostMinigameKind = kind <= 2u ? (int)kind : -1;
                     wait = Required(OpenConversationMinigame(kind));
                     ConversationStep(5);
                     return;

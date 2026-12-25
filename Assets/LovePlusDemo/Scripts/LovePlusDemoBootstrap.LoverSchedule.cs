@@ -39,7 +39,7 @@ namespace LovePlus.Demo
             // are queried for at most 4 unique slot timestamps; reuse a single scratch
             // clone and cache condition contexts by timestamp instead of deep-cloning
             // the entire ScenarioGameState 50+ times.
-            var scratchState = ScenarioGameState.FromSnapshot(state.CaptureSnapshot());
+            var scratchState = state.CloneInMemory();
             var baseWeather = scratchState.CaptureNativeWeather();
             DateTime? cachedTime = null;
             LovePlusLoverDreamConditionContext cachedContext = null;
