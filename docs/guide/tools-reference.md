@@ -43,6 +43,7 @@
 | 脚本 | 说明 |
 | --- | --- |
 | `tools/LovePlusBuildVorbis.py` | 拉取固定 SHA-256 版本的 `libogg` / `libvorbis` 源码，编译 macOS（Universal）、Android ARM64（16 KiB ELF 对齐）与 iOS ARM64 原生音频插件 `libloveplus_vorbis` |
+| `tools/LovePlusBuildAsr.py` | 拉取固定 SHA-256 版本的 `whisper.cpp` 源码，编译 macOS（Universal）、Android ARM64（16 KiB ELF 对齐）与 iOS ARM64 离线语音识别插件 `libloveplus_asr`（支持可选下载量化 `.bin` 模型） |
 | `tools/LovePlusOfflineRelease.py` | 组织 Unity 导入符号链接（`organize`）、编排 Android/iOS 构建、打包归档及调用真机增量同步 |
 | `tools/LovePlusResourceSync.py` | 基于 SHA-256 的 Android 真机资源增量同步（设备侧克隆不变文件 + 仅推差异 + 全量校验 + 原子切换），保留旧版本与玩家存档 |
 | `tools/LovePlusDevPipeline.py` | 面向多 Git worktree 的串行 Android 构建、版本码分配、正式签名与带锁真机交付流水线 |

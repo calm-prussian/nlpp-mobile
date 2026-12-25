@@ -82,7 +82,9 @@ namespace LovePlus.Demo
                         {
                             motions.GetAwaiter().GetResult();
                             var commands = CreateScriptBankScenarioCommands(loaded.Presentations, loaded.Entry.script, false);
-                            ConfigureStoryRecoveryResponses(commands);
+                            var useOriginalPureVoice = CanRunPureLiveVoiceRecognition();
+                            if (!useOriginalPureVoice)
+                                ConfigureStoryRecoveryResponses(commands);
 
                             var driver = gameObject.AddComponent<ScenarioRuntimeDriver>();
                             scenarioDriver = driver;
@@ -93,10 +95,12 @@ namespace LovePlus.Demo
                                     AllPresentationBarrier));
                             driver.Suspended += ticket =>
                             {
+                                if (TryHandleScriptVoiceRecognitionTicket(ticket))
+                                    return;
                                 if (ticket.Label != StoryRecoveryResponseTicket) return;
                                 try
                                 {
-                                    PresentStoryRecoveryResponse(ticket.Payload, value =>
+                                    PresentStoryRecoveryResponse(review.SceneGirl, ticket.Payload, value =>
                                     {
                                         if (!ReferenceEquals(scenarioDriver, driver) ||
                                             !ReferenceEquals(driver.Runtime.PendingTicket, ticket)) return;
@@ -130,6 +134,8 @@ namespace LovePlus.Demo
             }
             finally
             {
+                StopActiveScriptVoiceWait();
+                StopStoryRecoveryVoiceListener();
                 if (entered)
                 {
                     dialoguePresenter.HideScenarioContent();
@@ -149,16 +155,29 @@ namespace LovePlus.Demo
         private static void ConfigureStoryRecoveryResponses(NativeCommandRegistry commands)
         {
             var group = 0u;
+            // StoryRecovery owns its own dual-mode (touch + live bilingual voice) prompt on
+            // 656 (reset-penalty:response). Override the full 649..656/699 voice-recognition
+            // set so CreateScriptBankScenarioCommands' general 655 wait ticket cannot suspend
+            // PlayStoryRecovery's custom ScenarioRuntimeDriver.
+            ScenarioCommandResult CompleteArity(NativeCommandContext context) =>
+                ScenarioCommandResult.Completed((uint)context.Arguments.Count);
+            commands.Register(649, CompleteArity, replace: true);
+            commands.Register(650, CompleteArity, replace: true);
             commands.Register(651, context =>
             {
                 group = context.RequireArgument(1);
                 return ScenarioCommandResult.Completed((uint)context.Arguments.Count);
             }, replace: true);
+            commands.Register(652, CompleteArity, replace: true);
+            commands.Register(653, CompleteArity, replace: true);
+            commands.Register(654, CompleteArity, replace: true);
+            commands.Register(655, CompleteArity, replace: true);
             commands.Register(656, _ => ScenarioCommandResult.Suspended(
                 new ScenarioAsyncTicket(ScenarioTicketKind.Platform, group, StoryRecoveryResponseTicket)), replace: true);
+            commands.Register(699, CompleteArity, replace: true);
         }
 
-        private void PresentStoryRecoveryResponse(uint group, Action<uint> finish)
+        private void PresentStoryRecoveryResponse(int sceneGirl, uint group, Action<uint> finish)
         {
             // The original result recorder uses 1 for the requested words and 0xff for
             // no recognition. Returning either result lets the script own the reaction.
@@ -169,8 +188,22 @@ namespace LovePlus.Demo
                 8 => "再次表达喜欢",
                 _ => throw new ArgumentOutOfRangeException(nameof(group))
             };
+            var resolved = false;
+            void CompleteOnce(uint code)
+            {
+                if (resolved) return;
+                resolved = true;
+                StopStoryRecoveryVoiceListener();
+                finish(code);
+            }
             dialoguePresenter.ShowTextChoices(new[] { reply, "暂不回答" },
-                index => finish(index == 0 ? 1u : 0xffu), keepDialogueVisible: true);
+                index => CompleteOnce(index == 0 ? 1u : 0xffu), keepDialogueVisible: true);
+            var activeGirl = sceneGirl >= 0 && sceneGirl <= 2
+                ? sceneGirl
+                : (persistentSession?.Progression?.LoverMode?.IsActive == true
+                    ? persistentSession.Progression.LoverMode.GirlId
+                    : 0);
+            StartStoryRecoveryVoiceListener(activeGirl, group, CompleteOnce);
         }
 
         private void RestoreStoryRecoveryFileSelect()

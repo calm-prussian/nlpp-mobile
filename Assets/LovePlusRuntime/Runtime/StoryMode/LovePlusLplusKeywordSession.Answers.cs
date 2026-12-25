@@ -21,6 +21,14 @@ namespace LovePlus.Scenario
             Alive(); if (!CanTouchAnswer(index)) return false;
             return SelectAnswer(index);
         }
+        public bool CanRecognizeVoiceAnswer(int index) => !disposed && !playing && CurrentId == -1 &&
+            !RecognitionDisabled && index >= 0 && index < answers.Count &&
+            answers[index].Kind == 0 && !string.IsNullOrWhiteSpace(answers[index].DecodedReading);
+        public bool ChooseRecognizedVoiceAnswer(int index)
+        {
+            Alive(); if (!CanRecognizeVoiceAnswer(index)) return false;
+            return SelectAnswer(index);
+        }
         //1f9144: the category-response phase is distinct from keyword links.
         //Its short answer script has no feedback/ordinary-successor commit.
         public bool BuildCategorySuccessors(bool reset = true)
@@ -84,7 +92,10 @@ namespace LovePlus.Scenario
                     {
                         if (answers.Count >= 32) throw Missing("safe original answer-group capacity");
                         group = new AnswerGroup { Kind = row.Reading == -100 ? 2 : 0,
-                            ReadingKey = key, Caption = row.Reading == -100 ? null : catalog.AnswerCaption(row.Caption) };
+                            ReadingKey = key,
+                            DecodedReading = row.Reading >= 0 ? catalog.DecodedAnswerReading(row.Reading) : null,
+                            Caption = row.Reading == -100 ? null : catalog.AnswerCaption(row.Caption),
+                            JapaneseCaption = row.Reading == -100 ? null : catalog.JapaneseAnswerCaption(row.Caption) };
                         answers.Add(group);
                     }
                     group.Categories.Add(row.Category);

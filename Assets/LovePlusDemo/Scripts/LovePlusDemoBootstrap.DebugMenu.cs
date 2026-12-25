@@ -36,6 +36,7 @@ namespace LovePlus.Demo
             });
             settingsOverlay?.ConfigureScriptBankEntry(OpenDebugScriptBank);
             settingsOverlay?.ConfigureTravelDreamEntry(ShowTravelDreamDebugMenu);
+            settingsOverlay?.ConfigureVoiceBlowEntry(ShowVoiceBlowDebugMenu);
             if (host == LovePlusGameSettingsHost.Myroom && CanEditLoverDebugData)
                 settingsOverlay?.ConfigureLoverDebugEntries(OpenDebugLoverClock, OpenDebugLoverPlayer);
             else

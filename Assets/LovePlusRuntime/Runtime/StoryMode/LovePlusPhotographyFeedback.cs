@@ -12,6 +12,7 @@ namespace LovePlus.Scenario
             public float Seconds, ActorYawRadians;
             public float[] HeadMatrix, HipPosition, CameraPosition, CameraTarget;
             public bool AudioBusy, HeadHit, ChestHit, HipHit, Shutter, ZoomChanging;
+            public bool SustainedAmplitude, EventFifteenWithAmplitude;
             public byte? LoadedDateRecordCount;
             public byte CameraMode = 3;
             public int Cone, DetectionLevel, ShutterReduction;
@@ -102,6 +103,8 @@ namespace LovePlus.Scenario
             Decision.NextAction = Action.NextAction; Decision.Cooldown = Action.SpeechCooldown;
             Decision.Suspended = Suspended; Decision.AudioBusy = input.AudioBusy;
             Decision.RecognizerPresent = true; Decision.RecognizedEvent = recognized;
+            Decision.SustainedAmplitude = input.SustainedAmplitude;
+            Decision.EventFifteenWithAmplitude = input.EventFifteenWithAmplitude;
             Decision.CameraAutoDetect = input.ZoomChanging; //16fd68 derives global+3e from actual optical-scale change.
             Decision.CameraY = input.CameraPosition[1]; Decision.ReactionFlag = Emotion.ReactionFlag;
             Decision.ShutterChance = Chance.ShutterAccepted; Decision.DetectionChance = Chance.Detected;

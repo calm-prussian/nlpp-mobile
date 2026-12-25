@@ -216,7 +216,7 @@ namespace LovePlus.Demo
                 Exception failure=null;
                 try
                 {
-                    session.Tick(Mathf.Min(Time.unscaledDeltaTime, 1f / 15f)); TickLplusActivityMotion(); lplusHomePanel.Refresh(session);
+                    session.Tick(Mathf.Min(Time.unscaledDeltaTime, 1f / 15f)); TickLplusLiveVoiceInput(session); TickLplusActivityMotion(); lplusHomePanel.Refresh(session);
                     var idleInteractive = (session.CanTouchKeywords && lplusHomePanel.HasReplyBubbles) ||
                         ((session.CanExit || session.CanEndConversation || session.CanOpenTools) &&
                          scenarioDriver?.Runtime?.Status is not (ScenarioRuntimeStatus.Running or ScenarioRuntimeStatus.Suspended));
@@ -260,6 +260,7 @@ namespace LovePlus.Demo
                 RetireLplusScriptContext();
                 if (lplusHomeSession != null) fashionPresentation.SelectScriptItemMaskOwner(null);
                 fashionPresentation?.ClearLplusActivityProps();
+                ReleaseLplusVoiceLease();
                 lplusHomeSession?.Dispose();lplusHomeSession=null;
                 RefreshScenarioChromeVisibility();
                 lplusProcessWeather=null;lplusReadingMonth=null;
@@ -295,6 +296,11 @@ namespace LovePlus.Demo
         }
         private void ReturnLplusHome(string status = null)
         {
+            if (voiceBlowDebugOriginal != null)
+            {
+                FinishVoiceBlowDebugTest(status);
+                return;
+            }
             if(lplusReturnCoroutine==null)lplusReturnCoroutine=StartCoroutine(ReturnLplusHomeCovered(status));
         }
         private IEnumerator ReturnLplusHomeCovered(string status)

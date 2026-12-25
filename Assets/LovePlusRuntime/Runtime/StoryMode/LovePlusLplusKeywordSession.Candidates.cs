@@ -92,7 +92,9 @@ namespace LovePlus.Scenario
                     var kind = (word.Flags & 0x40) == 0 ? 1 : index == -1 ? 2 : 0;
                     item = new CandidateGroup { Kind = kind,
                         ReadingKey = kind == 0 ? catalog.ReadingKey(index) : null,
-                        Caption = kind == 0 ? catalog.Caption(index) : null };
+                        DecodedReading = kind == 0 ? catalog.DecodedReading(index) : null,
+                        Caption = kind == 0 ? catalog.Caption(index) : null,
+                        JapaneseCaption = kind == 0 ? catalog.JapaneseCaption(index) : null };
                     normal.Add(item);
                 }
                 item.Items.Add(candidate);
@@ -149,6 +151,74 @@ namespace LovePlus.Scenario
             CurrentId = SelectHighest(normal[index]);
             normal.Clear(); answers.Clear(); ChoiceRevision++;
             return CurrentId != -1;
+        }
+        public bool CanRecognizeVoiceChoice(int index) => !disposed && !playing && CurrentId == -1 &&
+            !RecognitionDisabled && index >= 0 && index < normal.Count &&
+            normal[index].Kind == 0 && !string.IsNullOrWhiteSpace(normal[index].DecodedReading);
+        public bool ChooseRecognizedVoice(int index)
+        {
+            Alive(); if (!CanRecognizeVoiceChoice(index)) return false;
+            CurrentId = SelectHighest(normal[index]);
+            normal.Clear(); answers.Clear(); ChoiceRevision++;
+            return CurrentId != -1;
+        }
+        public IReadOnlyList<LovePlus.Content.LovePlusSpeechCandidate> BuildVoiceCandidates(
+            bool answerPhase,
+            out string japaneseHint,
+            out string chineseHint)
+        {
+            Alive();
+            var list = new List<LovePlus.Content.LovePlusSpeechCandidate>();
+            var jaHints = new List<string>();
+            var zhHints = new List<string>();
+
+            if (answerPhase)
+            {
+                for (var i = 0; i < answers.Count; i++)
+                {
+                    var row = answers[i];
+                    if (row.Kind != 0 || string.IsNullOrWhiteSpace(row.DecodedReading))
+                        continue;
+                    if (LovePlus.Content.LovePlusBilingualSpeechMatcher.IsGarbageSinkKatakana(row.DecodedReading))
+                    {
+                        list.Add(new LovePlus.Content.LovePlusSpeechCandidate(i, new[] { row.DecodedReading }, null, isGarbageSink: true));
+                        continue;
+                    }
+                    var ja = VisibleTouchCaption(row.JapaneseCaption) && row.JapaneseCaption != row.DecodedReading
+                        ? new[] { row.DecodedReading, row.JapaneseCaption }
+                        : new[] { row.DecodedReading };
+                    var zh = VisibleTouchCaption(row.Caption) ? new[] { row.Caption } : Array.Empty<string>();
+                    list.Add(new LovePlus.Content.LovePlusSpeechCandidate(i, ja, zh));
+                    if (jaHints.Count < 14) jaHints.Add(ja[ja.Length - 1]);
+                    if (zh.Length > 0 && zhHints.Count < 14) zhHints.Add(zh[0]);
+                }
+            }
+            else
+            {
+                for (var i = 0; i < normal.Count; i++)
+                {
+                    var row = normal[i];
+                    if (row.Kind != 0 || string.IsNullOrWhiteSpace(row.DecodedReading))
+                        continue;
+                    if (LovePlus.Content.LovePlusBilingualSpeechMatcher.IsGarbageSinkKatakana(row.DecodedReading))
+                    {
+                        list.Add(new LovePlus.Content.LovePlusSpeechCandidate(i, new[] { row.DecodedReading }, null, isGarbageSink: true));
+                        continue;
+                    }
+                    var ja = VisibleTouchCaption(row.JapaneseCaption) && row.JapaneseCaption != row.DecodedReading
+                        ? new[] { row.DecodedReading, row.JapaneseCaption }
+                        : new[] { row.DecodedReading };
+                    var zh = VisibleTouchCaption(row.Caption) ? new[] { row.Caption } : Array.Empty<string>();
+                    list.Add(new LovePlus.Content.LovePlusSpeechCandidate(i, ja, zh));
+                    if (jaHints.Count < 14) jaHints.Add(ja[ja.Length - 1]);
+                    if (zh.Length > 0 && zhHints.Count < 14) zhHints.Add(zh[0]);
+                }
+            }
+
+            list.Add(new LovePlus.Content.LovePlusSpeechCandidate(-999, new[] { "ザザザ", "ガガガ", "カカカ" }, null, isGarbageSink: true));
+            japaneseHint = string.Join(" ", jaHints);
+            chineseHint = string.Join(" ", zhHints);
+            return list;
         }
         private static bool VisibleTouchCaption(string caption) => !string.IsNullOrWhiteSpace(caption) &&
             !caption.StartsWith("NULL", StringComparison.Ordinal);

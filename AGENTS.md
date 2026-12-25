@@ -32,7 +32,7 @@
 | `Assets/LovePlusDemo/Editor/`、`Assets/LovePlusRuntime/Editor/` | Unity 构建入口与 `*SmokeTest.cs` 冒烟测试 |
 | `Assets/Plugins/` | 平台桥接源码与原生插件 `.meta`（生成的 `.so`/`.dylib`/`.a` 不入仓） |
 | `Packages/com.unity.cloud.gltfast/` | 包含本项目定制补丁（见包内 `LOVEPLUS_PATCHES.md`），**不可当作缓存删除** |
-| `runtime/audio/`、`runtime/native/` | 原生 C Vorbis 解码器与 C++17 动画求值核心源码 |
+| `runtime/audio/`、`runtime/asr/`、`runtime/native/` | 原生 C Vorbis 解码器、`whisper.cpp` 离线语音识别封装与 C++17 动画求值核心源码 |
 | `tools/`、`tests/` | Python 重建/构建/预览工具及回归测试 |
 | `docs/` | 公开常青文档分为 `guide/`、`architecture/`、`reference/` 三类（本地忽略的内部归档放于 `docs/others/`，不入仓） |
 | `Builds/` | **唯一**的本地构建与临时输出根目录（全目录可随时删除重来，禁止再建 `build/`） |
@@ -59,7 +59,7 @@
   2. **`Builds/` 内所有内容必须可随时整目录删除重来（`rm -rf Builds` 无任何不可逆数据损失）**：严禁将个人真机存档备份、签名密钥、原始素材或永久归档资料放入 `Builds/`（此类数据必须保存在仓库之外）。
   3. 统一子目录约定，禁止在 `Builds/` 根目录随意平铺大量带日期的临时目录：
      - `Builds/compiled/<platform>/`：Unity 编译生成的 AssetBundles 与 `unity-index.json`
-     - `Builds/audio-native/`：原生 Vorbis 音频插件编译缓存
+     - `Builds/audio-native/`、`Builds/asr-native/`：原生 Vorbis 音频与离线语音识别插件编译缓存
      - `Builds/Release/`、`Builds/iOS/`、`Builds/PlayerDist/`：各平台构建交付产物
      - `Builds/tmp/`：临时日志、测试截图与调试输出（优先使用系统 `/tmp`，写入 `Builds/tmp/` 的调试产物任务结束后应及时清理）
 
@@ -80,8 +80,9 @@ python3 -m unittest tests.test_repository_handoff tests.test_offline_release -v
 # 运行全部保留的 Python 单元测试
 python3 -m unittest discover -s tests -p 'test_*.py'
 
-# 构建原生 Vorbis 音频插件（macOS + Android ARM64）
+# 构建原生 Vorbis 音频与离线语音识别插件（macOS + Android ARM64）
 python3 -m tools.LovePlusBuildVorbis
+python3 -m tools.LovePlusBuildAsr
 
 # 只读检查原版 .bclyt 布局（本地存在素材时）
 python3 -m tools.LovePlusBclytPreview --open

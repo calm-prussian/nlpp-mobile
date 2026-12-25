@@ -19,7 +19,7 @@ namespace LovePlus.Demo
             var runtime = scenarioDriver.Runtime;
             var dream = new LovePlusTravelDreamSession(
                 () => new LovePlusTravelDreamPresentation(scenarioArtworkRoot, session.State.NextRandom,
-                    ObserveTravelDreamVoice, session.State.NextRandomUnitFloat, uiFont),
+                    ObserveTravelDreamVoice, session.State.NextRandomUnitFloat, uiFont, EnsureMicrophoneService()),
                 () => session.Progression.LoverMode.GirlId, () => session.Progression.LoverMode.Appearance);
             travelDreamSession = dream;
             dream.Configure(commands, runtime, CreateScenarioAllWaitTicket);

@@ -22,9 +22,29 @@ namespace LovePlus.Demo
         private readonly Func<VoiceFrame> voice;
         private readonly Func<float> unitRandom;
         private readonly Font inputFont;
+        private readonly LovePlus.Content.LovePlusMicrophoneService microphoneService;
+        private LovePlus.Content.LovePlusMicrophoneService.Lease blowLease;
         private LovePlusTexturedButton blowButton;
         private int queuedBlows;
         private bool blowRelease;
+        private double blowStartedAt;
+
+        private bool CanUsePureLiveTravelBlow()
+        {
+            if (microphoneService == null || !microphoneService.EnableBlowSetting)
+                return false;
+            if (Application.isBatchMode || microphoneService.DisableHardwareMicrophoneForTests)
+                return false;
+            try
+            {
+                var devices = Microphone.devices;
+                return devices != null && devices.Length > 0;
+            }
+            catch
+            {
+                return false;
+            }
+        }
         private Sprite fireflySprite;
         private Sprite[] steamSprites;
         private List<byte[]> recognitionModels;
@@ -46,12 +66,14 @@ namespace LovePlus.Demo
         public bool MainPending => mainPending;
         public bool FaceTransitioning => transitionFrames != 0;
         public LovePlusTravelDreamPresentation(RectTransform parent, Func<uint,uint> nativeRandom,
-            Func<VoiceFrame> actualVoice, Func<float> nativeUnitRandom, Font inputFont = null)
+            Func<VoiceFrame> actualVoice, Func<float> nativeUnitRandom, Font inputFont = null,
+            LovePlus.Content.LovePlusMicrophoneService microphoneService = null)
         {
             random = nativeRandom ?? throw new ArgumentNullException(nameof(nativeRandom));
             voice = actualVoice ?? throw new ArgumentNullException(nameof(actualVoice));
             unitRandom=nativeUnitRandom??throw new ArgumentNullException(nameof(nativeUnitRandom));
             this.inputFont = inputFont;
+            this.microphoneService = microphoneService;
             aperture = new GameObject("Original TripDream Portrait Aperture", typeof(RectTransform)).GetComponent<RectTransform>();
             aperture.SetParent(parent, false);
             aperture.anchorMin = Vector2.zero; aperture.anchorMax = Vector2.one;
@@ -228,9 +250,14 @@ namespace LovePlus.Demo
             {
                 queuedBlows = 0;
                 blowRelease = false;
+                blowLease?.Dispose();
+                blowLease = null;
                 if (blowButton != null) blowButton.gameObject.SetActive(false);
                 return;
             }
+            if (blowLease == null && microphoneService != null)
+                blowLease = microphoneService.AcquireLease("travel-dream-blow", needBlow: true, needSpeech: false);
+            blowStartedAt = Time.realtimeSinceStartupAsDouble;
             if (blowButton == null)
             {
                 blowButton = LovePlusTexturedButton.Create(aperture, inputFont, "Travel Dream Blow",
@@ -245,7 +272,10 @@ namespace LovePlus.Demo
             }
             LayoutBlowButton();
             blowButton.transform.SetAsLastSibling();
-            blowButton.gameObject.SetActive(true);
+            // Original TripDream (code.bin 0x5a2bfc..0x5a2c88 / 0x5a3028..0x5a3088) has no bottom
+            // text button; it shows the top-right 7-frame Com_Mike_Ico_Anm indicator via 0x457c48.
+            // Keep the touch button hidden unless mic blowing is disabled, permission is denied, or in batchmode tests.
+            blowButton.gameObject.SetActive(!CanUsePureLiveTravelBlow());
         }
 
         private void LayoutBlowButton()
@@ -262,15 +292,28 @@ namespace LovePlus.Demo
 
         public int ReadBlowLevel()
         {
+            if (blowButton != null &&
+                !blowButton.gameObject.activeSelf &&
+                microphoneService != null &&
+                Application.isFocused &&
+                Time.realtimeSinceStartupAsDouble - blowStartedAt > 0.75 &&
+                !microphoneService.HasMicrophonePermission())
+            {
+                LayoutBlowButton();
+                blowButton.gameObject.SetActive(true);
+            }
             if (blowRelease)
             {
                 blowRelease = false;
                 return 0;
             }
-            if (queuedBlows == 0) return 0;
-            queuedBlows--;
-            blowRelease = true;
-            return 20;
+            if (queuedBlows > 0)
+            {
+                queuedBlows--;
+                blowRelease = true;
+                return 20;
+            }
+            return microphoneService != null ? microphoneService.ReadBlowVolume10() : 0;
         }
         public void Render(uint method,int value,int slot)
         {

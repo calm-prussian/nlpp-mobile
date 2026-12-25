@@ -57,6 +57,7 @@ node_modules/
 .env.*
 !.env.example
 /config.local.json
+/config.local.bk.json
 /.local-signing/
 **/keystore-password.txt
 
@@ -80,6 +81,8 @@ PrismDuel*.zip
 /docs/others/
 /docs/project/
 /docs/learning/
+/docs/game-testing/
+
 
 /tools/ffmpeg-loveplus-macos-arm64
 /tools/resource_builder/bin/
@@ -94,6 +97,9 @@ PrismDuel*.zip
 /Assets/Plugins/Android/arm64-v8a/libloveplus_vorbis.so
 /Assets/Plugins/macOS/libloveplus_vorbis.dylib
 /Assets/Plugins/iOS/libloveplus_vorbis.a
+/Assets/Plugins/Android/arm64-v8a/libloveplus_asr.so
+/Assets/Plugins/macOS/libloveplus_asr.dylib
+/Assets/Plugins/iOS/libloveplus_asr.a
 /Assets/Plugins/x86_64
 /Assets/Plugins/x86_64.meta
 

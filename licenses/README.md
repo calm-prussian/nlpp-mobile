@@ -15,7 +15,7 @@
 | `THIRD_PARTY_LICENSES.txt` | 全部字体与第三方运行库版权声明及协议全文汇总 | APK / 完整发布包 |
 | `fonts/bootstrap/` | 应用内置字体（寒蝉全圆体、霞鹜文楷、Noto Sans CJK JP，以及源自 Noto Sans/Serif CJK SC 的 `LovePlusMailSC` / `LovePlusHomeSongSC` 子集） | APK / iOS 应用内置 |
 | `fonts/extra/` | `extra` 可选字体许可文本 | `extra` 资源包 |
-| `libraries/` | 运行时与桌面资源构建器开源库许可（libogg/libvorbis、Unity glTFast、Yarn Spinner for Unity、Newtonsoft.Json、CustomTkinter） | APK / iOS 应用内置及桌面资源构建器 |
+| `libraries/` | 运行时与桌面资源构建器开源库许可（libogg/libvorbis、whisper.cpp/ggml、Unity glTFast、Yarn Spinner for Unity、Newtonsoft.Json、CustomTkinter） | APK / iOS 应用内置及桌面资源构建器 |
 
 ## 字体合规清单与注意事项
 

@@ -167,6 +167,7 @@ flowchart LR
 | 位置 | 语言 / 依赖 | 作用 |
 | --- | --- | --- |
 | [`runtime/audio/`](../../runtime/audio/README.md) → `Assets/Plugins/{Android,iOS,macOS}/libloveplus_vorbis.*` | C + 静态链接 `libogg` / `libvorbisfile` | 有界内存流式解码打包后的 Ogg Vorbis 语音与音频（Android ARM64 对齐 16 KiB ELF 页，iOS 静态库 `__Internal` 链接），由 `python3 -m tools.LovePlusBuildVorbis` 构建 |
+| [`runtime/asr/`](../../runtime/asr/README.md) → `Assets/Plugins/{Android,iOS,macOS}/libloveplus_asr.*` | C++17 + 静态链接 `whisper.cpp` / `ggml` | 本地离线双语（中文 / 日语）语音转写插件，配合闭合词表音素模糊匹配与原版 3DS 16 ms 麦克风吹气幅值服务，由 `python3 -m tools.LovePlusBuildAsr` 构建 |
 | [`runtime/native/`](../../runtime/native/README.md) | 零依赖 C++17 | 平台无关 `BONE` / `MOT` / `MANM` 曲线求值、全局骨骼别名映射与分层混合核心库（附 `ctest` 回归测试） |
 | `Assets/Plugins/Android/` | Java (`ContentPicker.java`, `PhotoGallery.java`) | Android SAF 文件选择导入 `.lpk`/存档，以及通过 MediaStore 导出游戏照片至系统相册 |
 | `Assets/Plugins/iOS/` | Objective-C++ (`LovePlusContentPicker.mm`, `LovePlusPhotoGallery.mm`) | iOS `UIDocumentPicker` 导入资源包/存档及导出照片至系统相册 |
@@ -186,7 +187,7 @@ flowchart LR
   - `LovePlusPlayerPack.py`：生成并校验单包 `LovePlus-resources-{version}.lpk` 与独立 `extra.lpk`。
 
 ### 6.2 开发者构建、同步与辅助工具
-- **构建与真机同步**：`LovePlusOfflineRelease.py`（资源组织、APK/Bundle 编排）、`LovePlusResourceSync.py`（基于 SHA-256 的真机增量同步与原子切换）、`LovePlusDevPipeline.py`（带锁的版本递增与真机交付流水线）、`LovePlusBuildVorbis.py`（编译全平台原生音频插件）。
+- **构建与真机同步**：`LovePlusOfflineRelease.py`（资源组织、APK/Bundle 编排）、`LovePlusResourceSync.py`（基于 SHA-256 的真机增量同步与原子切换）、`LovePlusDevPipeline.py`（带锁的版本递增与真机交付流水线）、`LovePlusBuildVorbis.py`（编译全平台原生音频插件）、`LovePlusBuildAsr.py`（编译全平台离线语音识别原生插件）。
 - **原版格式解析与离线重建组件**：`LovePlus3dsTextures.py`、`LovePlusBcsarExtractor.py`、`LovePlusNlpModelParser.py`、`LovePlusMotParser.py`、`LovePlusManmParser.py`、`LovePlusAnimationCatalog.py`、`LovePlusAnimationPack.py`、`LovePlusGltfExporter.py`、`LovePlusModelCatalog.py`、`LovePlusCharacterAssembler.py`、`SirenVoiceBatchExtractor.py`、`VoiceDialogueMapper.py`。
 - **可视化审查工具**：[`tools/bclyt-preview/`](../../tools/bclyt-preview/README.md)（只读 `.bclyt` 原版界面布局预览）、`tools/redraw-studio/`（高清重绘规格与像素质检工具）。
 

@@ -51,6 +51,9 @@ namespace LovePlus.Demo
         private bool hintAvoidsBottomTarget;
         private int presentedSpeechAttempt = -1;
         private int submittedSpeechAttempt = -1;
+        private LovePlusDreamTextPrompt activeTextPrompt;
+        private LovePlus.Content.LovePlusMicrophoneService microphoneService;
+        private LovePlus.Content.LovePlusMicrophoneService.Lease activeInputLease;
         private bool finishRequested;
         private string failure;
         private Action<string> closed;
@@ -64,6 +67,7 @@ namespace LovePlus.Demo
         public LovePlusDreamSession Session => session;
         public ScenarioRuntime Runtime => driver?.Runtime;
         public LovePlusDreamPresentation Presentation => view;
+        public void BindMicrophoneService(LovePlus.Content.LovePlusMicrophoneService service) => microphoneService = service;
         public static bool Supports(LovePlusDreamGalleryEntry entry) =>
             entry != null && LovePlusDreamSession.SupportsToken(entry.Token);
 
@@ -287,20 +291,28 @@ namespace LovePlus.Demo
             gestureControls.SetActive(false);
         }
 
-        private static string NormalizeHintForMobile(string text)
+        private string NormalizeHintForMobile(string text)
         {
             if (string.IsNullOrEmpty(text)) return string.Empty;
             var result = text
                 .Replace("任天堂3DS主机", "手机")
                 .Replace("3DS主机", "手机")
                 .Replace("3DS", "手机");
+            var blowLive = CanUseLiveDreamBlow();
+            var voiceLive = CanUseLiveDreamSpeech();
             if (result.Contains("对着麦克风"))
             {
                 if (result.Contains("吹气"))
-                    result = result.Replace("对着麦克风吹气", "点击「吹气」按钮");
+                {
+                    if (!blowLive)
+                        result = result.Replace("对着麦克风吹气", "点击「吹气」按钮");
+                }
                 else if (result.Contains("打喷嚏"))
-                    result = result.Replace("对着麦克风打喷嚏", "点击对应按钮打喷嚏");
-                else
+                {
+                    if (!voiceLive)
+                        result = result.Replace("对着麦克风打喷嚏", "点击对应按钮打喷嚏");
+                }
+                else if (!voiceLive)
                     result = result
                         .Replace("对着麦克风喊出", "点击选择")
                         .Replace("对着麦克风说出", "点击选择")
@@ -321,7 +333,37 @@ namespace LovePlus.Demo
             gestureControls.SetActive(false);
         }
 
-        private void PresentTextInput()
+        private bool liveDreamInputActive;
+        private double liveDreamInputStartTime;
+
+        private static bool HasDreamSystemMicrophone()
+        {
+            try
+            {
+                var devices = Microphone.devices;
+                return devices != null && devices.Length > 0;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private bool CanUseLiveDreamBlow() =>
+            microphoneService != null &&
+            microphoneService.EnableBlowSetting &&
+            !Application.isBatchMode &&
+            !microphoneService.DisableHardwareMicrophoneForTests &&
+            HasDreamSystemMicrophone();
+
+        private bool CanUseLiveDreamSpeech() =>
+            microphoneService != null &&
+            microphoneService.EnableVoiceSetting &&
+            microphoneService.Asr.EnsureLoaded() &&
+            (microphoneService.Asr.TestTranscriberOverride != null ||
+             (!Application.isBatchMode && !microphoneService.DisableHardwareMicrophoneForTests && HasDreamSystemMicrophone()));
+
+        private void PresentTextInput(bool forceFallbackChoices = false)
         {
             gameDialogue.Hide();
             var inputSession = session;
@@ -330,8 +372,37 @@ namespace LovePlus.Demo
             var prompt = LovePlusDreamTextInput.GetPrompt(inputSession);
             if (prompt == null)
                 throw new InvalidOperationException("Missing text input profile for " + dreamToken.ToString("x16"));
-            // Deduplicate identical localized labels (e.g., original katakana/hiragana pronunciation aliases
-            // that map to the same Chinese line and script outcome) so the touch choice list stays clean.
+            activeTextPrompt = prompt;
+            activeInputLease?.Dispose();
+            activeInputLease = null;
+            if (microphoneService != null)
+            {
+                if (prompt.Kind == LovePlusDreamTextInputKind.Microphone)
+                {
+                    activeInputLease = microphoneService.AcquireLease("dream-blow", needBlow: true, needSpeech: false);
+                }
+                else
+                {
+                    microphoneService.Asr.ClearPendingTranscripts();
+                    LovePlusDreamSpeechCatalog.BuildPromptHints(prompt, out var jaHint, out var zhHint);
+                    activeInputLease = microphoneService.AcquireLease("dream-speech", needBlow: false, needSpeech: true, jaHint, zhHint);
+                }
+            }
+
+            var usePureLive = !forceFallbackChoices &&
+                              (prompt.Kind == LovePlusDreamTextInputKind.Microphone ? CanUseLiveDreamBlow() : CanUseLiveDreamSpeech());
+            if (usePureLive)
+            {
+                // Original 3DS Dream behavior: keep Dream unpaused so TouchMike animates at its
+                // authentic .bclyt position and the native 150-poll window runs in real time.
+                liveDreamInputActive = true;
+                liveDreamInputStartTime = Time.realtimeSinceStartupAsDouble;
+                waitingForText = false;
+                return;
+            }
+
+            liveDreamInputActive = false;
+            // Fallback when voice/blow is disabled, mic permission denied, or running headless tests:
             var uniqueReplies = new List<LovePlusDreamTextReply>(prompt.Replies.Count);
             var seenLabels = new HashSet<string>(StringComparer.Ordinal);
             foreach (var reply in prompt.Replies)
@@ -361,6 +432,10 @@ namespace LovePlus.Demo
         {
             submittedSpeechAttempt = session.SpeechAttempt;
             waitingForText = false;
+            liveDreamInputActive = false;
+            activeTextPrompt = null;
+            activeInputLease?.Dispose();
+            activeInputLease = null;
             gameDialogue.Hide();
             driver.SetPaused(applicationPaused);
         }
@@ -419,6 +494,13 @@ namespace LovePlus.Demo
             view.SetInteractionFocusBounds(hasFocusBounds, focusMinX, focusMaxX, focusMinY, focusMaxY);
             view.Advance(delta);
             UpdateHintAvoidance(hasFocusBounds, focusMinX, focusMaxX, focusMinY, focusMaxY);
+            if (liveDreamInputActive && (session == null || !session.SpeechListening))
+            {
+                liveDreamInputActive = false;
+                activeTextPrompt = null;
+                activeInputLease?.Dispose();
+                activeInputLease = null;
+            }
             if ((session.SpeechResultRequested || session.MicrophoneInputRequested) &&
                 presentedSpeechAttempt != session.TextInputAttempt)
             {
@@ -426,10 +508,66 @@ namespace LovePlus.Demo
                 PresentTextInput();
             }
             advance.interactable = !waitingForText && !hintDialoguePending && Runtime?.PendingTicket?.Kind == ScenarioTicketKind.Dialogue;
-            retryText.gameObject.SetActive(!waitingForText && session.CanRetryTextInput &&
+            retryText.gameObject.SetActive(!waitingForText && !liveDreamInputActive && session.CanRetryTextInput &&
                 Runtime?.PendingTicket?.Kind != ScenarioTicketKind.Dialogue);
-            if (waitingForText) return;
+            if (waitingForText)
+            {
+                UpdateLiveVoiceOrBlowInput();
+                return;
+            }
+            if (liveDreamInputActive)
+            {
+                if (microphoneService != null &&
+                    microphoneService.Asr.TestTranscriberOverride == null &&
+                    Application.isFocused &&
+                    Time.realtimeSinceStartupAsDouble - liveDreamInputStartTime > 0.75 &&
+                    !microphoneService.HasMicrophonePermission())
+                {
+                    PresentTextInput(forceFallbackChoices: true);
+                    return;
+                }
+                UpdateLiveVoiceOrBlowInput();
+            }
             UpdateInput();
+        }
+
+        private void UpdateLiveVoiceOrBlowInput()
+        {
+            if (microphoneService == null || session == null || !session.SpeechListening || activeTextPrompt == null)
+                return;
+
+            microphoneService.Tick();
+
+            if (activeTextPrompt.Kind == LovePlusDreamTextInputKind.Microphone)
+            {
+                if (!microphoneService.EnableBlowSetting)
+                    return;
+                var required = (int)Math.Max(1u, activeTextPrompt.MicrophoneLevel);
+                var currentBlow = microphoneService.ReadBlowVolume10();
+                if (liveDreamInputActive)
+                {
+                    if (currentBlow > 0)
+                        session.SubmitMicrophoneLevel((uint)currentBlow);
+                }
+                else if (currentBlow >= required)
+                {
+                    session.SubmitMicrophoneLevel((uint)currentBlow);
+                    CompleteTextInput();
+                }
+                return;
+            }
+
+            if (!microphoneService.EnableVoiceSetting)
+                return;
+
+            while (microphoneService.Asr.TryDequeueTranscript(out var transcript))
+            {
+                if (LovePlusDreamSpeechCatalog.TryMatchPrompt(transcript, activeTextPrompt, out var dictIndex))
+                {
+                    SubmitSpeechResult(dictIndex);
+                    return;
+                }
+            }
         }
 
         private void UpdateInput()
@@ -591,6 +729,7 @@ namespace LovePlus.Demo
             IsPlaying = false;
             if (driver != null) driver.enabled = false;
             gyroLease?.Dispose(); gyroLease = null; gyroAcquired = false;
+            activeInputLease?.Dispose(); activeInputLease = null; activeTextPrompt = null;
             pointerHeld = waitingForText = false;
             dialogue?.StopVoiceSequence();
             voiceMouthTrack = null;

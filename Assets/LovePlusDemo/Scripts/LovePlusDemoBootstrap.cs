@@ -1486,6 +1486,7 @@ namespace LovePlus.Demo
 
         private void Update()
         {
+            TickMicrophoneAndVoiceSubsystem();
             if (scenarioActorRoot != null)
             {
                 var activeGirl = scenarioFashionSession?.IsActive == true
@@ -1660,6 +1661,11 @@ namespace LovePlus.Demo
                     BackFromTravelDreamDebugPage(travelDreamDebugPage);
                     return;
                 }
+                if (voiceBlowDebugPage != null && voiceBlowDebugPage.activeInHierarchy)
+                {
+                    BackFromVoiceBlowDebugPage(voiceBlowDebugPage);
+                    return;
+                }
                 if (storyPhotographyDriver != null)
                 {
                     RequestCloseStoryPhotography();
@@ -1668,6 +1674,7 @@ namespace LovePlus.Demo
                 if (FinishWeatherDebugTest()) return;
                 if (FinishDateTravelDebugTest()) return;
                 if (FinishTravelDreamDebugTest()) return;
+                if (FinishVoiceBlowDebugTest()) return;
                 if (FinishMyroomDebugTest()) return;
                 if (dataManagementUi != null && dataManagementUi.IsVisible)
                 {
@@ -3510,6 +3517,10 @@ namespace LovePlus.Demo
                 {
                     return;
                 }
+                if (FinishVoiceBlowDebugTest())
+                {
+                    return;
+                }
                 ReturnAfterScriptBankReplay();
                 return;
             }
@@ -3725,6 +3736,7 @@ namespace LovePlus.Demo
             if (FinishWeatherDebugTest(message)) return;
             if (FinishDateTravelDebugTest(message)) return;
             if (FinishTravelDreamDebugTest(message)) return;
+            if (FinishVoiceBlowDebugTest(message)) return;
             if (FinishMyroomDebugTest(message)) return;
             ClearStoryFailureNotice();
             if (endingSavePending)
@@ -7102,6 +7114,8 @@ namespace LovePlus.Demo
 
             if (eventGalleryReplay)
                 LovePlusEventGalleryReplayContext.ConfigureCommands(commands, currentGalleryEntry);
+            else
+                ConfigureLiveScriptVoiceRecognition(commands);
             return commands;
         }
 
@@ -7945,6 +7959,8 @@ namespace LovePlus.Demo
             {
                 screenPresentation.Fade(false, screenPresentation.LastFadeMode, 550u);
             }
+            if (TryHandleScriptVoiceRecognitionTicket(ticket))
+                return;
             if (activePlayMode == DemoPlayMode.LoverArchiveReplay && HasLoverArchiveReplay &&
                 ticket.Kind == ScenarioTicketKind.Choice)
                 StartCoroutine(ResumeLoverArchiveChoice(ticket, scenarioDriver.Runtime, loverArchiveDate, loverArchiveEvent));
@@ -7959,6 +7975,7 @@ namespace LovePlus.Demo
             RetireScenarioStaffRoll();
             if (FinishWeatherDebugTest()) return;
             if (FinishMyroomDebugTest()) return;
+            if (activePlayMode != DemoPlayMode.LoverTravel && FinishVoiceBlowDebugTest()) return;
             if (TryCompleteLoverDeferred()) return;
             if (TryCompleteLoverArchiveReplay()) return;
             if (TryCompleteCallingDate()) return;
@@ -8040,6 +8057,7 @@ namespace LovePlus.Demo
             if (FinishWeatherDebugTest(detail)) return;
             if (FinishDateTravelDebugTest(detail)) return;
             if (FinishTravelDreamDebugTest(detail)) return;
+            if (FinishVoiceBlowDebugTest(detail)) return;
             if (IsMyroomDebugTest)
             {
                 Debug.LogWarning("LOVEPLUS_MYROOM_DEBUG_TEST_FAILED: " + detail);
@@ -12220,6 +12238,7 @@ namespace LovePlus.Demo
             settingsOverlay.LabDatabase = presentationDatabase;
 #endif
             settingsOverlay.GuideProvider = () => persistentSession?.Guide;
+            settingsOverlay.MicrophoneServiceProvider = EnsureMicrophoneService;
             settingsOverlay.FriendRoomContextProvider = () =>
                 persistentSession?.Progression?.FriendMode?.IsActive == true &&
                 persistentSession?.Progression?.LoverMode?.IsActive != true;
@@ -12246,6 +12265,8 @@ namespace LovePlus.Demo
                 $"se={gameSettings.SoundEffectVolume:F2}, " +
                 $"voice={gameSettings.VoiceVolume:F2}, " +
                 $"mic={gameSettings.MicrophoneSensitivity}, " +
+                $"micBlow={gameSettings.EnableMicrophoneBlow}, " +
+                $"voiceRec={gameSettings.EnableVoiceRecognition}, " +
                 $"hdBackgrounds={gameSettings.UseHighDefinitionBackgrounds}, " +
                 $"hdCg={gameSettings.UseHighDefinitionCg}");
         }
@@ -12350,6 +12371,7 @@ namespace LovePlus.Demo
             SetOption("_LovePlusSkipSpecular", LovePlusGameSettingsState.Optimization.SkipSpecular);
 #endif
             LovePlusFonts.Configure(gameSettings);
+            SyncMicrophoneSettings();
             uiFont = LovePlusFonts.Current(LovePlusFontRole.Interface) ?? uiFont;
             titlePresentation?.SetMusicVolume(gameSettings.BgmVolume);
             if (dialogueAudioSource != null)
@@ -15892,6 +15914,9 @@ namespace LovePlus.Demo
 
         private void OnDestroy()
         {
+            DisposeMicrophoneAndVoiceSubsystem();
+            RetireVoiceBlowDebugPage();
+            FinishVoiceBlowDebugTest(showMenu: false);
             FinishWeatherDebugTest(showMenu: false);
             DisposeStandaloneLplusTable();
             loverScriptStatus?.HideImmediately();
@@ -15946,6 +15971,7 @@ namespace LovePlus.Demo
         private void OnApplicationPause(bool paused)
         {
             applicationPaused = paused;
+            microphoneService?.SetApplicationPaused(paused);
             AudioListener.pause = paused;
             audioPresentation?.SetApplicationPaused(paused);
             if (dialogueAudioSource != null)

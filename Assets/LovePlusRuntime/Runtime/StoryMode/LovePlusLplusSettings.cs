@@ -9,6 +9,7 @@ namespace LovePlus.Scenario
         public const uint FlagsKey = LovePlusLplusHomeSession.KnownStateKey + 8;
         public const uint KnownKey = LovePlusLplusHomeSession.KnownStateKey + 9;
         public const uint TouchHintsVersionKey = LovePlusLplusHomeSession.KnownStateKey + 10;
+        public const uint VoiceOptionVersionKey = LovePlusLplusHomeSession.KnownStateKey + 11;
         //User-requested mobile non-voice UI default. Keep the original native
         //constructor intact and preserve later explicit keyword-display choices.
         public static void EnableTouchHintsForFirstPortableUse(ScenarioGameState state)
@@ -16,6 +17,15 @@ namespace LovePlus.Scenario
             if (state.ReadNativeValue(TouchHintsVersionKey) != 0) return;
             state.LplusShared.ObserveBits(0x30, 0x1000000, 0);
             state.WriteNativeValue(TouchHintsVersionKey, 1);
+        }
+        //Now that offline bilingual speech recognition is ported, migrate existing saves
+        //once from the old forced-off 0x100000 bit back to original 1faa00 default (0 = enabled),
+        //while preserving any subsequent user choice in L+ Menu -> Settings.
+        public static void EnableVoiceRecognitionForFirstVoicePortUse(ScenarioGameState state)
+        {
+            if (state.ReadNativeValue(VoiceOptionVersionKey) != 0) return;
+            state.LplusShared.ObserveBits(0x30, 0x100000, 0);
+            state.WriteNativeValue(VoiceOptionVersionKey, 1);
         }
         public const uint EffectsDisabledMask = 0x200000;
         private readonly ScenarioGameState state;

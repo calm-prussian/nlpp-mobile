@@ -28,9 +28,7 @@ namespace LovePlus.Demo
         private void BindLplusConversation(LovePlusLplusHomeSession session)
         {
             var shared = activeScenarioState.LplusShared ?? throw new InvalidOperationException("L+ shared owner was not initialized.");
-            //The user excluded speech recognition. Use the original disabled
-            //branch; never synthesize microphone results or automatic answers.
-            shared.ObserveBits(0x30, 0x100000, 0x100000);
+            LovePlusLplusSettings.EnableVoiceRecognitionForFirstVoicePortUse(activeScenarioState);
             LovePlusLplusSettings.EnableTouchHintsForFirstPortableUse(activeScenarioState);
             shared.Enter(ReadLplusClock());
             if (!ReadLplusBattery().HasValue)
@@ -159,7 +157,8 @@ namespace LovePlus.Demo
             var session = lplusHomeSession ?? throw new InvalidOperationException("L+ tools task has retired.");
             lplusToolsPanel?.Dispose();
             var menu = new LovePlusLplusToolMenu(shared, tools, ReadLplusClock, ApplyLplusAudioSettings,
-                () => RequireLplusConversation(session), () => ReadLplusBattery().HasValue);
+                () => RequireLplusConversation(session), () => ReadLplusBattery().HasValue,
+                () => gameSettings == null || gameSettings.EnableVoiceRecognition);
             lplusToolsPanel = new LovePlusLplusToolPanel(safeAreaRoot, uiFont, menu, ResolveLplusToolText);
             //RequestTools has already entered state17. Retire the main
             //footer in this input frame before the transparent modal draws.

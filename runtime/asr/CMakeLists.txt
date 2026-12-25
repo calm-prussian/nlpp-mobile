@@ -1,0 +1,46 @@
+cmake_minimum_required(VERSION 3.14)
+project(loveplus_asr C CXX)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+set(WHISPER_CURL OFF CACHE BOOL "" FORCE)
+set(WHISPER_SDL2 OFF CACHE BOOL "" FORCE)
+set(WHISPER_COREML OFF CACHE BOOL "" FORCE)
+set(WHISPER_OPENVINO OFF CACHE BOOL "" FORCE)
+set(WHISPER_ALL_WARNINGS OFF CACHE BOOL "" FORCE)
+set(GGML_ALL_WARNINGS OFF CACHE BOOL "" FORCE)
+set(GGML_METAL OFF CACHE BOOL "" FORCE)
+set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+set(GGML_BLAS OFF CACHE BOOL "" FORCE)
+set(GGML_ACCELERATE OFF CACHE BOOL "" FORCE)
+set(GGML_CCACHE OFF CACHE BOOL "" FORCE)
+set(GGML_BACKEND_DL OFF CACHE BOOL "" FORCE)
+set(GGML_LTO OFF CACHE BOOL "" FORCE)
+set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)
+set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
+
+add_subdirectory(${ASR_SOURCES}/whisper.cpp-1.9.6 whisper_build EXCLUDE_FROM_ALL)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    add_library(loveplus_asr STATIC loveplus_asr.cpp)
+else()
+    add_library(loveplus_asr SHARED loveplus_asr.cpp)
+endif()
+
+target_include_directories(loveplus_asr PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${ASR_SOURCES}/whisper.cpp-1.9.6/include
+    ${ASR_SOURCES}/whisper.cpp-1.9.6/ggml/include)
+
+target_link_libraries(loveplus_asr PRIVATE whisper ggml)
+
+if(ANDROID)
+    target_link_options(loveplus_asr PRIVATE "-Wl,-z,max-page-size=16384")
+endif()

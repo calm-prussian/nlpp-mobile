@@ -645,8 +645,8 @@ namespace LovePlus.Demo.Editor
                     CaptureMenuReview("home");CaptureHudReview();target="Lplus Tools";break;
                 case 1:CaptureMenuReview("menu");target="Lplus Tool Item 0";break;
                 case 2:
-                    Require(!Get<LovePlusLplusToolPanel>("lplusToolsPanel").Root.GetComponentsInChildren<Button>()
-                        .Single(x=>x.name=="Lplus Tool Setting 0").interactable,"Speech recognition became selectable.");
+                    Require(Get<LovePlusLplusToolPanel>("lplusToolsPanel").Root.GetComponentsInChildren<Button>()
+                        .Single(x=>x.name=="Lplus Tool Setting 0").interactable,"Speech recognition setting was not selectable.");
                     CaptureMenuReview("settings");target="Lplus Tool Settings Cancel";break;
                 case 3:target="Lplus Tool Item 1";break;
                 case 4:CaptureMenuReview("requests");target="Lplus Tool Back";break;

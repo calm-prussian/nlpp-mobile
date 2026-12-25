@@ -95,11 +95,14 @@ namespace LovePlus.Demo
             for (var i = 0; i < ids.Length; i++)
             {
                 var index = i; var enabled = menu.SettingEnabled(i);
-                var unavailable = i == 3 && !menu.LowBatteryReminderAvailable;
-                var caption = text(0x9600, ids[i]) + (unavailable ? "\n设备不提供电量" : string.Empty);
+                var speechUnavailable = i == 0 && !menu.SpeechRecognitionAvailable;
+                var batteryUnavailable = i == 3 && !menu.LowBatteryReminderAvailable;
+                var unavailable = speechUnavailable || batteryUnavailable;
+                var suffix = batteryUnavailable ? "\n设备不提供电量" : string.Empty;
+                var caption = text(0x9600, ids[i]) + suffix;
                 var button = Row("Lplus Tool Setting " + i, caption, () => menu.SetSettingEnabled(index, !enabled));
                 AddSettingIndicator(button, enabled);
-                if (i == 0 || unavailable) button.interactable = false;
+                if (unavailable) button.interactable = false;
             }
             Footer("Lplus Tool Settings Cancel", "返回", false, menu.Cancel);
             Footer("Lplus Tool Settings Apply", "确定", true, menu.ConfirmSettings);

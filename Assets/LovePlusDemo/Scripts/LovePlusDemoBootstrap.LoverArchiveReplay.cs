@@ -253,6 +253,8 @@ namespace LovePlus.Demo
                 scheduledInteraction.GuardSceneCommands(commands, 853, 854, 855, 921);
             }
             ConfigureReviewedStateQueryOwners(commands);
+            if (!eventGalleryReplay)
+                ConfigureLiveScriptVoiceRecognition(commands);
             ConfigureLoverEventArchive(commands);
             ConfigureSceneScriptTextCommands(commands);
             BindLoverYouthCapture(commands);

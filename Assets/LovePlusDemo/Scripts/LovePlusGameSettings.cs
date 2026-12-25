@@ -27,6 +27,8 @@ namespace LovePlus.Demo
         public float SoundEffectVolume = 1f;
         public float VoiceVolume = 1f;
         public int MicrophoneSensitivity = 2;
+        public bool EnableMicrophoneBlow = true;
+        public bool EnableVoiceRecognition = true;
         public bool UseHighDefinitionBackgrounds = true;
         public bool UseHighDefinitionCg = true;
         public bool BlurSceneBackgrounds;
@@ -112,6 +114,8 @@ namespace LovePlus.Demo
             SoundEffectVolume = 1f;
             VoiceVolume = 1f;
             MicrophoneSensitivity = 2;
+            EnableMicrophoneBlow = true;
+            EnableVoiceRecognition = true;
             UseHighDefinitionBackgrounds = true;
             UseHighDefinitionCg = true;
             BlurSceneBackgrounds = false;
@@ -163,6 +167,12 @@ namespace LovePlus.Demo
                 MicrophoneSensitivity = readInt(
                     Prefix + "MicrophoneSensitivity",
                     2),
+                EnableMicrophoneBlow = readInt(
+                    Prefix + "EnableMicrophoneBlow",
+                    1) != 0,
+                EnableVoiceRecognition = readInt(
+                    Prefix + "EnableVoiceRecognition",
+                    1) != 0,
                 UseHighDefinitionBackgrounds = readInt(
                     Prefix + "HighDefinitionBackgrounds",
                     legacyHighDefinitionAssets) != 0,
@@ -209,6 +219,12 @@ namespace LovePlus.Demo
             writeInt(
                 Prefix + "MicrophoneSensitivity",
                 settings.MicrophoneSensitivity);
+            writeInt(
+                Prefix + "EnableMicrophoneBlow",
+                settings.EnableMicrophoneBlow ? 1 : 0);
+            writeInt(
+                Prefix + "EnableVoiceRecognition",
+                settings.EnableVoiceRecognition ? 1 : 0);
             writeInt(
                 Prefix + "HighDefinitionBackgrounds",
                 settings.UseHighDefinitionBackgrounds ? 1 : 0);
@@ -383,6 +399,7 @@ namespace LovePlus.Demo
             {
                 return;
             }
+            TickVoiceMicMeter();
             var charactersPerSecond = settings.TypewriterCharactersPerSecond;
             var typingSeconds = TextSpeedPreviewMessage.Length / charactersPerSecond;
             var cycleSeconds = typingSeconds + 0.85f;
@@ -413,6 +430,7 @@ namespace LovePlus.Demo
             BuildOptimizationPage();
 #endif
             BuildFontSettings();
+            BuildVoiceMicSettings();
             BuildComponentPreview();
             BuildTutorialBrowser();
             BuildAboutPage();
@@ -575,6 +593,7 @@ namespace LovePlus.Demo
             voiceSlider.value = settings.VoiceVolume;
             RefreshPictureQualityButtons();
             RefreshFontControls();
+            RefreshVoiceMicControls();
             RefreshAboutControls();
             RefreshDebugFpsToggle();
             RestartTextSpeedPreview();

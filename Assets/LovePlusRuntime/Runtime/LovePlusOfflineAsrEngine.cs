@@ -1,0 +1,545 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using UnityEngine;
+
+namespace LovePlus.Content
+{
+    public readonly struct LovePlusBilingualTranscript
+    {
+        public readonly string JapaneseText;
+        public readonly float JapaneseConfidence;
+        public readonly float JapaneseNoSpeech;
+        public readonly string ChineseText;
+        public readonly float ChineseConfidence;
+        public readonly float ChineseNoSpeech;
+        public readonly double ElapsedMilliseconds;
+        public readonly int UtteranceSequence;
+
+        public LovePlusBilingualTranscript(
+            string japaneseText,
+            float japaneseConfidence,
+            float japaneseNoSpeech,
+            string chineseText,
+            float chineseConfidence,
+            float chineseNoSpeech,
+            double elapsedMilliseconds,
+            int utteranceSequence)
+        {
+            JapaneseText = japaneseText ?? string.Empty;
+            JapaneseConfidence = japaneseConfidence;
+            JapaneseNoSpeech = japaneseNoSpeech;
+            ChineseText = chineseText ?? string.Empty;
+            ChineseConfidence = chineseConfidence;
+            ChineseNoSpeech = chineseNoSpeech;
+            ElapsedMilliseconds = elapsedMilliseconds;
+            UtteranceSequence = utteranceSequence;
+        }
+
+        public bool HasAnyText =>
+            !string.IsNullOrWhiteSpace(JapaneseText) || !string.IsNullOrWhiteSpace(ChineseText);
+    }
+
+    /// <summary>
+    /// Thread-safe offline bilingual (ZH + JA) Whisper engine with model path discovery,
+    /// persistent model import, single-slot latest-utterance worker queue, and deterministic test hooks.
+    /// </summary>
+    public sealed class LovePlusOfflineAsrEngine : IDisposable
+    {
+        public const long MinimumValidModelBytes = 8L * 1024L * 1024L;
+        public const string ImportedModelFileName = "ggml-model.bin";
+
+        private static readonly string[] PreferredModelFileNames =
+        {
+            ImportedModelFileName,
+            "ggml-base-q5_1.bin",
+            "ggml-tiny-q5_1.bin",
+            "ggml-small-q5_1.bin",
+            "ggml-base.bin",
+            "ggml-tiny.bin",
+        };
+
+        private sealed class PendingRequest
+        {
+            public float[] Pcm16k;
+            public int SampleCount;
+            public string JapanesePrompt;
+            public string ChinesePrompt;
+            public int Sequence;
+        }
+
+        private readonly object contextGate = new object();
+        private readonly AutoResetEvent workSignal = new AutoResetEvent(false);
+        private readonly ConcurrentQueue<LovePlusBilingualTranscript> completed =
+            new ConcurrentQueue<LovePlusBilingualTranscript>();
+
+        private IntPtr nativeContext;
+        private Thread workerThread;
+        private PendingRequest latestPending;
+        private volatile bool stopping;
+        private int sequenceCounter;
+
+        public string ActiveModelPath { get; private set; } = string.Empty;
+        public string LastStatusMessage { get; private set; } = string.Empty;
+        public string LastTranscriptSummary { get; private set; } = string.Empty;
+        public bool IsMultilingualModel { get; private set; }
+        public string CustomModelPath { get; set; }
+
+        public void ClearLastTranscriptSummary() => LastTranscriptSummary = string.Empty;
+
+        private void ObserveTranscriptSummary(LovePlusBilingualTranscript transcript)
+        {
+            if (!transcript.HasAnyText)
+                return;
+            var zh = (transcript.ChineseText ?? string.Empty).Trim();
+            var ja = (transcript.JapaneseText ?? string.Empty).Trim();
+            string label;
+            if (!string.IsNullOrEmpty(zh) && !string.IsNullOrEmpty(ja) && !string.Equals(zh, ja, StringComparison.Ordinal))
+                label = transcript.ChineseConfidence >= transcript.JapaneseConfidence ? $"{zh} / {ja}" : $"{ja} / {zh}";
+            else
+                label = !string.IsNullOrEmpty(zh) ? zh : ja;
+            if (label.Length > 26)
+                label = label.Substring(0, 26) + "…";
+            LastTranscriptSummary = transcript.ElapsedMilliseconds > 0.5
+                ? $"{label} ({transcript.ElapsedMilliseconds:F0}ms)"
+                : label;
+        }
+
+        /// <summary>
+        /// Optional deterministic transcriber hook used by headless smoke tests when no model file is mounted.
+        /// </summary>
+        public Func<float[], int, string, string, LovePlusBilingualTranscript> TestTranscriberOverride { get; set; }
+
+        public bool IsNativePluginAvailable => LovePlusOfflineAsrNative.IsLibraryAvailable();
+
+        public bool IsReady
+        {
+            get
+            {
+                if (TestTranscriberOverride != null)
+                    return true;
+                lock (contextGate)
+                {
+                    return nativeContext != IntPtr.Zero;
+                }
+            }
+        }
+
+        public static string PersistentAsrDirectory =>
+            Path.Combine(Application.persistentDataPath, "asr");
+
+        public static string PersistentImportedModelPath =>
+            Path.Combine(PersistentAsrDirectory, ImportedModelFileName);
+
+        public string DiscoverModelPath()
+        {
+            if (!string.IsNullOrWhiteSpace(CustomModelPath) && IsCandidateModelFile(CustomModelPath))
+                return Path.GetFullPath(CustomModelPath);
+
+            var candidateDirs = new List<string>();
+            if (!string.IsNullOrWhiteSpace(Application.persistentDataPath))
+                candidateDirs.Add(PersistentAsrDirectory);
+
+            var mounted = LovePlusResources.MountedRoot;
+            if (!string.IsNullOrWhiteSpace(mounted))
+            {
+                candidateDirs.Add(Path.Combine(mounted, "extra", "ASR"));
+                candidateDirs.Add(Path.Combine(mounted, "asr"));
+                candidateDirs.Add(Path.Combine(mounted, "other", "ASR"));
+            }
+
+#if UNITY_EDITOR
+            var projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
+            candidateDirs.Add(Path.Combine(projectRoot, "resource", "extra", "ASR"));
+            candidateDirs.Add(Path.Combine(projectRoot, "Builds", "asr-native", "models"));
+#endif
+
+            foreach (var dir in candidateDirs.Where(d => !string.IsNullOrWhiteSpace(d) && Directory.Exists(d)))
+            {
+                foreach (var preferred in PreferredModelFileNames)
+                {
+                    var full = Path.Combine(dir, preferred);
+                    if (IsCandidateModelFile(full))
+                        return Path.GetFullPath(full);
+                }
+
+                try
+                {
+                    var anyBin = Directory.GetFiles(dir, "*.bin", SearchOption.TopDirectoryOnly)
+                        .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+                        .FirstOrDefault(IsCandidateModelFile);
+                    if (!string.IsNullOrEmpty(anyBin))
+                        return Path.GetFullPath(anyBin);
+                }
+                catch (IOException)
+                {
+                }
+                catch (UnauthorizedAccessException)
+                {
+                }
+            }
+
+            return string.Empty;
+        }
+
+        public static bool IsCandidateModelFile(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+                return false;
+            try
+            {
+                var info = new FileInfo(path);
+                return info.Exists && info.Length >= MinimumValidModelBytes;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public bool EnsureLoaded()
+        {
+            if (TestTranscriberOverride != null)
+            {
+                LastStatusMessage = "已启用测试语音识别器";
+                return true;
+            }
+
+            lock (contextGate)
+            {
+                if (nativeContext != IntPtr.Zero)
+                    return true;
+            }
+
+            if (!LovePlusOfflineAsrNative.IsLibraryAvailable())
+            {
+                LastStatusMessage = "未检测到原生离线语音插件 (loveplus_asr)";
+                return false;
+            }
+
+            var discovered = DiscoverModelPath();
+            if (string.IsNullOrEmpty(discovered))
+            {
+                LastStatusMessage = "未安装离线语音模型 (.bin)";
+                return false;
+            }
+
+            return ReloadFromFile(discovered);
+        }
+
+        public bool ReloadFromFile(string modelPath)
+        {
+            if (!IsCandidateModelFile(modelPath))
+            {
+                LastStatusMessage = "模型文件不存在或大小无效";
+                return false;
+            }
+            if (!LovePlusOfflineAsrNative.IsLibraryAvailable())
+            {
+                LastStatusMessage = "未检测到原生离线语音插件 (loveplus_asr)";
+                return false;
+            }
+
+            var loaded = LovePlusOfflineAsrNative.LoadFile(modelPath);
+            if (loaded == IntPtr.Zero)
+            {
+                LastStatusMessage = "离线语音模型加载失败: " + LovePlusOfflineAsrNative.GetLastError();
+                return false;
+            }
+
+            var multilingual = LovePlusOfflineAsrNative.IsMultilingual(loaded);
+            if (!multilingual)
+            {
+                LovePlusOfflineAsrNative.Free(loaded);
+                LastStatusMessage = "该模型仅支持英语，请导入多语种 Whisper GGML 模型 (.bin)";
+                return false;
+            }
+
+            lock (contextGate)
+            {
+                if (nativeContext != IntPtr.Zero)
+                    LovePlusOfflineAsrNative.Free(nativeContext);
+                nativeContext = loaded;
+                ActiveModelPath = Path.GetFullPath(modelPath);
+                IsMultilingualModel = true;
+                LastStatusMessage = "已就绪 (" + Path.GetFileName(ActiveModelPath) + ")";
+                EnsureWorkerStartedLocked();
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Validates and atomically copies an external GGML .bin model into persistentDataPath/asr/ggml-model.bin.
+        /// </summary>
+        public bool TryImportModelFile(string sourcePath, out string message)
+        {
+            if (!IsCandidateModelFile(sourcePath))
+            {
+                message = "所选文件无效（需为大于 8 MB 的多语种 Whisper GGML .bin 模型）。";
+                return false;
+            }
+
+            var targetDir = PersistentAsrDirectory;
+            Directory.CreateDirectory(targetDir);
+            var tempTarget = Path.Combine(targetDir, ImportedModelFileName + ".importing");
+            var finalTarget = PersistentImportedModelPath;
+
+            try
+            {
+                File.Copy(sourcePath, tempTarget, overwrite: true);
+                if (LovePlusOfflineAsrNative.IsLibraryAvailable())
+                {
+                    var probe = LovePlusOfflineAsrNative.LoadFile(tempTarget);
+                    if (probe == IntPtr.Zero)
+                    {
+                        TryDeleteFile(tempTarget);
+                        message = "该文件不是有效的 Whisper GGML 模型: " + LovePlusOfflineAsrNative.GetLastError();
+                        return false;
+                    }
+                    var multilingual = LovePlusOfflineAsrNative.IsMultilingual(probe);
+                    LovePlusOfflineAsrNative.Free(probe);
+                    if (!multilingual)
+                    {
+                        TryDeleteFile(tempTarget);
+                        message = "该模型为仅英文版本 (.en)，请导入多语种模型（如 ggml-tiny-q5_1.bin 或 ggml-base-q5_1.bin）。";
+                        return false;
+                    }
+                }
+
+                if (File.Exists(finalTarget))
+                    File.Delete(finalTarget);
+                File.Move(tempTarget, finalTarget);
+            }
+            catch (Exception ex)
+            {
+                TryDeleteFile(tempTarget);
+                message = "导入语音模型失败: " + ex.Message;
+                return false;
+            }
+
+            CustomModelPath = null;
+            if (LovePlusOfflineAsrNative.IsLibraryAvailable())
+            {
+                if (!ReloadFromFile(finalTarget))
+                {
+                    message = LastStatusMessage;
+                    return false;
+                }
+            }
+            message = "离线语音模型导入成功！";
+            return true;
+        }
+
+        public bool SubmitUtterance(float[] pcm16kMono, int sampleCount, string japanesePrompt = null, string chinesePrompt = null)
+        {
+            if (pcm16kMono == null || sampleCount <= 0)
+                return false;
+
+            var count = Math.Min(sampleCount, pcm16kMono.Length);
+            var overrideHook = TestTranscriberOverride;
+            if (overrideHook != null)
+            {
+                var copy = new float[count];
+                Array.Copy(pcm16kMono, copy, count);
+                var seq = Interlocked.Increment(ref sequenceCounter);
+                var result = overrideHook(copy, count, japanesePrompt, chinesePrompt);
+                completed.Enqueue(new LovePlusBilingualTranscript(
+                    result.JapaneseText,
+                    result.JapaneseConfidence,
+                    result.JapaneseNoSpeech,
+                    result.ChineseText,
+                    result.ChineseConfidence,
+                    result.ChineseNoSpeech,
+                    result.ElapsedMilliseconds,
+                    seq));
+                return true;
+            }
+
+            if (!EnsureLoaded())
+                return false;
+
+            var bufferCopy = new float[count];
+            Array.Copy(pcm16kMono, bufferCopy, count);
+            var nextSeq = Interlocked.Increment(ref sequenceCounter);
+            Interlocked.Exchange(ref latestPending, new PendingRequest
+            {
+                Pcm16k = bufferCopy,
+                SampleCount = count,
+                JapanesePrompt = japanesePrompt,
+                ChinesePrompt = chinesePrompt,
+                Sequence = nextSeq,
+            });
+            workSignal.Set();
+            return true;
+        }
+
+        public void InjectTranscript(string japaneseText, string chineseText, float confidence = 0.95f)
+        {
+            var seq = Interlocked.Increment(ref sequenceCounter);
+            var injected = new LovePlusBilingualTranscript(
+                japaneseText, confidence, 0f,
+                chineseText, confidence, 0f,
+                0.0, seq);
+            ObserveTranscriptSummary(injected);
+            completed.Enqueue(injected);
+        }
+
+        public bool TryDequeueTranscript(out LovePlusBilingualTranscript transcript) =>
+            completed.TryDequeue(out transcript);
+
+        public void ClearPendingTranscripts()
+        {
+            Interlocked.Exchange(ref latestPending, null);
+            while (completed.TryDequeue(out _))
+            {
+            }
+        }
+
+        /// <summary>
+        /// Synchronous bilingual transcription helper for deterministic Editor tests and offline CLI verification.
+        /// </summary>
+        public LovePlusBilingualTranscript TranscribeSynchronously(
+            float[] pcm16kMono,
+            int sampleCount,
+            string japanesePrompt = null,
+            string chinesePrompt = null)
+        {
+            var seq = Interlocked.Increment(ref sequenceCounter);
+            var overrideHook = TestTranscriberOverride;
+            if (overrideHook != null)
+                return overrideHook(pcm16kMono, sampleCount, japanesePrompt, chinesePrompt);
+
+            if (!EnsureLoaded())
+                return new LovePlusBilingualTranscript(string.Empty, 0f, 1f, string.Empty, 0f, 1f, 0.0, seq);
+
+            return RunNativeBilingual(pcm16kMono, sampleCount, japanesePrompt, chinesePrompt, seq);
+        }
+
+        private void EnsureWorkerStartedLocked()
+        {
+            if (workerThread != null && workerThread.IsAlive)
+                return;
+            stopping = false;
+            workerThread = new Thread(WorkerLoop)
+            {
+                Name = "LovePlusOfflineAsrWorker",
+                IsBackground = true,
+            };
+            workerThread.Start();
+        }
+
+        private void WorkerLoop()
+        {
+            while (!stopping)
+            {
+                workSignal.WaitOne(250);
+                if (stopping)
+                    break;
+                var request = Interlocked.Exchange(ref latestPending, null);
+                if (request == null)
+                    continue;
+                var transcript = RunNativeBilingual(
+                    request.Pcm16k,
+                    request.SampleCount,
+                    request.JapanesePrompt,
+                    request.ChinesePrompt,
+                    request.Sequence);
+                if (!stopping && transcript.HasAnyText)
+                {
+                    ObserveTranscriptSummary(transcript);
+                    completed.Enqueue(transcript);
+                }
+            }
+        }
+
+        private LovePlusBilingualTranscript RunNativeBilingual(
+            float[] pcm16kMono,
+            int sampleCount,
+            string japanesePrompt,
+            string chinesePrompt,
+            int sequence)
+        {
+            var watch = Stopwatch.StartNew();
+            string jaText = string.Empty;
+            float jaProb = 0f;
+            float jaNoSpeech = 1f;
+            string zhText = string.Empty;
+            float zhProb = 0f;
+            float zhNoSpeech = 1f;
+
+            lock (contextGate)
+            {
+                if (nativeContext != IntPtr.Zero)
+                {
+                    LovePlusOfflineAsrNative.Transcribe(
+                        nativeContext,
+                        pcm16kMono,
+                        sampleCount,
+                        "ja",
+                        japanesePrompt,
+                        0,
+                        out jaText,
+                        out jaProb,
+                        out jaNoSpeech);
+
+                    LovePlusOfflineAsrNative.Transcribe(
+                        nativeContext,
+                        pcm16kMono,
+                        sampleCount,
+                        "zh",
+                        chinesePrompt,
+                        0,
+                        out zhText,
+                        out zhProb,
+                        out zhNoSpeech);
+                }
+            }
+
+            watch.Stop();
+            return new LovePlusBilingualTranscript(
+                jaText,
+                jaProb,
+                jaNoSpeech,
+                zhText,
+                zhProb,
+                zhNoSpeech,
+                watch.Elapsed.TotalMilliseconds,
+                sequence);
+        }
+
+        private static void TryDeleteFile(string path)
+        {
+            try
+            {
+                if (File.Exists(path))
+                    File.Delete(path);
+            }
+            catch
+            {
+            }
+        }
+
+        public void Dispose()
+        {
+            stopping = true;
+            Interlocked.Exchange(ref latestPending, null);
+            workSignal.Set();
+            if (workerThread != null && workerThread.IsAlive)
+                workerThread.Join(500);
+            workerThread = null;
+
+            lock (contextGate)
+            {
+                if (nativeContext != IntPtr.Zero)
+                {
+                    LovePlusOfflineAsrNative.Free(nativeContext);
+                    nativeContext = IntPtr.Zero;
+                }
+            }
+        }
+    }
+}

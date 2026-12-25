@@ -213,6 +213,8 @@ namespace LovePlus.Demo.Editor
                 throw new InvalidOperationException("Select iOS before exporting; use -buildTarget iOS on the command line.");
             if (!File.Exists("Assets/Plugins/iOS/libloveplus_vorbis.a"))
                 throw new FileNotFoundException("Build Vorbis first: python3 -m tools.LovePlusBuildVorbis --platform ios");
+            if (!File.Exists("Assets/Plugins/iOS/libloveplus_asr.a"))
+                throw new FileNotFoundException("Build ASR first: python3 -m tools.LovePlusBuildAsr --platform ios");
             var output = Environment.GetEnvironmentVariable("LOVEPLUS_RELEASE_OUTPUT") ?? "Builds/iOS/local";
             Directory.CreateDirectory(output);
             var androidVersionCode = PlayerSettings.Android.bundleVersionCode;
@@ -251,6 +253,8 @@ namespace LovePlus.Demo.Editor
         {
             if (!File.Exists("Assets/Plugins/Android/arm64-v8a/libloveplus_vorbis.so"))
                 throw new FileNotFoundException("Build Vorbis first: python3 -m tools.LovePlusBuildVorbis");
+            if (!File.Exists("Assets/Plugins/Android/arm64-v8a/libloveplus_asr.so"))
+                throw new FileNotFoundException("Build ASR first: python3 -m tools.LovePlusBuildAsr");
             var output = Environment.GetEnvironmentVariable("LOVEPLUS_RELEASE_OUTPUT") ?? "Builds/Release/single-pack-v1";
             Directory.CreateDirectory(output);
             // Reuse verified player configuration without rebuilding or overwriting source assets.
@@ -293,6 +297,8 @@ namespace LovePlus.Demo.Editor
         {
             if (!File.Exists("Assets/Plugins/x86_64/loveplus_vorbis.dll"))
                 throw new FileNotFoundException("Build Vorbis first: python -m tools.LovePlusBuildVorbis --platform windows");
+            if (!File.Exists("Assets/Plugins/x86_64/loveplus_asr.dll"))
+                throw new FileNotFoundException("Build ASR first: python -m tools.LovePlusBuildAsr --platform windows");
             var output = Environment.GetEnvironmentVariable("LOVEPLUS_RELEASE_OUTPUT") ?? "Builds/Windows";
             Directory.CreateDirectory(output);
             LovePlusDemoBuilder.ApplyPlayerSettings();
