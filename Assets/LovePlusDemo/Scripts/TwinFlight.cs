@@ -7,7 +7,7 @@ namespace LovePlus.Demo.Bee
     {
         internal enum Phase { Ready, Flying, Clear, Lost, Won }
         internal enum JoinFormation { None, SideBySide, Stacked }
-        internal enum Kind { Enemy, Satellite, Ground, Cloud, Bell, Prize, Boss, Bullet, Shot, Bomb, Burst, Points, Rescue }
+        internal enum Kind { Enemy, Satellite, Ground, Cloud, Bell, Prize, Boss, Bullet, Shot, Bomb, Burst, Points, Rescue, Egg }
         internal sealed class Item
         {
             internal Kind K;
@@ -26,14 +26,15 @@ namespace LovePlus.Demo.Bee
         }
         internal sealed class Pilot
         {
-            internal float X,Y;
+            internal float X,Y,SpawnY=204f,HitX,HitY;
             internal int Score,Stock=2,Shield,Speed,Invincible,Respawn,Gun,Cool,BombCool,Arms=2;
-            internal bool Clone;
+            internal int SpawnTicks,HitTicks,BombArm;
+            internal bool Clone,AmbulanceUsed;
             internal readonly float[] TrailX=new float[32], TrailY=new float[32];
             internal bool Active => Stock>=0 && Respawn==0;
             internal void Place(float x)
             {
-                X=x; Y=204; Invincible=120; Cool=BombCool=0;
+                X=x; Y=204; SpawnY=248f; SpawnTicks=150; Invincible=150; Cool=BombCool=0; HitTicks=0;
                 for(int i=0;i<32;i++){TrailX[i]=x; TrailY[i]=Y;}
             }
         }
@@ -114,7 +115,7 @@ namespace LovePlus.Demo.Bee
             Stage=stages[number]; cursor=Stage.Events.Length-1;
             Items.Clear(); State=Phase.Ready; Time=Tick=combo=joinCooldown=0;
             Formation=JoinFormation.None; bossActive=false; ai=default;
-            for(int i=0;i<Players.Length;i++) Players[i].Place(Pair?84+i*72:120);
+            for(int i=0;i<Players.Length;i++) Players[i].Place(i==0?100f:140f);
             activeMusicTrack=StageMusic;
             Music?.Invoke(activeMusicTrack);
         }
@@ -186,9 +187,10 @@ namespace LovePlus.Demo.Bee
         internal void ApplyMiracleRevengeExplosion()
         {
             var p=Players[0];
+            p.HitX=p.X; p.HitY=p.Y; p.HitTicks=32;
             p.Shield=0; p.Stock=-1; p.Respawn=0;
             Formation=JoinFormation.None;
-            Spawn(Kind.Burst,p.X,p.Y);
+            Spawn(Kind.Burst,p.X,p.Y,2);
             Sound?.Invoke(11);
             if(!Pair || Players[1].Stock<0) { State=Phase.Lost; Time=0; activeMusicTrack=11; Music?.Invoke(11); }
         }
@@ -200,6 +202,12 @@ namespace LovePlus.Demo.Bee
             Time++;
             if(State==Phase.Ready)
             {
+                for(int i=0;i<Players.Length;i++)
+                {
+                    var pl=Players[i];
+                    if(pl.SpawnY>204f) pl.SpawnY=Math.Max(204f,pl.SpawnY-2.75f);
+                    if(pl.SpawnTicks>0) pl.SpawnTicks--;
+                }
                 if(Time>=90) { State=Phase.Flying; Time=0; }
                 return;
             }
@@ -265,8 +273,11 @@ namespace LovePlus.Demo.Bee
         void Fly(int index,Pad pad)
         {
             var p=Players[index];
+            if(p.HitTicks>0) p.HitTicks--;
             if(p.Stock<0) return;
-            if(p.Respawn>0){ if(--p.Respawn==0) p.Place(Pair?84+index*72:120); return; }
+            if(p.Respawn>0){ if(--p.Respawn==0) p.Place(index==0?100f:140f); return; }
+            if(p.SpawnY>204f) p.SpawnY=Math.Max(204f,p.SpawnY-2.75f);
+            if(p.SpawnTicks>0) p.SpawnTicks--;
             if(p.Invincible>0) p.Invincible--;
             float length=(float)Math.Sqrt(pad.X*pad.X+pad.Y*pad.Y);
             float speed=(1.6f+Math.Min(5,p.Speed)*.35f)/Math.Max(1,length);
@@ -278,8 +289,16 @@ namespace LovePlus.Demo.Bee
             if(pad.Shoot && p.Cool==0 && (!Joined || index==0))
             {
                 p.Cool=Formation==JoinFormation.Stacked?12:8;
-                if(Formation==JoinFormation.SideBySide) FireJoinedFireball((p.X+Players[1].X)/2,p.Y);
-                else if(Formation==JoinFormation.Stacked) FireJoinedStarBurst(p.X,p.Y-4);
+                if(Formation==JoinFormation.SideBySide)
+                {
+                    FireJoinedFireball((p.X+Players[1].X)*.5f,(p.Y+Players[1].Y)*.5f);
+                    Sound?.Invoke(16); // SE_MG2_016 (0x2100000f Fiery Phoenix Wave)
+                }
+                else if(Formation==JoinFormation.Stacked)
+                {
+                    FireJoinedStarBurst(p.X,p.Y-4);
+                    Sound?.Invoke(15); // SE_MG2_015 (0x2100000e Star Burst)
+                }
                 else
                 {
                     Fire(index,p.X,p.Y,p.Gun);
@@ -288,38 +307,49 @@ namespace LovePlus.Demo.Bee
                         int k=(Tick+32-10*a)%32;
                         Fire(index,p.TrailX[k],p.TrailY[k],p.Gun);
                     }
+                    if(index==0) Sound?.Invoke(p.Gun==3?22:p.Gun==1?3:1);
                 }
-                if(index==0) Sound?.Invoke(1);
             }
             if(pad.Bomb && p.BombCool==0 && p.Arms>0)
             {
-                p.BombCool=26;
-                for(int i=0;i<p.Arms;i++)
-                    Spawn(Kind.Bomb,p.X+(i==0?-6:6),p.Y,0,0,-2.5f).Owner=index;
+                // FUN_0053ab90 + FUN_0053701c: alternates left/right glove, arcing from (X ± 12, Y) into Sight (X, Y - 72)
+                int arm=p.Arms==1?0:(p.BombArm^=1);
+                p.BombCool=p.Arms>1?15:24;
+                float ox=arm==0?-12f:12f;
+                float vx=arm==0?0.49f:-0.49f;
+                Spawn(Kind.Bomb,p.X+ox,p.Y,0,vx,-2.96f).Owner=index;
                 Sound?.Invoke(3);
             }
         }
 
         void Fire(int owner,float x,float y,int gun)
         {
-            if(gun==3) // 3-Way Shot (ground bonus item clip 2)
+            if(gun==3) // 3-Way Shot (FUN_0053b4ec: 1:2 slope fan (-0.447,-0.894), (0,-1), (+0.447,-0.894))
             {
-                Spawn(Kind.Shot,x-5,y-8,0,-1.35f,-3.8f).Owner=owner;
+                Spawn(Kind.Shot,x-4,y-8,0,-1.83f,-3.67f).Owner=owner;
                 Spawn(Kind.Shot,x,y-9,0,0,-4.1f).Owner=owner;
-                Spawn(Kind.Shot,x+5,y-8,0,1.35f,-3.8f).Owner=owner;
+                Spawn(Kind.Shot,x+4,y-8,0,1.83f,-3.67f).Owner=owner;
                 return;
             }
-            if(gun==1) Spawn(Kind.Shot,x-4,y-8,gun,0,-4).Owner=owner;
-            Spawn(Kind.Shot,x+(gun==1?4:0),y-8,gun,0,-4).Owner=owner;
+            if(gun==1)
+            {
+                // White Bell Twin Cannon: Layout 29 Pic_W_Shot01 (FUN_00533edc param_2 == 1)
+                Spawn(Kind.Shot,x,y-9,1,0,-4.4f).Owner=owner;
+                return;
+            }
+            Spawn(Kind.Shot,x,y-8,0,0,-4f).Owner=owner;
         }
 
-        // Side-by-side hand-hold: wide piercing Fireball Wave (Life = 2 so it pierces weak enemies).
+        // Side-by-side hand-hold (FUN_0053cda8 + FUN_00533edc param_2 == 2):
+        // Fiery Phoenix Wave (Layout 6 Pic_Bullet01, 16x32) from midpoint ((p1.X+p2.X)*0.5, (p1.Y+p2.Y)*0.5 - 15).
         void FireJoinedFireball(float cx,float y)
         {
-            var left=Spawn(Kind.Shot,cx-6,y-9,2,-.35f,-4.2f);
-            left.Owner=2; left.Life=2;
-            var right=Spawn(Kind.Shot,cx+6,y-9,2,.35f,-4.2f);
-            right.Owner=2; right.Life=2;
+            var center=Spawn(Kind.Shot,cx,y-15f,2,0f,-5.2f);
+            center.Owner=2; center.Life=2; center.Index=0;
+            var leftWing=Spawn(Kind.Shot,cx-7f,y-12f,2,-.18f,-5.2f);
+            leftWing.Owner=2; leftWing.Life=2; leftWing.Index=1;
+            var rightWing=Spawn(Kind.Shot,cx+7f,y-12f,2,.18f,-5.2f);
+            rightWing.Owner=2; rightWing.Life=2; rightWing.Index=1;
         }
 
         // Stacked vertical overlap: 8-way radial Star Burst around the docked pair.
@@ -328,7 +358,7 @@ namespace LovePlus.Demo.Bee
             for(int dir=0;dir<8;dir++)
             {
                 double ang=dir*Math.PI/4.0;
-                var star=Spawn(Kind.Shot,cx,cy,2,(float)Math.Cos(ang)*3.6f,(float)Math.Sin(ang)*3.6f);
+                var star=Spawn(Kind.Shot,cx,cy,3,(float)Math.Cos(ang)*3.6f,(float)Math.Sin(ang)*3.6f);
                 star.Owner=2;
             }
         }
@@ -367,12 +397,19 @@ namespace LovePlus.Demo.Bee
                 }
                 else if(pad.Y!=0)
                 {
-                    combo=10; joinCooldown=90; Reaction?.Invoke(251);
+                    combo=10; joinCooldown=90;
+                    Sound?.Invoke(15); // SE_MG2_015 (0x2100000e bump 3-way fan)
+                    Reaction?.Invoke(251);
                 }
             }
             if(combo>0)
             {
-                if(combo==10 || combo==7 || combo==4) FireJoinedStarBurst(a.X,Math.Min(a.Y,b.Y));
+                // FUN_00537e18 (+0xa0 == 10, 7, 4): front plane fires 3-shot fan (up, right-diag, left-diag)
+                float bx = a.Y <= b.Y ? a.X : b.X;
+                float by = Math.Min(a.Y, b.Y) - 8f;
+                if(combo==10) Spawn(Kind.Shot,bx,by,0,0f,-4.8f).Owner=2;
+                else if(combo==7) Spawn(Kind.Shot,bx,by,0,2.15f,-4.3f).Owner=2;
+                else if(combo==4) Spawn(Kind.Shot,bx,by,0,-2.15f,-4.3f).Owner=2;
                 combo--;
             }
         }

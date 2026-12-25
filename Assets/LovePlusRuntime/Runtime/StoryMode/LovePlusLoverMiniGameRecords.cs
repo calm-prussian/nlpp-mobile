@@ -35,6 +35,7 @@ namespace LovePlus.Scenario
         public const uint KungSyaorinFlagsKey = AvailabilityKey + 73;
         public const uint KungHighScoreKey = AvailabilityKey + 74;
         public const uint KungTop9BaseKey = AvailabilityKey + 80; // 10 * 2 u32 = 20 keys (80..99)
+        public const uint PendingTitleNoticeMaskKey = AvailabilityKey + 100; // Transient bitmask for titles 60..67
 
         // PazzleDama unlock bitmask (+0x10 / pazzle+0x1d0)
         public const uint PazzleFlagResultSeen = 0x01u;
@@ -328,7 +329,26 @@ namespace LovePlus.Scenario
             if (state.ReadNativeValue(TwinHighScoreKey) > 599999u) Grant(65);
             if (state.ReadNativeValue(KungClearCountKey) != 0) Grant(66);
             if ((state.ReadNativeValue(KungSyaorinFlagsKey) & 1u) != 0) Grant(67);
+
+            if (granted.Count > 0)
+            {
+                uint mask = state.ReadNativeValue(PendingTitleNoticeMaskKey);
+                foreach (var id in granted)
+                    if (id >= 60 && id <= 67) mask |= 1u << (id - 60);
+                state.WriteNativeValue(PendingTitleNoticeMaskKey, mask);
+            }
             return granted.ToArray();
+        }
+
+        public int[] DrainPendingTitleNotices()
+        {
+            uint mask = state.ReadNativeValue(PendingTitleNoticeMaskKey);
+            if (mask == 0u) return Array.Empty<int>();
+            state.WriteNativeValue(PendingTitleNoticeMaskKey, 0u);
+            var ids = new List<int>(8);
+            for (int bit = 0; bit < 8; bit++)
+                if ((mask & (1u << bit)) != 0u) ids.Add(60 + bit);
+            return ids.ToArray();
         }
 
         private int InsertArcadeTop9(uint baseKey, ArcadeRankEntry candidate)

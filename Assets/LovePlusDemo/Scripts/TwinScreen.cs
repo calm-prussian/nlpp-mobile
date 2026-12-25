@@ -53,16 +53,20 @@ namespace LovePlus.Demo.Bee
                 if (tex != null)
                 {
                     var old = GUI.color;
-                    GUI.color = down ? new Color(1.38f, 1.38f, 1.38f, 1f) : Color.white;
+                    GUI.color = down ? new Color(1.25f, 1.25f, 1.25f, .86f) : new Color(1f, 1f, 1f, .54f);
                     GUI.DrawTexture(drawRect, tex, ScaleMode.StretchToFill, true);
                     GUI.color = old;
                 }
                 else
                 {
-                    Box(drawRect, down ? new Color(.50f, .50f, .50f, 1f) : new Color(.35f, .35f, .35f, 1f), art?.Disc);
+                    Box(drawRect, down ? new Color(.50f, .50f, .50f, .86f) : new Color(.35f, .35f, .35f, .54f), art?.Disc);
                 }
-                int fontSize = Mathf.Clamp(Mathf.RoundToInt(Mathf.Min(hit.width, hit.height) * .52f), 11, 22);
-                Text(drawRect.center.x, drawRect.center.y, symbol, fontSize, Color.white, drawRect.width);
+                float minDim = Mathf.Min(hit.width, hit.height);
+                int fontSize = symbol.Length <= 1
+                    ? Mathf.Clamp(Mathf.RoundToInt(minDim * .46f), 11, 20)
+                    : Mathf.Clamp(Mathf.RoundToInt(minDim * .31f), 8, 12);
+                var textColor = down ? Color.white : new Color(1f, 1f, 1f, .84f);
+                Text(drawRect.center.x, drawRect.center.y, symbol, fontSize, textColor, drawRect.width);
             }
             return GUI.Button(hit, GUIContent.none, GUIStyle.none);
         }
@@ -75,8 +79,15 @@ namespace LovePlus.Demo.Bee
                 float s = LandscapeUiScale(Screen.width, Screen.height);
                 GUI.matrix = Matrix4x4.TRS(new Vector3(Screen.width * .5f, Screen.height * .5f, 0), Quaternion.identity, new Vector3(s, s, 1));
             }
+            GetTopLeftHudRects240(out var rHudExit, out var rHudPause);
+            string exitLbl = (testing && (InRound || previewIntro)) ? "选关" : "退出";
+            bool hitTopExit = FramePadButton(rHudExit, exitLbl);
+            bool hitTopPause = ShowPauseOverlayButton && FramePadButton(rHudPause, "暂停");
+
             GetPadRects(out var rLeft, out var rRight, out var rUp, out var rDown, out var rA, out var rB, out _);
-            bool activePlay = !menuMode && InRound && !paused && !Over;
+            bool twinLoanPrompt = !kung && InRound && !paused && !Over && game != null && game.LoanTime > 0;
+            bool arcadeUnplugged = InRound && Vertical && companion?.State?.Unplugged == true;
+            bool activePlay = !menuMode && InRound && !paused && !Over && !twinLoanPrompt && !arcadeUnplugged;
             bool hitLeft = FramePadButton(rLeft, "←", activePlay && pad.X < -.35f);
             bool hitRight = FramePadButton(rRight, "→", activePlay && pad.X > .35f);
             bool hitUp = FramePadButton(rUp, "↑", activePlay && pad.Y < -.35f);
@@ -85,14 +96,38 @@ namespace LovePlus.Demo.Bee
             bool hitB = FramePadButton(rB, "B", activePlay && pad.Shoot);
             GUI.matrix = saved;
 
-            if (activePlay) return;
+            if (hitTopExit) { HandleOverlayExitClick(); return; }
+            if (hitTopPause) { Pause(!paused); return; }
+
+            if (arcadeUnplugged)
+            {
+                if (hitA) StartRound();
+                else if (hitB) HandleOverlayExitClick();
+                return;
+            }
+            if (twinLoanPrompt)
+            {
+                if (hitUp || hitDown) twinLoanCursor = 1 - twinLoanCursor;
+                if (hitA) GivePlane(twinLoanCursor == 0);
+                else if (hitB) GivePlane(false);
+                return;
+            }
+
+            if (activePlay)
+            {
+                // Original 3DS 2P borrow (FUN_0053af98:817): pressing A/START when 1P has 0 lives left borrows a plane from 2P
+                if (!kung && hitA && game != null && game.Pair && game.Players[0].Stock < 0 && game.Players[1].Stock > 0)
+                    game.Borrow(0);
+                return;
+            }
             if (Over && ranking && rank > 0)
             {
                 if (hitLeft) initialCursorSlot = (initialCursorSlot + 2) % 3;
                 if (hitRight) initialCursorSlot = (initialCursorSlot + 1) % 3;
                 if (hitUp) CycleInitial(initialCursorSlot, -1);
                 if (hitDown) CycleInitial(initialCursorSlot, 1);
-                if (hitB) { ranking = false; return; }
+                if (kung && (hitA || hitB) && kungOverHold30 >= 85f) { ReturnToKungTitle(); return; }
+                if (!kung && (hitA || hitB) && twinOverHoldReady) { ReturnToTwinTitle(); return; }
                 return;
             }
             if (!InRound)
@@ -100,7 +135,11 @@ namespace LovePlus.Demo.Bee
                 if (hitA && error == null && art != null) Next();
                 else if (hitB)
                 {
-                    if (page > 0) page = 0;
+                    if (page > 0)
+                    {
+                        page--;
+                        if (page < TitlePageIndex) sound?.StopMusic();
+                    }
                     else if (testing && previewIntro) ResetTest();
                     else Exit();
                 }
@@ -113,107 +152,134 @@ namespace LovePlus.Demo.Bee
             }
             if (Over)
             {
-                if (hitA)
+                if (kung)
                 {
-                    if (ranking) ranking = false;
-                    else StartRound();
+                    if (hitA || hitB)
+                    {
+                        if (!ranking)
+                        {
+                            ranking = true;
+                            kungOverHold30 = Mathf.Max(kungOverHold30, 80f);
+                        }
+                        else if (kungOverHold30 >= 85f)
+                        {
+                            ReturnToKungTitle();
+                        }
+                    }
+                    return;
                 }
-                else if (hitB)
+                if (hitA || hitB)
                 {
-                    if (ranking) ranking = false;
-                    else HandleOverlayExitClick();
+                    if (!ranking && twinOverTick60 >= 72f)
+                    {
+                        ranking = true;
+                        twinOverTick60 = Mathf.Max(twinOverTick60, 188f);
+                    }
+                    else if (ranking && twinOverHoldReady)
+                    {
+                        ReturnToTwinTitle();
+                    }
                 }
             }
         }
 
-        void DrawTwinScoreDigits(int score, float rightX, float topY, float cellSize = 12f)
+        bool twinOverHoldReady => twinOverTick60 >= 194f;
+
+        // Exact 16x16 Pic_Count score digits at (220 - i * 15, 20) in [0..240, 0..240] CRT coordinates (FUN_0053ca68)
+        void DrawTwinScoreDigitsCrt(int score)
         {
             var sheet = art?.Get(133, 30);
-            string s = Mathf.Max(0, score).ToString();
+            string s = Mathf.Clamp(score, 0, 99999999).ToString();
             if (!sheet)
             {
-                Text(rightX - s.Length * 4f, topY + 6f, s, 10, Color.white, 120f);
+                ArcadeTextCrt(220f, 20f, s, align: 2);
                 return;
             }
-            float step = cellSize * .85f;
-            for (int i = 0; i < s.Length; i++)
+            for (int i = 0; i < s.Length && i < 8; i++)
             {
                 int digit = s[s.Length - 1 - i] - '0';
                 if (digit < 0 || digit > 9) continue;
                 int col = digit % 4, row = digit / 4;
                 float u = col * .25f;
                 float v = 1f - (row + 1) * .25f;
-                float x = rightX - (i + 1) * step;
-                GUI.DrawTextureWithTexCoords(new Rect(x, topY, cellSize, cellSize), sheet, new Rect(u, v, .25f, .25f));
+                float cx = 220f - i * 15f;
+                GUI.DrawTextureWithTexCoords(new Rect(cx - 8f, 20f - 8f, 16f, 16f), sheet, new Rect(u, v, .25f, .25f));
             }
         }
 
-        void DrawTwinInScreenHud()
+        // Authentic in-CRT HUD: Pic_Score at (50, 20) (FUN_005386c4), Pic_Count at (220 - i*15, 20) (FUN_0053ca68),
+        // and Pic_Stock at (20 + k*15, 220) / (220 - k*15, 220) (FUN_0053c084)
+        void DrawTwinInScreenHud(bool showStocks = true)
         {
             if (Event.current.type != EventType.Repaint) return;
-            var scoreLbl = art?.Get(133, 62);
-            if (scoreLbl) GUI.DrawTexture(new Rect(6, 6, 96, 12), scoreLbl, ScaleMode.ScaleToFit);
-            else Text(34, 12, "SCORE", 10, Color.white, 64);
-            DrawTwinScoreDigits(game.TeamScore, 232f, 6f, 12f);
+            art.Sprite(25, 50f, 20f);
+            DrawTwinScoreDigitsCrt(game.TeamScore);
 
-            var stockTex = art?.Get(133, 65);
-            int p0Lives = Mathf.Clamp(game.Players[0].Stock, 0, 5);
+            if (!showStocks) return;
+            int p0Lives = Mathf.Clamp(game.Players[0].Stock, 0, 10);
             for (int k = 0; k < p0Lives; k++)
-            {
-                if (stockTex) GUI.DrawTexture(new Rect(8 + k * 14, 222, 13, 13), stockTex, ScaleMode.ScaleToFit);
-                else Box(new Rect(8 + k * 12, 224, 9, 9), Blue);
-            }
+                art.Sprite(28, 20f + k * 15f, 220f);
             if (game.Pair && game.Players.Length > 1)
             {
-                int p1Lives = Mathf.Clamp(game.Players[1].Stock, 0, 5);
+                int p1Lives = Mathf.Clamp(game.Players[1].Stock, 0, 10);
                 for (int k = 0; k < p1Lives; k++)
-                {
-                    if (stockTex)
-                    {
-                        var old = GUI.color;
-                        GUI.color = new Color(1f, .72f, .82f, 1f);
-                        GUI.DrawTexture(new Rect(219 - k * 14, 222, 13, 13), stockTex, ScaleMode.ScaleToFit);
-                        GUI.color = old;
-                    }
-                    else Box(new Rect(222 - k * 12, 224, 9, 9), Red);
-                }
+                    art.Sprite(28, 220f - k * 15f, 220f);
             }
         }
 
+        // Authentic ground bomb crosshair PIc_Sight (Layout 27) 72px ahead of plane when arms > 0 (FUN_0053af98:721 + FUN_005405c8:65)
         void DrawBombSight(Pilot p)
         {
-            if (!p.Active || p.Arms <= 0) return;
-            float sx = p.X, sy = p.Y - 46f;
-            if (sy < 18f) return;
-            bool lockOn = false;
-            foreach (var it in game.Items)
-            {
-                if (it.Delay > 0 || it.Age == 0 || it.Dead || it.K != Kind.Ground) continue;
-                if (Mathf.Abs(it.X - sx) < 16f && Mathf.Abs(it.Y - sy) < 16f) { lockOn = true; break; }
-            }
-            if (lockOn && (game.Tick & 2) != 0) GUI.color = new Color(1f, .55f, .35f, 1f);
+            if (!p.Active || p.Arms <= 0 || p.SpawnY > 205f) return;
+            float sx = p.X, sy = p.Y - 72f;
+            if (sy < 8f) return;
             art.Sprite(27, sx, sy, game.Tick);
-            GUI.color = Color.white;
         }
 
         void Plane(Pilot p,int index)
         {
-            if(!p.Active) return;
-            if(p.Clone)
+            if(!p.Active)
             {
+                // Mid-round death electrocution animation (Layouts 23/24 Clip 1 [10..42]: yellow flash <-> skeleton, FUN_0053aa28:514)
+                if(p.HitTicks>0)
+                    art.Sprite(23+index,p.HitX,p.HitY,32-p.HitTicks,1);
+                return;
+            }
+            float drawY=Mathf.Max(p.Y,p.SpawnY);
+            if(p.Clone && p.SpawnY<=204.5f)
+            {
+                // Authentic Pic_Double shadow Bunshin clone sprites (Layout 20 for TwinBee, Layout 22 for WinBee, FUN_0053c1b0:447)
+                int doubleLayout=index==0?20:22;
                 for(int i=2;i>=1;i--)
                 {
                     int k=(game.Tick+32-10*i)%32;
-                    GUI.color=new Color(1,1,1,.55f);
-                    art.Sprite(23+index,p.TrailX[k],p.TrailY[k],game.Tick);
+                    art.Sprite(doubleLayout,p.TrailX[k],p.TrailY[k],0);
                 }
-                GUI.color=Color.white;
             }
-            if(p.Invincible>0 && game.Tick%6<3) return;
-            if(p.Shield>0) art.Sprite(index==0?19:21,p.X,p.Y,game.Tick);
-            if(p.Arms>0) art.Sprite(1,p.X,p.Y+5,game.Tick);
-            if(p.Arms>1) art.Sprite(2,p.X,p.Y+5,game.Tick);
-            art.Sprite(23+index,p.X,p.Y,game.Tick);
+            // Authentic high-frequency spawn & Miracle invincibility blink (FUN_0053bb64:48)
+            if((p.SpawnTicks>0 || p.Invincible>0) && (game.Tick&2)!=0) return;
+            if(p.Shield>0) art.Sprite(index==0?19:21,p.X,drawY,game.Tick);
+
+            // Authentic arm offsets (p.X ∓ 14, drawY - 5) + Clip 1 bomb-throw glove swing (FUN_0053af98:653-660 + FUN_0053ab90)
+            int maxCool=p.Arms>1?15:24;
+            int swingElapsed=p.BombCool>0 ? Mathf.Clamp((maxCool-p.BombCool)*2,0,27) : 0;
+            if(p.Arms>0)
+            {
+                bool swingL=p.BombCool>0 && (p.Arms==1 || p.BombArm==0);
+                art.Sprite(1,p.X-14f,drawY-5f,swingL?swingElapsed:0,swingL?1:0);
+            }
+            if(p.Arms>1)
+            {
+                bool swingR=p.BombCool>0 && p.BombArm==1;
+                art.Sprite(2,p.X+14f,drawY-5f,swingR?swingElapsed:0,swingR?1:0);
+            }
+            art.Sprite(23+index,p.X,drawY,0,0);
+
+            // Miracle buff emblem Pic_Miracle_Obj (Layout 18, 133/051) 16px above plane (FUN_0052f524)
+            bool showMiracleObj=(index==0 && p.Invincible>150) ||
+                (companion?.State!=null && companion.State.BannerTicks>0 && !companion.State.LastMiracleWasPrank);
+            if(showMiracleObj)
+                art.Sprite(18,p.X,drawY-16f,12,0);
         }
 
         void DrawItem(Item it)
@@ -224,23 +290,62 @@ namespace LovePlus.Demo.Bee
             switch(it.K)
             {
                 case Kind.Boss: art.Sprite(0,x,y,t,0,126+level); break;
-                case Kind.Enemy: art.Sprite(EnemyLayout[level-1][it.Type],x,y,t,it.Hits,126+level); break;
+                case Kind.Enemy: art.Sprite(EnemyLayout[level-1][it.Type],x,y,t,it.Hits,126+level,1f,forceLoop:true); break;
                 case Kind.Satellite:
                     int clip=level==5?(it.Index==1?2:y<110?1:0):level==4 && t>150?1:0;
-                    art.Sprite(1,x,y,t,clip,126+level);
+                    art.Sprite(1,x,y,t,clip,126+level,1f,forceLoop:true);
                     break;
-                case Kind.Ground: art.Sprite(15-it.Type,x,y,t,1); break;
+                case Kind.Ground:
+                    int gPeriod=it.Type==0?90:it.Type==1?60:75;
+                    int gt=t%gPeriod;
+                    int gClip=gt<(gPeriod-18)?1:0;
+                    art.Sprite(15-it.Type,x,y,gt,gClip);
+                    break;
                 case Kind.Cloud: art.Sprite(7,x,y,t); break;
                 case Kind.Bell: art.Sprite(3,x,y,t,it.Type); break;
-                case Kind.Bomb: art.Sprite(10,x,y,t); break;
+                case Kind.Bomb: art.Sprite(11,x,y,t); break; // Layout 11 (133/036) bomb orb (FUN_0053701c)
                 case Kind.Prize: art.Sprite(16,x,y,t,it.Type); break;
+                case Kind.Egg: art.Sprite(10,x,y,t,0,133,1f,forceLoop:true); break;
                 case Kind.Bullet:
-                    if(it.Type!=0) art.Sprite(1,x,y,t,0,126+level,.58f);
+                    if(it.Type!=0) art.Sprite(1,x,y,t,0,126+level,.58f,forceLoop:true);
                     else art.Sprite(11,x,y,t);
                     break;
-                case Kind.Shot: art.Sprite(it.Type==2?29:26,x,y,t); break;
-                case Kind.Rescue: art.Sprite(0,x,y,t); break;
-                case Kind.Burst: art.Sprite(9,x,y,t,Mathf.Min(2,t/5),133,.62f); break;
+                case Kind.Shot:
+                    if(it.Type==2)
+                    {
+                        // 2P Side-by-side Fiery Phoenix Wave (Layout 6 Pic_Bullet01, 16x32, FUN_00533edc param_2 == 2)
+                        if(it.Index==0) art.Sprite(6,x,y,t,0,133,1f,forceLoop:true);
+                    }
+                    else if(it.Type==1)
+                    {
+                        // White Bell Twin Cannon (Layout 29 Pic_W_Shot01, FUN_00533edc param_2 == 1)
+                        art.Sprite(29,x,y,t);
+                    }
+                    else
+                    {
+                        art.Sprite(26,x,y,t);
+                    }
+                    break;
+                case Kind.Rescue: art.Sprite(0,x,y,t,0,133,1f,forceLoop:true); break;
+                case Kind.Burst:
+                    if(it.Type==1)
+                    {
+                        // Ground bomb / turret mushroom-cloud 2-frame explosion (Layout 5 Pic_Bomb, 133/027, FUN_0053f858 + FUN_0053f7ac)
+                        var bTex=art.Get(133,27);
+                        if(bTex)
+                            GUI.DrawTextureWithTexCoords(new Rect(x-16f,y-16f,32f,32f),bTex,new Rect(t<8?0f:.5f,0f,.5f,1f));
+                    }
+                    else if(it.Type==2)
+                    {
+                        // Boss / Player 2-step 64x64 firework explosion (Layout 9 Pic_Destroy: Clip 1 -> Clip 0)
+                        art.Sprite(9,x,y,0,t<8?1:0,133,1f);
+                    }
+                    else
+                    {
+                        // Air enemy 2-step explosion (Layout 9 Pic_Destroy: Clip 2 -> Clip 1, FUN_0053f858 + FUN_0053f7ac)
+                        art.Sprite(9,x,y,0,t<8?2:1,133,1f);
+                    }
+                    break;
                 case Kind.Points:
                     GUI.DrawTextureWithTexCoords(new Rect(x-32,y-16,64,32),art.Get(133,26),
                         new Rect(it.Type%4*.25f,it.Type<4?.5f:0,.25f,.5f));
@@ -339,142 +444,191 @@ namespace LovePlus.Demo.Bee
             }
         }
 
-        void DrawUnpluggedOverlay()
+        // Exact 16 (cx, cy) centers of 60x60 black spiral-wipe cells from FUN_0053d758 (0x53d758..0x53d808)
+        static readonly Vector2[] TwinSpiralWipeCenters = {
+            new Vector2(150f, 150f), new Vector2(150f,  90f), new Vector2( 90f,  90f), new Vector2( 90f, 150f),
+            new Vector2( 90f, 210f), new Vector2(150f, 210f), new Vector2(210f, 210f), new Vector2(210f, 150f),
+            new Vector2(210f,  90f), new Vector2(210f,  30f), new Vector2(150f,  30f), new Vector2( 90f,  30f),
+            new Vector2( 30f,  30f), new Vector2( 30f,  90f), new Vector2( 30f, 150f), new Vector2( 30f, 210f)
+        };
+
+        static void DrawTwinSpiralWipeCrt(int tileCount)
         {
-            Box(new Rect(-120,0,240,240),Color.black);
-            Text(0,82,"NO  SIGNAL",18,Red);
-            Text(0,112,NameOfPartner+"赌气关掉了街机电源…",11,Color.white);
-            if(Button(-48,158,88,"重新开机",true)) StartRound();
-            if(Button(48,158,88,"离开机台")) Exit();
+            int count = Mathf.Clamp(tileCount, 0, TwinSpiralWipeCenters.Length);
+            for (int i = 0; i < count; i++)
+            {
+                var c = TwinSpiralWipeCenters[i];
+                Box(new Rect(c.x - 30f, c.y - 30f, 60f, 60f), Color.black);
+            }
         }
 
-        static readonly string[] OrdinalRanks={"1ST","2ND","3RD","4TH","5TH","6TH","7TH","8TH","9TH","10TH"};
-
-        void DrawRankingOverlay()
+        // Authentic inter-stage screen (FUN_00531650): STAGE 2..5 / HI SCORE / SCORE / REST in 8x8 arcade pixel font
+        void DrawTwinInterStageCrt(int nextStageNumber)
         {
-            Box(new Rect(-120,0,240,240),Color.black);
-            Text(0,18,testing?"试算排名 · 不保存":"SCORE  RANKING",12,Color.white);
-            Text(-68,34,"RANK",9,Color.white,60);
-            Text(8,34,"SCORE",9,Color.white,80);
-            for(int i=0;i<RankedPlaces;i++)
+            Box(new Rect(0, 0, 240, 240), Color.black);
+            ArcadeTextCrt(100f, 70f, "STAGE " + Mathf.Clamp(nextStageNumber, 2, 5));
+            ArcadeTextCrt(40f, 100f, "HI SCORE");
+            ArcadeTextCrt(190f, 100f, Mathf.Max(bestTwinScore, game.TeamScore).ToString(), align: 2);
+            ArcadeTextCrt(62f, 130f, "SCORE");
+            ArcadeTextCrt(190f, 130f, game.TeamScore.ToString(), align: 2);
+            ArcadeTextCrt(70f, 160f, "REST");
+            ArcadeTextCrt(135f, 160f, Mathf.Max(0, game.Players[0].Stock).ToString());
+        }
+
+        int GetTwinCabinetClip()
+        {
+            if (companion?.State != null && (companion.State.Chanting || companion.State.BannerTicks > 0))
+                return 2;
+            if (game != null && (game.Players[0].Invincible > 150 || game.Enraged))
+                return 2;
+            if (twinLampPulse30 > 0f)
+                return 2;
+            return 0; // Clip 0 renders Pic_gradation01 CRT bezel shadow + normal side tubes (FUN_0052f3b4)
+        }
+
+        void DrawTwinCabinetFrame()
+        {
+            art?.Sprite(0, 0f, 120f, (int)twinVisual30, GetTwinCabinetClip(), 126);
+        }
+
+        void DrawTwinPlayfieldMapAndEntities(bool hideHostiles)
+        {
+            art.Map(game.Stage, game.Tick);
+            for (int layer = 0; layer < 2; layer++)
+            foreach (var it in game.Items)
             {
-                int y=50+i*14;
-                bool mine=i+1==rank;
-                var ink=mine?new Color(.92f,.32f,.92f,1f):Color.white;
-                Text(-72,y,OrdinalRanks[i],9,ink,44);
-                Text(8,y,scores[i].ToString(),9,ink,88);
-                Text(76,y,rankNames[i]??"AAA",9,ink,44);
-            }
-            if(rank>0)
-            {
-                Text(-76,192,"NAME",8,Mint,44);
-                for(int c=0;c<3;c++)
-                {
-                    float cx=-24+c*34;
-                    if(Button(cx,178,24,"▲")) { initialCursorSlot=c; CycleInitial(c,-1); }
-                    if(Button(cx,196,24,entryInitials[c].ToString(),true)) { initialCursorSlot=c; CycleInitial(c,1); }
-                    if(Button(cx,214,24,"▼")) { initialCursorSlot=c; CycleInitial(c,1); }
-                }
-                if(Button(82,214,48,"返回")) ranking=false;
-            }
-            else
-            {
-                if(Button(0,214,76,"返回")) ranking=false;
+                if (it.Delay > 0 || it.Age == 0 || it.Dead) continue;
+                if (hideHostiles && (it.K == Kind.Enemy || it.K == Kind.Satellite || it.K == Kind.Boss ||
+                    it.K == Kind.Bullet || it.K == Kind.Bell || it.K == Kind.Prize || it.K == Kind.Rescue || it.K == Kind.Egg || it.K == Kind.Points))
+                    continue;
+                bool low = it.K == Kind.Ground || it.K == Kind.Cloud || it.K == Kind.Prize;
+                if (low == (layer == 0)) DrawItem(it);
             }
         }
 
         void Playfield()
         {
-            int lampClip=companion?.State!=null && (companion.State.Chanting || companion.State.BannerTicks>0) ? 2 :
-                (game.Players[0].Invincible>120 || game.Enraged ? 3 : game.Pair ? 1 : 0);
-            art.Sprite(0,0,120,game.Tick,lampClip,126);
-            GUI.BeginGroup(new Rect(-120,0,240,240));
+            // Powered-off CRT when girlfriend pulls the cabinet plug during prank
+            if (Vertical && companion?.State?.Unplugged == true)
+            {
+                Box(new Rect(-120, 0, 240, 240), Color.black);
+                DrawTwinCabinetFrame();
+                if (GUI.Button(new Rect(-120, 0, 240, 240), GUIContent.none, GUIStyle.none) && !IsPointerOverUgui(-1))
+                    StartRound();
+                return;
+            }
+
+            // Authentic CRT SCORE RANKING screen (FUN_0050225c)
+            if (Over && ranking)
+            {
+                Box(new Rect(-120, 0, 240, 240), Color.black);
+                GUI.BeginGroup(new Rect(-120, 0, 240, 240));
+                try { DrawKungRankingScreenCrt(); }
+                finally { GUI.EndGroup(); }
+                DrawTwinCabinetFrame();
+                if (twinOverHoldReady && GUI.Button(new Rect(-120, 0, 240, 240), GUIContent.none, GUIStyle.none) && !IsPointerOverUgui(-1))
+                    ReturnToTwinTitle();
+                return;
+            }
+
+            // Authentic Game Over / All Clear sequence (FUN_00537e18 case 2/4 -> case 5 -> case 6):
+            // [0..32) Player Clip 1 electrocution -> [32..64) 16-tile spiral black wipe (SCORE on top) -> [64..184) centered 133/037 "GAME OVER"
+            if (Over)
+            {
+                Box(new Rect(-120, 0, 240, 240), Color.black);
+                GUI.BeginGroup(new Rect(-120, 0, 240, 240));
+                try
+                {
+                    if (twinOverTick60 < 32f)
+                    {
+                        DrawTwinPlayfieldMapAndEntities(hideHostiles: false);
+                        int electroFrame = Mathf.Clamp((int)twinOverTick60, 0, 31);
+                        for (int i = 0; i < game.Players.Length; i++)
+                        {
+                            var pl = game.Players[i];
+                            if (pl.HitTicks > 0 || i == 0)
+                                art.Sprite(23 + i, pl.HitX > 0f ? pl.HitX : pl.X, pl.HitY > 0f ? pl.HitY : pl.Y, electroFrame, 1);
+                        }
+                        DrawTwinInScreenHud(showStocks: true);
+                    }
+                    else if (twinOverTick60 < 64f)
+                    {
+                        DrawTwinPlayfieldMapAndEntities(hideHostiles: true);
+                        int wipeTiles = Mathf.Clamp((int)((twinOverTick60 - 32f) * 0.5f) + 1, 1, 16);
+                        DrawTwinSpiralWipeCrt(wipeTiles);
+                        // SCORE and score digits remain on render priority 3 above the priority 11 black spiral wipe tiles!
+                        DrawTwinInScreenHud(showStocks: false);
+                    }
+                    else
+                    {
+                        Box(new Rect(0, 0, 240, 240), Color.black);
+                        art.Sprite(12, 120f, 120f); // Layout 12 Pic_GameOver (133/037, 256x16 centered at (120, 120), FUN_0053e9c0)
+                    }
+                }
+                finally { GUI.EndGroup(); }
+
+                DrawTwinCabinetFrame();
+                if (twinOverTick60 >= 72f && GUI.Button(new Rect(-120, 0, 240, 240), GUIContent.none, GUIStyle.none) && !IsPointerOverUgui(-1))
+                {
+                    ranking = true;
+                    twinOverTick60 = Mathf.Max(twinOverTick60, 188f);
+                }
+                return;
+            }
+
+            // Active round / inter-stage transitions inside 240x240 CRT
+            Box(new Rect(-120, 0, 240, 240), Color.black);
+            GUI.BeginGroup(new Rect(-120, 0, 240, 240));
             try
             {
-                art.Map(game.Stage,game.Tick);
-                for(int layer=0;layer<2;layer++)
-                foreach(var it in game.Items)
+                if (game.State == Phase.Clear && game.Time > 32)
                 {
-                    if(it.Delay>0 || it.Age==0 || it.Dead) continue;
-                    bool low=it.K==Kind.Ground || it.K==Kind.Cloud || it.K==Kind.Prize;
-                    if(low==(layer==0)) DrawItem(it);
+                    if (game.Stage.Number < 5)
+                        DrawTwinInterStageCrt(game.Stage.Number + 1);
+                    else
+                        Box(new Rect(0, 0, 240, 240), Color.black);
                 }
-                for(int i=0;i<game.Players.Length;i++) DrawBombSight(game.Players[i]);
-                for(int i=0;i<game.Players.Length;i++) Plane(game.Players[i],i);
-                DrawTwinInScreenHud();
+                else
+                {
+                    bool clearingWipe = game.State == Phase.Clear;
+                    DrawTwinPlayfieldMapAndEntities(hideHostiles: clearingWipe);
+                    if (!clearingWipe)
+                    {
+                        for (int i = 0; i < game.Players.Length; i++) DrawBombSight(game.Players[i]);
+                    }
+                    for (int i = 0; i < game.Players.Length; i++) Plane(game.Players[i], i);
+
+                    // Stage 2..5 start un-wipes the 16 black spiral tiles in reverse (16 -> 0 over 32 frames, FUN_00537e18:106-113)
+                    if (game.State == Phase.Ready && (game.Stage.Number > 1 || game.LoopCount > 0))
+                    {
+                        int remainTiles = Mathf.Clamp((32 - game.Time) / 2, 0, 16);
+                        if (remainTiles > 0) DrawTwinSpiralWipeCrt(remainTiles);
+                    }
+                    else if (clearingWipe)
+                    {
+                        int wipeTiles = Mathf.Clamp(game.Time / 2, 0, 16);
+                        if (wipeTiles > 0) DrawTwinSpiralWipeCrt(wipeTiles);
+                    }
+
+                    DrawTwinInScreenHud(showStocks: !clearingWipe);
+                }
+
+                if (Vertical) companion?.DrawMiracleOverlay(new Rect(0, 0, 240, 240), font);
+
+                if (paused)
+                {
+                    Box(new Rect(0, 0, 240, 240), new Color(0f, 0f, 0f, .35f));
+                    if ((((int)(Time.unscaledTime * 2f)) & 1) == 0)
+                        ArcadeTextCrt(100f, 120f, "PAUSE");
+                }
             }
             finally { GUI.EndGroup(); }
 
-            if(Vertical) companion?.DrawMiracleOverlay(new Rect(-120,0,240,240),font);
-            if(Vertical && companion?.State?.Unplugged==true)
-            {
-                DrawUnpluggedOverlay();
-                return;
-            }
+            // Draw Package_00126/Cabinet.l2rg ON TOP of the 240x240 CRT so Pic_gradation01 frames the CRT inner edges!
+            DrawTwinCabinetFrame();
 
-            if(!paused && !Over && game.LoanTime==0)
-            {
-                if(game.Players[0].Stock<0 && game.Pair && game.Players[1].Stock>0)
-                {
-                    Box(new Rect(-88,92,176,48),new Color(.03f,.07f,.15f,.92f));
-                    Text(0,106,NameOfPartner+"准备借给你一架…",9,Mint);
-                    if(Button(0,126,90,"马上借一架",true)) game.Borrow(0);
-                }
-                if(game.State==Phase.Flying) return;
-            }
-            if(Over && ranking)
-            {
-                DrawRankingOverlay();
-                return;
-            }
-            if(Over)
-            {
-                Box(new Rect(-120,0,240,240),Color.black);
-                bool won=game.State==Phase.Won;
-                var goSprite=!won?art?.Get(133,37):null;
-                if(goSprite) GUI.DrawTexture(new Rect(-86,38,172,18),goSprite,ScaleMode.ScaleToFit);
-                else Text(0,48,won?"ALL CLEAR":"GAME OVER",18,Gold);
-                string loopTag=game.LoopCount>0?$"  LOOP {game.LoopCount+1}":"";
-                Text(0,70,"STAGE  "+game.Stage.Number+"   "+(game.Pair?"合作":"单人")+loopTag,10,Mint);
-                if(game.Pair)
-                {
-                    Text(-52,88,"1P  "+game.Players[0].Score,9,Blue);
-                    Text(52,88,NameOfPartner+"  "+game.Players[1].Score,9,Red);
-                }
-                Text(0,game.Pair?106:96,"SCORE   "+game.TeamScore,13,Color.white);
-                string title=testing?"试算排名（不保存）":"SCORE RANKING";
-                if(rank>0) title+="  #"+rank;
-                if(Button(0,128,184,title)){ranking=true;return;}
-                if(won && Button(0,154,184,$"二周目挑战 (LOOP {game.LoopCount+2})",true)){ContinueNextLoop();return;}
-                if(!won && testing && Button(0,156,184,"重新选关")){ResetTest();return;}
-                int row=(won || testing)?184:166;
-                if(Button(-48,row,88,"再来一次",!won)){StartRound();return;}
-                if(Button(48,row,88,testing?"退出测试":partner>=0?"返回同行":"退出")) Exit();
-                return;
-            }
-            bool transition=!paused && game.LoanTime==0;
-            Box(new Rect(-105,transition?96:50,210,transition?48:142),new Color(.025f,.065f,.14f,.94f));
-            if(paused)
-            {
-                Text(0,72,"暂 停",16,Gold);
-                if(Button(0,104,136,"继续",true)) Pause(false);
-                if(testing)
-                {
-                    if(Button(-49,144,90,"重新选关")) ResetTest();
-                    else if(Button(49,144,90,"退出测试")) Exit();
-                }
-                else if(Button(0,144,136,"退出游戏")) Exit();
-            }
-            else if(game.LoanTime>0)
-            {
-                Text(0,92,"借给"+NameOfPartner+"一架备机？",13,Color.white);
-                Box(new Rect(-88,114,176*game.LoanTime/150f,2),Mint);
-                string yesText=companion?.LoanOptions?.Length>=2 && !string.IsNullOrEmpty(companion.LoanOptions[0]) ? companion.LoanOptions[0] : "借给她";
-                string noText=companion?.LoanOptions?.Length>=2 && !string.IsNullOrEmpty(companion.LoanOptions[1]) ? companion.LoanOptions[1] : "不借";
-                if(Button(-46,145,84,yesText,true)) GivePlane(true);
-                if(Button(46,145,84,noText)) GivePlane(false);
-            }
-            else Text(0,120,game.State==Phase.Clear?"STAGE  CLEAR":"STAGE  "+game.Stage.Number,18,Color.white);
+            if (paused && GUI.Button(new Rect(-120, 0, 240, 240), GUIContent.none, GUIStyle.none) && !IsPointerOverUgui(-1))
+                Pause(false);
         }
 
         void DateIntro()
@@ -510,15 +664,59 @@ namespace LovePlus.Demo.Bee
             }
         }
 
+        // Shared Package_00094/AttentionStart.l2rg 400x240 landscape orientation notice screen (matching PazzleDama)
+        void DrawAttentionStartPage()
+        {
+            if (art == null || !art.HasAttentionStart) { Next(); return; }
+            GUI.BeginGroup(new Rect(-200f, 0f, 400f, 240f));
+            try
+            {
+                if (Event.current.type == EventType.Repaint)
+                {
+                    float scrollV = (Time.unscaledTime * 16f % 64f) / 64f;
+                    GUI.DrawTextureWithTexCoords(new Rect(0f, 0f, 400f, 240f), art.AttentionTextures[0],
+                        new Rect(0f, scrollV, 400f / 64f, 240f / 64f));
+
+                    float angle = (Time.unscaledTime * 72f) % 360f;
+                    Experiments.PrismLayout.DrawRotatedQuad(GUI.matrix, art.AttentionTextures[4],
+                        new Vector2(200f, 120f), 256f, 256f, angle, new Rect(0f, 0f, 1f, 1f), Color.white);
+
+                    static void SubSprite(Texture2D tex, Rect dst, float sx, float sy, float sw, float sh)
+                    {
+                        if (!tex) return;
+                        GUI.DrawTextureWithTexCoords(dst, tex, new Rect(
+                            (sx + .5f) / tex.width,
+                            (tex.height - sy - sh + .5f) / tex.height,
+                            (sw - 1f) / tex.width,
+                            (sh - 1f) / tex.height));
+                    }
+                    SubSprite(art.AttentionTextures[3], new Rect(168f, 77f, 64f, 96f), 32f, 16f, 64f, 96f);
+                    SubSprite(art.AttentionTextures[6], new Rect(70f, 13f, 262f, 24f), 128f, 5f, 262f, 24f);
+                    SubSprite(art.AttentionTextures[5], new Rect(82f, 196f, 241f, 45f), 10f, 2f, 241f, 45f);
+                }
+            }
+            finally { GUI.EndGroup(); }
+
+            if (GUI.Button(new Rect(-200f, 0f, 400f, 240f), GUIContent.none, GUIStyle.none) && !IsPointerOverUgui(-1))
+                Next();
+        }
+
+        // Authentic TwinBee+ Title screen inside 240x240 CRT (FUN_005376d0)
         void DrawTwinTitle()
         {
-            art.Sprite(0,0,120,0,0,126);
             Box(new Rect(-120,0,240,240),Color.black);
-            GUI.DrawTexture(new Rect(-118,36,236,118),art.Get(136,0),ScaleMode.ScaleToFit);
-            if(((int)(Time.realtimeSinceStartup*2.2f)&1)==0)
-                Text(0,168,"PRESS  START",11,Color.white);
-            Text(0,188,partner<0?"1 OR 2 PLAYERS":"2P CO-OP  ("+NameOfPartner+")",10,Color.white);
-            Text(70,222,"CREDIT 02",9,Color.white,96);
+            GUI.BeginGroup(new Rect(-120,0,240,240));
+            try
+            {
+                art.Sprite(0,120f,72f,0,0,136); // Pic_Title (256x128 centered at (120, 72))
+                if((((int)twinVisual30/15)&1)==0)
+                    ArcadeTextCrt(80f,170f,"PRESS START");
+                ArcadeTextCrt(65f,190f,"1 OR 2 PLAYERS");
+                ArcadeTextCrt(160f,220f,"CREDIT02");
+            }
+            finally { GUI.EndGroup(); }
+
+            DrawTwinCabinetFrame();
             if(GUI.Button(new Rect(-120,0,240,240),GUIContent.none,GUIStyle.none) && !IsPointerOverUgui(-1))
                 Next();
         }
@@ -531,8 +729,9 @@ namespace LovePlus.Demo.Bee
             {
                 GUI.depth=-10000; GUI.color=Color.white;
                 GUI.matrix=Matrix4x4.identity;
-                Box(new Rect(0,0,Screen.width,Screen.height),Color.black);
+                if(overlayCanvas==null) Box(new Rect(0,0,Screen.width,Screen.height),Color.black);
                 bool showTestSetup = !InRound && testing && !previewIntro;
+                float activeViewPxW = 0f, activeViewPxH = 0f;
                 if(PortraitLayout || showTestSetup)
                 {
                     Frame(out float scale,out var origin);
@@ -543,6 +742,8 @@ namespace LovePlus.Demo.Bee
                 {
                     float viewW = LandscapeViewWidth240;
                     float viewScale = Mathf.Min(Screen.height / 240f, Screen.width / viewW);
+                    activeViewPxW = viewW * viewScale;
+                    activeViewPxH = 240f * viewScale;
                     var origin = new Vector2(Screen.width * .5f, (Screen.height - 240f * viewScale) * .5f);
                     GUI.matrix = Matrix4x4.TRS(origin, Quaternion.identity, new Vector3(viewScale, viewScale, 1));
                 }
@@ -573,12 +774,35 @@ namespace LovePlus.Demo.Bee
                         if(GUI.Button(new Rect(-160,0,320,240),GUIContent.none,GUIStyle.none) && !IsPointerOverUgui(-1))
                             Next();
                     }
+                    else if(page < TitlePageIndex)
+                    {
+                        DrawAttentionStartPage();
+                    }
                     else
                     {
                         DrawTwinTitle();
                     }
                 }
                 else Playfield();
+
+                if(activeViewPxW > 0f && Event.current.type == EventType.Repaint)
+                {
+                    var prevMat = GUI.matrix;
+                    GUI.matrix = Matrix4x4.identity;
+                    float leftW = Mathf.Floor((Screen.width - activeViewPxW) * .5f);
+                    if(leftW > .5f)
+                    {
+                        Box(new Rect(0, 0, leftW, Screen.height), Color.black);
+                        Box(new Rect(Screen.width - leftW, 0, leftW + 2f, Screen.height), Color.black);
+                    }
+                    float topH = Mathf.Floor((Screen.height - activeViewPxH) * .5f);
+                    if(topH > .5f)
+                    {
+                        Box(new Rect(0, 0, Screen.width, topH), Color.black);
+                        Box(new Rect(0, Screen.height - topH, Screen.width, topH + 2f), Color.black);
+                    }
+                    GUI.matrix = prevMat;
+                }
 
                 if(ShowOverlayButtons)
                     DrawVirtualController(!InRound || Over || paused);
@@ -592,9 +816,14 @@ namespace LovePlus.Demo.Bee
                         : (game != null && game.Formation != JoinFormation.None
                             ? (game.Formation == JoinFormation.SideBySide ? "火鸟合体" : "星弹合体")
                             : NameOfPartner);
-                    bool pipInteractive = !paused && !Over && (game == null || game.LoanTime == 0);
+                    bool twinLoanActive = !kung && game != null && game.LoanTime > 0 && !paused && !Over;
+                    bool pipInteractive = !paused && !Over && !twinLoanActive;
                     companion.DrawStreamerPip(GetPartnerPipRect240(), font, pipInteractive, statusTag,
-                        kung && duel != null ? () => duel.BoostHandoffFromTouch() : (System.Action)null);
+                        kung && duel != null ? () => duel.BoostHandoffFromTouch() : (System.Action)null,
+                        showLoanChoices: twinLoanActive,
+                        loanTicks: twinLoanActive ? game.LoanTime : 0,
+                        selectedLoanChoice: twinLoanCursor,
+                        onLoanReply: GivePlane);
 
                     if (testing && InRound && !paused && !Over && companion.Ready && !companion.Chat.Asking)
                     {

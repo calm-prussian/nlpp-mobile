@@ -16,7 +16,7 @@ namespace LovePlus.Demo.Bee
         public static readonly uint[,] TestClothes = { { 89, 101, 113 }, { 172, 184, 196 }, { 254, 266, 278 } };
         static readonly string[] PartnerNames = { "爱花", "凛子", "宁宁" };
 
-        const float GameYaw = 264f, PlayerYaw = 224f;
+        const float GameYaw = 198f, PlayerYaw = 180f;
 
         readonly MonoBehaviour host;
         readonly AudioSource dialogue;
@@ -34,6 +34,8 @@ namespace LovePlus.Demo.Bee
         LovePlusCharacterPresentationController motion;
         LovePlusVoiceLipSync lips;
         LovePlusNativeGazeController partnerGaze;
+        Transform headBone, neckBone;
+        Renderer[] actorRenderers;
 
         Texture2D roomBackdrop;
         readonly Texture2D[] miracleTextures = new Texture2D[6];
@@ -288,12 +290,12 @@ namespace LovePlus.Demo.Bee
             actor.layer = 31;
             var cameraObject = new GameObject("Arcade portrait camera");
             cameraObject.transform.SetParent(studio.transform, false);
-            cameraObject.transform.localPosition = new Vector3(0, Partner == 1 ? 1.21f : 1.31f, 0);
+            cameraObject.transform.localPosition = new Vector3(0, Partner == 1 ? 1.12f : 1.20f, 0);
             portrait = cameraObject.AddComponent<Camera>();
             portrait.orthographic = true;
-            portrait.orthographicSize = .425f;
+            portrait.orthographicSize = .45f;
             portrait.clearFlags = CameraClearFlags.SolidColor;
-            portrait.backgroundColor = new Color(0f, 0f, 0f, 0f);
+            portrait.backgroundColor = Color.white;
             portrait.cullingMask = 1 << 31;
             portrait.nearClipPlane = .01f;
             portrait.farClipPlane = 9;
@@ -312,15 +314,79 @@ namespace LovePlus.Demo.Bee
             lips.Initialize(dialogue, motion);
             partnerGaze = actor.GetComponentInChildren<LovePlusNativeGazeController>(true);
             if (partnerGaze) partnerGaze.TargetCamera = portrait;
+            headBone = neckBone = null;
+            var identity = actor.GetComponentInChildren<LovePlusModelIdentity>(true);
+            if (identity != null)
+            {
+                try
+                {
+                    var bones = identity.BoneTransforms();
+                    bones.TryGetValue(0x21, out headBone);
+                    bones.TryGetValue(0x20, out neckBone);
+                }
+                catch { /* fallback to renderer bounds */ }
+            }
+            actorRenderers = actor.GetComponentsInChildren<Renderer>(true);
+            foreach (var smr in actor.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                smr.updateWhenOffscreen = true;
             yaw = GameYaw; turnTime = 1; turnWait = 0;
             actor.transform.localRotation = Quaternion.Euler(0, yaw, 0);
             Animate(1303, 0);
             if (dressed != null) { dressed.Tick(0); dressed.Tick(.05f); }
             else { motion.TickNativePresentation(0); motion.TickNativePresentation(.05f); }
+            UpdatePortraitFraming(0f, snap: true);
             ActorStatus = null; Ready = true;
             dressed?.SetPlaybackPaused(paused);
             motion.SetPlaybackPaused(paused);
             if (State != null) Speak(State.StartGreeting());
+        }
+
+        void UpdatePortraitFraming(float dt, bool snap)
+        {
+            if (!portrait || !studio || !actor) return;
+            Vector3 origin = studio.transform.position;
+            bool hasBounds = false;
+            Bounds worldBounds = default;
+            if (actorRenderers != null)
+            {
+                for (int i = 0; i < actorRenderers.Length; i++)
+                {
+                    var r = actorRenderers[i];
+                    if (!r || !r.enabled || !r.gameObject.activeInHierarchy) continue;
+                    var b = r.bounds;
+                    if (b.size.sqrMagnitude < 1e-6f) continue;
+                    if (!hasBounds) { worldBounds = b; hasBounds = true; }
+                    else worldBounds.Encapsulate(b);
+                }
+            }
+
+            float targetOrtho = FocusPartner ? .36f : .45f;
+            float targetX = 0f;
+            float topY = Partner == 1 ? 1.48f : 1.56f;
+
+            if (hasBounds)
+            {
+                targetX = worldBounds.center.x - origin.x;
+                topY = worldBounds.max.y - origin.y;
+            }
+            if (headBone != null)
+            {
+                float headX = headBone.position.x - origin.x;
+                if (neckBone != null) headX = (headX + (neckBone.position.x - origin.x)) * 0.5f;
+                targetX = hasBounds ? Mathf.Lerp(targetX, headX, 0.75f) : headX;
+                float headTopEstimate = (headBone.position.y - origin.y) + 0.19f;
+                topY = hasBounds ? Mathf.Max(topY, headTopEstimate) : headTopEstimate;
+            }
+
+            // Leave ~5.5 cm pure-white headroom above the top of her hair crown and frame upper torso cleanly.
+            float targetY = Mathf.Clamp(topY + 0.055f - targetOrtho, 0.45f, 1.45f);
+            float t = snap ? 1f : (1f - Mathf.Exp(-dt * 10f));
+            portrait.orthographicSize = Mathf.Lerp(portrait.orthographicSize, targetOrtho, t);
+            Vector3 cur = portrait.transform.localPosition;
+            portrait.transform.localPosition = new Vector3(
+                Mathf.Lerp(cur.x, targetX, t),
+                Mathf.Lerp(cur.y, targetY, t),
+                0f);
         }
 
         internal void SetPaused(bool value)
@@ -563,8 +629,7 @@ namespace LovePlus.Demo.Bee
             float dt = Mathf.Min(Time.unscaledDeltaTime, 1f / 15f);
             AdvanceTurn(dt);
             dressed?.Tick(dt);
-            if (portrait)
-                portrait.orthographicSize = Mathf.Lerp(portrait.orthographicSize, FocusPartner ? .335f : .425f, dt * 6f);
+            UpdatePortraitFraming(dt, snap: false);
 
             if (remaining > 0)
             {
@@ -596,29 +661,20 @@ namespace LovePlus.Demo.Bee
         internal void DrawPortraitBox(Rect area, Font font)
         {
             var old = GUI.color;
-            if (roomBackdrop)
-            {
-                GUI.color = new Color(.86f, .90f, .96f, 1f);
-                GUI.DrawTextureWithTexCoords(area, roomBackdrop, new Rect(0.06f, 0.05f, 0.78f, 0.90f));
-            }
-            else
-            {
-                GUI.color = new Color(.14f, .20f, .32f, 1f);
-                GUI.DrawTexture(area, Texture2D.whiteTexture);
-            }
             GUI.color = Color.white;
+            GUI.DrawTexture(area, Texture2D.whiteTexture);
             if (picture && actor && Ready)
             {
-                float targetW = area.height * 4f / 3f;
-                var rtRect = new Rect(area.center.x - targetW * .5f, area.y, targetW, area.height);
-                GUI.DrawTexture(rtRect, picture, ScaleMode.ScaleToFit, true);
+                if (portrait && area.height > 1f)
+                    portrait.aspect = Mathf.Clamp(area.width / area.height, 0.75f, 2.0f);
+                GUI.DrawTexture(area, picture, ScaleMode.StretchToFill, false);
             }
             else
             {
                 var st = new GUIStyle(GUI.skin.label)
                 {
                     font = font, fontSize = 12, alignment = TextAnchor.MiddleCenter,
-                    normal = { textColor = Color.white }
+                    normal = { textColor = new Color(.32f, .36f, .44f, 1f) }
                 };
                 GUI.Label(area, ActorStatus ?? Name, st);
             }
@@ -632,7 +688,7 @@ namespace LovePlus.Demo.Bee
                 else
                 {
                     float r = 10f + touchRippleTicks * .45f;
-                    GUI.color = new Color(1f, .88f, .95f, Mathf.Clamp01(1f - touchRippleTicks / 30f) * .5f);
+                    GUI.color = new Color(1f, .62f, .78f, Mathf.Clamp01(1f - touchRippleTicks / 30f) * .45f);
                     GUI.DrawTexture(new Rect(touchRipplePos.x - r, touchRipplePos.y - r, r * 2f, r * 2f), Texture2D.whiteTexture);
                 }
             }
@@ -640,26 +696,27 @@ namespace LovePlus.Demo.Bee
         }
 
         /// <summary>
-        /// Draws a streamer-style live PiP camera window in the top-right corner of landscape gameplay,
-        /// complete with frame border, live badge, zoom toggle, touch interaction, docked subtitle, and Q&amp;A choices.
+        /// Draws a clean white-background live PiP camera window in the top-right corner of landscape gameplay,
+        /// with touch interaction, docked speech subtitle, and Q&amp;A choices (no text clutter overlays).
         /// </summary>
-        internal bool DrawStreamerPip(Rect pipRect, Font font, bool interactive, string statusTag = null, Action onTouched = null)
+        internal bool DrawStreamerPip(Rect pipRect, Font font, bool interactive, string statusTag = null, Action onTouched = null,
+            bool showLoanChoices = false, int loanTicks = 0, int selectedLoanChoice = 0, Action<bool> onLoanReply = null)
         {
             if (Partner < 0) return false;
             var oldColor = GUI.color;
-            float unit = Mathf.Max(0.5f, pipRect.height / 57f); // 1.0 at 240p (76x57), 2.0 at 480p (152x114)
+            float unit = Mathf.Max(0.5f, pipRect.height / 76f);
             float border = Mathf.Max(1.5f, 1.8f * unit);
-            bool activeTalk = !string.IsNullOrEmpty(Speaking?.Text) || Chat?.Asking == true;
+            bool activeTalk = !string.IsNullOrEmpty(Speaking?.Text) || Chat?.Asking == true || showLoanChoices;
             Color frameColor = activeTalk
-                ? new Color(1f, .44f, .64f, .96f)
-                : new Color(.86f, .94f, 1f, .90f);
+                ? new Color(1f, .48f, .68f, .96f)
+                : new Color(.84f, .88f, .94f, .94f);
 
-            // Soft drop shadow + sleek rounded live border
+            // Soft drop shadow + clean rounded frame border
             if (Event.current.type == EventType.Repaint)
             {
                 GUI.DrawTexture(new Rect(pipRect.x + 1.5f * unit, pipRect.y + 2f * unit, pipRect.width, pipRect.height),
-                    Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, new Color(0f, 0f, 0f, .55f), 0, 5f * unit);
-                GUI.DrawTexture(pipRect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, frameColor, 0, 5f * unit);
+                    Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, new Color(0f, 0f, 0f, .50f), 0, 4.5f * unit);
+                GUI.DrawTexture(pipRect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, frameColor, 0, 4.5f * unit);
             }
 
             var inner = new Rect(pipRect.x + border, pipRect.y + border,
@@ -668,61 +725,11 @@ namespace LovePlus.Demo.Bee
             try
             {
                 DrawPortraitBox(new Rect(0f, 0f, inner.width, inner.height), font);
-                // Top-left compact LIVE badge
-                float badgeH = 11f * unit;
-                string badgeText = string.IsNullOrEmpty(statusTag) ? Name : statusTag;
-                float badgeW = Mathf.Min(inner.width - 18f * unit, (14f + badgeText.Length * 7.2f) * unit);
-                var badgeRect = new Rect(2.5f * unit, 2.5f * unit, badgeW, badgeH);
-                if (Event.current.type == EventType.Repaint)
+                if (interactive && GUI.Button(new Rect(0f, 0f, inner.width, inner.height), GUIContent.none, GUIStyle.none))
                 {
-                    GUI.DrawTexture(badgeRect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0,
-                        new Color(.04f, .07f, .14f, .78f), 0, 3f * unit);
-                    float dot = 4.2f * unit;
-                    GUI.DrawTexture(new Rect(badgeRect.x + 3f * unit, badgeRect.center.y - dot * .5f, dot, dot),
-                        Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0,
-                        activeTalk ? new Color(1f, .24f, .45f, 1f) : new Color(.25f, .92f, .62f, 1f), 0, dot * .5f);
-                    var bStyle = new GUIStyle(GUI.skin.label)
-                    {
-                        font = font,
-                        fontSize = Mathf.Clamp(Mathf.RoundToInt(7.2f * unit), 8, 16),
-                        alignment = TextAnchor.MiddleLeft,
-                        padding = new RectOffset(),
-                        normal = { textColor = Color.white }
-                    };
-                    GUI.color = Color.white;
-                    GUI.Label(new Rect(badgeRect.x + 9f * unit, badgeRect.y, badgeRect.width - 10f * unit, badgeRect.height), badgeText, bStyle);
-                }
-
-                // Top-right mini zoom-focus toggle button ("近" / "远")
-                var zoomRect = new Rect(inner.width - 14f * unit, 2.5f * unit, 11.5f * unit, badgeH);
-                if (interactive)
-                {
-                    if (Event.current.type == EventType.Repaint)
-                    {
-                        GUI.DrawTexture(zoomRect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0,
-                            FocusPartner ? new Color(1f, .52f, .22f, .88f) : new Color(.04f, .07f, .14f, .72f), 0, 3f * unit);
-                        var zStyle = new GUIStyle(GUI.skin.label)
-                        {
-                            font = font,
-                            fontSize = Mathf.Clamp(Mathf.RoundToInt(6.8f * unit), 8, 15),
-                            alignment = TextAnchor.MiddleCenter,
-                            padding = new RectOffset(),
-                            normal = { textColor = Color.white }
-                        };
-                        GUI.color = Color.white;
-                        GUI.Label(zoomRect, FocusPartner ? "远" : "近", zStyle);
-                    }
-                    if (GUI.Button(zoomRect, GUIContent.none, GUIStyle.none))
-                    {
-                        ToggleFocusPartner();
-                        return true;
-                    }
-                    if (GUI.Button(new Rect(0f, 0f, inner.width, inner.height), GUIContent.none, GUIStyle.none))
-                    {
-                        if (TryTouchPortrait(Event.current.mousePosition))
-                            onTouched?.Invoke();
-                        return true;
-                    }
+                    if (TryTouchPortrait(Event.current.mousePosition))
+                        onTouched?.Invoke();
+                    return true;
                 }
             }
             finally { GUI.EndGroup(); }
@@ -755,8 +762,49 @@ namespace LovePlus.Demo.Bee
                 cursorY = subRect.yMax + 2.5f * unit;
             }
 
+            // 2-choice plane-lending stack right below the subtitle using authentic Common.l2rg choice plates
+            if (showLoanChoices && onLoanReply != null)
+            {
+                float optW = Mathf.Max(pipRect.width + 26f * unit, 106f * unit);
+                float optH = 14.5f * unit;
+                float optGap = 2f * unit;
+                float optX = pipRect.xMax - optW;
+                string yesLbl = LoanOptions?.Length >= 2 && !string.IsNullOrEmpty(LoanOptions[0]) ? LoanOptions[0] : "借给你";
+                string noLbl = LoanOptions?.Length >= 2 && !string.IsNullOrEmpty(LoanOptions[1]) ? LoanOptions[1] : "不借";
+                var cStyle = new GUIStyle(GUI.skin.label)
+                {
+                    font = font,
+                    fontSize = Mathf.Clamp(Mathf.RoundToInt(7.2f * unit), 8, 15),
+                    alignment = TextAnchor.MiddleLeft,
+                    clipping = TextClipping.Clip,
+                    padding = new RectOffset(Mathf.RoundToInt(5f * unit), Mathf.RoundToInt(4f * unit), 0, 0),
+                    normal = { textColor = Color.white }
+                };
+                for (int i = 0; i < 2; i++)
+                {
+                    var r = new Rect(optX, cursorY + i * (optH + optGap), optW, optH);
+                    if (Event.current.type == EventType.Repaint)
+                    {
+                        DrawChoicePlate(r, i == selectedLoanChoice);
+                        GUI.color = Color.white;
+                        GUI.Label(r, (i + 1) + ". " + (i == 0 ? yesLbl : noLbl), cStyle);
+                    }
+                    if (GUI.Button(r, GUIContent.none, GUIStyle.none))
+                    {
+                        onLoanReply(i == 0);
+                        GUI.color = oldColor;
+                        return true;
+                    }
+                }
+                if (Event.current.type == EventType.Repaint && loanTicks > 0)
+                {
+                    float barY = cursorY + 2 * (optH + optGap);
+                    GUI.color = new Color(.27f, .80f, 1f, 1f);
+                    GUI.DrawTexture(new Rect(optX, barY, optW * Mathf.Clamp01(loanTicks / 150f), 2f * unit), Texture2D.whiteTexture);
+                }
+            }
             // Compact 3-choice Q&A stack right below the subtitle
-            if (interactive && Chat?.Asking == true && sp?.Options != null && sp.Options.Length == 3)
+            else if (interactive && Chat?.Asking == true && sp?.Options != null && sp.Options.Length == 3)
             {
                 float optW = Mathf.Max(pipRect.width + 26f * unit, 106f * unit);
                 float optH = 14.5f * unit;
@@ -843,37 +891,17 @@ namespace LovePlus.Demo.Bee
                 GUI.color = Color.white;
                 float elapsed = State.Chanting ? (150 - State.ChantTicks) : (110 - State.BannerTicks);
                 float sc = playfield.width / 256f;
-                bool drawn = false;
                 if (miracleLayouts[1] != null)
                 {
                     int auraClip = State.Chanting ? (elapsed < 30f ? 0 : 1) : (State.BannerTicks <= 30 ? 2 : 1);
                     float auraTick = auraClip == 0 ? elapsed : auraClip == 1 ? (elapsed % 40f) : (30f - State.BannerTicks);
-                    drawn |= miracleLayouts[1].Draw(auraClip, auraTick, playfield.center.x, playfield.center.y - 12f,
+                    miracleLayouts[1].Draw(auraClip, auraTick, playfield.center.x, playfield.center.y - 12f,
                         sc, idx => idx >= 0 && idx < 6 ? miracleTextures[idx] : null);
                 }
                 if (miracleLayouts[0] != null)
                 {
-                    drawn |= miracleLayouts[0].Draw(0, elapsed, playfield.center.x, playfield.center.y - 12f,
+                    miracleLayouts[0].Draw(0, elapsed, playfield.center.x, playfield.center.y - 12f,
                         sc, idx => idx >= 0 && idx < 6 ? miracleTextures[idx] : null);
-                }
-                if (!drawn)
-                {
-                    var banner = new Rect(playfield.x + 12, playfield.center.y - 26, playfield.width - 24, 52);
-                    GUI.color = State.LastMiracleWasPrank ? new Color(.52f, .08f, .22f, .94f) : new Color(.08f, .36f, .62f, .94f);
-                    GUI.DrawTexture(banner, Texture2D.whiteTexture);
-                }
-                if (!State.Chanting && !string.IsNullOrEmpty(State.LastMiracleTitle))
-                {
-                    var strip = new Rect(playfield.x + 10, playfield.center.y + 16, playfield.width - 20, 24);
-                    GUI.color = new Color(0f, 0f, 0f, .82f);
-                    GUI.DrawTexture(strip, Texture2D.whiteTexture);
-                    var st = new GUIStyle(GUI.skin.label)
-                    {
-                        font = font, fontSize = 11, alignment = TextAnchor.MiddleCenter,
-                        normal = { textColor = State.LastMiracleWasPrank ? new Color(1f, .55f, .65f) : new Color(.55f, 1f, .82f) }
-                    };
-                    GUI.color = Color.white;
-                    GUI.Label(strip, State.LastMiracleTitle, st);
                 }
                 GUI.color = old;
             }
@@ -899,6 +927,8 @@ namespace LovePlus.Demo.Bee
         void ReleaseStudio()
         {
             partnerGaze = null;
+            headBone = neckBone = null;
+            actorRenderers = null;
             dressed?.Dispose();
             dressed = null;
             if (portrait) { portrait.enabled = false; portrait.targetTexture = null; }

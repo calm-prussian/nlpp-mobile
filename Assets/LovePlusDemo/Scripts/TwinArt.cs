@@ -15,7 +15,9 @@ namespace LovePlus.Demo.Bee
         internal Texture2D RoomBackdrop;
         readonly Texture2D[] miracleTextures=new Texture2D[6];
         readonly TwinLayout[] miracleLayouts=new TwinLayout[2];
-        int budget=4000000;
+        readonly Texture2D[] arcadeGlyphs=new Texture2D[44]; // 0..9, A..Z, . = ! [] - * # % (Package_00096 / Package_00139)
+        internal readonly Texture2D[] AttentionTextures=new Texture2D[7]; // Package_00094 AttentionStart (0, 3, 4, 5, 6)
+        int budget=5000000;
 
         static void Release(Texture2D t)
         {
@@ -29,6 +31,8 @@ namespace LovePlus.Demo.Bee
             foreach(var t in textures) if(t) Release(t);
             foreach(var t in maps) if(t) Release(t);
             foreach(var t in miracleTextures) if(t) Release(t);
+            foreach(var t in arcadeGlyphs) if(t) Release(t);
+            foreach(var t in AttentionTextures) if(t) Release(t);
             if(RoomBackdrop) Release(RoomBackdrop);
             if(Disc) Release(Disc);
         }
@@ -102,7 +106,12 @@ namespace LovePlus.Demo.Bee
             {
                 if(names[g]==null) continue;
                 int groupId=126+g;
-                for(int i=0;i<counts[g];i++) textures[g,i]=readLoadedTexture(groupId,i);
+                for(int i=0;i<counts[g];i++)
+                {
+                    textures[g,i]=readLoadedTexture(groupId,i);
+                    if(groupId==134 && i==0)
+                        Experiments.PrismMobileArt.StripInstCardOuterBlue(textures[g,i],markNonReadable:true);
+                }
                 var bytes=readBinary($"{groupId}/{names[g]}.l2rg");
                 for(int i=0;i<clips[g];i++)
                 {
@@ -156,6 +165,47 @@ namespace LovePlus.Demo.Bee
                 }
             }
             catch { /* optional miracle layout */ }
+
+            try
+            {
+                for(int i=0;i<44;i++)
+                {
+                    if(arcadeGlyphs[i]) continue;
+                    var gb=LovePlusInventoryPanelUi.ReadPicture(romRoot,$"Package_00096/{i:D3}.l2mgtex.png")
+                        ?? LovePlusInventoryPanelUi.ReadPicture(romRoot,$"Package_00139/{(i+6):D3}.l2mgtex.png");
+                    if(gb!=null) arcadeGlyphs[i]=Png(gb);
+                }
+            }
+            catch { /* optional shared 8x8 arcade font */ }
+
+            try
+            {
+                foreach(int id in new[]{0,3,4,5,6})
+                {
+                    if(AttentionTextures[id]) continue;
+                    var ab=LovePlusInventoryPanelUi.ReadPicture(romRoot,$"Package_00094/{id:D3}.l2mgtex.png");
+                    if(ab!=null)
+                    {
+                        var tex=Png(ab,512);
+                        tex.filterMode=FilterMode.Bilinear;
+                        if(id==0) tex.wrapMode=TextureWrapMode.Repeat;
+                        AttentionTextures[id]=tex;
+                    }
+                }
+            }
+            catch { /* optional Package_00094 AttentionStart */ }
+        }
+
+        internal bool HasAttentionStart => AttentionTextures[0]!=null && AttentionTextures[4]!=null && AttentionTextures[6]!=null;
+        internal bool HasArcadeFont => arcadeGlyphs[0]!=null && arcadeGlyphs[10]!=null;
+
+        internal Texture2D ResolveArcadeGlyph(char c)
+        {
+            if(c>='0' && c<='9') return arcadeGlyphs[c-'0'];
+            if(c>='A' && c<='Z') return arcadeGlyphs[10+(c-'A')];
+            if(c>='a' && c<='z') return arcadeGlyphs[10+(c-'a')];
+            int pIdx=c=='.'?0:c=='='?1:c=='!'?2:c=='-'?4:c=='*'?5:c=='#'?6:c=='%'?7:-1;
+            return pIdx>=0 ? arcadeGlyphs[36+pIdx] : null;
         }
 
         internal void LoadDisc()
@@ -210,10 +260,15 @@ namespace LovePlus.Demo.Bee
 
         internal Texture2D Get(int group,int index)=>textures[group-126,index];
 
-        internal void Sprite(int id,float x,float y,int time=0,int clip=0,int group=133,float scale=1)
+        internal void Sprite(int id,float x,float y,int time=0,int clip=0,int group=133,float scale=1,bool forceLoop=false)
         {
             var layout=layouts[group-126,id];
             if(layout==null) return;
+            if(forceLoop && clip>=0 && clip<layout.Starts.Length && !layout.Loops[clip])
+            {
+                int span=layout.Ends[clip]-layout.Starts[clip];
+                if(span>0) time=((time%span)+span)%span;
+            }
             layout.Draw(clip,time,x,y,scale,texIdx=>Get(group,texIdx));
         }
 

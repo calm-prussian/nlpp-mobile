@@ -29,6 +29,9 @@ namespace LovePlus.Demo.Experiments
         LovePlusTexturedButton pastelButton;
         ScreenOrientation previous;
         bool prevAutoLeft, prevAutoRight, prevAutoPortrait, prevAutoPortraitDown;
+        bool suppressEntryFade;
+        bool closingWithTransition;
+        Func<Action, bool> customExitHandler;
         int lastScreenW, lastScreenH;
         float transitionFade = 1f;
         PrismDuelView view;
@@ -88,18 +91,18 @@ namespace LovePlus.Demo.Experiments
         {
             if (EventSystem.current == null)
             {
-                var esObj = new GameObject("PrismMobileEventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
-                esObj.transform.SetParent(transform, false);
-                ownedEventSystem = esObj.GetComponent<EventSystem>();
+                ownedEventSystem = new GameObject("PrismMobileEventSystem", typeof(EventSystem), typeof(StandaloneInputModule))
+                    .GetComponent<EventSystem>();
             }
             else
             {
                 EventSystem.current.enabled = true;
             }
 
+            // Keep overlayCanvas at scene root rather than under transform, because L+ / Lover Room
+            // hosts may be parented under a disabled Canvas hierarchy (owner.enabled = false).
             var canvasObj = new GameObject("PrismMobileOverlayCanvas", typeof(RectTransform),
                 typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
-            canvasObj.transform.SetParent(transform, false);
             overlayCanvas = canvasObj.GetComponent<Canvas>();
             overlayCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
             overlayCanvas.sortingOrder = 500;
@@ -128,7 +131,7 @@ namespace LovePlus.Demo.Experiments
             exitButton = LovePlusTexturedButton.Create(canvasObj.transform, font, "Prism Exit", "退出",
                 Vector2.zero, compactSize, () =>
                 {
-                    if (view != null && view.HandleTopExitClick()) Close();
+                    if (view != null && view.HandleTopExitClick()) RequestClose();
                 }, compactPadding, 12);
             exitButton.navigation = new Navigation { mode = Navigation.Mode.None };
 
@@ -162,104 +165,9 @@ namespace LovePlus.Demo.Experiments
 
         void UpdateOverlayUi(bool readyOrientation)
         {
-            if (overlayCanvas == null) return;
-            if (view == null || !readyOrientation || !view.IsLandscapePlayView || picking || picker != null)
-            {
-                SetAllOverlayButtonsActive(false);
-                return;
-            }
-
-            float sw = Mathf.Max(1f, Screen.width);
-            float sh = Mathf.Max(1f, Screen.height);
-            float halfCanvasW = 240f * (sw / sh) * 0.5f;
-            float pxTo240 = 240f / sh;
-            Rect sa = Screen.safeArea;
-            if (sa.width < 1f || sa.height < 1f) sa = new Rect(0, 0, sw, sh);
-            float safeLeftInset = sa.xMin * pxTo240;
-            float safeRightInset = (sw - sa.xMax) * pxTo240;
-            float viewHalfW = view.LandscapeViewWidth240 * 0.5f;
-            const float topY = 92f;
-
-            float RailX(bool rightSide, float btnW)
-            {
-                if (!rightSide)
-                {
-                    float railOuter = -halfCanvasW + safeLeftInset;
-                    float maxCenter = -viewHalfW - btnW * 0.5f - 2f;
-                    float minCenter = -halfCanvasW + btnW * 0.5f + 2f;
-                    float ideal = (railOuter + (-viewHalfW)) * 0.5f;
-                    return Mathf.Clamp(ideal, minCenter, Mathf.Max(minCenter, maxCenter));
-                }
-                else
-                {
-                    float railOuter = halfCanvasW - safeRightInset;
-                    float minCenter = viewHalfW + btnW * 0.5f + 2f;
-                    float maxCenter = halfCanvasW - btnW * 0.5f - 2f;
-                    float ideal = (viewHalfW + railOuter) * 0.5f;
-                    return Mathf.Clamp(ideal, Mathf.Min(minCenter, maxCenter), maxCenter);
-                }
-            }
-
-            bool showExit = view.ShowTopExitButton;
-            exitButton.gameObject.SetActive(showExit);
-            if (showExit)
-            {
-                if (exitButton.Label != null && exitButton.Label.text != view.TopExitLabel)
-                    exitButton.Label.text = view.TopExitLabel;
-                var rt = (RectTransform)exitButton.transform;
-                rt.anchoredPosition = new Vector2(RailX(false, rt.sizeDelta.x), topY);
-            }
-
-            float rightCursorY = topY;
-            bool showSwitch = view.ShowSwitchRosterButton;
-            switchButton.gameObject.SetActive(showSwitch);
-            if (showSwitch)
-            {
-                var rt = (RectTransform)switchButton.transform;
-                rt.anchoredPosition = new Vector2(RailX(true, rt.sizeDelta.x), rightCursorY);
-                rightCursorY -= 32f;
-            }
-
-            bool showPause = view.ShowPauseButton;
-            pauseButton.gameObject.SetActive(showPause);
-            if (showPause)
-            {
-                var rt = (RectTransform)pauseButton.transform;
-                if (view.PartnerMode)
-                    rt.anchoredPosition = new Vector2(RailX(false, rt.sizeDelta.x), topY - 32f);
-                else
-                {
-                    rt.anchoredPosition = new Vector2(RailX(true, rt.sizeDelta.x), rightCursorY);
-                    rightCursorY -= 32f;
-                }
-            }
-
-            bool showShiori = view.ShowShioriButton;
-            shioriButton.gameObject.SetActive(showShiori);
-            if (showShiori)
-            {
-                shioriButton.Selected = view.ShioriSelected;
-                var rt = (RectTransform)shioriButton.transform;
-                if (view.PartnerMode)
-                    rt.anchoredPosition = new Vector2(RailX(false, rt.sizeDelta.x), topY - (showPause ? 64f : 32f));
-                else
-                {
-                    rt.anchoredPosition = new Vector2(RailX(true, rt.sizeDelta.x), rightCursorY);
-                    rightCursorY -= 32f;
-                }
-            }
-
-            bool showPastel = view.ShowPastelButton;
-            pastelButton.gameObject.SetActive(showPastel);
-            if (showPastel)
-            {
-                pastelButton.Selected = view.PastelSelected;
-                var rt = (RectTransform)pastelButton.transform;
-                if (view.PartnerMode)
-                    rt.anchoredPosition = new Vector2(RailX(false, rt.sizeDelta.x), topY - ((showPause ? 32f : 0f) + (showShiori ? 32f : 0f) + 32f));
-                else
-                    rt.anchoredPosition = new Vector2(RailX(true, rt.sizeDelta.x), rightCursorY);
-            }
+            // Exit / Switch / Pause / Secret buttons are now rendered with translucent Scd_Calendar_T_Frame
+            // directly in PrismDuelView.DrawMobile so they share the exact visual style of A / B.
+            SetAllOverlayButtonsActive(false);
         }
 
         internal void Open(Canvas canvas, Font uiFont, UnityScenarioAudioSink audio, Vector3 volumes)
@@ -293,17 +201,27 @@ namespace LovePlus.Demo.Experiments
             Load(initialZip);
         }
 
+        internal void SuppressEntryFade()
+        {
+            suppressEntryFade = true;
+            transitionFade = 0f;
+        }
+
+        internal void SetCustomExitHandler(Func<Action, bool> handler) => customExitHandler = handler;
+
         void ApplyOrientation()
         {
-            transitionFade = 1f;
+            transitionFade = suppressEntryFade ? 0f : 1f;
             if (!Application.isMobilePlatform) return;
             Screen.autorotateToPortrait = false;
             Screen.autorotateToPortraitUpsideDown = false;
-            Screen.autorotateToLandscapeLeft = true;
-            Screen.autorotateToLandscapeRight = true;
-            if (Screen.orientation != ScreenOrientation.LandscapeLeft && Screen.orientation != ScreenOrientation.LandscapeRight)
-                Screen.orientation = ScreenOrientation.LandscapeLeft;
-            Screen.orientation = ScreenOrientation.AutoRotation;
+            Screen.autorotateToLandscapeLeft = false;
+            Screen.autorotateToLandscapeRight = false;
+            // Lock deterministically to one landscape side (respecting if the device is already held in LandscapeRight)
+            // without switching to AutoRotation afterward, preventing any secondary 180-degree flip after entering.
+            bool preferRight = Screen.orientation == ScreenOrientation.LandscapeRight ||
+                               Input.deviceOrientation == DeviceOrientation.LandscapeRight;
+            Screen.orientation = preferRight ? ScreenOrientation.LandscapeRight : ScreenOrientation.LandscapeLeft;
         }
 
         void SyncCompanionMode()
@@ -419,8 +337,9 @@ namespace LovePlus.Demo.Experiments
 
         void Update()
         {
+            if (closingWithTransition) return;
             if (picking || picker != null) { UpdateOverlayUi(false); return; }
-            if (Input.GetKeyDown(KeyCode.Escape) && (view == null || view.Back())) { Close(); return; }
+            if (Input.GetKeyDown(KeyCode.Escape) && (view == null || view.Back())) { RequestClose(); return; }
             if (view == null) { UpdateOverlayUi(false); return; }
             if (view.RequestTestReload)
             {
@@ -434,10 +353,11 @@ namespace LovePlus.Demo.Experiments
             {
                 lastScreenW = Screen.width;
                 lastScreenH = Screen.height;
-                transitionFade = 1f;
+                if (!suppressEntryFade) transitionFade = 1f;
             }
-            if (!readyOrientation) { transitionFade = 1f; return; }
-            if (transitionFade > 0f) transitionFade = Mathf.Max(0f, transitionFade - Time.unscaledDeltaTime / .22f);
+            if (!readyOrientation) { if (!suppressEntryFade) transitionFade = 1f; return; }
+            suppressEntryFade = false;
+            if (transitionFade > 0f) transitionFade = Mathf.Max(0f, transitionFade - Mathf.Min(Time.unscaledDeltaTime, .033f) / .22f);
             companion?.UpdateFrame();
             sound.Update();
             view.Touch();
@@ -459,12 +379,10 @@ namespace LovePlus.Demo.Experiments
                 GUI.color = Color.white;
                 var safe = PrismDuelView.Safe(Screen.width, Screen.height, Screen.safeArea);
                 if (safe.width <= 0 || safe.height <= 0) return;
-                bool readyOrientation = view != null && (view.PartnerMode
-                    ? (Screen.height >= Screen.width || !Application.isMobilePlatform)
-                    : (Screen.width >= Screen.height || !Application.isMobilePlatform));
+                bool readyOrientation = view != null && (Screen.width >= Screen.height || !Application.isMobilePlatform);
                 if (view != null && readyOrientation)
                 {
-                    if (view.DrawMobile(safe)) Close();
+                    if (view.DrawMobile(safe)) RequestClose();
                     else if (view.RequestPack && !picking && picker == null)
                     {
                         view.RequestPack = false;
@@ -484,18 +402,41 @@ namespace LovePlus.Demo.Experiments
                     }
                     return;
                 }
+                if (view != null)
+                {
+                    // While rotating into landscape, draw pure black (covered by white screen transition when launched from Room)
+                    // instead of flashing a "请横屏游玩 / 返回" prompt.
+                    GUI.matrix = Matrix4x4.identity;
+                    GUI.color = Color.black;
+                    GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
+                    GUI.color = Color.white;
+                    return;
+                }
                 float k = Mathf.Min(safe.width / 480, safe.height / 240);
                 GUI.matrix = Matrix4x4.TRS(safe.center, Quaternion.identity, new Vector3(k, k, 1));
                 var style = new GUIStyle(GUI.skin.label) { font = font, fontSize = 16, alignment = TextAnchor.MiddleCenter };
-                GUI.Label(new Rect(-240, -90, 480, 48), view != null ? (view.PartnerMode ? "请竖屏游玩" : "请横屏游玩") : message ?? "首次游玩请选择 PrismDuel-OGG.zip", style);
+                GUI.Label(new Rect(-240, -90, 480, 48), message ?? "首次游玩请选择 PrismDuel-OGG.zip", style);
                 style = new GUIStyle(GUI.skin.button) { font = font, fontSize = 17 };
                 if (!picking && picker == null && view == null && GUI.Button(new Rect(-110, -28, 220, 48), "选择资源包", style)) Import();
-                if (!picking && picker == null && GUI.Button(new Rect(-110, 36, 220, 48), "返回", style)) Close();
+                if (!picking && picker == null && GUI.Button(new Rect(-110, 36, 220, 48), "返回", style)) RequestClose();
             }
             finally { GUI.matrix = matrix; GUI.color = color; GUI.depth = depth; }
         }
 
-        void Close() { enabled = false; Destroy(gameObject); }
+        void RequestClose()
+        {
+            if (closingWithTransition || closed) return;
+            if (customExitHandler != null)
+            {
+                closingWithTransition = true;
+                if (customExitHandler(CloseImmediate)) return;
+                closingWithTransition = false;
+            }
+            CloseImmediate();
+        }
+
+        void CloseImmediate() { enabled = false; Destroy(gameObject); }
+        void OnDestroy() => OnDisable();
         void OnDisable()
         {
             if (closed) return;
@@ -506,7 +447,9 @@ namespace LovePlus.Demo.Experiments
                 Screen.autorotateToLandscapeRight = prevAutoRight;
                 Screen.autorotateToPortrait = prevAutoPortrait;
                 Screen.autorotateToPortraitUpsideDown = prevAutoPortraitDown;
-                Screen.orientation = previous;
+                Screen.orientation = (previous == ScreenOrientation.AutoRotation && prevAutoPortrait && !prevAutoLeft)
+                    ? ScreenOrientation.Portrait
+                    : previous;
             }
             if (overlayCanvas) Destroy(overlayCanvas.gameObject);
             if (ownedEventSystem) Destroy(ownedEventSystem.gameObject);

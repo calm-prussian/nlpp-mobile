@@ -12,9 +12,9 @@ namespace LovePlus.Demo.Experiments
         internal bool IsLandscapePlayView => page != Page.TestSetup;
         internal bool ShowTopExitButton => page != Page.TestSetup;
         internal string TopExitLabel => testing ? "选关" : "退出";
-        internal bool ShowSwitchRosterButton => page == Page.Character && !PartnerMode && testing;
-        internal bool ShowShioriButton => page == Page.Character && ShioriSelectable;
-        internal bool ShowPastelButton => page == Page.Character && PastelSelectable;
+        internal bool ShowSwitchRosterButton => page == Page.Character && !PartnerMode;
+        internal bool ShowShioriButton => page == Page.Character && !extra && cursor == 0 && ShioriSelectable;
+        internal bool ShowPastelButton => page == Page.Character && !extra && cursor == 2 && PastelSelectable;
         internal bool ShowPauseButton => page == Page.Duel && !Finished && !paused && Companion?.State?.Unplugged != true;
         internal bool ShioriSelected => secretOverride == 9;
         internal bool PastelSelected => secretOverride == 10;
@@ -109,20 +109,50 @@ namespace LovePlus.Demo.Experiments
         static float LandscapeUiScale(float w, float h) => Mathf.Min(h / 480f, w / 800f);
         bool Playing => page == Page.Duel && !Finished && !paused && !Opening && Companion?.State?.Unplugged != true && Companion?.State?.Chanting != true;
 
-        static Rect GetPartnerPipRect480(float w, float h, Rect safeArea)
+        static float ComputeSideCutoutMargin480(float w, float h, Rect safeArea)
+        {
+            float s = LandscapeUiScale(w, h);
+            Rect sa = (safeArea.width >= 1f && safeArea.height >= 1f) ? safeArea : new Rect(0, 0, w, h);
+            float cutoutPx = Mathf.Max(sa.xMin, w - sa.xMax);
+            // Guarantee at least 28u (~71px on 1216p) away from screen edges even on full-screen devices,
+            // and expand automatically for punch-hole / notched heteromorphic screens.
+            return Mathf.Max(28f, cutoutPx / Mathf.Max(.01f, s) + 8f);
+        }
+
+        Rect GetPartnerPipRect480(float w, float h, Rect safeArea)
         {
             float s = LandscapeUiScale(w, h);
             float halfW = (w * 0.5f) / s;
             Rect sa = (safeArea.width >= 1f && safeArea.height >= 1f) ? safeArea : new Rect(0, 0, w, h);
             float safeRight = Mathf.Min(halfW, (sa.xMax - w * 0.5f) / s);
-            const float pipW = 148f, pipH = 111f; // 4:3 HD live streamer PiP in top-right corner
-            return new Rect(safeRight - 8f - pipW, -232f, pipW, pipH);
+            float rightEdge = Mathf.Min(halfW - 8f, Mathf.Max(safeRight - 6f, halfW - 18f));
+            float gapLeft = page == Page.Instructions ? 326f : 372f;
+            float pipW = Mathf.Clamp(rightEdge - gapLeft, 154f, 224f);
+            pipW = Mathf.Min(pipW, Mathf.Max(136f, halfW - 14f));
+            float pipH = Mathf.Clamp(pipW * 0.82f, 136f, 168f);
+            return new Rect(rightEdge - pipW, -230f, pipW, pipH);
         }
 
-        static Rect GetPartnerPipZone480(float w, float h, Rect safeArea)
+        Rect GetPartnerPipZone480(float w, float h, Rect safeArea)
         {
             var r = GetPartnerPipRect480(w, h, safeArea);
             return new Rect(r.x - 56f, r.y, r.width + 56f, r.height + 160f);
+        }
+
+        void GetTopLeftHudRects(float w, float h, Rect safeArea,
+            out Rect exitRect, out Rect secondRect, out Rect thirdRect, out Rect fourthRect)
+        {
+            float s = LandscapeUiScale(w, h);
+            float halfW = (w * 0.5f) / s;
+            float sideMargin = ComputeSideCutoutMargin480(w, h, safeArea);
+            // Match A/B button size (58x58) and place Switch / Pause on the same row to the right of Exit with a clean gap.
+            const float btnSize = 58f, gapX = 14f, stepY = 68f;
+            float leftX = -halfW + sideMargin;
+            const float topY = -222f;
+            exitRect = new Rect(leftX, topY, btnSize, btnSize);
+            secondRect = new Rect(leftX + btnSize + gapX, topY, btnSize, btnSize);
+            thirdRect = new Rect(leftX, topY + stepY, btnSize, btnSize);
+            fourthRect = new Rect(leftX + btnSize + gapX, topY + stepY, btnSize, btnSize);
         }
 
         void GetLandscapePadRects(float w, float h, Rect safeArea,
@@ -130,27 +160,25 @@ namespace LovePlus.Demo.Experiments
         {
             float s = LandscapeUiScale(w, h);
             float halfW = (w * 0.5f) / s;
-            Rect sa = (safeArea.width >= 1f && safeArea.height >= 1f) ? safeArea : new Rect(0, 0, w, h);
-            float safeLeft = Mathf.Max(-halfW, (sa.xMin - w * 0.5f) / s);
-            float safeRight = Mathf.Min(halfW, (sa.xMax - w * 0.5f) / s);
+            float sideMargin = ComputeSideCutoutMargin480(w, h, safeArea);
 
-            // Controller-style cross D-pad with comfortable separation between arrows (48x48 buttons, 42u arm offset -> 36u center gap).
-            const float dSize = 48f, dStep = 42f;
-            float dHalfSpan = dStep + dSize * 0.5f; // 66u
-            float railCenterL = (safeLeft + (-400f)) * 0.5f;
-            float dCx = Mathf.Max(safeLeft + 6f + dHalfSpan, railCenterL);
-            float dCy = 52f;
-            left = new Rect(dCx - dStep - dSize * 0.5f, dCy - dSize * 0.5f, dSize, dSize);
-            right = new Rect(dCx + dStep - dSize * 0.5f, dCy - dSize * 0.5f, dSize, dSize);
-            up = new Rect(dCx - dSize * 0.5f, dCy - dStep - dSize * 0.5f, dSize, dSize);
-            down = new Rect(dCx - dSize * 0.5f, dCy + dStep - dSize * 0.5f, dSize, dSize);
+            // Controller-style cross D-pad aligned to safe left margin, lowered so its center Y (92f)
+            // aligns strictly with the midpoint between A (58f) and B (126f).
+            const float dSize = 58f, dStep = 50f;
+            float dHalfSpan = dStep + dSize * 0.5f; // 79u
+            float dCx = -halfW + sideMargin + dHalfSpan;
+            const float centerY = 92f;
+            left = new Rect(dCx - dStep - dSize * 0.5f, centerY - dSize * 0.5f, dSize, dSize);
+            right = new Rect(dCx + dStep - dSize * 0.5f, centerY - dSize * 0.5f, dSize, dSize);
+            up = new Rect(dCx - dSize * 0.5f, centerY - dStep - dSize * 0.5f, dSize, dSize);
+            down = new Rect(dCx - dSize * 0.5f, centerY + dStep - dSize * 0.5f, dSize, dSize);
 
-            // Classic handheld A (upper-right) / B (lower-left) diagonal placement.
+            // Classic handheld A (upper-right) / B (lower-left) diagonal placement centered on centerY (92f).
             const float abSize = 58f;
-            float ax = safeRight - 10f - abSize * 0.5f;
-            float bx = ax - 54f;
-            float ay = 18f;
-            float by = 86f;
+            float ax = halfW - sideMargin - abSize * 0.5f;
+            float bx = ax - 62f;
+            const float ay = centerY - 34f; // 58f
+            const float by = centerY + 34f; // 126f -> (58 + 126) / 2 == 92f == dCy
             btnA = new Rect(ax - abSize * 0.5f, ay - abSize * 0.5f, abSize, abSize);
             btnB = new Rect(bx - abSize * 0.5f, by - abSize * 0.5f, abSize, abSize);
         }
@@ -340,19 +368,31 @@ namespace LovePlus.Demo.Experiments
             float sc = LandscapeUiScale(Screen.width, Screen.height);
             if (sc <= 0) return;
 
+            if (page == Page.Character && !extra)
+            {
+                if ((Input.GetKeyDown(KeyCode.JoystickButton4) || Input.GetKeyDown(KeyCode.Q)) && cursor == 0 && ShioriSelectable)
+                    HandleShioriClick();
+                if ((Input.GetKeyDown(KeyCode.JoystickButton5) || Input.GetKeyDown(KeyCode.E)) && cursor == 2 && PastelSelectable)
+                    HandlePastelClick();
+            }
+
             if (Finished && !CanAdvance && place >= 0 && resultAge >= ResultDelay + 15.5)
             {
-                if (Input.GetKeyDown(KeyCode.LeftArrow)) initialCursorSlot = (initialCursorSlot + 2) % 3;
-                if (Input.GetKeyDown(KeyCode.RightArrow)) initialCursorSlot = (initialCursorSlot + 1) % 3;
-                if (Input.GetKeyDown(KeyCode.UpArrow)) CycleInitial(initialCursorSlot, -1);
-                if (Input.GetKeyDown(KeyCode.DownArrow)) CycleInitial(initialCursorSlot, 1);
+                if (Input.GetKeyDown(KeyCode.LeftArrow)) { initialCursorSlot = (initialCursorSlot + 2) % 3; Sound?.Cue(2); }
+                if (Input.GetKeyDown(KeyCode.RightArrow)) { initialCursorSlot = (initialCursorSlot + 1) % 3; Sound?.Cue(2); }
+                if (Input.GetKeyDown(KeyCode.UpArrow)) { CycleInitial(initialCursorSlot, -1); Sound?.Cue(3); }
+                if (Input.GetKeyDown(KeyCode.DownArrow)) { CycleInitial(initialCursorSlot, 1); Sound?.Cue(3); }
             }
 
             if (!Playing || player.Settling) { boardTouchActive = false; boardSoftDropping = false; return; }
 
             var pipZone = PartnerMode ? GetPartnerPipZone480(Screen.width, Screen.height, Screen.safeArea) : default;
-            bool OnPip(Vector2 pt) => PartnerMode && (GetPartnerPipRect480(Screen.width, Screen.height, Screen.safeArea).Contains(pt) ||
-                (Companion?.Chat?.Asking == true && pipZone.Contains(pt)));
+            GetTopLeftHudRects(Screen.width, Screen.height, Screen.safeArea, out var hudExit, out var hudPause, out _, out _);
+            bool OnPip(Vector2 pt) =>
+                (ShowTopExitButton && hudExit.Contains(pt)) ||
+                (ShowPauseButton && hudPause.Contains(pt)) ||
+                (PartnerMode && (GetPartnerPipRect480(Screen.width, Screen.height, Screen.safeArea).Contains(pt) ||
+                (Companion?.Chat?.Asking == true && pipZone.Contains(pt))));
 
             // Hardware Bluetooth Gamepad buttons
             if (Input.GetKeyDown(KeyCode.JoystickButton1) || Input.GetKeyDown(KeyCode.Z))
@@ -464,7 +504,7 @@ namespace LovePlus.Demo.Experiments
             GUI.DrawTexture(r, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, color, 0, radius);
         }
 
-        bool FramePadButton(Rect hit, string symbol)
+        bool FramePadButton(Rect hit, string symbol, bool selected = false)
         {
             if (Event.current.type == EventType.Repaint)
             {
@@ -474,18 +514,47 @@ namespace LovePlus.Demo.Experiments
                 if (tex != null)
                 {
                     var old = GUI.color;
-                    GUI.color = down ? new Color(1.38f, 1.38f, 1.38f, 1f) : Color.white;
+                    GUI.color = down
+                        ? new Color(1.25f, 1.25f, 1.25f, .86f)
+                        : selected
+                            ? new Color(1.05f, 1.22f, 1.35f, .80f)
+                            : new Color(1f, 1f, 1f, .54f);
                     GUI.DrawTexture(drawRect, tex, ScaleMode.StretchToFill, true);
                     GUI.color = old;
                 }
                 else
                 {
-                    Round(drawRect, down ? new Color(.50f, .50f, .50f, 1f) : new Color(.35f, .35f, .35f, 1f), Mathf.Min(drawRect.width, drawRect.height) * .5f);
+                    Round(drawRect, down ? new Color(.50f, .50f, .50f, .86f) : new Color(.35f, .35f, .35f, .54f),
+                        Mathf.Min(drawRect.width, drawRect.height) * .5f);
                 }
-                int fontSize = Mathf.Clamp(Mathf.RoundToInt(Mathf.Min(hit.width, hit.height) * .48f), 16, 30);
-                Text(drawRect, symbol, Color.white, fontSize);
+                float minDim = Mathf.Min(hit.width, hit.height);
+                int fontSize = symbol.Length <= 1
+                    ? Mathf.Clamp(Mathf.RoundToInt(minDim * .46f), 16, 28)
+                    : symbol.Length == 2
+                        ? Mathf.Clamp(Mathf.RoundToInt(minDim * .31f), 14, 20)
+                        : Mathf.Clamp(Mathf.RoundToInt(minDim * .22f), 11, 15);
+                var textColor = (down || selected) ? Color.white : new Color(1f, 1f, 1f, .84f);
+                Text(drawRect, symbol, textColor, fontSize);
             }
             return Hit(hit);
+        }
+
+        static void MaskOutsideCenterViewport(float sw, float sh, float viewPxW, float viewPxH)
+        {
+            if (Event.current.type != EventType.Repaint) return;
+            GUI.matrix = Matrix4x4.identity;
+            float leftW = Mathf.Floor((sw - viewPxW) * 0.5f);
+            if (leftW > 0.5f)
+            {
+                Fill(new Rect(0f, 0f, leftW, sh), Color.black);
+                Fill(new Rect(sw - leftW, 0f, leftW + 2f, sh), Color.black);
+            }
+            float topH = Mathf.Floor((sh - viewPxH) * 0.5f);
+            if (topH > 0.5f)
+            {
+                Fill(new Rect(0f, 0f, sw, topH), Color.black);
+                Fill(new Rect(0f, sh - topH, sw, topH + 2f), Color.black);
+            }
         }
 
         bool KeyCap(Rect hit, string label)
@@ -582,6 +651,8 @@ namespace LovePlus.Demo.Experiments
 
             GetLandscapePadRects(sw, sh, Screen.safeArea,
                 out var rLeft, out var rRight, out var rUp, out var rDown, out var rA, out var rB);
+            GetTopLeftHudRects(sw, sh, Screen.safeArea,
+                out var rHudExit, out var rHud2, out var rHud3, out var rHud4);
             Rect pipRect = PartnerMode ? GetPartnerPipRect480(sw, sh, Screen.safeArea) : default;
             Rect pipZone = PartnerMode ? GetPartnerPipZone480(sw, sh, Screen.safeArea) : default;
             bool pointerOnPad = false;
@@ -590,14 +661,20 @@ namespace LovePlus.Demo.Experiments
                 Vector2 uiPt = (Event.current.mousePosition - screenCenter) / uiScale;
                 pointerOnPad = rLeft.Contains(uiPt) || rRight.Contains(uiPt) || rUp.Contains(uiPt) ||
                                rDown.Contains(uiPt) || rA.Contains(uiPt) || rB.Contains(uiPt) ||
+                               (ShowTopExitButton && rHudExit.Contains(uiPt)) ||
+                               ((ShowSwitchRosterButton || ShowPauseButton) && rHud2.Contains(uiPt)) ||
+                               ((ShowShioriButton || ShowPastelButton) && (rHud2.Contains(uiPt) || rHud3.Contains(uiPt) || rHud4.Contains(uiPt))) ||
                                (PartnerMode && (pipRect.Contains(uiPt) || (Companion?.Chat?.Asking == true && pipZone.Contains(uiPt))));
             }
 
             // 1. Center game viewport strictly scaled by full Screen.height (zero top/bottom black bars).
+            float activeViewPxW, activeViewPxH;
             if (menu || openingTime < .44f)
             {
                 float w = page == Page.Instructions ? 320f : 400f;
                 float viewScale = Mathf.Min(sh / 240f, sw / w);
+                activeViewPxW = w * viewScale;
+                activeViewPxH = 240f * viewScale;
                 GUI.matrix = Matrix4x4.TRS(screenCenter, Quaternion.identity, new Vector3(viewScale, viewScale, 1));
                 GUI.BeginGroup(new Rect(-w * .5f, -120f, w, 240f));
                 if (page <= Page.Title) { Intro(); if (!pointerOnPad && !IsPointerOverUgui(-1)) ok |= Hit(new Rect(0, 0, w, 240)); }
@@ -619,6 +696,8 @@ namespace LovePlus.Demo.Experiments
             {
                 bool ending = Finished && resultAge >= ResultDelay;
                 float duelScale = Mathf.Min(sh / 480f, sw / 800f);
+                activeViewPxW = 800f * duelScale;
+                activeViewPxH = 480f * duelScale;
                 GUI.matrix = Matrix4x4.TRS(screenCenter, Quaternion.identity, new Vector3(duelScale, duelScale, 1));
                 GUI.BeginGroup(new Rect(-400f, -240f, 800f, 480f));
                 if (ending)
@@ -641,15 +720,20 @@ namespace LovePlus.Demo.Experiments
                         if (Companion?.State?.Unplugged == true)
                         {
                             Fill(new Rect(0, 0, 800, 480), Color.black);
-                            Text(new Rect(180, 140, 440, 48), "NO SIGNAL", Pink, 34);
-                            Text(new Rect(180, 196, 440, 36), Companion.Name + "赌气关掉了街机电源…", Color.white, 20);
-                            if (Button(new Rect(220, 268, 160, 46), "重新开始", KeyGold)) { Companion.State.ResetSession(); StartRound(); BeginOpening(false); }
-                            if (Button(new Rect(420, 268, 160, 46), "离开机台", Pink)) { GUI.EndGroup(); return true; }
+                            if (!pointerOnPad && Hit(new Rect(0, 0, 800, 480)))
+                            {
+                                Companion.State.ResetSession();
+                                StartRound();
+                                BeginOpening(false);
+                            }
                         }
                     }
                 }
                 GUI.EndGroup();
             }
+
+            // Strictly mask outside the active center game viewport so rotated leaves/rings/particles never bleed onto black rails.
+            MaskOutsideCenterViewport(sw, sh, activeViewPxW, activeViewPxH);
 
             if (!menu && paused)
             {
@@ -672,8 +756,36 @@ namespace LovePlus.Demo.Experiments
                 if (Hit(new Rect(-80, 16, 160, 35))) return true;
             }
 
-            // 2. Always-visible Scd_Calendar_T_Frame D-pad (↑↓←→), A/B buttons, and Top-Right Girlfriend Live PiP Window.
+            // 2. Always-visible translucent Scd_Calendar_T_Frame buttons: Top-Left (退出 / 切换 / 暂停), D-pad (↑↓←→), A/B, and Top-Right Girlfriend Live PiP.
             GUI.matrix = uiRoot;
+
+            if (ShowTopExitButton && FramePadButton(rHudExit, TopExitLabel))
+            {
+                if (HandleTopExitClick()) return true;
+                return false;
+            }
+            int nextSlot = 1;
+            Rect SlotRect(int slot) => slot == 1 ? rHud2 : slot == 2 ? rHud3 : rHud4;
+            if (ShowSwitchRosterButton)
+            {
+                if (FramePadButton(SlotRect(nextSlot++), "切换", extra))
+                    HandleSwitchRosterClick();
+            }
+            if (ShowPauseButton)
+            {
+                if (FramePadButton(SlotRect(nextSlot++), "暂停"))
+                    HandlePauseClick();
+            }
+            if (ShowShioriButton && nextSlot <= 3)
+            {
+                if (FramePadButton(rHud3, "L", ShioriSelected))
+                    HandleShioriClick();
+            }
+            if (ShowPastelButton && nextSlot <= 3)
+            {
+                if (FramePadButton(rHud3, "R", PastelSelected))
+                    HandlePastelClick();
+            }
 
             bool navLeft = FramePadButton(rLeft, "←");
             bool navRight = FramePadButton(rRight, "→");
@@ -695,30 +807,34 @@ namespace LovePlus.Demo.Experiments
                 }
             }
 
+            if (PartnerMode && Companion?.State?.Unplugged == true)
+            {
+                if (pressA) { Companion.State.ResetSession(); StartRound(); BeginOpening(false); return false; }
+                if (pressB) return true;
+                return false;
+            }
+
             if (menu || Finished || paused)
             {
-                if ((menu && page >= Page.Character) || (!menu && paused))
+                bool enteringRankName = Finished && !CanAdvance && place >= 0 && resultAge >= ResultDelay + 15.5;
+                if (enteringRankName)
                 {
-                    if (navLeft) dx = -1;
-                    if (navRight) dx = 1;
+                    if (navLeft) { initialCursorSlot = (initialCursorSlot + 2) % 3; Sound?.Cue(2); }
+                    if (navRight) { initialCursorSlot = (initialCursorSlot + 1) % 3; Sound?.Cue(2); }
+                    if (navUp) { CycleInitial(initialCursorSlot, -1); Sound?.Cue(3); }
+                    if (navDown) { CycleInitial(initialCursorSlot, 1); Sound?.Cue(3); }
                 }
-                if (page == Page.Character || (!menu && paused))
+                else
                 {
-                    if (navUp) dy = -1;
-                    if (navDown) dy = 1;
-                }
-                if (Finished && !CanAdvance && place >= 0 && resultAge >= ResultDelay + 15.5)
-                {
-                    float halfW = (sw * 0.5f) / uiScale;
-                    Rect sa = (Screen.safeArea.width >= 1f && Screen.safeArea.height >= 1f) ? Screen.safeArea : new Rect(0, 0, sw, sh);
-                    float safeRight = Mathf.Min(halfW, (sa.xMax - sw * 0.5f) / uiScale);
-                    float startX = safeRight - 146f;
-                    for (int c = 0; c < 3; c++)
+                    if ((menu && page >= Page.Character) || (!menu && paused))
                     {
-                        float bx = startX + c * 46f;
-                        if (KeyCap(new Rect(bx, -160, 42, 32), "▲")) { initialCursorSlot = c; CycleInitial(c, -1); }
-                        if (KeyCap(new Rect(bx, -124, 42, 44), entryInitials[c].ToString())) { initialCursorSlot = c; CycleInitial(c, 1); }
-                        if (KeyCap(new Rect(bx, -76, 42, 32), "▼")) { initialCursorSlot = c; CycleInitial(c, 1); }
+                        if (navLeft) dx = -1;
+                        if (navRight) dx = 1;
+                    }
+                    if (page == Page.Character || (!menu && paused))
+                    {
+                        if (navUp) dy = -1;
+                        if (navDown) dy = 1;
                     }
                 }
                 ok |= pressA;

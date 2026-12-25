@@ -297,28 +297,15 @@ namespace LovePlus.Demo
             {
                 var arcadeKind = miniApp.ReadType();
                 var girl = session.Progression.LoverMode.GirlId;
-                if (arcadeKind == 0)
+                if (arcadeKind <= 2u)
                 {
-                    Experiments.PrismMobileHost prism = null;
-                    try { prism = OpenPrismDuelGame(girl, transform, testMode: false); }
-                    catch (Exception error) { Debug.LogWarning(error); }
-                    while (prism && !prism.Closed && ReferenceEquals(loverDateSession, session)) yield return null;
+                    yield return RunCompanionMinigameWithWhiteTransition(
+                        (int)arcadeKind,
+                        girl,
+                        transform,
+                        shouldContinue: () => ReferenceEquals(loverDateSession, session) && ReferenceEquals(scenarioDriver?.Runtime, runtime));
                     if (!ReferenceEquals(loverDateSession, session) || !ReferenceEquals(scenarioDriver?.Runtime, runtime))
                     {
-                        if (prism) Destroy(prism.gameObject);
-                        loverDateAdvancing = false;
-                        yield break;
-                    }
-                }
-                else if (arcadeKind == 1 || arcadeKind == 2)
-                {
-                    Bee.TwinHost flight = null;
-                    try { flight = OpenArcadeGame(girl, kungFu: arcadeKind == 2); }
-                    catch (Exception error) { Debug.LogWarning(error); }
-                    while (flight && !flight.Closed && ReferenceEquals(loverDateSession, session)) yield return null;
-                    if (!ReferenceEquals(loverDateSession, session) || !ReferenceEquals(scenarioDriver?.Runtime, runtime))
-                    {
-                        if (flight) Destroy(flight.gameObject);
                         loverDateAdvancing = false;
                         yield break;
                     }

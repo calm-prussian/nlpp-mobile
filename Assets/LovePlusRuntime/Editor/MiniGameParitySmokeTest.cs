@@ -117,6 +117,9 @@ namespace LovePlus.Scenario.Editor
             Need(kRank == 1 && statsA.TryRead(220, 1, out var kungCount) && kungCount == 1, "Kung-Fu count/rank mismatch.");
             Need(specialA.TryOwns(66, out var c66) && c66 && specialA.TryOwns(67, out var c67) && c67,
                 "Kung-Fu Syaorin clear did not grant 66 and 67.");
+            var drained = recA.DrainPendingTitleNotices();
+            Need(drained.SequenceEqual(new[] { 60, 61, 62, 63, 64, 65, 66, 67 }) && recA.DrainPendingTitleNotices().Length == 0,
+                "Pending minigame title notices must drain 60..67 exactly once.");
 
             // Visiting Status page enables pending items 60, 63, 66 -> unlocks L+ Tool Menu items 25, 26, 27!
             specialA.EnablePendingNewItems(girlId: 0);

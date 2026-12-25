@@ -54,15 +54,32 @@ namespace LovePlus.Demo.Bee
 
         // Texture-local poses, not global layout numbers. The first opponent
         // has a 40px stance. Other enemies use 32px and some carry weapons.
+        // Every index is verified < StageSizes[stage-1] and distinct from KungEnemyDownPoses.
         static readonly int[][] Moves={
-            new[]{2,3,4},new[]{9,10,11},new[]{7,9,14},new[]{4,7,9},
-            new[]{2,3,6},new[]{2,4,5},new[]{4,5,6},new[]{5,6,7},
-            new[]{2,4,8},new[]{4,5,6},new[]{5,6,7},new[]{5,6,8}
+            new[]{2,3,4}, new[]{9,10,11}, new[]{7,9,14}, new[]{4,7,9},
+            new[]{2,3,5}, new[]{2,4,5},   new[]{4,5,6},  new[]{5,6,7},
+            new[]{10,5,12}, new[]{4,5,6}, new[]{5,6,7},  new[]{5,6,8}
+        };
+        static readonly int[][] AttackLeadPoses={
+            new[]{6,7,6}, new[]{4,5,5}, new[]{8,10,12}, new[]{6,3,8},
+            new[]{4,7,4}, new[]{3,6,6}, new[]{2,3,3},   new[]{2,2,2},
+            new[]{9,4,11}, new[]{2,3,3}, new[]{3,4,8},  new[]{4,5,7}
+        };
+        static readonly int[][] WindupPoses={
+            new[]{6,7}, new[]{4,5}, new[]{3,4,5,6}, new[]{2,3},
+            new[]{4,7}, new[]{3,6}, new[]{2,3},     new[]{2},
+            new[]{2,3}, new[]{2,3}, new[]{2,3},     new[]{2,3}
+        };
+        static readonly int[][] JumpPoses={
+            new[]{5}, new[]{6}, new[]{11}, new[]{5,6,10},
+            new[]{1}, new[]{1}, new[]{3},  new[]{4},
+            new[]{6,7}, new[]{3}, new[]{4,8}, new[]{4,9}
         };
         static readonly int[] Reach={37,34,41,52,36,50,33,32,44,38,40,39};
 
         void Opponent(Fighter f)
         {
+            int stgIdx=Stage-1;
             if(f.Stun>0)
             {
                 f.Stun--;
@@ -71,7 +88,16 @@ namespace LovePlus.Demo.Bee
                 if(f.Stun==0) f.Wait=random.Next(2,6);
                 return;
             }
-            if(f.Jump!=0) { AdvanceJump(f); return; }
+            if(f.Jump!=0)
+            {
+                AdvanceJump(f);
+                if(f.Jump!=0)
+                {
+                    var jp=JumpPoses[stgIdx];
+                    f.Pose=jp[Math.Min(jp.Length-1,(f.JumpStep*jp.Length)/Math.Max(1,Leap.Length))];
+                }
+                return;
+            }
             if(f.Active>0)
             {
                 if(--f.Active==0)
@@ -79,17 +105,24 @@ namespace LovePlus.Demo.Bee
                     f.Pose=0;
                     f.Wait=random.Next(4,10);
                 }
+                else if(f.Active==2 && f.MoveIndex>=0 && f.MoveIndex<3)
+                {
+                    f.Pose=Moves[stgIdx][f.MoveIndex];
+                }
                 return;
             }
             f.Face(Player.X);
             if(f.Windup>0)
             {
+                var wp=WindupPoses[stgIdx];
+                f.Pose=wp[(Tick+f.Windup)%wp.Length];
                 if(--f.Windup!=0) return;
                 int roll=random.Next(10);
                 int move=Stage==1?(roll<3?0:roll<8?1:2):roll%3;
-                f.Pose=Moves[Stage-1][move];
+                f.MoveIndex=move;
+                f.Pose=AttackLeadPoses[stgIdx][move];
                 f.Height=move==0?29:move==1?19:6;
-                f.Reach=Reach[Stage-1];
+                f.Reach=Reach[stgIdx];
                 f.Struck=false;
                 f.Active=3;
                 f.Walk(6*f.Facing);
@@ -102,18 +135,19 @@ namespace LovePlus.Demo.Bee
             {
                 if(Shots.Count<(Stage==8?2:1))
                 {
-                    int height=Stage==6?18:random.Next(2)==0?27:8;
-                    Shots.Add(new Missile{X=f.X,Height=height,Velocity=f.Facing*(Stage==6?10:6)});
-                    f.Pose=Stage==8?3:Stage==6?2:7;
+                    bool highThrow=random.Next(2)==0;
+                    int height=Stage==6?18:highThrow?27:8;
+                    Shots.Add(new Missile{X=f.X+f.Facing*10,Height=height,Velocity=f.Facing*(Stage==6?9:6)});
+                    f.Pose=Stage==8?(highThrow?3:4):Stage==6?2:(highThrow?7:8);
                     shotWait=Stage==8?12:26;
-                    f.Wait=5;
+                    f.Wait=Stage==6?10:5;
                     Sound?.Invoke(6);
                     return;
                 }
             }
             if(d>72 && random.Next(24)==0 && Stage!=5)
             {
-                f.Pose=Stage==1?5:Stage==9?4:1;
+                f.Pose=JumpPoses[stgIdx][0];
                 f.Jump=2; f.JumpStep=0;
                 AdvanceJump(f);
                 return;
@@ -124,11 +158,11 @@ namespace LovePlus.Demo.Bee
                 f.Wait=2;
                 return;
             }
-            if(d<56 && (d<=Reach[Stage-1]+6 || random.Next(4)==0))
+            if(d<56 && (d<=Reach[stgIdx]+6 || random.Next(4)==0))
             {
                 int baseWindup=Stage<=3?4:Stage==5?3:2;
                 f.Windup=Math.Max(1,baseWindup-LoopCount);
-                f.Pose=1;
+                f.Pose=WindupPoses[stgIdx][0];
                 return;
             }
             int speed=(Stage==5?6:Stage==3 && Rival<4?5:Stage>=9?4:3)+Math.Min(2,LoopCount);
@@ -143,13 +177,19 @@ namespace LovePlus.Demo.Bee
             {
                 var shot=Shots[i];
                 shot.Age++;
+                if(Stage==6 && shot.Age==7)
+                    shot.Velocity=-shot.Velocity; // Meteor hammer retracts back to Chain's hand (FUN_004ef07c)
                 shot.X+=shot.Velocity;
-                if(shot.X<0 || shot.X>240 || (Stage==6 && shot.Age>8))
+                if(shot.X<0 || shot.X>240 || (Stage==6 && (shot.Age>12 || (shot.Age>7 && Enemies.Count>0 && Math.Abs(shot.X-Enemies[0].X)<=10))))
                 { Shots.RemoveAt(i); continue; }
                 int dx=(shot.X-Player.X)*Player.Facing;
                 if(Player.Active>0 && !Player.Struck && dx>=0 && dx<26 &&
                     Math.Abs(shot.Height-Player.Height-Player.Lift)<9)
                 {
+                    SparkTicks=4;
+                    SparkClip=2;
+                    SparkX=Math.Max(16,Math.Min(224,shot.X));
+                    SparkY=Math.Max(72,Math.Min(220,216-shot.Height));
                     Shots.RemoveAt(i);
                     AddScore(200);
                     Sound?.Invoke(4);

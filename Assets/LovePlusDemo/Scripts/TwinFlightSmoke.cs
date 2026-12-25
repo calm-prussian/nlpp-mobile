@@ -307,6 +307,26 @@ namespace LovePlus.Demo.Bee
             solo.Step(default);
             Check(solo.Players[0].Gun==3 && soloTracks.Contains(5),"3-Way pickup & Track 5 Power-Up BGM");
 
+            // Red Bell (Type 4) grants Shield=16 and spawns 8 bouncing bonus Eggs (Layout 10 Pic_Egg)
+            solo.Items.Clear();
+            solo.Items.Add(new TwinFlight.Item{K=TwinFlight.Kind.Bell,Type=4,X=solo.Players[0].X,Y=solo.Players[0].Y,Age=2});
+            solo.Step(default);
+            Check(solo.Players[0].Shield==16 && solo.Items.FindAll(it=>it.K==TwinFlight.Kind.Egg).Count==8,
+                "Red Bell spawns 8 bonus Eggs");
+
+            // Losing both arms summons once-per-game Ambulance (Kind.Rescue + SE 13) which restores Arms=2
+            var soloCues=new System.Collections.Generic.List<int>();
+            solo.Sound=c=>soloCues.Add(c);
+            solo.Players[0].Shield=0; solo.Players[0].Invincible=0; solo.Players[0].Arms=1;
+            solo.Items.Clear();
+            solo.Items.Add(new TwinFlight.Item{K=TwinFlight.Kind.Bullet,X=solo.Players[0].X+6f,Y=solo.Players[0].Y,Age=2});
+            solo.Step(default);
+            var amb=solo.Items.Find(it=>it.K==TwinFlight.Kind.Rescue);
+            Check(solo.Players[0].Arms==0 && amb!=null && soloCues.Contains(13),"Ambulance spawned with siren SE 13");
+            amb.X=solo.Players[0].X; amb.Y=solo.Players[0].Y;
+            solo.Step(default);
+            Check(solo.Players[0].Arms==2,"Ambulance restores both arms");
+
             // 3. Stage 5 clear -> Phase.Won (Track 10) -> StartNextLoop() -> LoopCount == 1 & higher Difficulty
             var endGame=new TwinFlight(stages,-1,77,startStage:5,invulnerable:true);
             int baseDiff=endGame.Difficulty;
@@ -336,11 +356,22 @@ namespace LovePlus.Demo.Bee
         {
             RunRules();
             string path=Environment.GetEnvironmentVariable("TWIN_TEST_PACK");
+            if(string.IsNullOrEmpty(path) && string.IsNullOrEmpty(LovePlus.Content.LovePlusResources.ActiveRomDirectoryPath))
+            {
+                string root=Environment.GetEnvironmentVariable("TWIN_TEST_ROOT") ?? Environment.GetEnvironmentVariable("KUNG_TEST_ROOT");
+                if(!string.IsNullOrEmpty(root))
+                {
+                    var mount=LovePlus.Content.LovePlusResources.Mount(root);
+                    while(mount.MoveNext()) {}
+                }
+            }
             using(var art=new TwinArt())
             {
                 if(!string.IsNullOrEmpty(path) && File.Exists(path)) art.Load(path);
                 else if(!art.TryLoadFromMountedRom())
                     throw new FileNotFoundException("Mount rom/ or set TWIN_TEST_PACK to a private supplement");
+                if(!string.IsNullOrEmpty(LovePlus.Content.LovePlusResources.ActiveRomDirectoryPath))
+                    Check(art.HasArcadeFont,"Shared 8x8 arcade font loaded from mounted rom/");
                 for(int girl=-1;girl<3;girl++)
                 {
                     var flight=new TwinFlight(art.Stages,girl,23);

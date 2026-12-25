@@ -27,6 +27,8 @@ namespace LovePlus.Demo.Bee
         bool muted,changed,paused,picking,closed,roundRecorded;
         ScreenOrientation previous;
         bool prevAutoLeft, prevAutoRight, prevAutoPortrait, prevAutoPortraitDown;
+        bool suppressEntryFade, closingWithTransition;
+        Func<Action, bool> customExitHandler;
         int lastScreenW, lastScreenH;
         float transitionFade=1f;
         bool floatingStick=true;
@@ -61,6 +63,11 @@ namespace LovePlus.Demo.Bee
         bool Over=>kung ? duel!=null && duel.Over : game!=null && (game.State==TwinFlight.Phase.Lost || game.State==TwinFlight.Phase.Won);
         internal bool Closed=>closed;
         int page, lastStage;
+        int bestTwinScore=10000;
+        float twinVisual30, twinOverTick60, twinLampPulse30;
+        int prevTwinTotalStock, twinLoanCursor;
+        TwinFlight.JoinFormation prevTwinFormation;
+        bool twinGameOverJinglePlayed, twinRankingBgmPlayed;
         const string TopKey="MiniGames.Twin.Top.";
         const int RankedPlaces=9;
         readonly int[] scores=new int[RankedPlaces+1];
@@ -127,6 +134,7 @@ namespace LovePlus.Demo.Bee
                 scores[RankedPlaces]=scores[RankedPlaces-1];
                 rankNames[RankedPlaces]="AAA";
                 if(kung) bestKungScore=Math.Max(bestKungScore,rec.KungHighScore);
+                else if(scores.Length>0) bestTwinScore=Math.Max(bestTwinScore,scores[0]);
                 return;
             }
             for(int i=0;i<scores.Length;i++)
@@ -134,6 +142,7 @@ namespace LovePlus.Demo.Bee
                 scores[i]=PlayerPrefs.GetInt((kung?"MiniGames.Kung.Top.":TopKey)+(i+1),(10-i)*1000);
                 rankNames[i]="AAA";
             }
+            if(!kung && scores.Length>0) bestTwinScore=Math.Max(bestTwinScore,scores[0]);
         }
 
         void Record(bool cancelled=false)
@@ -168,12 +177,72 @@ namespace LovePlus.Demo.Bee
             if(!cancelled)
             {
                 companion?.FinishMatch(won,rank==1);
-                if(!kung) sound.Track(rank==1?13:12);
+            }
+        }
+
+        void ResetTwinVisualState()
+        {
+            twinOverTick60=0f;
+            twinLampPulse30=0f;
+            twinLoanCursor=0;
+            twinGameOverJinglePlayed=false;
+            twinRankingBgmPlayed=false;
+            prevTwinFormation=TwinFlight.JoinFormation.None;
+            prevTwinTotalStock=game!=null ? (Mathf.Max(0,game.Players[0].Stock)+(game.Pair && game.Players.Length>1?Mathf.Max(0,game.Players[1].Stock):0)) : 2;
+        }
+
+        int TitlePageIndex => (art != null && art.HasAttentionStart) ? 2 : 1;
+
+        void ReturnToTwinTitle()
+        {
+            ranking=false;
+            paused=false;
+            game=null;
+            page=TitlePageIndex;
+            ResetTwinVisualState();
+            ReleaseControls();
+            sound?.Track(1);
+        }
+
+        void AdvanceTwinVisualClock()
+        {
+            if(paused) return;
+            float dt=Mathf.Min(0.05f,Time.unscaledDeltaTime);
+            float dt30=dt*30f;
+            twinVisual30+=dt30;
+            if(twinLampPulse30>0f) twinLampPulse30=Mathf.Max(0f,twinLampPulse30-dt30);
+            if(game==null) return;
+
+            int curStock=Mathf.Max(0,game.Players[0].Stock)+(game.Pair && game.Players.Length>1?Mathf.Max(0,game.Players[1].Stock):0);
+            if(curStock>prevTwinTotalStock)
+                twinLampPulse30=36f; // 1UP extend / Milk pickup lamp flash
+            prevTwinTotalStock=curStock;
+
+            if(game.Formation!=TwinFlight.JoinFormation.None && prevTwinFormation==TwinFlight.JoinFormation.None)
+                twinLampPulse30=Mathf.Max(twinLampPulse30,27f);
+            prevTwinFormation=game.Formation;
+
+            if(Over)
+            {
+                twinOverTick60+=dt*60f;
+                // Phase.Lost: [0..32) player Clip 1 electrocution -> [32..64) 16-tile spiral black wipe -> [64..184) Pic_GameOver + Track 11 -> >=184 SCORE RANKING + Track 12/13
+                if(game.State==TwinFlight.Phase.Lost && !twinGameOverJinglePlayed && twinOverTick60>=64f)
+                {
+                    twinGameOverJinglePlayed=true;
+                    sound?.Track(11);
+                }
+                if(!ranking && twinOverTick60>=184f)
+                    ranking=true;
+                if(ranking && !twinRankingBgmPlayed)
+                {
+                    twinRankingBgmPlayed=true;
+                    sound?.Track(rank==1?13:12);
+                }
             }
         }
 
         bool ShowOverlayButtons => !closed && !picking && (!testing || previewIntro || InRound);
-        bool ShowPauseOverlayButton => InRound && !Over && !paused && (!Vertical || companion?.State?.Unplugged != true);
+        bool ShowPauseOverlayButton => InRound && !Over && (!Vertical || companion?.State?.Unplugged != true);
         float LandscapeViewWidth240 => (!InRound && page == 0 && !(testing && !previewIntro)) ? 320f : 400f;
         static float LandscapeUiScale(float w, float h) => Mathf.Min(h / 240f, w / 400f);
 
@@ -218,20 +287,35 @@ namespace LovePlus.Demo.Bee
             if (overlayCanvas != null) return;
             if (EventSystem.current == null)
             {
-                var esObj = new GameObject("Twin Overlay EventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
-                esObj.transform.SetParent(transform, false);
-                createdEventSystem = esObj.GetComponent<EventSystem>();
+                createdEventSystem = new GameObject("Twin Overlay EventSystem", typeof(EventSystem), typeof(StandaloneInputModule))
+                    .GetComponent<EventSystem>();
             }
+            else
+            {
+                EventSystem.current.enabled = true;
+            }
+            // Keep overlayCanvas at scene root rather than under transform, because L+ mode reparents
+            // TwinHost under lplusHomePanel.Root inside the disabled main Canvas.
             var canvasObj = new GameObject("Twin Overlay Canvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
-            canvasObj.transform.SetParent(transform, false);
             overlayCanvas = canvasObj.GetComponent<Canvas>();
             overlayCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            overlayCanvas.sortingOrder = 5000;
+            overlayCanvas.sortingOrder = 500;
             var scaler = canvasObj.GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(400f, 240f);
             scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
             scaler.matchWidthOrHeight = 1f;
+
+            var bgObj = new GameObject("BlackBackdrop", typeof(RectTransform), typeof(Image));
+            bgObj.transform.SetParent(canvasObj.transform, false);
+            var bgRect = bgObj.GetComponent<RectTransform>();
+            bgRect.anchorMin = Vector2.zero;
+            bgRect.anchorMax = Vector2.one;
+            bgRect.offsetMin = Vector2.zero;
+            bgRect.offsetMax = Vector2.zero;
+            var bgImg = bgObj.GetComponent<Image>();
+            bgImg.color = Color.black;
+            bgImg.raycastTarget = false;
 
             var compactSize = new Vector2(39f, 26f);
             var compactPadding = new RectOffset(1, 1, 1, 1);
@@ -255,71 +339,31 @@ namespace LovePlus.Demo.Bee
 
         void UpdateOverlayUi()
         {
-            if (overlayCanvas == null) return;
-            if (!ShowOverlayButtons)
-            {
-                if (exitButton) exitButton.gameObject.SetActive(false);
-                if (pauseButton) pauseButton.gameObject.SetActive(false);
-                return;
-            }
-            float sw = Mathf.Max(1f, Screen.width);
-            float sh = Mathf.Max(1f, Screen.height);
-            float halfCanvasW = 240f * (sw / sh) * 0.5f;
-            float pxTo240 = 240f / sh;
-            Rect sa = Screen.safeArea;
-            if (sa.width < 1f || sa.height < 1f) sa = new Rect(0, 0, sw, sh);
-            float safeLeftInset = sa.xMin * pxTo240;
-            float safeRightInset = (sw - sa.xMax) * pxTo240;
+            // Exit and Pause buttons are rendered directly with translucent Scd_Calendar_T_Frame in DrawVirtualController.
+            if (exitButton) exitButton.gameObject.SetActive(false);
+            if (pauseButton) pauseButton.gameObject.SetActive(false);
+        }
 
-            float exitX, exitY, pauseX, pauseY;
-            if (PortraitLayout)
-            {
-                float safeTopInset = (sh - sa.yMax) * pxTo240;
-                float topY = 120f - safeTopInset - 16f;
-                exitX = -halfCanvasW + safeLeftInset + 24f;
-                exitY = topY;
-                pauseX = halfCanvasW - safeRightInset - 24f;
-                pauseY = topY;
-            }
-            else
-            {
-                float viewHalfW = LandscapeViewWidth240 * 0.5f;
-                const float topY = 92f;
-                float btnW = 39f;
-                float railOuterL = -halfCanvasW + safeLeftInset;
-                float maxCenterL = -viewHalfW - btnW * 0.5f - 2f;
-                float minCenterL = -halfCanvasW + btnW * 0.5f + 2f;
-                exitX = Mathf.Clamp((railOuterL + (-viewHalfW)) * 0.5f, minCenterL, Mathf.Max(minCenterL, maxCenterL));
-                exitY = topY;
+        static float ComputeSideCutoutMargin240(float sw, float sh, Rect safeArea)
+        {
+            float s = LandscapeUiScale(sw, sh);
+            Rect sa = (safeArea.width >= 1f && safeArea.height >= 1f) ? safeArea : new Rect(0, 0, sw, sh);
+            float cutoutPx = Mathf.Max(sa.xMin, sw - sa.xMax);
+            return Mathf.Max(14f, cutoutPx / Mathf.Max(.01f, s) + 4f);
+        }
 
-                float railOuterR = halfCanvasW - safeRightInset;
-                float minCenterR = viewHalfW + btnW * 0.5f + 2f;
-                float maxCenterR = halfCanvasW - btnW * 0.5f - 2f;
-                if (ShowPartnerPip)
-                {
-                    pauseX = exitX;
-                    pauseY = topY - 32f;
-                }
-                else
-                {
-                    pauseX = Mathf.Clamp((viewHalfW + railOuterR) * 0.5f, Mathf.Min(minCenterR, maxCenterR), maxCenterR);
-                    pauseY = topY;
-                }
-            }
-
-            if (exitButton)
-            {
-                exitButton.gameObject.SetActive(true);
-                string lbl = (testing && (InRound || previewIntro)) ? "选关" : "退出";
-                if (exitButton.Label != null && exitButton.Label.text != lbl) exitButton.Label.text = lbl;
-                ((RectTransform)exitButton.transform).anchoredPosition = new Vector2(exitX, exitY);
-            }
-            if (pauseButton)
-            {
-                bool showP = ShowPauseOverlayButton;
-                pauseButton.gameObject.SetActive(showP);
-                if (showP) ((RectTransform)pauseButton.transform).anchoredPosition = new Vector2(pauseX, pauseY);
-            }
+        void GetTopLeftHudRects240(out Rect exitRect, out Rect pauseRect)
+        {
+            float sw = Mathf.Max(1f, Screen.width), sh = Mathf.Max(1f, Screen.height);
+            float s = LandscapeUiScale(sw, sh);
+            float halfW = (sw * 0.5f) / s;
+            float sideMargin = ComputeSideCutoutMargin240(sw, sh, Screen.safeArea);
+            // Match A/B button size (29x29) and place Pause on the same row to the right of Exit with a clean gap.
+            const float btnSize = 29f, gapX = 7f;
+            float leftX = -halfW + sideMargin;
+            const float topY = -111f;
+            exitRect = new Rect(leftX, topY, btnSize, btnSize);
+            pauseRect = new Rect(leftX + btnSize + gapX, topY, btnSize, btnSize);
         }
 
         static bool IsPointerOverUgui(int pointerId)
@@ -346,26 +390,23 @@ namespace LovePlus.Demo.Bee
             float sw = Mathf.Max(1f, Screen.width), sh = Mathf.Max(1f, Screen.height);
             float s = LandscapeUiScale(sw, sh);
             float halfW = (sw * 0.5f) / s;
-            Rect sa = (Screen.safeArea.width >= 1f && Screen.safeArea.height >= 1f) ? Screen.safeArea : new Rect(0, 0, sw, sh);
-            float safeLeft = Mathf.Max(-halfW, (sa.xMin - sw * 0.5f) / s);
-            float safeRight = Mathf.Min(halfW, (sa.xMax - sw * 0.5f) / s);
+            float sideMargin = ComputeSideCutoutMargin240(sw, sh, Screen.safeArea);
 
-            const float ldSize = 24f, ldStep = 21f;
-            float dHalfSpan = ldStep + ldSize * .5f; // 33u
-            float railCenterL = (safeLeft + (-200f)) * .5f;
-            float dCx = Mathf.Max(safeLeft + 3f + dHalfSpan, railCenterL);
-            float dCy = 26f;
-            dCenter = new Vector2(dCx, dCy);
-            rLeft = new Rect(dCx - ldStep - ldSize * .5f, dCy - ldSize * .5f, ldSize, ldSize);
-            rRight = new Rect(dCx + ldStep - ldSize * .5f, dCy - ldSize * .5f, ldSize, ldSize);
-            rUp = new Rect(dCx - ldSize * .5f, dCy - ldStep - ldSize * .5f, ldSize, ldSize);
-            rDown = new Rect(dCx - ldSize * .5f, dCy + ldStep - ldSize * .5f, ldSize, ldSize);
+            const float ldSize = 29f, ldStep = 25f;
+            float dHalfSpan = ldStep + ldSize * .5f; // 39.5u
+            float dCx = -halfW + sideMargin + dHalfSpan;
+            const float centerY = 46f;
+            dCenter = new Vector2(dCx, centerY);
+            rLeft = new Rect(dCx - ldStep - ldSize * .5f, centerY - ldSize * .5f, ldSize, ldSize);
+            rRight = new Rect(dCx + ldStep - ldSize * .5f, centerY - ldSize * .5f, ldSize, ldSize);
+            rUp = new Rect(dCx - ldSize * .5f, centerY - ldStep - ldSize * .5f, ldSize, ldSize);
+            rDown = new Rect(dCx - ldSize * .5f, centerY + ldStep - ldSize * .5f, ldSize, ldSize);
 
             const float labSize = 29f;
-            float ax = safeRight - 5f - labSize * .5f;
-            float bx = ax - 27f;
-            float ay = 9f;
-            float by = 43f;
+            float ax = halfW - sideMargin - labSize * .5f;
+            float bx = ax - 31f;
+            const float ay = centerY - 17f; // 29f
+            const float by = centerY + 17f; // 63f -> (29 + 63) / 2 == 46f == dCy
             rA = new Rect(ax - labSize * .5f, ay - labSize * .5f, labSize, labSize);
             rB = new Rect(bx - labSize * .5f, by - labSize * .5f, labSize, labSize);
         }
@@ -395,18 +436,23 @@ namespace LovePlus.Demo.Bee
             return false;
         }
 
-        static Rect GetPartnerPipRect240()
+        Rect GetPartnerPipRect240()
         {
             float sw = Mathf.Max(1f, Screen.width), sh = Mathf.Max(1f, Screen.height);
             float s = LandscapeUiScale(sw, sh);
             float halfW = (sw * 0.5f) / s;
             Rect sa = (Screen.safeArea.width >= 1f && Screen.safeArea.height >= 1f) ? Screen.safeArea : new Rect(0, 0, sw, sh);
             float safeRight = Mathf.Min(halfW, (sa.xMax - sw * 0.5f) / s);
-            const float pipW = 76f, pipH = 57f; // 4:3 HD live streamer PiP in top-right corner
-            return new Rect(safeRight - 4f - pipW, -116f, pipW, pipH);
+            float rightEdge = Mathf.Min(halfW - 3f, Mathf.Max(safeRight - 2f, halfW - 8f));
+            bool onInstCard = !InRound && page == 0 && !(testing && !previewIntro);
+            float gapLeft = onInstCard ? 163f : 176f;
+            float pipW = Mathf.Clamp(rightEdge - gapLeft, 82f, 114f);
+            pipW = Mathf.Min(pipW, Mathf.Max(68f, halfW - 6f));
+            float pipH = Mathf.Clamp(pipW * 0.84f, 70f, 88f);
+            return new Rect(rightEdge - pipW, -116f, pipW, pipH);
         }
 
-        static Rect GetPartnerPipZone240()
+        Rect GetPartnerPipZone240()
         {
             var r = GetPartnerPipRect240();
             return new Rect(r.x - 32f, r.y, r.width + 32f, r.height + 86f);
@@ -467,17 +513,25 @@ namespace LovePlus.Demo.Bee
             if(ShowPartnerPip) StartPartnerSessionIfNeeded();
         }
 
+        internal void SuppressEntryFade()
+        {
+            suppressEntryFade=true;
+            transitionFade=0f;
+        }
+
+        internal void SetCustomExitHandler(Func<Action, bool> handler) => customExitHandler = handler;
+
         void ApplyTargetOrientation(bool portrait)
         {
-            transitionFade=1f;
+            transitionFade=suppressEntryFade?0f:1f;
             if(!Application.isMobilePlatform) return;
             Screen.autorotateToPortrait=false;
             Screen.autorotateToPortraitUpsideDown=false;
-            Screen.autorotateToLandscapeLeft=true;
-            Screen.autorotateToLandscapeRight=true;
-            if(Screen.orientation!=ScreenOrientation.LandscapeLeft && Screen.orientation!=ScreenOrientation.LandscapeRight)
-                Screen.orientation=ScreenOrientation.LandscapeLeft;
-            Screen.orientation=ScreenOrientation.AutoRotation;
+            Screen.autorotateToLandscapeLeft=false;
+            Screen.autorotateToLandscapeRight=false;
+            bool preferRight=Screen.orientation==ScreenOrientation.LandscapeRight ||
+                             Input.deviceOrientation==DeviceOrientation.LandscapeRight;
+            Screen.orientation=preferRight?ScreenOrientation.LandscapeRight:ScreenOrientation.LandscapeLeft;
         }
 
         void ToggleFloatingStick()
@@ -599,14 +653,25 @@ namespace LovePlus.Demo.Bee
                     Dialogue=OnKungDialogue,
                     MiracleCandidate=OnKungMiracleCandidate
                 };
+                ResetKungVisualState();
             }
             else
             {
                 game=new TwinFlight(art.Stages,partner,Environment.TickCount,firstStage,protect);
                 game.Sound=sound.Cue;
-                game.Music=sound.Track;
+                game.Music=t=>
+                {
+                    // Defer Game Over jingle (Track 11) until after the 32-tick electrocution + 32-tick spiral wipe
+                    if(t==11 && game!=null && game.State==TwinFlight.Phase.Lost)
+                    {
+                        sound.StopMusic();
+                        return;
+                    }
+                    sound.Track(t);
+                };
                 game.Reaction=OnTwinReaction;
                 game.MiracleCandidate=OnTwinMiracleCandidate;
+                ResetTwinVisualState();
                 sound.Track(game.StageMusic);
             }
             accumulator=0; paused=false;
@@ -804,7 +869,9 @@ namespace LovePlus.Demo.Bee
                     Screen.autorotateToLandscapeRight=prevAutoRight;
                     Screen.autorotateToPortrait=prevAutoPortrait;
                     Screen.autorotateToPortraitUpsideDown=prevAutoPortraitDown;
-                    Screen.orientation=previous;
+                    Screen.orientation=(previous==ScreenOrientation.AutoRotation && prevAutoPortrait && !prevAutoLeft)
+                        ? ScreenOrientation.Portrait
+                        : previous;
                 }
             }
             if(overlayCanvas){Destroy(overlayCanvas.gameObject); overlayCanvas=null; exitButton=pauseButton=null;}
@@ -815,9 +882,20 @@ namespace LovePlus.Demo.Bee
             ReleaseKung(); art?.Dispose(); sound?.Dispose();
         }
 
-        void Exit(){Close(); Destroy(gameObject);}
+        void ExitImmediate(){Close(); Destroy(gameObject);}
+        void Exit()
+        {
+            if(closingWithTransition || closed) return;
+            if(customExitHandler != null)
+            {
+                closingWithTransition = true;
+                if(customExitHandler(ExitImmediate)) return;
+                closingWithTransition = false;
+            }
+            ExitImmediate();
+        }
         void OnDestroy()=>Close();
-        void OnDisable(){ if(changed && !closed) Exit(); }
+        void OnDisable(){ if(changed && !closed) ExitImmediate(); }
 
         void Pause(bool active)
         {
@@ -871,7 +949,11 @@ namespace LovePlus.Demo.Bee
         {
             if(IsPointerOverUgui(id)) return;
             var point=ScreenToPadUi(pos);
-            if(ShowPartnerPip && (GetPartnerPipRect240().Contains(point) || (companion?.Chat?.Asking==true && GetPartnerPipZone240().Contains(point))))
+            GetTopLeftHudRects240(out var hudExit, out var hudPause);
+            if(ShowOverlayButtons && (hudExit.Contains(point) || (ShowPauseOverlayButton && hudPause.Contains(point))))
+                return;
+            if(ShowPartnerPip && (GetPartnerPipRect240().Contains(point) ||
+                ((companion?.Chat?.Asking==true || (!kung && game!=null && game.LoanTime>0)) && GetPartnerPipZone240().Contains(point))))
                 return;
 
             GetPadRects(out var rLeft, out var rRight, out var rUp, out var rDown, out var rA, out var rB, out var dCenter);
@@ -913,14 +995,15 @@ namespace LovePlus.Demo.Bee
 
         void Update()
         {
-            if(closed || picking) return;
+            if(closed || picking || closingWithTransition) return;
             UpdateOverlayUi();
             if(Screen.width!=lastScreenW || Screen.height!=lastScreenH)
             {
                 lastScreenW=Screen.width; lastScreenH=Screen.height;
-                transitionFade=1f;
+                if(!suppressEntryFade) transitionFade=1f;
             }
-            if(transitionFade>0f) transitionFade=Mathf.Max(0f,transitionFade-Time.unscaledDeltaTime/.22f);
+            if(Screen.width>=Screen.height || !Application.isMobilePlatform) suppressEntryFade=false;
+            if(transitionFade>0f) transitionFade=Mathf.Max(0f,transitionFade-Mathf.Min(Time.unscaledDeltaTime,.033f)/.22f);
             if(Input.GetKeyDown(KeyCode.Escape))
             {
                 if(testing && PortraitIntro) ResetTest(); else if(!InRound || Over) Exit(); else Pause(!paused);
@@ -936,8 +1019,42 @@ namespace LovePlus.Demo.Bee
             }
             if(Input.GetKeyDown(KeyCode.Return) && !InRound && error==null){ Next(); return; }
             companion?.UpdateFrame();
-            if(!InRound || paused || Over || (Vertical && companion?.Ready==false)) return;
-            if(Vertical && companion?.State?.Unplugged==true) return;
+            if(kung) AdvanceKungVisualClock();
+            else AdvanceTwinVisualClock();
+            if(!InRound || paused || Over || (Vertical && companion?.Ready==false))
+            {
+                if(!kung && InRound && paused && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.Z) || Input.GetKeyDown(KeyCode.Space)))
+                    Pause(false);
+                if(!kung && Over && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.Z) || Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.X)))
+                {
+                    if(!ranking && twinOverTick60>=72f)
+                    {
+                        ranking=true;
+                        twinOverTick60=Mathf.Max(twinOverTick60,188f);
+                    }
+                    else if(ranking && twinOverTick60>=194f)
+                    {
+                        ReturnToTwinTitle();
+                    }
+                }
+                return;
+            }
+            if(Vertical && companion?.State?.Unplugged==true)
+            {
+                if(Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.Z) || Input.GetKeyDown(KeyCode.Space))
+                    StartRound();
+                return;
+            }
+
+            if(!kung && game!=null && game.LoanTime>0)
+            {
+                if(Input.GetKeyDown(KeyCode.UpArrow) || Input.GetKeyDown(KeyCode.DownArrow))
+                    twinLoanCursor=1-twinLoanCursor;
+                if(Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.Z) || Input.GetKeyDown(KeyCode.Space))
+                    GivePlane(twinLoanCursor==0);
+                else if(Input.GetKeyDown(KeyCode.X))
+                    GivePlane(false);
+            }
 
             if(!kung && game!=null && game.Pair && game.Players[0].Stock<0 && game.Players[1].Stock>0 &&
                (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.JoystickButton7)))
@@ -999,7 +1116,15 @@ namespace LovePlus.Demo.Bee
                         companion.StepQuestion60Hz(game.State==TwinFlight.Phase.Flying);
                     }
                 }
-                if(Over){Record();break;}
+                if(Over)
+                {
+                    // Phase.Won already performed the 16-tile spiral wipe during Stage 5 Phase.Clear (FUN_00537e18 case 2->5)
+                    twinOverTick60 = game.State == TwinFlight.Phase.Won ? 64f : 0f;
+                    twinGameOverJinglePlayed = game.State == TwinFlight.Phase.Won;
+                    twinRankingBgmPlayed = false;
+                    Record();
+                    break;
+                }
             }
         }
 
@@ -1014,8 +1139,9 @@ namespace LovePlus.Demo.Bee
                 StartPartnerSessionIfNeeded();
                 return;
             }
-            if(page++==0) sound.Track(1);
-            else StartRound();
+            page++;
+            if(page == TitlePageIndex) sound.Track(1);
+            else if(page > TitlePageIndex) StartRound();
         }
     }
 }

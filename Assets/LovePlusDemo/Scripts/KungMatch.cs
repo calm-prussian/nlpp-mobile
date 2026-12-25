@@ -11,7 +11,7 @@ namespace LovePlus.Demo.Bee
         internal sealed class Fighter
         {
             internal int X, Lift, Facing, Pose, Stun, Active, Wait, Windup, Height, Reach;
-            internal int Jump, JumpStep, Push, Points;
+            internal int Jump, JumpStep, Push, Points, MoveIndex=-1;
             internal bool Struck;
             internal Fighter(int x,int facing) { X=x; Facing=facing; }
             internal void Walk(int amount) => X=Math.Max(40,Math.Min(200,X+amount));
@@ -35,6 +35,10 @@ namespace LovePlus.Demo.Bee
         internal int IntrusionFlash {get; private set;}
         internal int FireAuraTicks {get; private set;}
         internal int BarrierTicks {get; private set;}
+        internal int SparkTicks {get; private set;}
+        internal int SparkClip {get; private set;}
+        internal int SparkX {get; private set;}
+        internal int SparkY {get; private set;}
         internal bool SyaorinDefeated {get; private set;}
         internal bool HasHandedOff {get; private set;}
         internal Phase State {get; private set;}
@@ -82,6 +86,7 @@ namespace LovePlus.Demo.Bee
             Shots.Clear();
             Rival=Health=8;
             Tick=prepare=previousButton=previousDirection=0;
+            SparkTicks=SparkClip=SparkX=SparkY=0;
             shotWait=18;
 
             // FUN_0072f2d0 + 004fc9dc.c: entering Stage 11 (Blues) in Solo Mode with Score >= 200,000
@@ -132,6 +137,7 @@ namespace LovePlus.Demo.Bee
             if(State==Phase.Intrusion)
             {
                 if(IntrusionFlash>0) IntrusionFlash--;
+                if(SparkTicks>0) SparkTicks--;
                 if(AmbushSyaorin!=null)
                 {
                     if(TimeLeft>10)
@@ -145,22 +151,28 @@ namespace LovePlus.Demo.Bee
                     {
                         AmbushSyaorin.Lift=0;
                         AmbushSyaorin.Pose=6;
-                        Enemies[0].Pose=0;
+                        Enemies[0].Pose=9; // Blues knocked down pose (004fc9dc.c case 2)
                         Enemies[0].Stun=10;
                         Rival=0;
                         IntrusionFlash=3;
+                        SparkTicks=5;
+                        SparkClip=1;
+                        SparkX=Enemies[0].X;
+                        SparkY=192;
                         Sound?.Invoke(8);
                         Sound?.Invoke(22);
+                        if(girl>=0) Dialogue?.Invoke(181);
                     }
                     else
                     {
-                        AmbushSyaorin.Pose=0;
+                        AmbushSyaorin.Pose=TimeLeft<=5?0:3;
                         Enemies[0].Walk(-4);
                     }
                 }
                 if(--TimeLeft<=0)
                 {
                     IntrusionFlash=0;
+                    SparkTicks=0;
                     Stage=12;
                     BeginRound();
                 }
@@ -235,6 +247,7 @@ namespace LovePlus.Demo.Bee
             }
             if(FireAuraTicks>0) FireAuraTicks--;
             if(BarrierTicks>0) BarrierTicks--;
+            if(SparkTicks>0) SparkTicks--;
             if(girl>=0 && --cool<=0)
             {
                 int odds=chance+(Rival<3?30:0)+(girl==1 && Health<3?30:0);
@@ -408,6 +421,10 @@ namespace LovePlus.Demo.Bee
             p.Struck=true;
             int damage=FireAuraTicks>0?2:1;
             Rival=Math.Max(0,Rival-damage);
+            SparkTicks=4;
+            SparkClip=1;
+            SparkX=Math.Max(16,Math.Min(224,(p.X+foe.X)/2+p.Facing*4));
+            SparkY=Math.Max(72,Math.Min(220,208-(p.Lift+p.Height)));
             AddScore(p.Points*2*(ScoreShift>1?2:1));
             Stagger(foe,p.Facing);
             Sound?.Invoke(3);
@@ -433,6 +450,10 @@ namespace LovePlus.Demo.Bee
             int h=height-Player.Lift;
             if(protect || BarrierTicks>0 || Player.Stun>0 || h<0 || h>(Player.Pose==5?22:32)) return false;
             Health--;
+            SparkTicks=4;
+            SparkClip=Stage==8?3:0;
+            SparkX=Math.Max(16,Math.Min(224,Player.X-direction*6));
+            SparkY=Math.Max(72,Math.Min(220,208-height));
             Stagger(Player,direction);
             Player.Pose=23;
             Sound?.Invoke(5);

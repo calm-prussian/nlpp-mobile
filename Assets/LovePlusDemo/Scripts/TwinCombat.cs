@@ -277,10 +277,13 @@ namespace LovePlus.Demo.Bee
                     if(it.X<9 || it.X>231) it.Vx=it.X<9?Math.Abs(it.Vx):-Math.Abs(it.Vx);
                     it.Vy=Math.Min(1.4f,it.Vy+.06f);
                     break;
-                case Kind.Bomb:
-                    if(it.Age>22){ it.Dead=true; Spawn(Kind.Burst,it.X,it.Y); }
+                case Kind.Egg:
+                    if(it.X<12 || it.X>228) it.Vx=it.X<12?Math.Abs(it.Vx):-Math.Abs(it.Vx);
                     break;
-                case Kind.Burst: it.Dead=it.Age>=15; break;
+                case Kind.Bomb:
+                    if(it.Age>24){ it.Dead=true; Spawn(Kind.Burst,it.X,it.Y,1); }
+                    break;
+                case Kind.Burst: it.Dead=it.Age>=16; break;
                 case Kind.Points: it.Dead=it.Age>=40; break;
             }
             if(it.K!=Kind.Enemy){it.X+=it.Vx; it.Y+=it.Vy;}
@@ -334,10 +337,20 @@ namespace LovePlus.Demo.Bee
                 var it=Items[j];
                 if(it.K==Kind.Satellite && it.Type==5 && it.Y>=110 && it.Index==0) continue;
                 if(it.Dead || it.Age==0 || it.Delay>0 || it.K==Kind.Cloud && it.Type!=0) continue;
-                if(bomb ? it.K!=Kind.Ground : it.K!=Kind.Enemy && it.K!=Kind.Satellite && it.K!=Kind.Cloud && it.K!=Kind.Bell && it.K!=Kind.Boss)
+                if(bomb ? it.K!=Kind.Ground : it.K!=Kind.Enemy && it.K!=Kind.Satellite && it.K!=Kind.Cloud && it.K!=Kind.Bell && it.K!=Kind.Boss && it.K!=Kind.Egg)
                     continue;
-                float radius=it.K==Kind.Boss?25:it.K==Kind.Cloud?18:bomb?15:10;
+                float radius=it.K==Kind.Boss?25:it.K==Kind.Cloud?18:bomb?15:it.K==Kind.Egg?15:(shot.Type==2?16:shot.Type==1?13:10);
                 if(it.Y<0 || shot.Y<0 || !it.Close(shot.X,shot.Y,radius)) continue;
+                if(it.K==Kind.Egg)
+                {
+                    if(shot.Life>1) shot.Life--; else shot.Dead=true;
+                    it.Dead=true;
+                    Spawn(Kind.Burst,it.X,it.Y,0);
+                    Sound?.Invoke(9);
+                    Award(shot.Owner,500);
+                    Spawn(Kind.Points,it.X,it.Y,0,0,-.4f);
+                    return;
+                }
                 if(it.K==Kind.Bell){ shot.Dead=true; RingBell(it,shot.Owner,shot.X); return; }
                 if(it.K==Kind.Cloud)
                 {
@@ -355,7 +368,7 @@ namespace LovePlus.Demo.Bee
                 it.Flash=3;
                 if(it.Life>0) return;
                 it.Dead=true;
-                Spawn(Kind.Burst,it.X,it.Y);
+                Spawn(Kind.Burst,it.X,it.Y,it.K==Kind.Ground?1:it.K==Kind.Boss?2:0);
                 if(it.K==Kind.Boss)
                 {
                     bossActive=false;
@@ -376,10 +389,17 @@ namespace LovePlus.Demo.Bee
         void Contact(Item it,int index)
         {
             var p=Players[index];
-            if(it.K==Kind.Prize || it.K==Kind.Rescue || it.K==Kind.Bell)
+            if(it.K==Kind.Prize || it.K==Kind.Rescue || it.K==Kind.Bell || it.K==Kind.Egg)
             {
-                if(!it.Close(p.X,p.Y,14) || it.Type==5) return;
+                float pickRadius=(it.K==Kind.Rescue || it.K==Kind.Egg)?20f:14f;
+                if(!it.Close(p.X,p.Y,pickRadius) || (it.K==Kind.Bell && it.Type==5)) return;
                 it.Dead=true; Sound?.Invoke(9);
+                if(it.K==Kind.Egg)
+                {
+                    Award(index,500);
+                    Spawn(Kind.Points,it.X,it.Y,0,0,-.4f);
+                    return;
+                }
                 if(it.K==Kind.Prize)
                 {
                     switch(it.Type)
@@ -396,8 +416,9 @@ namespace LovePlus.Demo.Bee
                             break;
                         case 4: // Miracle Ball (Star) -> Screen-clear (FUN_0053c9ac)
                             Sound?.Invoke(7);
-                            foreach(var obj in Items)
+                            for(int m=0,n=Items.Count;m<n;m++)
                             {
+                                var obj=Items[m];
                                 if(obj.Dead) continue;
                                 if(obj.K==Kind.Enemy || obj.K==Kind.Satellite)
                                 {
@@ -416,7 +437,12 @@ namespace LovePlus.Demo.Bee
                     }
                     return;
                 }
-                if(it.K==Kind.Rescue) { p.Arms=2; return; }
+                if(it.K==Kind.Rescue)
+                {
+                    p.Arms=2;
+                    if(index==0 && Pair) Reaction?.Invoke(201);
+                    return;
+                }
 
                 if(it.Type!=0)
                 {
@@ -429,7 +455,12 @@ namespace LovePlus.Demo.Bee
                     case 1: p.Gun=1; break;
                     case 2: p.Speed++; break;
                     case 3: p.Clone=true; p.Shield=0; break;
-                    case 4: p.Shield=16; p.Clone=false; break;
+                    case 4:
+                        p.Shield=16; p.Clone=false;
+                        // FUN_0053c1b0 (case 4) -> FUN_00534790: Red Bell spawns 8 bouncing bonus eggs (Layout 10 Pic_Egg)
+                        for(int e=0;e<8;e++)
+                            Spawn(Kind.Egg,rng.Next(24,217),-16f-e*10f,e,(e&1)==0?2f:-2f,2f);
+                        break;
                 }
                 SyncFlightMusic();
                 return;
@@ -440,17 +471,27 @@ namespace LovePlus.Demo.Bee
             if(!it.Close(p.X,p.Y,radius+(p.Shield>0?12:0))) return;
             if(it.K!=Kind.Boss) it.Dead=true;
             if(p.Shield>0){ p.Shield--; p.Invincible=10; return; }
-            if(it.K==Kind.Bullet && Math.Abs(it.X-p.X)>4 && p.Arms>0)
+            if((it.K==Kind.Bullet || it.K==Kind.Enemy) && Math.Abs(it.X-p.X)>4 && p.Arms>0)
             {
                 p.Arms--; p.Invincible=24;
-                if(p.Arms==0) Spawn(Kind.Rescue,p.X,-14,0,0,.85f);
+                if(p.Arms==0 && !p.AmbulanceUsed)
+                {
+                    // FUN_0053cc80 + FUN_0053efec: once-per-game Ambulance rescue (Layout 0 Pic_Ambulance + siren SE 13/14)
+                    p.AmbulanceUsed=true;
+                    float ambX=Math.Max(40f,Math.Min(200f,p.X));
+                    var amb=Spawn(Kind.Rescue,ambX,-20f,index,0f,1.5f);
+                    amb.Owner=index;
+                    Sound?.Invoke(index==0?13:14);
+                    if(Pair) Reaction?.Invoke(183);
+                }
                 if(index==0 && Pair) MiracleCandidate?.Invoke(2);
                 return;
             }
             if(Pair) Reaction?.Invoke(index==1?172:171);
+            p.HitX=p.X; p.HitY=p.Y; p.HitTicks=32;
             p.Stock--; p.Respawn=65; p.Speed=p.Gun=0; p.Clone=false; p.Arms=2;
             if(index==1){asked=false;waitForLoan=0;}
-            Formation=JoinFormation.None; Spawn(Kind.Burst,p.X,p.Y); Sound?.Invoke(11);
+            Formation=JoinFormation.None; Spawn(Kind.Burst,p.X,p.Y,2); Sound?.Invoke(11);
             SyncFlightMusic();
             if(index==0 && p.Stock<0 && Pair && !RefusedLoan) MiracleCandidate?.Invoke(0);
         }
