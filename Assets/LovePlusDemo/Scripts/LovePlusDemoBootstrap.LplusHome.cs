@@ -481,6 +481,10 @@ namespace LovePlus.Demo
                     owner.scenarioFashionSession.RegisterCharacterSceneSurface);
                 owner.ConfigureScenarioBackgroundOwner(owner.activeOpeningProfile,false);
                 owner.backgroundPresentation.SetBackground(0x2b61,0);
+                // 0x1fdd30 / 0x1fc33c initializes a new L+ Actor/C2 with +0x1d7 = 1.
+                // A prior Story/Lover script's CALL_NATIVE 34 (off) or 25/648 may
+                // have left the shared Unity lip-sync component disabled.
+                owner.audioPresentation?.SetLipSync(true);
                 var task=owner.scenarioFashionSession.ActivateAsync(context.Girl);
                 return TaskWait(task);
             }
@@ -490,6 +494,9 @@ namespace LovePlus.Demo
                 //4a6590(mode0) and4a6924(mode2) both pass apply1;
                 //only4a5d44(mode3) passes the actual1f4788 result.
                 PrepareOutfit(context, forcePublication: LovePlusLplusAppearanceCache.ForceMainStatePublication(context.Mode));
+                //1f48c8 -> 230e24 -> 1fc33c re-enables C2+0x1d7 mouth lip-sync
+                //when restoring the L+ actor (including after a script called off/34).
+                owner.audioPresentation?.SetLipSync(true);
                 //1f48c8 restores the actual actor/C2 with Context+18 raw girl
                 //before an object script can issue28, independently of33.
                 owner.EnsureHomeScenePresentation().State.ObserveCharacterAxis((uint)context.Girl);
@@ -511,13 +518,17 @@ namespace LovePlus.Demo
             }
             public LovePlusLplusHomeSession.IWait RefreshContextAppearance(LovePlusLplusHomeSession.Context context)
             {
-                //1f4630 updates the coordinate only; it does not restart the
-                //activity's camera, motion or independent table/model owner.
-                PrepareOutfit(context, forcePublication: false);
+                // 0x1f4630 -> 0x1f4788 -> 0x230da0 (0x1fc730) updates Fashion and
+                // stages the new descriptor into GirlTask+0x60 / C2+0x12c only; it
+                // does NOT call 0x230e24/0x1fc33c to rebuild the visible 3D model.
+                // The follow-up reward script (e.g. a057/k057/t057 object 201) runs
+                // fadeout(1, 1333) -> off -> waitTime(1000) -> on(girl) -> fadein,
+                // publishing the new outfit underneath the white cover.
+                PrepareOutfit(context, forcePublication: false, publishModel: false);
                 return new LplusWait(()=>!owner.scenarioFashionSession.IsAppearanceLoading &&
                     owner.scenarioFashionSession.HasVisiblePublishedAppearance);
             }
-            private void PrepareOutfit(LovePlusLplusHomeSession.Context context, bool forcePublication)
+            private void PrepareOutfit(LovePlusLplusHomeSession.Context context, bool forcePublication, bool publishModel = true)
             {
                 //1f4788 uses the Girl task cache, not the current published
                 //Actor descriptor (which a child script may have replaced).
@@ -545,7 +556,7 @@ namespace LovePlus.Demo
                     //422384 clears all seven manual slots before activity props.
                     owner.fashionPresentation.RestoreLplusCachedCoordinate((uint)context.Girl,appearanceCache.Capture());
                     owner.fashionPresentation.SetLplusActivityProps((uint)context.Girl,props);
-                    PublishPreparedOutfit(context,forcePublication);
+                    PublishPreparedOutfit(context,forcePublication,publishModel);
                     return;
                 }
                 if(category==10||category==15)
@@ -623,14 +634,14 @@ namespace LovePlus.Demo
                 //the candidate comparison/resource publication decision.
                 owner.lplusHomeSession.AcknowledgeContextAppearancePrepared();
                 owner.fashionPresentation.SetLplusActivityProps((uint)context.Girl,props);
-                PublishPreparedOutfit(context,forcePublication);
+                PublishPreparedOutfit(context,forcePublication,publishModel);
             }
-            private void PublishPreparedOutfit(LovePlusLplusHomeSession.Context context,bool forcePublication)
+            private void PublishPreparedOutfit(LovePlusLplusHomeSession.Context context,bool forcePublication,bool publishModel)
             {
                 var candidate=owner.fashionPresentation.CaptureVisibleCoordinateAppearance((uint)context.Girl);
                 var changed=appearanceCache.Accept(candidate);
                 owner.fashionPresentation.CompleteLplusCachedAppearance((uint)context.Girl,
-                    appearanceCache.Capture(),forcePublication||changed);
+                    appearanceCache.Capture(),publishModel && (forcePublication||changed));
             }
             public LovePlusLplusHomeSession.IWait Fade(bool show)
             {
