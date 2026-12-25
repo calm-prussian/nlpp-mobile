@@ -34,7 +34,7 @@ namespace LovePlus.Demo
             }
         }
 
-        private static readonly Vector2 AboutPanelSize = new Vector2(226f, 416f);
+        private static readonly Vector2 AboutPanelSize = new Vector2(226f, 444f);
         private static readonly Color32 AboutTitleInk = new Color32(34, 54, 58, 255);
         private static readonly Color32 AboutSubtleInk = new Color32(96, 118, 122, 255);
         private static readonly Color32 AboutAccentInk = new Color32(28, 138, 134, 255);
@@ -44,6 +44,7 @@ namespace LovePlus.Demo
         private RectTransform aboutPanelArea;
         private RectTransform aboutPanel;
         private Text aboutVersionValueLabel;
+        private Text aboutResourceValueLabel;
         private LovePlusOptionMenuItem aboutDebugModeItem;
         private LovePlusRoundedRectGraphic aboutDebugPillBg;
         private Text aboutDebugPillLabel;
@@ -76,6 +77,7 @@ namespace LovePlus.Demo
         public Action<string> OpenExternalUrlHandler { get; set; }
         public Action<string> ClipboardWriteHandler { get; set; }
         public Func<bool> DefaultDebugEnvironmentProvider { get; set; }
+        public Action OpenResourceManagementHandler { get; set; }
 
         public bool IsAboutVisible => aboutPageRoot != null && aboutPageRoot.activeInHierarchy;
         public bool IsAboutModalVisible => aboutDialogModal != null && aboutDialogModal.gameObject.activeInHierarchy;
@@ -149,20 +151,20 @@ namespace LovePlus.Demo
             // Project Header ("nlpp-mobile")
             var titleLabel = CreateAboutLabel(aboutPanel, "About Project Title", "nlpp-mobile",
                 16, FontStyle.Bold, TextAnchor.MiddleCenter, AboutTitleInk,
-                new Vector2(0f, 183f), new Vector2(204f, 24f));
+                new Vector2(0f, 196f), new Vector2(204f, 24f));
             titleLabel.resizeTextForBestFit = false;
 
             var accentBar = RoundedSurface(aboutPanel, "About Header Accent",
-                new Vector2(0f, 167f), new Vector2(44f, 2.5f), 1.25f, new Color32(102, 206, 206, 220));
+                new Vector2(0f, 180f), new Vector2(44f, 2.5f), 1.25f, new Color32(102, 206, 206, 220));
             accentBar.raycastTarget = false;
             AddSolidImage("About Header Divider", aboutPanel, AboutDividerColor,
-                new Vector2(0f, 158f), new Vector2(198f, 1f));
+                new Vector2(0f, 171f), new Vector2(198f, 1f));
 
-            // 8 DataPlate items stacked cleanly inside the panel
-            const float firstRowY = 132f;
-            const float rowStep = 40f;
+            // 9 DataPlate items stacked cleanly inside the panel
+            const float firstRowY = 146f;
+            const float rowStep = 38f;
             const float rowWidth = 200f;
-            const float rowHeight = 35f;
+            const float rowHeight = 34f;
 
             // 1. 版本号
             var versionItem = CreateAboutDataPlateItem(
@@ -171,64 +173,72 @@ namespace LovePlus.Demo
             aboutVersionValueLabel = AddDataPlateRightText(versionItem, "About Version Value",
                 string.Empty, 11, FontStyle.Normal, AboutSubtleInk);
 
-            // 2. 调试模式 ON/OFF
+            // 2. 资源包管理（标题页点击可直达数据管理更新完整包/导入覆盖 ZIP；游玩中提示返回标题页操作）
+            var resourceItem = CreateAboutDataPlateItem(
+                aboutPanel, "About Resource Pack Item", "资源包管理",
+                new Vector2(0f, firstRowY - rowStep * 1f), rowWidth, rowHeight,
+                OnAboutResourcePackClicked, interactive: true);
+            aboutResourceValueLabel = AddDataPlateRightText(resourceItem, "About Resource Pack Value",
+                string.Empty, 10, FontStyle.Normal, AboutSubtleInk);
+
+            // 3. 调试模式 ON/OFF
             aboutDebugModeItem = CreateAboutDataPlateItem(
                 aboutPanel, "About Debug Mode Item", "调试模式",
-                new Vector2(0f, firstRowY - rowStep * 1f), rowWidth, rowHeight,
+                new Vector2(0f, firstRowY - rowStep * 2f), rowWidth, rowHeight,
                 ToggleDebugMode, interactive: true);
             CreateDebugStatusPill(aboutDebugModeItem);
 
-            // 3. 实验功能（暂时点击无用）
+            // 4. 实验功能（暂时点击无用）
             var experimentalItem = CreateAboutDataPlateItem(
                 aboutPanel, "About Experimental Item", "实验功能",
-                new Vector2(0f, firstRowY - rowStep * 2f), rowWidth, rowHeight,
+                new Vector2(0f, firstRowY - rowStep * 3f), rowWidth, rowHeight,
                 null, interactive: false);
             AddDataPlateRightText(experimentalItem, "About Experimental Hint",
                 "敬请期待", 10, FontStyle.Normal, new Color32(154, 166, 170, 255));
 
-            // 4. 开源仓库
+            // 5. 开源仓库
             var repoItem = CreateAboutDataPlateItem(
                 aboutPanel, "About Open Repository", "开源仓库",
-                new Vector2(0f, firstRowY - rowStep * 3f), rowWidth, rowHeight,
+                new Vector2(0f, firstRowY - rowStep * 4f), rowWidth, rowHeight,
                 OpenRepositoryUrl, interactive: true);
             AddDataPlateRightText(repoItem, "About Repo Hint",
                 "GitHub ›", 10, FontStyle.Normal, AboutSubtleInk);
 
-            // 5. 反馈
+            // 6. 反馈
             var bugItem = CreateAboutDataPlateItem(
                 aboutPanel, "About Report Bug", "反馈",
-                new Vector2(0f, firstRowY - rowStep * 4f), rowWidth, rowHeight,
+                new Vector2(0f, firstRowY - rowStep * 5f), rowWidth, rowHeight,
                 PromptBugReportConfirmation, interactive: true);
             AddDataPlateRightText(bugItem, "About Bug Hint",
                 "问题上报 ›", 10, FontStyle.Normal, AboutSubtleInk);
 
-            // 6. 致谢
+            // 7. 致谢
             var creditsItem = CreateAboutDataPlateItem(
                 aboutPanel, "About Credits Item", "致谢",
-                new Vector2(0f, firstRowY - rowStep * 5f), rowWidth, rowHeight,
+                new Vector2(0f, firstRowY - rowStep * 6f), rowWidth, rowHeight,
                 OpenCreditsDialog, interactive: true);
             AddDataPlateRightText(creditsItem, "About Credits Hint",
                 "致谢名单 ›", 10, FontStyle.Normal, AboutSubtleInk);
 
-            // 7. 已知问题
+            // 8. 已知问题
             var knownIssuesItem = CreateAboutDataPlateItem(
                 aboutPanel, "About Known Issues Item", "已知问题",
-                new Vector2(0f, firstRowY - rowStep * 6f), rowWidth, rowHeight,
+                new Vector2(0f, firstRowY - rowStep * 7f), rowWidth, rowHeight,
                 OpenKnownIssuesDialog, interactive: true);
             AddDataPlateRightText(knownIssuesItem, "About Known Issues Hint",
                 "查看详情 ›", 10, FontStyle.Normal, AboutSubtleInk);
 
-            // 8. 免责声明
+            // 9. 免责声明
             var disclaimerItem = CreateAboutDataPlateItem(
                 aboutPanel, "About Disclaimer Item", "免责声明",
-                new Vector2(0f, firstRowY - rowStep * 7f), rowWidth, rowHeight,
+                new Vector2(0f, firstRowY - rowStep * 8f), rowWidth, rowHeight,
                 OpenDisclaimerDialog, interactive: true);
             AddDataPlateRightText(disclaimerItem, "About Disclaimer Hint",
                 "查看详情 ›", 10, FontStyle.Normal, AboutSubtleInk);
 
             aboutFeedbackNoticeLabel = CreateAboutLabel(aboutPanel, "About Feedback Notice", string.Empty,
                 9, FontStyle.Normal, TextAnchor.MiddleCenter, AboutAccentInk,
-                new Vector2(0f, -186f), new Vector2(198f, 18f));
+                new Vector2(0f, -198f), new Vector2(198f, 18f));
             aboutFeedbackNoticeLabel.resizeTextForBestFit = true;
             aboutFeedbackNoticeLabel.resizeTextMinSize = 7;
             aboutFeedbackNoticeLabel.resizeTextMaxSize = 9;
@@ -983,6 +993,14 @@ namespace LovePlus.Demo
                 var version = string.IsNullOrWhiteSpace(Application.version) ? "1.0.0" : Application.version;
                 aboutVersionValueLabel.text = version;
             }
+            if (aboutResourceValueLabel != null)
+            {
+                var resStatus = LovePlusOfflineContent.GetInstalledResourceStatus(Application.persistentDataPath);
+                var verStr = string.IsNullOrWhiteSpace(resStatus.ContentVersion) ? "本地" : "v" + resStatus.ContentVersion;
+                var patchStr = resStatus.AppliedPatchCount > 0 ? $" (+{resStatus.AppliedPatchCount})" : "";
+                var arrow = navigationHost == LovePlusGameSettingsHost.Title && OpenResourceManagementHandler != null ? " ›" : "";
+                aboutResourceValueLabel.text = verStr + patchStr + arrow;
+            }
             if (aboutDebugModeItem != null)
             {
                 aboutDebugModeItem.Selected = debugEnabled;
@@ -1004,6 +1022,18 @@ namespace LovePlus.Demo
                     aboutDebugPillLabel.color = new Color32(126, 138, 142, 255);
                 }
             }
+        }
+
+        private void OnAboutResourcePackClicked()
+        {
+            if (navigationHost == LovePlusGameSettingsHost.Title && OpenResourceManagementHandler != null)
+            {
+                Play(confirmSound);
+                OpenResourceManagementHandler();
+                return;
+            }
+            Play(cursorSound);
+            ShowAboutInlineNotice("请先保存进度并返回标题页「数据管理」更新或覆盖资源");
         }
 
         private void OpenRepositoryUrl()

@@ -27,6 +27,7 @@
 | `tools/LovePlusRomImage.py` | 纯 Python 只读 3DS NCSD（`.cci` / `.3ds`）、CIA（`.cia`）及 LayeredFS 汉化补丁读取器，自动解析 `img.bin` 包表偏移 |
 | `tools/LovePlusRomRebuild.py` | 端到端 6 组 ROM 直出重建引擎（语音、BGM/音效、剧本与口型、3D 模型与动画、背景/CG/UI 图库、直读分片包），支持断点续传与基线核对 |
 | `tools/LovePlusRomDirectRecipe.py` | 零版权配方生成器（`tools/data/rom_direct_recipe.json.gz`）与玩家端直出执行器，重建 `rom/rom-index.json` 与 `rom/packs/*.lpar` |
+| `tools/LovePlusRomRawTail.py` | 全量零遗漏 ROM 原始兜底归档器（`rom/raw-archive/`）、小游戏关卡/图块导出（`rom/ui/minigames/`）与外置汉化 UI 贴图覆盖层构建器（`rom/images/patch-overlay/`） |
 | `tools/LovePlusRomDirectPack.py` | 划分三区版权边界（`green-zone` / `optional-hd` / `rom-original`）并打包原版直读 `.lpar` 分片 |
 | `tools/LovePlusRomDerivedBuilders.py` | 直接从原始 3DS ROM 纯 Python 构建图库、梦境、邮件、问答、地图、材质与 UI 布局等派生 JSON 及动画 GLB |
 | `tools/LovePlusPlayerResources.py` | 面向玩家与开发者的统一 CLI 入口（`--inspect-rom`、`--rebuild-rom`、`--reconcile-rom`） |

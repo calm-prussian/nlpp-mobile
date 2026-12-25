@@ -20,9 +20,13 @@ from typing import Any, Callable
 
 from .backend import (
     BuilderError,
+    CustomPatchFolderValidationResult,
+    DeltaPackResult,
     ExtraValidationResult,
     FinalPackResult,
     FullLpkValidationResult,
+    LocalizationZipResult,
+    LpkUpgradeResult,
     PatchValidationResult,
     ResourceContract,
     ResourceFolderValidationResult,
@@ -30,20 +34,28 @@ from .backend import (
     RomRebuildStepResult,
     RomValidationResult,
     UnpackLpkResult,
+    build_diff_patch_lpk,
     build_final_resource_lpk,
+    build_rom_upgrade_patch_lpk,
+    bump_patch_version,
     bundle_root,
     clear_rom_checkpoint,
     configure_bundled_environment,
     create_extra_lpk,
+    extract_localization_overlay_zip,
     format_bytes,
     inspect_rom_checkpoint,
     load_resource_contract,
+    pack_custom_patch_lpk,
     pack_resource_folder_to_lpk,
     run_rom_rebuild_step,
     unpack_extra_lpk,
     unpack_full_resource_lpk,
+    upgrade_existing_lpk,
+    validate_custom_patch_folder,
     validate_extra_input,
     validate_full_lpk,
+    validate_override_source,
     validate_patch_input,
     validate_resource_folder_for_pack,
     validate_rom_file,
@@ -310,6 +322,38 @@ class ResourceBuilderWizardApp:
 
         ctk.CTkFrame(tools_section, height=1, fg_color=COLOR_BORDER).pack(fill="x", pady=(0, 10))
 
+        self.tool_upgrade_lpk_btn = ctk.CTkButton(
+            tools_section,
+            text="升级已有 .lpk (合成新包)",
+            font=self._font(12, "bold"),
+            height=33,
+            corner_radius=7,
+            anchor="w",
+            fg_color="#FFF1F5",
+            hover_color="#FFE4EC",
+            border_width=1,
+            border_color="#FBCFE8",
+            text_color="#9D174D",
+            command=self._open_upgrade_lpk_dialog,
+        )
+        self.tool_upgrade_lpk_btn.pack(fill="x", pady=(0, 5))
+
+        self.tool_patch_lpk_btn = ctk.CTkButton(
+            tools_section,
+            text="汉化转 ZIP / 增量覆盖包",
+            font=self._font(12, "bold"),
+            height=33,
+            corner_radius=7,
+            anchor="w",
+            fg_color="#EFF6FF",
+            hover_color="#DBEAFE",
+            border_width=1,
+            border_color="#BFDBFE",
+            text_color="#1D4ED8",
+            command=self._open_patch_lpk_dialog,
+        )
+        self.tool_patch_lpk_btn.pack(fill="x", pady=(0, 5))
+
         self.tool_extra_lpk_btn = ctk.CTkButton(
             tools_section,
             text="extra.lpk 打包 / 解包",
@@ -502,6 +546,8 @@ class ResourceBuilderWizardApp:
         self.prev_btn.configure(state="normal" if (self.current_step > 0 and not self.is_busy) else "disabled")
         if hasattr(self, "tool_extra_lpk_btn"):
             tool_state = "disabled" if self.is_busy else "normal"
+            self.tool_upgrade_lpk_btn.configure(state=tool_state)
+            self.tool_patch_lpk_btn.configure(state=tool_state)
             self.tool_extra_lpk_btn.configure(state=tool_state)
             self.tool_full_lpk_btn.configure(state=tool_state)
         if self.current_step < 4:
@@ -1690,6 +1736,16 @@ class ResourceBuilderWizardApp:
             self._refresh_nav_state()
             messagebox.showerror("生成资源包失败", err_msg, parent=self.root)
 
+    def _open_upgrade_lpk_dialog(self) -> None:
+        if self.is_busy:
+            return
+        LpkUpgradeToolDialog(self)
+
+    def _open_patch_lpk_dialog(self) -> None:
+        if self.is_busy:
+            return
+        PatchLpkToolDialog(self)
+
     def _open_extra_lpk_dialog(self) -> None:
         if self.is_busy:
             return
@@ -2393,6 +2449,1136 @@ class FullResourceLpkToolDialog(_BaseLpkToolDialog):
             f"• 资源包版本：v{res.resource_version}\n"
             f"• 共还原 {res.file_count:,} 个文件（总大小 {format_bytes(res.total_bytes)}）",
         )
+
+
+class LpkUpgradeToolDialog:
+    """Modal utility dialog: upgrade an existing `.lpk` with a new Chinese patch and/or `rom`/`extra` folder/ZIP."""
+
+    def __init__(self, app: ResourceBuilderWizardApp) -> None:
+        self.app = app
+        self.ctk = app.ctk
+        self.contract = app.contract
+
+        self.win = self.ctk.CTkToplevel(app.root)
+        self.win.title("升级已有 .lpk（叠加新汉化 / 新增覆盖资源 → 合成新完整包）")
+        self.win.geometry("780x740")
+        self.win.minsize(720, 720)
+        self.win.configure(fg_color=COLOR_BG)
+        self.win.transient(app.root)
+
+        init_rom = str(app.rom_result.rom_path) if (app.rom_result and app.rom_result.ok) else ""
+        self.base_lpk_var = tk.StringVar(value="")
+        self.base_has_raw_tail = True
+        self.base_resource_ver = ""
+        self.upgrade_v11_var = tk.BooleanVar(value=False)
+        self.override_var = tk.StringVar(value="")
+        self.new_patch_var = tk.StringVar(value="")
+        self.rom_var = tk.StringVar(value=init_rom)
+        self.version_var = tk.StringVar(value=bump_patch_version(self.contract.resource_version))
+        default_out = str(
+            _default_workspace_dir()
+            / self.contract.full_pack_template.format(version=self.version_var.get())
+        )
+        self.output_var = tk.StringVar(value=default_out)
+
+        self.ui_queue: queue.Queue[tuple[str, Any]] = queue.Queue()
+        self.cancel_event = threading.Event()
+        self.worker_thread: threading.Thread | None = None
+        self.is_busy = False
+        self.task_start_time = 0.0
+        self.last_output_path: Path | None = None
+        self._closed = False
+
+        self._build_ui()
+        self._center_on_parent()
+        self.win.protocol("WM_DELETE_WINDOW", self._on_close)
+        try:
+            self.win.grab_set()
+            self.win.focus_force()
+        except Exception:
+            pass
+        self._refresh_run_button()
+        self.win.after(60, self._poll_queue)
+
+    def _font(self, size: int = 13, weight: str = "normal"):
+        return self.app._font(size, weight)
+
+    def _center_on_parent(self) -> None:
+        try:
+            self.app.root.update_idletasks()
+            self.win.update_idletasks()
+            pw, ph = self.app.root.winfo_width(), self.app.root.winfo_height()
+            px, py = self.app.root.winfo_x(), self.app.root.winfo_y()
+            w, h = 780, 775
+            self.win.geometry(f"{w}x{h}+{max(20, px + (pw - w) // 2)}+{max(20, py + (ph - h) // 2)}")
+        except Exception:
+            pass
+
+    def _build_ui(self) -> None:
+        ctk = self.ctk
+        outer = ctk.CTkFrame(self.win, fg_color="transparent")
+        outer.pack(fill="both", expand=True, padx=22, pady=16)
+
+        ctk.CTkLabel(
+            outer,
+            text="升级已有 .lpk 资源包（免重转语音，流式合成新版完整 .lpk）",
+            font=self._font(18, "bold"),
+            text_color=COLOR_TEXT,
+            anchor="w",
+        ).pack(fill="x")
+
+        ctk.CTkLabel(
+            outer,
+            text=(
+                "以您已有的完整 .lpk 为基础，叠加新的汉化补丁（可选）和/或 rom/extra 资源文件夹或 .zip（可选），"
+                "无需将 4 GB 旧包解压落盘，也无需重新转码 9.2 万条语音，直接流式合成新版完整 .lpk。"
+            ),
+            font=self._font(12),
+            text_color=COLOR_MUTED,
+            anchor="w",
+            justify="left",
+            wraplength=720,
+        ).pack(fill="x", pady=(4, 10))
+
+        card = ctk.CTkFrame(
+            outer, fg_color=COLOR_CARD, corner_radius=10, border_width=1, border_color=COLOR_BORDER,
+        )
+        card.pack(fill="both", expand=True)
+        body = ctk.CTkFrame(card, fg_color="transparent")
+        body.pack(fill="both", expand=True, padx=18, pady=14)
+
+        # 1. Base .lpk
+        ctk.CTkLabel(body, text="1. 已有基础完整资源包 (.lpk，必填)：", font=self._font(13, "bold"), text_color=COLOR_TEXT, anchor="w").pack(fill="x")
+        r1 = ctk.CTkFrame(body, fg_color="transparent")
+        r1.pack(fill="x", pady=(3, 5))
+        r1.grid_columnconfigure(0, weight=1)
+        ctk.CTkEntry(r1, textvariable=self.base_lpk_var, font=self._font(12), height=32, state="readonly").grid(row=0, column=0, sticky="ew", padx=(0, 8))
+        self.base_btn = ctk.CTkButton(
+            r1, text="选择旧 .lpk…", font=self._font(12, "bold"), width=132, height=32,
+            fg_color=COLOR_ACCENT_BLUE, hover_color=COLOR_ACCENT_BLUE_HOVER, command=self._pick_base_lpk,
+        )
+        self.base_btn.grid(row=0, column=1)
+
+        self.v11_chk = ctk.CTkCheckBox(
+            body,
+            text=f"从 3DS 镜像补齐 v{self.contract.resource_version} 全量兜底与小游戏缺失资源（将 1.0 .lpk 直接升为 1.1.0 .lpk，约 +10 秒）",
+            variable=self.upgrade_v11_var,
+            font=self._font(12, "bold"),
+            text_color=COLOR_TEXT,
+            fg_color=COLOR_PRIMARY,
+            hover_color=COLOR_PRIMARY_HOVER,
+            checkbox_width=18,
+            checkbox_height=18,
+            command=self._on_toggle_v11_upgrade,
+        )
+        self.v11_chk.pack(fill="x", pady=(0, 8))
+
+        # 2. Optional rom/extra folder or .zip
+        ctk.CTkLabel(
+            body,
+            text="2. 新增 / 覆盖资源（可选，rom/extra 目录结构的文件夹或 .zip）：",
+            font=self._font(13, "bold"),
+            text_color=COLOR_TEXT,
+            anchor="w",
+        ).pack(fill="x")
+        r2 = ctk.CTkFrame(body, fg_color="transparent")
+        r2.pack(fill="x", pady=(3, 8))
+        r2.grid_columnconfigure(0, weight=1)
+        ctk.CTkEntry(r2, textvariable=self.override_var, font=self._font(12), height=32, state="readonly").grid(row=0, column=0, sticky="ew", padx=(0, 6))
+        self.ov_clear_btn = ctk.CTkButton(
+            r2, text="清除", font=self._font(11), width=48, height=32,
+            fg_color="#E2E8F0", hover_color="#CBD5E1", text_color=COLOR_TEXT, command=lambda: self._clear_var(self.override_var),
+        )
+        self.ov_clear_btn.grid(row=0, column=1, padx=(0, 5))
+        self.ov_dir_btn = ctk.CTkButton(
+            r2, text="选文件夹…", font=self._font(12), width=86, height=32,
+            fg_color=COLOR_ACCENT_BLUE, hover_color=COLOR_ACCENT_BLUE_HOVER, command=self._pick_override_dir,
+        )
+        self.ov_dir_btn.grid(row=0, column=2, padx=(0, 5))
+        self.ov_zip_btn = ctk.CTkButton(
+            r2, text="选 .zip…", font=self._font(12), width=82, height=32,
+            fg_color=COLOR_ACCENT_BLUE, hover_color=COLOR_ACCENT_BLUE_HOVER, command=self._pick_override_zip,
+        )
+        self.ov_zip_btn.grid(row=0, column=3)
+
+        # 3. Optional new Chinese patch + original ROM
+        ctk.CTkLabel(
+            body,
+            text="3. 新的汉化补丁（可选，如从 2.2.1 升至 2.2.2；若不换汉化请留空）：",
+            font=self._font(13, "bold"),
+            text_color=COLOR_TEXT,
+            anchor="w",
+        ).pack(fill="x")
+        r3 = ctk.CTkFrame(body, fg_color="transparent")
+        r3.pack(fill="x", pady=(3, 8))
+        r3.grid_columnconfigure(0, weight=1)
+        ctk.CTkEntry(r3, textvariable=self.new_patch_var, font=self._font(12), height=32, state="readonly").grid(row=0, column=0, sticky="ew", padx=(0, 6))
+        self.patch_clear_btn = ctk.CTkButton(
+            r3, text="清除", font=self._font(11), width=48, height=32,
+            fg_color="#E2E8F0", hover_color="#CBD5E1", text_color=COLOR_TEXT, command=lambda: self._clear_var(self.new_patch_var),
+        )
+        self.patch_clear_btn.grid(row=0, column=1, padx=(0, 6))
+        self.patch_btn = ctk.CTkButton(
+            r3, text="选新汉化 ZIP…", font=self._font(12), width=132, height=32,
+            fg_color=COLOR_ACCENT_BLUE, hover_color=COLOR_ACCENT_BLUE_HOVER, command=self._pick_new_patch,
+        )
+        self.patch_btn.grid(row=0, column=2)
+
+        ctk.CTkLabel(
+            body,
+            text="4. 原版已解密 3DS 镜像（勾选「补齐 v1.1 缺失资源」或选择「新汉化补丁」时必填）：",
+            font=self._font(12, "bold"),
+            text_color=COLOR_MUTED,
+            anchor="w",
+        ).pack(fill="x")
+        r4 = ctk.CTkFrame(body, fg_color="transparent")
+        r4.pack(fill="x", pady=(3, 8))
+        r4.grid_columnconfigure(0, weight=1)
+        ctk.CTkEntry(r4, textvariable=self.rom_var, font=self._font(12), height=32, state="readonly").grid(row=0, column=0, sticky="ew", padx=(0, 6))
+        self.rom_btn = ctk.CTkButton(
+            r4, text="选择镜像…", font=self._font(12), width=132, height=32,
+            fg_color="#64748B", hover_color="#475569", command=self._pick_rom,
+        )
+        self.rom_btn.grid(row=0, column=1)
+
+        # 5. Version + Output .lpk
+        r5 = ctk.CTkFrame(body, fg_color="transparent")
+        r5.pack(fill="x", pady=(2, 8))
+        r5.grid_columnconfigure(3, weight=1)
+        ctk.CTkLabel(r5, text="新包版本号：", font=self._font(12, "bold"), text_color=COLOR_TEXT).grid(row=0, column=0, padx=(0, 6))
+        self.ver_entry = ctk.CTkEntry(r5, textvariable=self.version_var, font=self._font(12), width=84, height=32)
+        self.ver_entry.grid(row=0, column=1, padx=(0, 14))
+        self.ver_entry.bind("<KeyRelease>", lambda _e: self._on_version_edited())
+        ctk.CTkLabel(r5, text="输出新 .lpk：", font=self._font(12, "bold"), text_color=COLOR_TEXT).grid(row=0, column=2, padx=(0, 6))
+        ctk.CTkEntry(r5, textvariable=self.output_var, font=self._font(12), height=32, state="readonly").grid(row=0, column=3, sticky="ew", padx=(0, 8))
+        self.out_btn = ctk.CTkButton(
+            r5, text="另存为…", font=self._font(12), width=96, height=32,
+            fg_color="#E2E8F0", hover_color="#CBD5E1", text_color=COLOR_TEXT, command=self._pick_output,
+        )
+        self.out_btn.grid(row=0, column=4)
+
+        bottom_area = ctk.CTkFrame(body, fg_color="transparent")
+        bottom_area.pack(side="bottom", fill="x", pady=(8, 0))
+        self.stage_lbl = ctk.CTkLabel(bottom_area, text="请选择基础 .lpk 及至少一项更新内容", font=self._font(12), text_color=COLOR_MUTED, anchor="w")
+        self.stage_lbl.pack(fill="x")
+        self.progress = ctk.CTkProgressBar(bottom_area, height=12, corner_radius=6, fg_color="#CBD5E1", progress_color="#CBD5E1")
+        self.progress.set(0.0)
+        self.progress.pack(fill="x", pady=(5, 3))
+        self.pct_lbl = ctk.CTkLabel(bottom_area, text="未开始 (0%)", font=self._font(11), text_color=COLOR_MUTED, anchor="e")
+        self.pct_lbl.pack(fill="x")
+
+        btn_row = ctk.CTkFrame(bottom_area, fg_color="transparent")
+        btn_row.pack(fill="x", pady=(8, 0))
+        self.run_btn = ctk.CTkButton(
+            btn_row, text="开始合成新版 .lpk", font=self._font(13, "bold"), height=38, width=200,
+            corner_radius=8, fg_color=COLOR_PRIMARY, hover_color=COLOR_PRIMARY_HOVER, command=self._on_start,
+        )
+        self.run_btn.pack(side="left")
+        self.cancel_btn = ctk.CTkButton(
+            btn_row, text="取消", font=self._font(13), height=38, width=84,
+            corner_radius=8, fg_color="#E2E8F0", hover_color="#CBD5E1", text_color=COLOR_TEXT, state="disabled", command=self._on_cancel,
+        )
+        self.cancel_btn.pack(side="left", padx=(10, 0))
+        self.open_btn = ctk.CTkButton(
+            btn_row, text="打开输出位置", font=self._font(12), height=38, width=126,
+            corner_radius=8, fg_color=COLOR_ACCENT_BLUE, hover_color=COLOR_ACCENT_BLUE_HOVER, state="disabled", command=self._on_open_output,
+        )
+        self.open_btn.pack(side="right")
+
+        self.status_box = ctk.CTkTextbox(
+            body, height=84, font=self._font(12), fg_color=COLOR_INFO_BG,
+            border_width=1, border_color=COLOR_INFO_BORDER, text_color=COLOR_INFO_TEXT, corner_radius=8, wrap="word",
+        )
+        self.status_box.pack(fill="both", expand=True, pady=(2, 2))
+        self._set_status_box(
+            "说明：\n"
+            "• 选入旧版 1.0.0.lpk 后会自动勾选「补齐 v1.1 缺失资源」，选好第 4 项 3DS 镜像即可约 15 秒直升 1.1.0.lpk（免重转语音）；\n"
+            "• 同时支持叠加第 3 项「新的汉化补丁」（约 +1 分钟）和/或第 2 项「rom/extra 文件夹或 .zip」，一步合成最终 .lpk！",
+            "info",
+        )
+
+    def _set_status_box(self, text: str, kind: str = "info") -> None:
+        bg, border, fg = {
+            "ok": (COLOR_OK_BG, COLOR_OK_BORDER, COLOR_OK_TEXT),
+            "error": (COLOR_ERR_BG, COLOR_ERR_BORDER, COLOR_ERR_TEXT),
+            "info": (COLOR_INFO_BG, COLOR_INFO_BORDER, COLOR_INFO_TEXT),
+        }[kind]
+        self.status_box.configure(state="normal", fg_color=bg, border_color=border, text_color=fg)
+        self.status_box.delete("1.0", "end")
+        self.status_box.insert("1.0", text)
+        self.status_box.configure(state="disabled")
+
+    def _clear_var(self, var: tk.StringVar) -> None:
+        if not self.is_busy:
+            var.set("")
+            self._refresh_run_button()
+
+    def _on_version_edited(self) -> None:
+        ver = self.version_var.get().strip()
+        if ver and self.output_var.get().strip():
+            cur_out = Path(self.output_var.get().strip())
+            self.output_var.set(str(cur_out.parent / self.contract.full_pack_template.format(version=ver)))
+        self._refresh_run_button()
+
+    def _on_toggle_v11_upgrade(self) -> None:
+        if self.base_lpk_var.get().strip() and self.base_resource_ver:
+            if self.upgrade_v11_var.get() and (not self.base_has_raw_tail or self.base_resource_ver.startswith("1.0")):
+                next_ver = self.contract.resource_version
+            else:
+                next_ver = bump_patch_version(self.base_resource_ver)
+            self.version_var.set(next_ver)
+            self._on_version_edited()
+        else:
+            self._refresh_run_button()
+
+    def _pick_base_lpk(self) -> None:
+        picked = filedialog.askopenfilename(
+            title="选择已有的完整 .lpk 资源包",
+            filetypes=[("LovePlus 完整资源包", "*.lpk *.lpcontent"), ("所有文件", "*.*")],
+            parent=self.win,
+        )
+        if not picked:
+            return
+        p = Path(picked)
+        self.base_lpk_var.set(str(p))
+        chk = validate_full_lpk(p)
+        if chk.ok:
+            self.base_has_raw_tail = chk.has_raw_tail
+            self.base_resource_ver = chk.resource_version
+            needs_v11 = not chk.has_raw_tail or chk.resource_version.startswith("1.0")
+            self.upgrade_v11_var.set(needs_v11)
+            next_ver = self.contract.resource_version if needs_v11 else bump_patch_version(chk.resource_version)
+            self.version_var.set(next_ver)
+            self.output_var.set(str(p.parent / self.contract.full_pack_template.format(version=next_ver)))
+            if needs_v11:
+                self._set_status_box(
+                    f"✓ {chk.summary}\n"
+                    f"已自动勾选「从 3DS 镜像补齐 v{self.contract.resource_version} 全量兜底与小游戏缺失资源」，"
+                    f"目标版本设为 v{next_ver}；请在下方第 4 项选择 3DS 镜像（也可同时选新汉化或覆盖资源）即可合成完整 v{next_ver} 包！",
+                    "ok",
+                )
+            else:
+                self._set_status_box(f"✓ {chk.summary}\n已自动设定新包版本号为 v{next_ver}", "ok")
+        else:
+            self._set_status_box(f"✕ {chk.error}", "error")
+        self._refresh_run_button()
+
+    def _pick_override_dir(self) -> None:
+        picked = filedialog.askdirectory(title="选择包含 rom/ 或 extra/ 结构的文件夹", parent=self.win)
+        if picked:
+            self.override_var.set(picked)
+            chk = validate_override_source(Path(picked))
+            self._set_status_box(f"✓ {chk.summary}" if chk.ok else f"✕ {chk.error}", "ok" if chk.ok else "error")
+        self._refresh_run_button()
+
+    def _pick_override_zip(self) -> None:
+        picked = filedialog.askopenfilename(
+            title="选择包含 rom/ 或 extra/ 结构的覆盖 .zip（或 extra.lpk）",
+            filetypes=[("ZIP / LPK 覆盖包", "*.zip *.lpk"), ("所有文件", "*.*")],
+            parent=self.win,
+        )
+        if picked:
+            self.override_var.set(picked)
+            chk = validate_override_source(Path(picked))
+            self._set_status_box(f"✓ {chk.summary}" if chk.ok else f"✕ {chk.error}", "ok" if chk.ok else "error")
+        self._refresh_run_button()
+
+    def _pick_new_patch(self) -> None:
+        picked = filedialog.askopenfilename(
+            title="选择新的汉化补丁 (.zip)",
+            filetypes=[("汉化补丁 ZIP", "*.zip"), ("所有文件", "*.*")],
+            parent=self.win,
+        )
+        if picked:
+            self.new_patch_var.set(picked)
+            rom_p = Path(self.rom_var.get().strip()) if self.rom_var.get().strip() else None
+            chk = validate_patch_input(Path(picked), rom_p)
+            self._set_status_box(f"✓ {chk.summary}" if chk.ok else f"✕ {chk.error}", "ok" if chk.ok else "error")
+        self._refresh_run_button()
+
+    def _pick_rom(self) -> None:
+        picked = filedialog.askopenfilename(
+            title="选择原版已解密 3DS 镜像 (.cci / .3ds / .cia)",
+            filetypes=[("3DS 游戏镜像", "*.cci *.3ds *.cia *.cxi"), ("所有文件", "*.*")],
+            parent=self.win,
+        )
+        if picked:
+            self.rom_var.set(picked)
+            chk = validate_rom_file(Path(picked))
+            self._set_status_box(f"✓ {chk.summary}" if chk.ok else f"✕ {chk.error}", "ok" if chk.ok else "error")
+        self._refresh_run_button()
+
+    def _pick_output(self) -> None:
+        cur = self.output_var.get().strip()
+        init_dir = str(Path(cur).parent) if cur else str(_default_workspace_dir())
+        ver = self.version_var.get().strip() or "1.1.1"
+        init_name = Path(cur).name if cur else self.contract.full_pack_template.format(version=ver)
+        picked = filedialog.asksaveasfilename(
+            title="保存升级后的完整资源包 (.lpk)",
+            initialdir=init_dir,
+            initialfile=init_name,
+            defaultextension=".lpk",
+            filetypes=[("LovePlus 完整资源包", "*.lpk")],
+            parent=self.win,
+        )
+        if picked:
+            self.output_var.set(picked)
+        self._refresh_run_button()
+
+    def _refresh_run_button(self) -> None:
+        has_base = bool(self.base_lpk_var.get().strip())
+        want_v11 = bool(self.upgrade_v11_var.get())
+        has_ov = bool(self.override_var.get().strip())
+        has_patch = bool(self.new_patch_var.get().strip())
+        has_rom = bool(self.rom_var.get().strip())
+        has_out = bool(self.output_var.get().strip()) and bool(self.version_var.get().strip())
+        need_rom = want_v11 or has_patch
+        ok = (not self.is_busy) and has_base and has_out and (want_v11 or has_ov or has_patch) and (has_rom if need_rom else True)
+        self.run_btn.configure(state="normal" if ok else "disabled")
+
+    def _on_start(self) -> None:
+        if self.is_busy:
+            return
+        base_p = Path(self.base_lpk_var.get().strip())
+        out_p = Path(self.output_var.get().strip())
+        ver_s = self.version_var.get().strip()
+        want_v11 = bool(self.upgrade_v11_var.get())
+        ov_p = Path(self.override_var.get().strip()) if self.override_var.get().strip() else None
+        np_p = Path(self.new_patch_var.get().strip()) if self.new_patch_var.get().strip() else None
+        rom_p = Path(self.rom_var.get().strip()) if self.rom_var.get().strip() else None
+
+        self.is_busy = True
+        self.cancel_event.clear()
+        self.task_start_time = time.monotonic()
+        for b in (self.base_btn, self.ov_clear_btn, self.ov_dir_btn, self.ov_zip_btn, self.patch_clear_btn, self.patch_btn, self.rom_btn, self.out_btn, self.run_btn):
+            b.configure(state="disabled")
+        self.v11_chk.configure(state="disabled")
+        self.ver_entry.configure(state="disabled")
+        self.cancel_btn.configure(state="normal")
+        self.open_btn.configure(state="disabled")
+        self.progress.configure(progress_color=COLOR_PRIMARY)
+        self.progress.set(0.01)
+        self.pct_lbl.configure(text="0%  （已用时 00:00）")
+        self.stage_lbl.configure(text="正在启动 .lpk 升级合成…", text_color=COLOR_TEXT)
+
+        def worker() -> None:
+            try:
+                res = upgrade_existing_lpk(
+                    base_p,
+                    out_p,
+                    new_version=ver_s,
+                    rom_path=rom_p,
+                    new_patch_path=np_p,
+                    override_source=ov_p,
+                    upgrade_v11_rom=want_v11,
+                    on_progress=lambda f, m: self.ui_queue.put(("progress", (f, m))),
+                    is_cancelled=self.cancel_event.is_set,
+                )
+                summary = (
+                    f"✓ 新版完整资源包合成完成！\n"
+                    f"输出文件：{res.output_lpk}\n"
+                    f"• 版本变更：v{res.base_version} → v{res.output_version}\n"
+                    f"• 变更统计：新增 {res.added_file_count:,} 项 / 覆盖 {res.overwritten_file_count:,} 项（共 {res.total_file_count:,} 项）\n"
+                    f"• 文件大小：{format_bytes(res.archive_bytes)}\n"
+                    f"• 手机导入：可在首次安装页，或「标题页 → 数据管理 → 资源更新 / 覆盖导入 → 重导完整包」导入。"
+                )
+                self.ui_queue.put(("done", (res.output_lpk, summary)))
+            except InterruptedError:
+                self.ui_queue.put(("cancelled", None))
+            except Exception as exc:
+                self.ui_queue.put(("error", str(exc)))
+
+        self.worker_thread = threading.Thread(target=worker, daemon=True)
+        self.worker_thread.start()
+
+    def _on_cancel(self) -> None:
+        if self.is_busy:
+            self.cancel_event.set()
+            self.cancel_btn.configure(state="disabled")
+            self.stage_lbl.configure(text="正在取消，请稍候…", text_color=COLOR_MUTED)
+
+    def _on_open_output(self) -> None:
+        if self.last_output_path is not None:
+            reveal_in_file_manager(self.last_output_path)
+
+    def _format_elapsed(self) -> str:
+        secs = max(0, int(time.monotonic() - self.task_start_time))
+        mins, rem = divmod(secs, 60)
+        return f"{mins:02d}:{rem:02d}"
+
+    def _restore_idle(self) -> None:
+        self.is_busy = False
+        for b in (self.base_btn, self.ov_clear_btn, self.ov_dir_btn, self.ov_zip_btn, self.patch_clear_btn, self.patch_btn, self.rom_btn, self.out_btn):
+            b.configure(state="normal")
+        self.v11_chk.configure(state="normal")
+        self.ver_entry.configure(state="normal")
+        self.cancel_btn.configure(state="disabled")
+        self._refresh_run_button()
+
+    def _poll_queue(self) -> None:
+        if self._closed:
+            return
+        try:
+            while True:
+                event, payload = self.ui_queue.get_nowait()
+                if event == "progress":
+                    frac, msg = payload
+                    self.progress.set(frac)
+                    self.pct_lbl.configure(text=f"{int(frac * 100)}%  （已用时 {self._format_elapsed()}）")
+                    self.stage_lbl.configure(text=msg, text_color=COLOR_TEXT)
+                elif event == "done":
+                    out_p, summary = payload
+                    self._restore_idle()
+                    self.last_output_path = out_p
+                    self.progress.set(1.0)
+                    self.pct_lbl.configure(text=f"100%  （总耗时 {self._format_elapsed()}）")
+                    self.stage_lbl.configure(text="✓ 升级合成完成", text_color=COLOR_OK_TEXT)
+                    self.open_btn.configure(state="normal")
+                    self._set_status_box(summary, "ok")
+                    messagebox.showinfo("升级资源包合成完成", summary, parent=self.win)
+                elif event == "cancelled":
+                    self._restore_idle()
+                    self.progress.configure(progress_color="#CBD5E1")
+                    self.progress.set(0.0)
+                    self.pct_lbl.configure(text="已取消")
+                    self.stage_lbl.configure(text="已取消合成任务。", text_color=COLOR_MUTED)
+                elif event == "error":
+                    err_msg = str(payload)
+                    self._restore_idle()
+                    self.stage_lbl.configure(text="✕ 合成失败", text_color=COLOR_ERR_TEXT)
+                    self._set_status_box(err_msg, "error")
+                    messagebox.showerror("合成资源包失败", err_msg, parent=self.win)
+        except queue.Empty:
+            pass
+        if not self._closed:
+            self.win.after(60, self._poll_queue)
+
+    def _on_close(self) -> None:
+        if self.is_busy:
+            if not messagebox.askyesno("任务运行中", "正在合成新版 .lpk，确定要取消并关闭此窗口吗？", parent=self.win):
+                return
+            self.cancel_event.set()
+        self._closed = True
+        try:
+            self.win.grab_release()
+        except Exception:
+            pass
+        self.win.destroy()
+
+
+class PatchLpkToolDialog:
+    """Modal utility dialog for Chinese patch -> ZIP conversion, v1.0->v1.1 ROM upgrade, diff, or custom override ZIP/LPK."""
+
+    MODE_L10N = "汉化补丁 → 覆盖 .zip"
+    MODE_ROM = "v1.0→v1.1 极速升级包"
+    MODE_DIFF = "新旧资源差值包"
+    MODE_CUSTOM = "自定义目录 → 覆盖 .zip"
+
+    def __init__(self, app: ResourceBuilderWizardApp) -> None:
+        self.app = app
+        self.ctk = app.ctk
+        self.contract = app.contract
+
+        self.win = self.ctk.CTkToplevel(app.root)
+        self.win.title("汉化补丁转 ZIP / 增量覆盖包工具")
+        self.win.geometry("780x755")
+        self.win.minsize(720, 690)
+        self.win.configure(fg_color=COLOR_BG)
+        self.win.transient(app.root)
+
+        self.mode_var = tk.StringVar(value="l10n")  # "l10n" | "rom" | "diff" | "custom"
+        init_rom = str(app.rom_result.rom_path) if (app.rom_result and app.rom_result.ok) else ""
+        init_patch = (
+            str(app.patch_result.patch_path)
+            if (app.patch_result and app.patch_result.ok and not app.patch_result.skipped and app.patch_result.patch_path)
+            else ""
+        )
+        self.src1_var = tk.StringVar(value=init_rom)
+        self.src2_var = tk.StringVar(value=init_patch)
+        self.src3_var = tk.StringVar(value="")
+        self.rom_include_l10n_var = tk.BooleanVar(value=bool(init_patch))
+        default_out = str(_default_workspace_dir() / "LovePlus-chinese-overlay.zip")
+        self.output_var = tk.StringVar(value=default_out)
+
+        self.ui_queue: queue.Queue[tuple[str, Any]] = queue.Queue()
+        self.cancel_event = threading.Event()
+        self.worker_thread: threading.Thread | None = None
+        self.is_busy = False
+        self.task_start_time = 0.0
+        self.last_output_path: Path | None = None
+        self._closed = False
+
+        self._build_ui()
+        self._center_on_parent()
+        self.win.protocol("WM_DELETE_WINDOW", self._on_close)
+        try:
+            self.win.grab_set()
+            self.win.focus_force()
+        except Exception:
+            pass
+        self._apply_mode_labels()
+        self.win.after(60, self._poll_queue)
+
+    def _font(self, size: int = 13, weight: str = "normal"):
+        return self.app._font(size, weight)
+
+    def _center_on_parent(self) -> None:
+        try:
+            self.app.root.update_idletasks()
+            self.win.update_idletasks()
+            pw, ph = self.app.root.winfo_width(), self.app.root.winfo_height()
+            px, py = self.app.root.winfo_x(), self.app.root.winfo_y()
+            w, h = 780, 755
+            self.win.geometry(f"{w}x{h}+{max(20, px + (pw - w) // 2)}+{max(20, py + (ph - h) // 2)}")
+        except Exception:
+            pass
+
+    def _build_ui(self) -> None:
+        ctk = self.ctk
+        outer = ctk.CTkFrame(self.win, fg_color="transparent")
+        outer.pack(fill="both", expand=True, padx=22, pady=16)
+
+        ctk.CTkLabel(
+            outer,
+            text="汉化补丁转 ZIP / 增量覆盖包工具",
+            font=self._font(18, "bold"),
+            text_color=COLOR_TEXT,
+            anchor="w",
+        ).pack(fill="x")
+
+        ctk.CTkLabel(
+            outer,
+            text=(
+                "导出的标准 .zip（按 rom/ 与 extra/ 路径结构）或 .lpk 补丁包，均可直接在手机游戏"
+                "「标题页 → 数据管理 → 资源更新 / 覆盖导入」中导入并覆盖现有同名资源，全程保留存档。"
+            ),
+            font=self._font(12),
+            text_color=COLOR_MUTED,
+            anchor="w",
+            justify="left",
+            wraplength=720,
+        ).pack(fill="x", pady=(4, 10))
+
+        self.mode_seg = ctk.CTkSegmentedButton(
+            outer,
+            values=[self.MODE_L10N, self.MODE_ROM, self.MODE_DIFF, self.MODE_CUSTOM],
+            font=self._font(12, "bold"),
+            selected_color=COLOR_PRIMARY,
+            selected_hover_color=COLOR_PRIMARY_HOVER,
+            unselected_color="#E2E8F0",
+            unselected_hover_color="#CBD5E1",
+            text_color=COLOR_TEXT,
+            command=self._on_mode_switch,
+        )
+        self.mode_seg.set(self.MODE_L10N)
+        self.mode_seg.pack(fill="x", pady=(0, 10))
+
+        card = ctk.CTkFrame(
+            outer,
+            fg_color=COLOR_CARD,
+            corner_radius=10,
+            border_width=1,
+            border_color=COLOR_BORDER,
+        )
+        card.pack(fill="both", expand=True)
+
+        body = ctk.CTkFrame(card, fg_color="transparent")
+        body.pack(fill="both", expand=True, padx=18, pady=14)
+
+        self.src1_lbl = ctk.CTkLabel(body, text="", font=self._font(13, "bold"), text_color=COLOR_TEXT, anchor="w")
+        self.src1_lbl.pack(fill="x")
+        r1 = ctk.CTkFrame(body, fg_color="transparent")
+        r1.pack(fill="x", pady=(3, 8))
+        r1.grid_columnconfigure(0, weight=1)
+        self.src1_entry = ctk.CTkEntry(r1, textvariable=self.src1_var, font=self._font(12), height=33, state="readonly")
+        self.src1_entry.grid(row=0, column=0, sticky="ew", padx=(0, 8))
+        self.src1_btn = ctk.CTkButton(
+            r1, text="浏览…", font=self._font(12, "bold"), width=132, height=33,
+            fg_color=COLOR_ACCENT_BLUE, hover_color=COLOR_ACCENT_BLUE_HOVER, command=self._on_pick_src1,
+        )
+        self.src1_btn.grid(row=0, column=1)
+
+        self.src2_frame = ctk.CTkFrame(body, fg_color="transparent")
+        self.src2_frame.pack(fill="x")
+        self.src2_lbl = ctk.CTkLabel(self.src2_frame, text="", font=self._font(13, "bold"), text_color=COLOR_TEXT, anchor="w")
+        self.src2_lbl.pack(fill="x")
+        r2 = ctk.CTkFrame(self.src2_frame, fg_color="transparent")
+        r2.pack(fill="x", pady=(3, 8))
+        r2.grid_columnconfigure(0, weight=1)
+        self.src2_entry = ctk.CTkEntry(r2, textvariable=self.src2_var, font=self._font(12), height=33, state="readonly")
+        self.src2_entry.grid(row=0, column=0, sticky="ew", padx=(0, 8))
+        self.src2_clear_btn = ctk.CTkButton(
+            r2, text="清除", font=self._font(12), width=56, height=33,
+            fg_color="#E2E8F0", hover_color="#CBD5E1", text_color=COLOR_TEXT, command=self._on_clear_src2,
+        )
+        self.src2_clear_btn.grid(row=0, column=1, padx=(0, 6))
+        self.src2_btn = ctk.CTkButton(
+            r2, text="浏览…", font=self._font(12), width=132, height=33,
+            fg_color=COLOR_ACCENT_BLUE, hover_color=COLOR_ACCENT_BLUE_HOVER, command=self._on_pick_src2,
+        )
+        self.src2_btn.grid(row=0, column=2)
+
+        self.src3_frame = ctk.CTkFrame(body, fg_color="transparent")
+        self.src3_frame.pack(fill="x")
+        self.src3_lbl = ctk.CTkLabel(
+            self.src3_frame,
+            text="3. 旧版汉化补丁（可选，如 2.2.1.zip；填写则仅导出版本差值，留空则导出完整汉化覆盖包）：",
+            font=self._font(12, "bold"),
+            text_color=COLOR_MUTED,
+            anchor="w",
+        )
+        self.src3_lbl.pack(fill="x")
+        r3 = ctk.CTkFrame(self.src3_frame, fg_color="transparent")
+        r3.pack(fill="x", pady=(3, 8))
+        r3.grid_columnconfigure(0, weight=1)
+        self.src3_entry = ctk.CTkEntry(r3, textvariable=self.src3_var, font=self._font(12), height=33, state="readonly")
+        self.src3_entry.grid(row=0, column=0, sticky="ew", padx=(0, 8))
+        self.src3_clear_btn = ctk.CTkButton(
+            r3, text="清除", font=self._font(12), width=56, height=33,
+            fg_color="#E2E8F0", hover_color="#CBD5E1", text_color=COLOR_TEXT, command=self._on_clear_src3,
+        )
+        self.src3_clear_btn.grid(row=0, column=1, padx=(0, 6))
+        self.src3_btn = ctk.CTkButton(
+            r3, text="选旧汉化 ZIP…", font=self._font(12), width=132, height=33,
+            fg_color="#64748B", hover_color="#475569", command=self._on_pick_src3,
+        )
+        self.src3_btn.grid(row=0, column=2)
+
+        self.rom_l10n_frame = ctk.CTkFrame(body, fg_color="transparent")
+        self.rom_l10n_chk = ctk.CTkCheckBox(
+            self.rom_l10n_frame,
+            text="同时重编并覆盖汉化台词与界面文本（换了新版汉化补丁时勾选，约 +55 秒；汉化未变可不勾，仅 10 秒）",
+            variable=self.rom_include_l10n_var,
+            font=self._font(12, "bold"),
+            text_color=COLOR_TEXT,
+            fg_color=COLOR_PRIMARY,
+            hover_color=COLOR_PRIMARY_HOVER,
+            checkbox_width=18,
+            checkbox_height=18,
+        )
+        self.rom_l10n_chk.pack(fill="x", pady=(0, 8))
+
+        self.out_lbl = ctk.CTkLabel(body, text="输出文件路径（.zip 或 .lpk）：", font=self._font(13, "bold"), text_color=COLOR_TEXT, anchor="w")
+        self.out_lbl.pack(fill="x")
+        ro = ctk.CTkFrame(body, fg_color="transparent")
+        ro.pack(fill="x", pady=(3, 8))
+        ro.grid_columnconfigure(0, weight=1)
+        self.out_entry = ctk.CTkEntry(ro, textvariable=self.output_var, font=self._font(12), height=33, state="readonly")
+        self.out_entry.grid(row=0, column=0, sticky="ew", padx=(0, 8))
+        self.out_btn = ctk.CTkButton(
+            ro, text="另存为…", font=self._font(12), width=132, height=33,
+            fg_color="#E2E8F0", hover_color="#CBD5E1", text_color=COLOR_TEXT, command=self._on_pick_output,
+        )
+        self.out_btn.grid(row=0, column=1)
+
+        bottom_area = ctk.CTkFrame(body, fg_color="transparent")
+        bottom_area.pack(side="bottom", fill="x", pady=(8, 0))
+        self.stage_lbl = ctk.CTkLabel(bottom_area, text="请配置输入与输出路径", font=self._font(12), text_color=COLOR_MUTED, anchor="w")
+        self.stage_lbl.pack(fill="x")
+        self.progress = ctk.CTkProgressBar(bottom_area, height=12, corner_radius=6, fg_color="#CBD5E1", progress_color="#CBD5E1")
+        self.progress.set(0.0)
+        self.progress.pack(fill="x", pady=(5, 3))
+        self.pct_lbl = ctk.CTkLabel(bottom_area, text="未开始 (0%)", font=self._font(11), text_color=COLOR_MUTED, anchor="e")
+        self.pct_lbl.pack(fill="x")
+
+        btn_row = ctk.CTkFrame(bottom_area, fg_color="transparent")
+        btn_row.pack(fill="x", pady=(8, 0))
+        self.run_btn = ctk.CTkButton(
+            btn_row, text="开始导出", font=self._font(13, "bold"), height=38, width=205,
+            corner_radius=8, fg_color=COLOR_PRIMARY, hover_color=COLOR_PRIMARY_HOVER, command=self._on_start,
+        )
+        self.run_btn.pack(side="left")
+        self.cancel_btn = ctk.CTkButton(
+            btn_row, text="取消", font=self._font(13), height=38, width=84,
+            corner_radius=8, fg_color="#E2E8F0", hover_color="#CBD5E1", text_color=COLOR_TEXT, state="disabled", command=self._on_cancel,
+        )
+        self.cancel_btn.pack(side="left", padx=(10, 0))
+        self.open_btn = ctk.CTkButton(
+            btn_row, text="打开输出位置", font=self._font(12), height=38, width=126,
+            corner_radius=8, fg_color=COLOR_ACCENT_BLUE, hover_color=COLOR_ACCENT_BLUE_HOVER, state="disabled", command=self._on_open_output,
+        )
+        self.open_btn.pack(side="right")
+
+        self.status_box = ctk.CTkTextbox(
+            body, height=92, font=self._font(12), fg_color=COLOR_INFO_BG,
+            border_width=1, border_color=COLOR_INFO_BORDER, text_color=COLOR_INFO_TEXT, corner_radius=8, wrap="word",
+        )
+        self.status_box.pack(fill="both", expand=True, pady=(2, 2))
+        self.status_box.configure(state="disabled")
+
+    def _set_status_box(self, text: str, kind: str = "info") -> None:
+        bg, border, fg = {
+            "ok": (COLOR_OK_BG, COLOR_OK_BORDER, COLOR_OK_TEXT),
+            "error": (COLOR_ERR_BG, COLOR_ERR_BORDER, COLOR_ERR_TEXT),
+            "info": (COLOR_INFO_BG, COLOR_INFO_BORDER, COLOR_INFO_TEXT),
+        }[kind]
+        self.status_box.configure(state="normal", fg_color=bg, border_color=border, text_color=fg)
+        self.status_box.delete("1.0", "end")
+        self.status_box.insert("1.0", text)
+        self.status_box.configure(state="disabled")
+
+    def _on_mode_switch(self, label: str) -> None:
+        mode_to_lbl = {
+            "l10n": self.MODE_L10N,
+            "rom": self.MODE_ROM,
+            "diff": self.MODE_DIFF,
+            "custom": self.MODE_CUSTOM,
+        }
+        if self.is_busy:
+            self.mode_seg.set(mode_to_lbl[self.mode_var.get()])
+            return
+        new_mode = {v: k for k, v in mode_to_lbl.items()}[label]
+        self.mode_var.set(new_mode)
+        self.src1_var.set("")
+        self.src2_var.set("")
+        self.src3_var.set("")
+        if new_mode in ("l10n", "rom"):
+            if self.app.rom_result and self.app.rom_result.ok:
+                self.src1_var.set(str(self.app.rom_result.rom_path))
+            if self.app.patch_result and self.app.patch_result.ok and not self.app.patch_result.skipped and self.app.patch_result.patch_path:
+                self.src2_var.set(str(self.app.patch_result.patch_path))
+        self.rom_include_l10n_var.set(bool(self.src2_var.get().strip()) if new_mode == "rom" else False)
+        if new_mode == "l10n":
+            self.output_var.set(str(_default_workspace_dir() / "LovePlus-chinese-overlay.zip"))
+        elif new_mode == "rom":
+            self.output_var.set(str(_default_workspace_dir() / self.contract.default_upgrade_patch_filename))
+        elif new_mode == "diff":
+            self.output_var.set(str(_default_workspace_dir() / "LovePlus-diff-overlay.zip"))
+        else:
+            self.output_var.set(str(_default_workspace_dir() / "LovePlus-custom-overlay.zip"))
+        self.progress.configure(progress_color="#CBD5E1")
+        self.progress.set(0.0)
+        self.pct_lbl.configure(text="未开始 (0%)")
+        self.open_btn.configure(state="disabled")
+        self._apply_mode_labels()
+
+    def _apply_mode_labels(self) -> None:
+        mode = self.mode_var.get()
+        self.src3_frame.pack_forget()
+        self.rom_l10n_frame.pack_forget()
+        if mode == "l10n":
+            self.src2_frame.pack(fill="x", before=self.out_lbl)
+            self.src3_frame.pack(fill="x", before=self.out_lbl)
+            self.src2_clear_btn.grid_remove()
+            self.src1_lbl.configure(text="1. 原版已解密 3DS《New Love Plus+》镜像 (.cci / .3ds / .cia，必填)：")
+            self.src1_btn.configure(text="选择镜像…")
+            self.src2_lbl.configure(text="2. 目标新版汉化补丁（必填，如 NLPP_CHN_2.2.2.zip）：")
+            self.src2_btn.configure(text="选新汉化 ZIP…")
+            self.out_lbl.configure(text="输出手机端汉化覆盖包 (.zip)：")
+            self.run_btn.configure(text="提取汉化为覆盖 .zip")
+            self._set_status_box(
+                "提示：跳过 9.2 万条语音与 3D 模型（约 1 分钟），将 3DS 汉化补丁直接编译转换为标准 rom/ 路径结构的 .zip。\n"
+                "• 若同时填写第 3 项「旧版汉化补丁」，则只把两版汉化之间有变化的文件打进 .zip（体积最小）；\n"
+                "• 导出的 .zip 传到手机「标题页 → 数据管理 → 资源更新 / 覆盖导入」即可直接覆盖生效！",
+                "info",
+            )
+        elif mode == "rom":
+            self.src2_frame.pack(fill="x", before=self.out_lbl)
+            self.rom_l10n_frame.pack(fill="x", before=self.out_lbl)
+            self.src2_clear_btn.grid()
+            self.src1_lbl.configure(text="1. 已解密的 3DS《New Love Plus+》镜像 (.cci / .3ds / .cia)：")
+            self.src1_btn.configure(text="选择镜像…")
+            self.src2_lbl.configure(text="2. 外置汉化补丁（可选，选入新汉化可一并升级汉化）：")
+            self.src2_btn.configure(text="选择补丁 ZIP…")
+            self.out_lbl.configure(text="输出增量升级包（支持 .lpk 或 .zip）：")
+            self.run_btn.configure(text=f"极速生成 v{self.contract.minimum_resource_version}→v{self.contract.resource_version} 升级包")
+            self._set_status_box(
+                "提示：一次性补齐 v1.0 缺失的全部小游戏与 100% 原始兜底资源 (raw-archive)，导入后日后再也不用制作增量包！\n"
+                "• 若选择了新的汉化补丁，会自动勾选上方复选框，把新汉化台词与界面文本也一并打进升级包（约 1 分钟）；\n"
+                "• 若汉化未变动，取消勾选复选框后仅需约 10 秒（约 58 MiB）即可生成纯缺失资源补充包。",
+                "info",
+            )
+        elif mode == "diff":
+            self.src2_frame.pack(fill="x", before=self.out_lbl)
+            self.src2_clear_btn.grid_remove()
+            self.src1_lbl.configure(text="1. 旧版资源基准（选择旧版 .lpk 文件或旧 resource 目录）：")
+            self.src1_btn.configure(text="选择旧版 .lpk…")
+            self.src2_lbl.configure(text="2. 新版资源目标（选择新版 .lpk 文件或新 resource 目录）：")
+            self.src2_btn.configure(text="选择新版 .lpk…")
+            self.out_lbl.configure(text="输出差值覆盖包（支持 .zip 或 .lpk）：")
+            self.run_btn.configure(text="对比并导出差值包")
+            self._set_status_box(
+                "提示：秒级对比两个 .lpk 压缩包的 SHA-256 清单，自动把新增与修改过的文件导出为 .zip 或 .lpk 覆盖包。",
+                "info",
+            )
+        else:
+            self.src2_frame.pack_forget()
+            self.src1_lbl.configure(text="待打包的自定义覆盖文件夹（内含 rom/ 和/或 extra/ 新增或修改的文件）：")
+            self.src1_btn.configure(text="选择文件夹…")
+            self.out_lbl.configure(text="输出覆盖包（支持 .zip 或 .lpk）：")
+            self.run_btn.configure(text="打包自定义覆盖包")
+            self._set_status_box(
+                "提示：将任意新增或修改的文件按 rom/... 或 extra/... 结构放好，导出为标准 .zip（或 .lpk）即可在手机端直接导入覆盖。",
+                "info",
+            )
+        self._refresh_run_button()
+
+    def _refresh_run_button(self) -> None:
+        mode = self.mode_var.get()
+        has_s1 = bool(self.src1_var.get().strip())
+        has_s2 = bool(self.src2_var.get().strip())
+        has_out = bool(self.output_var.get().strip())
+        need_s2 = mode in ("l10n", "diff")
+        ok = (not self.is_busy) and has_s1 and has_out and (has_s2 if need_s2 else True)
+        self.run_btn.configure(state="normal" if ok else "disabled")
+
+    def _on_pick_src1(self) -> None:
+        mode = self.mode_var.get()
+        if mode in ("l10n", "rom"):
+            picked = filedialog.askopenfilename(
+                title="选择已解密的 3DS 镜像 (.cci / .3ds / .cia)",
+                filetypes=[("3DS 游戏镜像", "*.cci *.3ds *.cia *.cxi"), ("所有文件", "*.*")],
+                parent=self.win,
+            )
+            if picked:
+                self.src1_var.set(picked)
+                chk = validate_rom_file(Path(picked))
+                self._set_status_box(f"✓ {chk.summary}" if chk.ok else f"✕ {chk.error}", "ok" if chk.ok else "error")
+        elif mode == "diff":
+            picked = filedialog.askopenfilename(
+                title="选择旧版基准 .lpk 资源包",
+                filetypes=[("LovePlus 资源包", "*.lpk *.lpcontent"), ("所有文件", "*.*")],
+                parent=self.win,
+            )
+            if picked:
+                self.src1_var.set(picked)
+        else:
+            picked = filedialog.askdirectory(title="选择包含 rom/ 或 extra/ 的自定义补丁文件夹", parent=self.win)
+            if picked:
+                self.src1_var.set(picked)
+                chk = validate_custom_patch_folder(Path(picked))
+                self._set_status_box(f"✓ {chk.summary}" if chk.ok else f"✕ {chk.error}", "ok" if chk.ok else "error")
+        self._refresh_run_button()
+
+    def _on_clear_src2(self) -> None:
+        if not self.is_busy:
+            self.src2_var.set("")
+            if self.mode_var.get() == "rom":
+                self.rom_include_l10n_var.set(False)
+            self._refresh_run_button()
+
+    def _on_clear_src3(self) -> None:
+        if not self.is_busy:
+            self.src3_var.set("")
+            self._refresh_run_button()
+
+    def _on_pick_src2(self) -> None:
+        mode = self.mode_var.get()
+        if mode in ("l10n", "rom"):
+            picked = filedialog.askopenfilename(
+                title="选择汉化补丁 (.zip)",
+                filetypes=[("汉化补丁 ZIP", "*.zip"), ("所有文件", "*.*")],
+                parent=self.win,
+            )
+            if picked:
+                self.src2_var.set(picked)
+                if mode == "rom":
+                    self.rom_include_l10n_var.set(True)
+                rom_p = Path(self.src1_var.get()) if self.src1_var.get().strip() else None
+                chk = validate_patch_input(Path(picked), rom_p)
+                self._set_status_box(f"✓ {chk.summary}" if chk.ok else f"✕ {chk.error}", "ok" if chk.ok else "error")
+        elif mode == "diff":
+            picked = filedialog.askopenfilename(
+                title="选择新版目标 .lpk 资源包",
+                filetypes=[("LovePlus 资源包", "*.lpk *.lpcontent"), ("所有文件", "*.*")],
+                parent=self.win,
+            )
+            if picked:
+                self.src2_var.set(picked)
+        self._refresh_run_button()
+
+    def _on_pick_src3(self) -> None:
+        picked = filedialog.askopenfilename(
+            title="选择旧版汉化补丁 (.zip，可选)",
+            filetypes=[("汉化补丁 ZIP", "*.zip"), ("所有文件", "*.*")],
+            parent=self.win,
+        )
+        if picked:
+            self.src3_var.set(picked)
+            rom_p = Path(self.src1_var.get()) if self.src1_var.get().strip() else None
+            chk = validate_patch_input(Path(picked), rom_p)
+            self._set_status_box(f"✓ 旧版基线：{chk.summary}" if chk.ok else f"✕ {chk.error}", "ok" if chk.ok else "error")
+        self._refresh_run_button()
+
+    def _on_pick_output(self) -> None:
+        mode = self.mode_var.get()
+        cur = self.output_var.get().strip()
+        init_dir = str(Path(cur).parent) if cur else str(_default_workspace_dir())
+        init_name = Path(cur).name if cur else "LovePlus-overlay.zip"
+        if mode == "l10n":
+            ftypes = [("标准覆盖压缩包 (.zip)", "*.zip")]
+            def_ext = ".zip"
+        else:
+            ftypes = [("覆盖压缩包 (.zip / .lpk)", "*.zip *.lpk"), ("标准 ZIP", "*.zip"), ("LPK 补丁包", "*.lpk")]
+            def_ext = Path(init_name).suffix or ".zip"
+        picked = filedialog.asksaveasfilename(
+            title="保存覆盖包",
+            initialdir=init_dir,
+            initialfile=init_name,
+            defaultextension=def_ext,
+            filetypes=ftypes,
+            parent=self.win,
+        )
+        if picked:
+            self.output_var.set(picked)
+        self._refresh_run_button()
+
+    def _on_start(self) -> None:
+        if self.is_busy:
+            return
+        mode = self.mode_var.get()
+        s1 = Path(self.src1_var.get().strip())
+        s2_raw = self.src2_var.get().strip()
+        s2 = Path(s2_raw) if s2_raw else None
+        s3_raw = self.src3_var.get().strip()
+        s3 = Path(s3_raw) if s3_raw else None
+        out_p = Path(self.output_var.get().strip())
+
+        self.is_busy = True
+        self.cancel_event.clear()
+        self.task_start_time = time.monotonic()
+        self.mode_seg.configure(state="disabled")
+        for b in (self.src1_btn, self.src2_btn, self.src2_clear_btn, self.src3_btn, self.src3_clear_btn, self.out_btn, self.run_btn):
+            b.configure(state="disabled")
+        self.rom_l10n_chk.configure(state="disabled")
+        self.cancel_btn.configure(state="normal")
+        self.open_btn.configure(state="disabled")
+        self.progress.configure(progress_color=COLOR_PRIMARY)
+        self.progress.set(0.01)
+        self.pct_lbl.configure(text="0%  （已用时 00:00）")
+        self.stage_lbl.configure(text="正在初始化导出任务…", text_color=COLOR_TEXT)
+
+        def worker() -> None:
+            try:
+                on_prog = lambda f, m: self.ui_queue.put(("progress", (f, m)))
+                if mode == "l10n":
+                    assert s2 is not None
+                    lz = extract_localization_overlay_zip(
+                        s1,
+                        s2,
+                        out_p,
+                        old_patch_path=s3,
+                        on_progress=on_prog,
+                        is_cancelled=self.cancel_event.is_set,
+                    )
+                    mode_desc = "新旧汉化版本差值 ZIP" if lz.mode == "delta" else "完整汉化层覆盖 ZIP"
+                    summary = (
+                        f"✓ 汉化覆盖 ZIP 导出完成（{mode_desc}）！\n"
+                        f"输出文件：{lz.output_zip}\n"
+                        f"• 文件数量：{lz.file_count:,} 个（更新 {lz.replaced_pack_count} 个 .lpar 分片）\n"
+                        f"• 压缩包大小：{format_bytes(lz.archive_bytes)}（解压后 {format_bytes(lz.uncompressed_bytes)}）\n"
+                        f"• 导入方法：传至手机后在「标题页 → 数据管理 → 资源更新 / 覆盖导入」选择该 .zip 即可。"
+                    )
+                    self.ui_queue.put(("done", (lz.output_zip, summary)))
+                    return
+
+                if mode == "rom":
+                    res = build_rom_upgrade_patch_lpk(
+                        s1,
+                        out_p,
+                        patch_path=s2,
+                        include_localization=bool(self.rom_include_l10n_var.get()),
+                        on_progress=on_prog,
+                        is_cancelled=self.cancel_event.is_set,
+                    )
+                elif mode == "diff":
+                    assert s2 is not None
+                    res = build_diff_patch_lpk(
+                        s1, s2, out_p, on_progress=on_prog, is_cancelled=self.cancel_event.is_set,
+                    )
+                else:
+                    res = pack_custom_patch_lpk(
+                        s1, out_p, on_progress=on_prog, is_cancelled=self.cancel_event.is_set,
+                    )
+                summary = (
+                    f"✓ 增量/覆盖包导出完成！\n"
+                    f"输出文件：{res.output_lpk}\n"
+                    f"• 文件数量：{res.file_count:,} 个（rom {res.rom_file_count:,} + extra {res.extra_file_count:,}）\n"
+                    f"• 压缩包大小：{format_bytes(res.archive_bytes)}（解包后 {format_bytes(res.uncompressed_bytes)}）\n"
+                    f"• 导入方法：传至手机后在「标题页 → 数据管理 → 资源更新 / 覆盖导入」选择该文件即可。"
+                )
+                self.ui_queue.put(("done", (res.output_lpk, summary)))
+            except InterruptedError:
+                self.ui_queue.put(("cancelled", None))
+            except Exception as exc:
+                self.ui_queue.put(("error", str(exc)))
+
+        self.worker_thread = threading.Thread(target=worker, daemon=True)
+        self.worker_thread.start()
+
+    def _on_cancel(self) -> None:
+        if self.is_busy:
+            self.cancel_event.set()
+            self.cancel_btn.configure(state="disabled")
+            self.stage_lbl.configure(text="正在取消，请稍候…", text_color=COLOR_MUTED)
+
+    def _on_open_output(self) -> None:
+        if self.last_output_path is not None:
+            reveal_in_file_manager(self.last_output_path)
+
+    def _format_elapsed(self) -> str:
+        secs = max(0, int(time.monotonic() - self.task_start_time))
+        mins, rem = divmod(secs, 60)
+        return f"{mins:02d}:{rem:02d}"
+
+    def _restore_idle_controls(self) -> None:
+        self.is_busy = False
+        self.mode_seg.configure(state="normal")
+        for b in (self.src1_btn, self.src2_btn, self.src2_clear_btn, self.src3_btn, self.src3_clear_btn, self.out_btn):
+            b.configure(state="normal")
+        self.rom_l10n_chk.configure(state="normal")
+        self.cancel_btn.configure(state="disabled")
+        self._refresh_run_button()
+
+    def _poll_queue(self) -> None:
+        if self._closed:
+            return
+        try:
+            while True:
+                event, payload = self.ui_queue.get_nowait()
+                if event == "progress":
+                    frac, msg = payload
+                    self.progress.set(frac)
+                    self.pct_lbl.configure(text=f"{int(frac * 100)}%  （已用时 {self._format_elapsed()}）")
+                    self.stage_lbl.configure(text=msg, text_color=COLOR_TEXT)
+                elif event == "done":
+                    out_p, summary = payload
+                    self._restore_idle_controls()
+                    self.last_output_path = out_p
+                    self.progress.set(1.0)
+                    self.pct_lbl.configure(text=f"100%  （总耗时 {self._format_elapsed()}）")
+                    self.stage_lbl.configure(text="✓ 补丁包生成完成", text_color=COLOR_OK_TEXT)
+                    self.open_btn.configure(state="normal")
+                    self._set_status_box(summary, "ok")
+                    messagebox.showinfo("补丁包生成完成", summary, parent=self.win)
+                elif event == "cancelled":
+                    self._restore_idle_controls()
+                    self.progress.configure(progress_color="#CBD5E1")
+                    self.progress.set(0.0)
+                    self.pct_lbl.configure(text="已取消")
+                    self.stage_lbl.configure(text="已取消补丁包生成。", text_color=COLOR_MUTED)
+                elif event == "error":
+                    err_msg = str(payload)
+                    self._restore_idle_controls()
+                    self.stage_lbl.configure(text="✕ 生成失败", text_color=COLOR_ERR_TEXT)
+                    self._set_status_box(err_msg, "error")
+                    messagebox.showerror("生成补丁包失败", err_msg, parent=self.win)
+        except queue.Empty:
+            pass
+        if not self._closed:
+            self.win.after(60, self._poll_queue)
+
+    def _on_close(self) -> None:
+        if self.is_busy:
+            if not messagebox.askyesno("任务运行中", "正在生成补丁包，确定要取消并关闭此窗口吗？", parent=self.win):
+                return
+            self.cancel_event.set()
+        self._closed = True
+        try:
+            self.win.grab_release()
+        except Exception:
+            pass
+        self.win.destroy()
 
 
 def launch_gui() -> int:

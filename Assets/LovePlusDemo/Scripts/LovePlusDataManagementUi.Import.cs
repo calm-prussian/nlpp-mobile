@@ -154,6 +154,11 @@ namespace LovePlus.Demo
         [UnityEngine.Scripting.Preserve]
         public async void OnPackSelected(string path)
         {
+            if (patchPage)
+            {
+                OnResourcePatchSelected(path);
+                return;
+            }
             if (localMode == LocalTransferMode.Import)
             {
                 OnLocalImportZipSelected(path);
@@ -200,6 +205,11 @@ namespace LovePlus.Demo
         [UnityEngine.Scripting.Preserve]
         public void OnPackError(string error)
         {
+            if (patchPage)
+            {
+                OnResourcePatchError(error);
+                return;
+            }
             if (localMode == LocalTransferMode.Import)
             {
                 OnLocalImportZipError(error);
@@ -214,6 +224,11 @@ namespace LovePlus.Demo
         [UnityEngine.Scripting.Preserve]
         public void OnPackCopyProgress(string value)
         {
+            if (patchPage)
+            {
+                OnResourcePatchCopyProgress(value);
+                return;
+            }
             if (localMode == LocalTransferMode.Import)
             {
                 OnLocalImportCopyProgress(value);

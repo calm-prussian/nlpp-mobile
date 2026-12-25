@@ -124,6 +124,7 @@ namespace LovePlus.Demo
         {
             ReleaseLocalImportZip();
             CleanupPendingExportTemp();
+            ReleaseResourcePatchFile();
         }
 
         private void ReleaseLocalImportZip()

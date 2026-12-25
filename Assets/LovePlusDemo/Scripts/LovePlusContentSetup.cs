@@ -29,6 +29,7 @@ namespace LovePlus.Demo
         private string folder;
         private string stagedPackPath;
         private string requiredVersion = LovePlusOfflineContent.DefaultRequiredResourceVersion;
+        private string minimumVersion = LovePlusOfflineContent.DefaultMinimumResourceVersion;
         private string message = "请选择完整资源包，程序将自动解压、校验，并在完成后重新启动游戏。全程无需联网。";
         private bool visible;
         private bool busy;
@@ -49,6 +50,7 @@ namespace LovePlus.Demo
             validated = onValidated;
             presentationEnabled = !deferPresentation;
             requiredVersion = LovePlusOfflineContent.LoadRequiredResourceVersion();
+            minimumVersion = LovePlusOfflineContent.LoadMinimumResourceVersion();
             persistent = Application.persistentDataPath;
             message = BuildDefaultPromptMessage();
             var cache = Path.Combine(Application.temporaryCachePath, "loveplus-import");
@@ -122,7 +124,8 @@ namespace LovePlus.Demo
                 if (available < 0) throw new IOException("无法读取设备剩余空间，请重试。");
                 folder = await Task.Run(() => LovePlusOfflineContent.Import(path, persistent,
                     (done, length) => { Interlocked.Exchange(ref completed, done); Interlocked.Exchange(ref total, length); },
-                    () => cancelled, available, requireComplete: true, minimumContentVersion: requiredVersion));
+                    () => cancelled, available, requireComplete: true, minimumContentVersion: minimumVersion,
+                    maximumContentVersion: requiredVersion));
                 imported = true;
                 restarting = true;
                 message = "资源安装完成，正在重新启动游戏…";
@@ -237,7 +240,7 @@ namespace LovePlus.Demo
                     var result = LovePlusOfflineContent.ValidateRootAndPrepareMount(chosen);
                     try
                     {
-                        LovePlusOfflineContent.ValidateInstalledPackVersion(chosen, requiredVersion);
+                        LovePlusOfflineContent.ValidateInstalledPackVersion(chosen, minimumVersion, requiredVersion);
                         return result;
                     }
                     catch

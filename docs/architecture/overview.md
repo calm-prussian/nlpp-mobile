@@ -81,8 +81,9 @@ flowchart TB
 
 ### 2.2 资源契约与 `.lpk` 版本解耦
 
-资源契约定义在 `unity-assets/bootstrap/LovePlusDemo/Runtime/resource_contract.json`（当前 `schema: "loveplus-resource-contract-v1"`，`resourceVersion: "1.0.0"`）：
-- 资源构建器与客户端共享同一 `resourceVersion`，产出 `LovePlus-resources-{version}.lpk` 与可选 `extra.lpk`。
+资源契约定义在 `unity-assets/bootstrap/LovePlusDemo/Runtime/resource_contract.json`（当前 `schema: "loveplus-resource-contract-v1"`，`resourceVersion: "1.1.0"`，`minimumResourceVersion: "1.0.0"`）：
+- 资源构建器与客户端共享同一版本区间契约，产出全量包 `LovePlus-resources-{version}.lpk`（支持以已有 `.lpk` 为底包流式升级合成新版 `.lpk`）、标准无清单 `rom/`+`extra/` 覆盖 `.zip`（含汉化补丁转换 `.zip` 与 `rom/rom-index.patch.json` 局部 `.lpar` 分片替换清单）、增量补丁包（`group: "patch"`）与可选高清扩展包 `extra.lpk`。
+- 启动门控按 `[minimumResourceVersion, resourceVersion]` 校验，允许已装 `v1.0.0` 资源直接进入标题页，再通过 **「数据管理 → 资源更新 / 覆盖导入」** 调用 `LovePlusOfflineContent.ApplyPatch` 原地事务合并新增/覆盖文件、按分片组更新 `rom/rom-index.json`、动态更新本地 `rom/catalog.json` 并清空派生脚本二进制缓存 `loveplus-sbinir-v1`（异常时自动全量回滚），或直接重导新版完整 `.lpk` 并在激活成功后自动清理未使用的旧版本资源目录。
 - 仅修改 C# 代码而不改变资源提取结构时，契约版本保持不变，升级 APK/IPA 无需重新重建或导入资源包。
 
 ### 2.3 运行时统一寻址顺序（`LovePlusResources`）
@@ -99,7 +100,7 @@ flowchart LR
 
 - **`LovePlusRomDirectStore`**（[`LovePlusRomDirectStore.cs`](../../Assets/LovePlusRuntime/Runtime/LovePlusRomDirectStore.cs)）：直接按偏移读取 `rom/packs/*.lpar`（支持未压缩与 `deflate`），内置纹理（`48 MiB` / `256` 项）、原始字节（`16 MiB`）、音频与文本 LRU 缓存，并在主菜单进入后通过 `MountDeferredResourcesInBackground()` 在空闲帧渐进预热模型与延迟包。
 - **`LovePlusLooseExtraStore`**（[`LovePlusLooseExtraStore.cs`](../../Assets/LovePlusRuntime/Runtime/LovePlusLooseExtraStore.cs)）：扫描 `<contentRoot>/extra/` 与 `other/` 中的 `.png`/`.jpg`/`.json`/`.ttf`/`.otf`/`.ttc`，按规则映射到逻辑资源 ID（如 `extra/HighDefinition/Backgrounds/...`、`extra/HighDefinition/UI/...`），实现即放即用的高清覆盖。
-- **专用大库直读**：`rom/images/all/image-*.lpar`（全量解包图库，供物品图标与汉化补丁 `CESA_240X400.png` 校验按偏移直读）、`rom/audio/voice/voice-*.lpar`（9 万余条 Vorbis 语音分片库）、`rom/scenarios/`（剧本包）、`rom/models/`（GLB 角色/道具/场景模型）及 `rom/performance/`（LPAP 动画与口型包）。
+- **专用大库直读**：`rom/images/patch-overlay/` 与 `rom/images/all/image-*.lpar`（外置汉化 UI 贴图覆盖层优先于全量解包图库，供物品图标与汉化补丁 `CESA_240X400.png` 校验按偏移直读）、`rom/audio/voice/voice-*.lpar`（9 万余条 Vorbis 语音分片库）、`rom/scenarios/`（剧本包）、`rom/models/`（GLB 角色/道具/场景模型）、`rom/performance/`（LPAP 动画与口型包）以及 **`LovePlusRomRawTailStore`**（`rom/raw-archive/raw-tail-*.lpar`，按需惰性挂载 100% 原始兜底 `.bclyt` / `.bclan` / 旧版 `.sbin2` / 词典与 `img.bin` 数据表，冷启动零额外内存占用）。
 
 ---
 

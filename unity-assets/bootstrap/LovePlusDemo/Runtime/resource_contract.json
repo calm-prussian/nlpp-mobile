@@ -1,7 +1,10 @@
 {
   "schema": "loveplus-resource-contract-v1",
-  "resourceVersion": "1.0.0",
+  "resourceVersion": "1.1.0",
+  "minimumResourceVersion": "1.0.0",
   "packExtension": ".lpk",
   "fullPackNameTemplate": "LovePlus-resources-{version}.lpk",
-  "extraPackDefaultName": "extra.lpk"
+  "extraPackDefaultName": "extra.lpk",
+  "patchPackNameTemplate": "LovePlus-patch-{fromVersion}-to-{version}.lpk"
 }
+

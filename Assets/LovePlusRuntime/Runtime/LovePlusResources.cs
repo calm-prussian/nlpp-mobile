@@ -76,11 +76,15 @@ namespace LovePlus.Content
         private static Dictionary<string, LovePlusUnityAsset> assets;
         private static LovePlusRomDirectStore romStore;
         private static LovePlusLooseExtraStore looseExtraStore;
+        private static LovePlusRomRawTailStore rawTailStore;
+        private static bool rawTailStoreAttempted;
 #if UNITY_EDITOR
         private static LovePlusLooseExtraStore editorLooseExtraStore;
         private static bool editorLooseExtraAttempted;
         private static LovePlusRomDirectStore editorRomStore;
         private static bool editorRomStoreAttempted;
+        private static LovePlusRomRawTailStore editorRawTailStore;
+        private static bool editorRawTailStoreAttempted;
 
         private static LovePlusLooseExtraStore ActiveLooseExtraStore()
         {
@@ -107,9 +111,40 @@ namespace LovePlus.Content
             }
             return editorRomStore;
         }
+
+        private static LovePlusRomRawTailStore ActiveRawTailStore()
+        {
+            if (rawTailStore != null) return rawTailStore;
+            if (MountedRoot != null)
+            {
+                if (!rawTailStoreAttempted)
+                {
+                    rawTailStoreAttempted = true;
+                    rawTailStore = LovePlusRomRawTailStore.TryMount(MountedRoot);
+                }
+                return rawTailStore;
+            }
+            if (!editorRawTailStoreAttempted)
+            {
+                editorRawTailStoreAttempted = true;
+                var resourceRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "../resource"));
+                editorRawTailStore = LovePlusRomRawTailStore.TryMount(resourceRoot);
+            }
+            return editorRawTailStore;
+        }
 #else
         private static LovePlusLooseExtraStore ActiveLooseExtraStore() => looseExtraStore;
         private static LovePlusRomDirectStore ActiveRomStore() => romStore;
+        private static LovePlusRomRawTailStore ActiveRawTailStore()
+        {
+            if (rawTailStore != null) return rawTailStore;
+            if (MountedRoot != null && !rawTailStoreAttempted)
+            {
+                rawTailStoreAttempted = true;
+                rawTailStore = LovePlusRomRawTailStore.TryMount(MountedRoot);
+            }
+            return rawTailStore;
+        }
 #endif
 
         private static bool IsDeferredBundle(string bundlePath)
@@ -219,6 +254,26 @@ namespace LovePlus.Content
             bytes = null;
             return false;
         }
+
+        public static bool HasRawRomArchive => ActiveRawTailStore() != null;
+
+        public static bool HasRawRomAsset(string key) =>
+            ActiveRawTailStore()?.Contains(key) == true;
+
+        public static bool TryReadRawRomBytes(string key, out byte[] bytes)
+        {
+            var tail = ActiveRawTailStore();
+            if (tail != null && tail.TryReadBytes(key, out bytes))
+                return true;
+            bytes = null;
+            return false;
+        }
+
+        public static byte[] ReadRawRomBytes(string key) =>
+            TryReadRawRomBytes(key, out var bytes) ? bytes : null;
+
+        public static IReadOnlyList<string> ListRawRomKeys(string prefix = null) =>
+            ActiveRawTailStore()?.ListKeys(prefix) ?? Array.Empty<string>();
 
         public static string ResolveRomRoot(string root)
         {
@@ -391,17 +446,35 @@ namespace LovePlus.Content
         public static void TrimCaches()
         {
             looseExtraStore?.TrimCaches();
+            rawTailStore?.TrimCaches();
 #if UNITY_EDITOR
             editorLooseExtraStore?.TrimCaches();
             editorRomStore?.TrimCaches();
+            editorRawTailStore?.TrimCaches();
 #endif
             romStore?.TrimCaches();
+        }
+
+        /// <summary>
+        /// Releases all mounted content stores, AssetBundles, and scenario caches prior to a
+        /// full startup-scene reload (e.g. right after applying an in-app resource patch).
+        /// </summary>
+        public static void UnmountForReload()
+        {
+            UnmountForTests();
+            string fallbackSbinirRoot = null;
+            try { fallbackSbinirRoot = Path.Combine(UnityEngine.Application.temporaryCachePath, "loveplus-sbinir-v1"); }
+            catch { }
+            LovePlus.Scenario.LovePlusScenarioContentCache.ClearBinaryDiskCache(fallbackSbinirRoot);
         }
 
         public static void UnmountForTests()
         {
             looseExtraStore?.Dispose();
             looseExtraStore = null;
+            rawTailStore?.Dispose();
+            rawTailStore = null;
+            rawTailStoreAttempted = false;
 #if UNITY_EDITOR
             editorLooseExtraStore?.Dispose();
             editorLooseExtraStore = null;
@@ -409,6 +482,9 @@ namespace LovePlus.Content
             editorRomStore?.Dispose();
             editorRomStore = null;
             editorRomStoreAttempted = false;
+            editorRawTailStore?.Dispose();
+            editorRawTailStore = null;
+            editorRawTailStoreAttempted = false;
 #endif
             romStore?.Dispose();
             romStore = null;

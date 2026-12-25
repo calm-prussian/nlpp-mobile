@@ -100,19 +100,55 @@ python3 -m tools.LovePlusPlayerResources --group rom-direct \
 **4. 合并本地 `rom/` + 可选高清包（`--assemble` 或直接通过 `tools.resource_builder` 生成 `.lpk`）。** 不附加高清扩展包时游戏自动以原版标清素材运行：
 
 ```sh
-# 推荐：直接通过同源 resource_builder CLI 生成标准 LovePlus-resources-{version}.lpk
+# 推荐：直接通过同源 resource_builder CLI 生成标准 LovePlus-resources-1.1.0.lpk（含 100% ROM 原始兜底归档）
 python3 -m tools.resource_builder \
   --rom /path/to/3ds_loveplus+.cci \
   --patch /path/to/optional_patch.zip \
   --extra /path/to/optional_extra \
   --output-dir Builds/tmp/resource-out
 
+# 为已装 v1.0.0 的玩家快速提取 v1.0.0 -> v1.1.0 增量升级包（免重转语音/模型，约 10 秒）
+python3 -m tools.resource_builder \
+  --rom /path/to/3ds_loveplus+.cci \
+  --patch /path/to/optional_patch.zip \
+  --build-upgrade-patch \
+  --patch-output Builds/tmp/LovePlus-patch-1.0.0-to-1.1.0.lpk
+
+# 将 3DS 汉化补丁直接编译转换为手机可覆盖导入的标准 rom/ 路径 .zip（可选 --old-patch 仅导出汉化版本间差异）
+python3 -m tools.resource_builder \
+  --rom /path/to/3ds_loveplus+.cci \
+  --old-patch /path/to/NLPP_CHN_2.2.1.zip \
+  --patch /path/to/NLPP_CHN_2.2.2.zip \
+  --extract-chinese-zip \
+  --patch-output Builds/tmp/LovePlus-chinese-2.2.1-to-2.2.2.zip
+
+# 以已有完整 .lpk 为底包，流式叠加新汉化补丁和/或 rom+extra 覆盖目录（或 .zip），合成新版完整 .lpk
+python3 -m tools.resource_builder \
+  --upgrade-lpk Builds/tmp/LovePlus-resources-1.1.0.lpk \
+  --rom /path/to/3ds_loveplus+.cci \
+  --patch /path/to/NLPP_CHN_2.2.2.zip \
+  --override Builds/tmp/my_override_dir_or.zip \
+  --lpk-output Builds/tmp/LovePlus-resources-1.1.1.lpk
+
+# 对比任意新旧 .lpk / 目录提取差值覆盖包，或将自定义覆盖目录打包（后缀支持 .zip 或 .lpk）
+python3 -m tools.resource_builder \
+  --diff-patch Builds/tmp/old.lpk Builds/tmp/new.lpk \
+  --patch-output Builds/tmp/diff.zip
+python3 -m tools.resource_builder \
+  --pack-patch-dir Builds/tmp/my_override \
+  --patch-output Builds/tmp/custom-override.zip
+
 # 或使用底层 LovePlusPlayerPack.py 打包并校验资源归档
 python3 tools/LovePlusPlayerPack.py \
   --resource Builds/tmp/resource-out/merged \
   --manifest Builds/tmp/resource-out/merged/manifest.json \
-  --output Builds/tmp/resource-out/LovePlus-resources-1.0.0.lpk
+  --output Builds/tmp/resource-out/LovePlus-resources-1.1.0.lpk
 ```
+
+**5. `v1.1.0` 全量兜底归档与外置汉化贴图叠加层（[LovePlusRomRawTail.py](../../tools/LovePlusRomRawTail.py)）：**
+- `rom/raw-archive/raw-tail-*.lpar` + `index.json`（`loveplus-rom-raw-tail-v1`）：以 Deflate 压缩分片完整归档 3DS 镜像中全部未转码原始资产（`dictionary/all2_u.bin`、`NLP_01`/`NLP_02` 全部 1,067 个旧版 `.sbin2`、`common.sobj2`、`lp2_scriptsys_funclist.bin`、4 个小型小游戏/DLC `.bcsar`、ExeFS `icon`/`banner`、`img.bin` 11 个非 PACK 原生扇区表、全部 5,683 个 PACK 内 2.2 万余项私有二进制数据表及全部 1,716 个 DARC 容器内 2,555 个 `.bclyt` 布局与 7,914 个 `.bclan` 动画，外置补丁存在时同时保留 `*-base/` 日版原档），运行时由 `LovePlusRomRawTailStore` 按需惰性挂载读取（启动零额外内存开销）。
+- `rom/ui/minigames/Package_00093..00154/`：直接导出小游戏布局（`.l2rg`）及兵蜂关卡/图块（`.twbdat`、`.twbpat` 与预解码 `Map*.png`）。
+- `rom/images/patch-overlay/`：当采用「日版镜像 + 外置汉化 `img.bin`」组合时，单独提取被汉化修改的 UI `.bclim` PNG 覆盖层，不改动 512 MiB 的 `images/all/image-000.lpar` 基础分片，由启动序列与物品栏优先检索。
 
 2026-11-27 实测对比（Android 基线）：
 - 原 `1.0.324` 冻结基线：8,080 文件 / **6.612 GiB**

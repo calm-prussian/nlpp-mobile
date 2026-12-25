@@ -385,6 +385,27 @@ def rebuild_audio_bgm(
                 if on_progress is not None and (done_s % 16 == 0 or done_s == len(stream_payloads)):
                     on_progress(0.25 * (done_s / total_streams), f"正在转码流式 BGM ({done_s:,} / {len(stream_payloads):,})…")
 
+        # 2b) Also transcode any unreferenced RomFS Plus/Sound/stream/*.bcstm streams so 100% of streams are preserved
+        referenced_stream_names = {name for _, _, name, _ in stream_tasks}
+        all_romfs_bcstm = sorted(
+            p for p in img.list_romfs_files()
+            if p.startswith("Plus/Sound/stream/")
+            and p.lower().endswith(".bcstm")
+            and not Path(p).name.startswith("._")
+        )
+        unref_bcstm = [p for p in all_romfs_bcstm if Path(p).stem not in referenced_stream_names]
+        if limit is not None:
+            unref_bcstm = unref_bcstm[:limit]
+        if unref_bcstm:
+            unref_payloads = [
+                ("ROMFS_UNREFERENCED", 9000 + idx_u, Path(p).stem, 127, img.read_romfs_bytes(p))
+                for idx_u, p in enumerate(unref_bcstm)
+            ]
+            with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+                for row in pool.map(convert_stream_bytes, unref_payloads):
+                    stream_rows_meta.append(row)
+                    stream_assets_written += len(row["assets"])
+
         # 3) BCSAR -> SF2 + BCSEQ -> MIDI -> OGG (via LovePlusBcsarExtractor + LovePlusMidiRenderer.swift)
         if render_sequences and seq_tasks:
             sf2_dir = work / "sf2"
@@ -1855,13 +1876,19 @@ def rebuild_ui_backgrounds(
         code_bytes = img.read_code_bin()
         runtime_bg_map = _resolve_runtime_background_map(code_bytes, base_arc)
 
-        # 1) Extract JPG backgrounds (Package_00000, Package_00001, Package_00002), rotated upright (90° CCW).
-        # Split into source_jpeg (1,310 runtime-mapped) vs extra_source_jpeg (129 extra) using code.bin tables.
+        # 1) Extract ALL JPG backgrounds across img.bin (Package_00000..00002 + extra wallpaper packs such as Package_05349), rotated upright (90° CCW).
+        # Split into source_jpeg (runtime-mapped) vs extra_source_jpeg (extra/wallpapers) using code.bin tables.
         main_assets: list[dict[str, Any]] = []
         all_assets: list[dict[str, Any]] = []
         main_bytes = 0
         all_bytes = 0
-        for pkg_id in (0, 1, 2):
+        jpg_pkg_ids = [
+            g for g in range(base_arc.package_count)
+            if any(fn.lower().endswith(".jpg") for fn in base_arc.files(g))
+        ]
+        if limit is not None:
+            jpg_pkg_ids = [g for g in jpg_pkg_ids if g in (0, 1, 2)] or jpg_pkg_ids[:limit]
+        for pkg_id in jpg_pkg_ids:
             pkg_name = f"Package_{pkg_id:05d}"
             entries = sorted(fn for fn in base_arc.files(pkg_id) if fn.lower().endswith(".jpg"))
             if limit is not None:
@@ -1982,10 +2009,18 @@ def rebuild_ui_backgrounds(
                 ][:limit]
 
             # Pre-read raw payloads serially (ImgBinArchive mmap reads are fast & thread-safe to copy) then decode in parallel
+            from tools.LovePlusRomRawTail import (
+                build_localized_image_patch_overlay,
+                export_minigame_layouts_for_group,
+            )
+
             img_jobs: list[tuple[str, str, tuple[Any, ...]]] = []  # (kind, rel_png, payload_tuple)
             seen_rel: set[str] = set()
             for g in target_pkgs:
                 pkg_name = f"Package_{g:05d}"
+                # Export raw minigame layouts (.l2rg) and TwinBee stage/map files (.twbdat, .twbpat, Map*.png)
+                if include_images_all and 93 <= g <= 154:
+                    export_minigame_layouts_for_group(base_arc, g, output)
                 seen_texi: set[str] = set()
                 for fn, tag, *_ in base_arc.raw_entries(g):
                     if tag == b"TEXI" and fn not in seen_texi:
@@ -2053,11 +2088,17 @@ def rebuild_ui_backgrounds(
 
         # 4) Pack decoded PNG library into images/all/image-*.lpar + index.json (if requested & non-empty)
         images_all_count = 0
+        localized_overlay_count = 0
         if include_images_all and any(ui_img_root.rglob("*.png")):
             idx_doc = build_lpar_library("image", ui_img_root, (".png",), output / "images/all")
             idx_doc["source_root"] = "logical://romfs/Image"
             _write_json(output / "images/all/index.json", idx_doc)
             images_all_count = int(idx_doc.get("entry_count", 0))
+            if img.has_patch_img_bin():
+                from tools.LovePlusRomRawTail import build_localized_image_patch_overlay
+
+                ov_rep = build_localized_image_patch_overlay(rom, output, patch=patch, limit=limit)
+                localized_overlay_count = int(ov_rep.get("entryCount", 0))
 
     return {
         "group": "ui-backgrounds",
@@ -2067,6 +2108,7 @@ def rebuild_ui_backgrounds(
         "uiBclanJson": bclan_count,
         "uiBclimPng": bclim_count,
         "imagesAllEntries": images_all_count,
+        "localizedOverlayEntries": localized_overlay_count,
         "output": str(output),
     }
 
@@ -2518,6 +2560,19 @@ def _canonical_catalog_entry(rel: str) -> tuple[str, str]:
     if rel.startswith("ui/schedule/"):
         return "schedule-ui", "schedule-" + "-".join(parts[2:])
 
+    if rel.startswith("ui/minigames/"):
+        return "minigame-layouts", "minigame-" + "-".join(parts[2:])
+
+    if rel == "images/patch-overlay/index.json":
+        return "image-patch-overlay", "image-patch-index"
+    if rel.startswith("images/patch-overlay/"):
+        return "image-patch-overlay", Path(parts[-1]).stem
+
+    if rel == "raw-archive/index.json":
+        return "rom-raw-archive", "raw-archive-index"
+    if rel.startswith("raw-archive/"):
+        return "rom-raw-archive", Path(parts[-1]).stem
+
     return "ui-assets", rel.replace("/", "-")
 
 
@@ -2889,7 +2944,30 @@ def rebuild_rom_all(
 
         # Clean staging-only native/ scratch files after rom-direct-packs has safely persisted
         shutil.rmtree(stage / "native", ignore_errors=True)
-        _report(0.96, "正在生成 catalog.json 并校验 rom/ 完整性…")
+
+        # Pack zero-loss fallback raw ROM archive (rom/raw-archive/raw-tail-*.lpar + index.json)
+        if _is_group_done("rom-raw-tail", "raw-archive/index.json"):
+            reports["rom-raw-tail"] = completed_reports["rom-raw-tail"]
+            _report(0.955, "已从断点恢复：全量原始兜底资源库 (rom/raw-archive)")
+        else:
+            from tools.LovePlusRomRawTail import build_rom_raw_tail
+
+            _report(0.93, "正在归档全量原始兜底资源库 (rom/raw-archive)…")
+            tail_rep = build_rom_raw_tail(
+                rom,
+                stage,
+                patch=patch,
+                limit=limit,
+                on_progress=(
+                    lambda sub_f, sub_msg: _report(0.93 + 0.03 * sub_f, sub_msg)
+                    if on_progress is not None
+                    else None
+                ),
+                is_cancelled=is_cancelled,
+            )
+            _mark_group_done("rom-raw-tail", tail_rep)
+
+        _report(0.965, "正在生成 catalog.json 并校验 rom/ 完整性…")
         reports["catalog"] = _build_rom_catalog_from_stage(stage, version)
 
         summary = {
