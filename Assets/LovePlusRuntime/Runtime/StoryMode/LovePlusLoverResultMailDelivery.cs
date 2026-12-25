@@ -86,22 +86,29 @@ namespace LovePlus.Scenario
             var previous = ReadTime(state, ClockKey + 1);
             var lastAttempt = ReadTime(state, ClockKey + 3);
             var band = LovePlusLoverTelephoneRules.TimeBandForHour(now.Hour);
-            var changedDate = previous.Date != now.Date;
-            var changedBand = changedDate || LovePlusLoverTelephoneRules.TimeBandForHour(previous.Hour) != band;
+            var delivered = new List<LovePlusFriendMail>();
+            var stepPrev = ReplayMissedRealtimeBands(bank, previous, now, holiday, calendarBusy, delivered,
+                calendar, schedule, out var catchupDeliveredCount);
+            if (catchupDeliveredCount > 0)
+            {
+                LastPollChangedDelivery = true;
+                bank = LovePlusLoverDateMailRequests.FromGameState(state).CaptureSnapshot();
+            }
+            var changedDate = stepPrev.Date != now.Date;
+            var changedBand = changedDate || LovePlusLoverTelephoneRules.TimeBandForHour(stepPrev.Hour) != band;
             // Sending can advance the observation clock without running 27e744.
             // Keep the next production pulse eligible for that band transition.
             var changedSourceBand = changedBand || lastAttempt.Date != now.Date ||
                 LovePlusLoverTelephoneRules.TimeBandForHour(lastAttempt.Hour) != band;
             if (changedBand) ResetRealtimeReceiptWindow();
-            var expired = ExpireMeeting(now, changedDate, holiday, calendarBusy);
-            var delivered = new List<LovePlusFriendMail>();
+            var expired = ExpireMeeting(now, previous.Date != now.Date || changedDate, holiday, calendarBusy);
             if (expired.SelectedId != 0) LastPollChangedDelivery = true;
             if (expired.Received != null) delivered.Add(expired.Received);
             WriteTime(state, ClockKey + 1, now);
             //285b08 clears requests across a day boundary and resets categories>2.
             if (changedDate)
             {
-                ResetRealtimeRequestDay(bank, previous, now);
+                ResetRealtimeRequestDay(bank, stepPrev, now);
             }
             AdvanceRealtimeTravelCounter(now, previous);
             //731308: only active slot3 blocks mail on its calendar date.
@@ -109,17 +116,22 @@ namespace LovePlus.Scenario
             {
                 progression.FriendMode.Communications.PendingMail.AccumulateRealTime(now - previous);
                 WriteTime(state, ClockKey + 3, now);
+                LastPollChangedDelivery |= delivered.Count != 0;
                 return delivered;
             }
             if (IsRealtimeMailSuspended(band))
             {
                 progression.FriendMode.Communications.PendingMail.AccumulateRealTime(now - previous);
+                LastPollChangedDelivery |= delivered.Count != 0;
                 return delivered;
             }
             delivered.AddRange(AdvancePending(now, previous, holiday, calendarBusy));
             var countChanged = bank.requests.Length != state.ReadNativeValue(ClockKey + 5);
             if (!countChanged && !changedSourceBand && (now - lastAttempt).TotalMinutes < 5)
+            {
+                LastPollChangedDelivery |= delivered.Count != 0;
                 return delivered;
+            }
             var pending = bank.requests.ToList();
             for (var index = 0; index < pending.Count;)
             {
@@ -156,7 +168,7 @@ namespace LovePlus.Scenario
             StoreBank(bank);
             state.WriteNativeValue(ClockKey + 5, (uint)bank.requests.Length);
             WriteTime(state, ClockKey + 3, now);
-            DeliverRealtimeNoticesAndOrdinaryMail(now, holiday, calendarBusy, changedSourceBand, delivered, calendar, schedule);
+            DeliverRealtimeNoticesAndOrdinaryMail(now, holiday, calendarBusy, changedSourceBand, delivered, calendar, schedule, catchupDeliveredCount);
             LastPollChangedDelivery |= delivered.Count != 0;
             return delivered;
         }

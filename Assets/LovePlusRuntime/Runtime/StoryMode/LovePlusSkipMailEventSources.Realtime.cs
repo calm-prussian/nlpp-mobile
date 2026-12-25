@@ -8,18 +8,21 @@ namespace LovePlus.Scenario
         private readonly DateTime realtimeClock;
         private readonly LovePlusLoverCalendar realtimeCalendar;
         private readonly LovePlusLoverSchedulePlanState realtimeSchedule;
+        private readonly uint? realtimeRelationshipDaysOverride;
         private readonly Action markChanged;
 
         internal LovePlusSkipMailEventSources(ScenarioGameState state, LovePlusProgressionState progression,
             DateTime clock, LovePlusLoverCalendar calendar, LovePlusLoverSchedulePlanState schedule,
             Func<int, int, bool, LovePlusFriendMail> deliver,
-            Func<int, int, int> select, Action<int, int> submitRequest, Action markChanged)
+            Func<int, int, int> select, Action<int, int> submitRequest, Action markChanged,
+            uint? relationshipDaysOverride = null)
         {
             stateOverride = state;
             progressionOverride = progression;
             realtimeClock = clock;
             realtimeCalendar = calendar;
             realtimeSchedule = schedule;
+            realtimeRelationshipDaysOverride = relationshipDaysOverride;
             this.deliver = deliver;
             this.select = select;
             this.submitRequest = submitRequest;

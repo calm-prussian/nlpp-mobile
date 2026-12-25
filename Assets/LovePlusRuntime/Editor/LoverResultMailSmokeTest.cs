@@ -59,7 +59,84 @@ namespace LovePlus.Scenario.Editor
             VerifyRealtimeQuestNoticeRearm(catalog);
             VerifyRealtimeRelationshipAndPeriodicNotices(catalog);
             VerifyRealtimeScriptAndCalendarNotices(catalog);
+            VerifyRealtimeMissedBandHolidayNotices(catalog);
             Debug.Log("LoverResultMailSmokeTest passed: " + cases + " ARM selection/receipt cases, poll/reload/day-reset gates.");
+        }
+
+        public static void RunRealtimeCatchupHolidayMailFromCommandLine()
+        {
+            var root = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
+            var conditionPath = Path.Combine(root, "unity-assets/content/LovePlusDemo/Runtime/Mail/condition.bytes");
+            var sendInfoPath = Path.Combine(root, "unity-assets/content/LovePlusDemo/Runtime/Mail/sendinfo.bytes");
+            var externalRoot = Environment.GetEnvironmentVariable("LOVEPLUS_EXTERNAL_CONTENT_ROOT");
+            if (!File.Exists(conditionPath) && !string.IsNullOrEmpty(externalRoot) &&
+                LovePlus.Content.LovePlusResources.HasContentIndex(externalRoot))
+            {
+                var mount = LovePlus.Content.LovePlusResources.Mount(externalRoot);
+                while (mount.MoveNext()) { }
+            }
+            var catalog = File.Exists(conditionPath) && File.Exists(sendInfoPath)
+                ? LovePlusFriendMailNativeCatalog.Parse(File.ReadAllBytes(conditionPath), File.ReadAllBytes(sendInfoPath))
+                : LovePlusFriendMailNativeCatalog.LoadFromResources();
+            VerifyClock(catalog);
+            VerifyMissedDateRequests(catalog);
+            VerifyNaturalMailForLowFeeling(catalog);
+            VerifyRealtimeContactMail(catalog);
+            VerifyRealtimeTravelMail(catalog);
+            VerifyRealtimeSuspendedAccumulationRoundTrip(catalog);
+            VerifyRealtimeQuestNotices(catalog);
+            VerifyRealtimeQuestNoticeDeadline(catalog);
+            VerifyRealtimeQuestNoticeRearm(catalog);
+            VerifyRealtimeScriptAndCalendarNotices(catalog);
+            VerifyRealtimeMissedBandHolidayNotices(catalog);
+            Debug.Log("LOVEPLUS_REALTIME_CATCHUP_HOLIDAY_MAIL_PASS: all RTM mail & 27e04c holiday catch-up checks passed.");
+        }
+
+        private static void VerifyRealtimeMissedBandHolidayNotices(LovePlusFriendMailNativeCatalog catalog)
+        {
+            // 1. Christmas 12/25 0:00 (0x5b8, style 12): player closes app on 12/24 night and reopens on 12/25 AM 09:36.
+            var (xmasGame, xmasProg) = CreateRealtimeQuestMailFixture();
+            var xmasCalendar = new LovePlusLoverCalendar(null, new DateTime(2025, 2, 14), 0);
+            var xmasReceiver = new LovePlusLoverResultMailDelivery(xmasGame, xmasProg, catalog);
+            xmasReceiver.Poll(new DateTime(2026, 12, 24, 21, 30, 0), false, false, xmasCalendar);
+            var xmasMorning = xmasReceiver.Poll(new DateTime(2026, 12, 25, 9, 36, 0), false, false, xmasCalendar);
+            var xmasCard = xmasMorning.SingleOrDefault(mail => mail.NativeMailId == 0x5b8);
+            Require(xmasCard != null && xmasCard.NativeBodyStyle == 12 && xmasCard.NativeRealtimeReceipt == true &&
+                xmasCard.HasNativeTimestamp && xmasCard.NativeMonth == 12 && xmasCard.NativeDay == 25 &&
+                xmasCard.NativeHour == 0 && xmasCard.NativeMinute == 0,
+                "Overnight 12/24->12/25 09:36 resume must replay band 0 and deliver 0x5b8 stamped 12/25 0:00 with style 12");
+            Require(!xmasReceiver.Poll(new DateTime(2026, 12, 25, 9, 41, 0), false, false, xmasCalendar)
+                .Any(mail => mail.NativeMailId == 0x5b8),
+                "0x5b8 Christmas card must not duplicate after catch-up receipt");
+
+            // 2. Multi-day gap (>= 2 days: 12/22 10:00 -> 12/25 09:36): 27e04c clamps to yesterday+today and still delivers 0x5b8 at 12/25 0:00.
+            var (gapGame, gapProg) = CreateRealtimeQuestMailFixture();
+            var gapReceiver = new LovePlusLoverResultMailDelivery(gapGame, gapProg, catalog);
+            gapReceiver.Poll(new DateTime(2026, 12, 22, 10, 0, 0), false, false, xmasCalendar);
+            var gapCard = gapReceiver.Poll(new DateTime(2026, 12, 25, 9, 36, 0), false, false, xmasCalendar)
+                .SingleOrDefault(mail => mail.NativeMailId == 0x5b8);
+            Require(gapCard != null && gapCard.NativeMonth == 12 && gapCard.NativeDay == 25 &&
+                gapCard.NativeHour == 0 && gapCard.NativeMinute == 0,
+                "Multi-day gap ending on 12/25 morning must still replay 12/25 0:00 and deliver 0x5b8");
+
+            // 3. Player birthday 0:00 (0x59c, style 7): last session 4/15 22:00 -> reopen 4/16 10:00.
+            var (bdayGame, bdayProg) = CreateRealtimeQuestMailFixture();
+            var bdayProfile = new LovePlusPlayerProfile("相川", "太郎", "あいかわ", "たろう", 4, 16);
+            var bdayCalendar = new LovePlusLoverCalendar(bdayProfile, new DateTime(2025, 2, 14), 0);
+            var bdayReceiver = new LovePlusLoverResultMailDelivery(bdayGame, bdayProg, catalog);
+            bdayReceiver.Poll(new DateTime(2026, 4, 15, 22, 0, 0), false, false, bdayCalendar);
+            var bdayMail = bdayReceiver.Poll(new DateTime(2026, 4, 16, 10, 0, 0), false, false, bdayCalendar)
+                .SingleOrDefault(mail => mail.NativeMailId == 0x59c);
+            Require(bdayMail != null && bdayMail.NativeBodyStyle == 7 && bdayMail.NativeMonth == 4 &&
+                bdayMail.NativeDay == 16 && bdayMail.NativeHour == 0 && bdayMail.NativeMinute == 0,
+                "Overnight birthday resume must replay band 0 and deliver 0x59c stamped 4/16 0:00 with style 7");
+
+            // 4. Fresh save epoch (2000-01-01): 27e04c skips catch-up when previous.Year <= 2000.
+            var (freshGame, freshProg) = CreateRealtimeQuestMailFixture();
+            var freshReceiver = new LovePlusLoverResultMailDelivery(freshGame, freshProg, catalog);
+            Require(!freshReceiver.Poll(new DateTime(2026, 12, 25, 9, 36, 0), false, false, xmasCalendar)
+                .Any(mail => mail.NativeMailId == 0x5b8),
+                "Unobserved 2000-01-01 epoch must not fabricate historical catch-up bands");
         }
 
         private static void VerifyRealtimeQuestNotices(LovePlusFriendMailNativeCatalog catalog)
