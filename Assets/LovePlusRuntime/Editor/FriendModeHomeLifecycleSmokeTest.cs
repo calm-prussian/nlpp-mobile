@@ -34,6 +34,23 @@ namespace LovePlus.Scenario.Editor
             }
         }
 
+        public static void RunTodoParityFromCommandLine()
+        {
+            try
+            {
+                TestOrdinaryMailRunsOncePerMorning();
+                TestOriginalProactiveMailComposeAndEffects();
+                TestFriendTodoParityFixes();
+                Debug.Log("LOVEPLUS_FRIEND_TODO_PARITY_OK");
+                EditorApplication.Exit(0);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+                EditorApplication.Exit(1);
+            }
+        }
+
         internal static void RunAll()
         {
             TestContactExchangeUsesOriginalTokens();
@@ -51,6 +68,7 @@ namespace LovePlus.Scenario.Editor
             TestOriginalHintMailProducer();
             TestOriginalOverdueQuestMail();
             TestOriginalProactiveMailComposeAndEffects();
+            TestFriendTodoParityFixes();
             TestCalendarDayKindUsesOriginalDate();
             TestFriendModeStateAndRelationshipPersistence();
             TestNativeMailStorage();
@@ -1349,6 +1367,158 @@ namespace LovePlus.Scenario.Editor
             Require(
                 replacement.NativeSlotIndex == releasedSlot,
                 "deleting mail releases its original native slot for reuse");
+        }
+
+        private static void TestFriendTodoParityFixes()
+        {
+            var catalog = LovePlusFriendMailNativeCatalog.LoadFromResources();
+
+            // 1. FUN_006cc4d0: #145 (0x91) Rinko morning proactive override (571..573) & FUN_00288120 morning suppression.
+            var rinkoState = new ScenarioGameState();
+            rinkoState.WriteBitFlag(0x8B000005u, 1);
+            LovePlusFriendQuestState.Activate(rinkoState, 145);
+            var rinkoProg = new LovePlusProgressionState(
+                day: 12,
+                dayPart: 0,
+                originalDate: new LovePlusOriginalCalendarDate(2026, 5, 11, "todo-145-smoke"));
+            var rinkoIntro = rinkoProg.FriendMode.Communications.ReceiveNative(1, 448, 0, 0);
+            rinkoProg.FriendMode.Communications.Delete(rinkoIntro.Id);
+            rinkoProg.Relationship(1).SetCharacterType(0);
+            rinkoProg.Relationship(1).AddFeeling(100);
+            LovePlusFriendQuestMailResolver.ObserveOwnerSlot(rinkoProg, rinkoState, 0);
+
+            Require(
+                LovePlusFriendModeMailReplyResolver.ProactiveOptions(0, rinkoProg, rinkoState, 1)
+                    .SequenceEqual(new[] { 571, 572, 573 }) &&
+                LovePlusFriendModeMailReplyResolver.ProactiveOptions(0, rinkoProg, rinkoState, 0)
+                    .SequenceEqual(new[] { 1, 2, 3 }) &&
+                LovePlusFriendModeMailReplyResolver.ProactiveOptions(0, rinkoState, 1, 1)
+                    .SequenceEqual(new[] { 1, 2, 3 }),
+                "Quest #145 overrides phrases 0..2 to 571..573 only for Rinko in morning slot 0");
+
+            LovePlusFriendModeMailReplyResolver.SendProactive(
+                rinkoProg, 1, 571, rinkoState, catalog, originalLocalClock: new DateTime(2026, 5, 11, 7, 30, 0));
+            Require(
+                rinkoState.ReadU8Flag(0x0200000cu) == 1 &&
+                rinkoProg.FriendMode.Communications.PendingMail.Count == 1,
+                "Quest #145 proactive morning mail increments 0x0200000c and enqueues Rinko's reply");
+
+            // FUN_00288120: advance RNG until the next NextRandom(3) == 1 (Rinko) and verify morning mail is suppressed while #145 is active.
+            var probe = new ScenarioGameState();
+            var verifiedSuppression = false;
+            for (var draw = 0; draw < 64; draw++)
+            {
+                var snapshotWords = probe.CaptureRandomWords();
+                if (probe.NextRandom(3) != 1) continue;
+                var suppressedState = new ScenarioGameState();
+                suppressedState.RestoreRandomWords(snapshotWords);
+                LovePlusFriendQuestState.Activate(suppressedState, 145);
+                var morningProg = new LovePlusProgressionState(
+                    day: 13,
+                    dayPart: 0,
+                    originalDate: new LovePlusOriginalCalendarDate(2026, 5, 12, "todo-145-suppress"));
+                for (var g = 0; g < 3; g++)
+                {
+                    var intro = morningProg.FriendMode.Communications.ReceiveNative(g, 448, 0, 0);
+                    morningProg.FriendMode.Communications.Delete(intro.Id);
+                    morningProg.Relationship((uint)g).SetCharacterType(0);
+                    morningProg.Relationship((uint)g).AddFeeling(127);
+                }
+                Require(
+                    LovePlusFriendModeOrdinaryMailResolver.TryGenerateForCurrentDay(
+                        suppressedState, morningProg, catalog) == null,
+                    "FUN_00288120 must suppress Rinko's spontaneous morning mail while Quest #145 is active");
+                verifiedSuppression = true;
+                break;
+            }
+            Require(verifiedSuppression, "found RNG state selecting Rinko for FUN_00288120 morning check");
+
+            // 2. FUN_006cc4d0: #174 (0xae) Nene night proactive override (574..576).
+            var neneState = new ScenarioGameState();
+            neneState.WriteBitFlag(0x81000005u, 1);
+            LovePlusFriendQuestState.Activate(neneState, 174);
+            var neneProg = new LovePlusProgressionState(
+                day: 14,
+                dayPart: 3,
+                originalDate: new LovePlusOriginalCalendarDate(2026, 5, 13, "todo-174-smoke"));
+            var neneIntro = neneProg.FriendMode.Communications.ReceiveNative(2, 448, 0, 0);
+            neneProg.FriendMode.Communications.Delete(neneIntro.Id);
+            neneProg.Relationship(2).SetCharacterType(0);
+            LovePlusFriendQuestMailResolver.ObserveOwnerSlot(neneProg, neneState, 4);
+
+            Require(
+                LovePlusFriendModeMailReplyResolver.ProactiveOptions(0, neneProg, neneState, 2)
+                    .SequenceEqual(new[] { 574, 575, 576 }) &&
+                LovePlusFriendModeMailReplyResolver.ProactiveOptions(0, neneState, 2, 3)
+                    .SequenceEqual(new[] { 1, 2, 3 }),
+                "Quest #174 overrides phrases 0..2 to 574..576 only for Nene in night slot >= 4");
+
+            LovePlusFriendModeMailReplyResolver.SendProactive(
+                neneProg, 2, 574, neneState, catalog, originalLocalClock: new DateTime(2026, 5, 13, 22, 0, 0));
+            Require(
+                neneState.ReadU8Flag(0x03000014u) == 1,
+                "Quest #174 proactive night mail increments 0x03000014");
+
+            // 3. FUN_00281fa4: #168 (0xa8) wrong-answer reply candidates & ActionCount increment.
+            var expectedWrongReplies = new (int Outgoing, int Reply)[]
+            {
+                (554, 1747), (555, 1747),
+                (557, 1750), (558, 1750),
+                (560, 1753), (561, 1753),
+                (563, 1756), (564, 1756),
+                (566, 1759), (567, 1759)
+            };
+            foreach (var pair in expectedWrongReplies)
+            {
+                var cands = catalog.AutoResponseCandidates(pair.Outgoing);
+                Require(
+                    cands.Any(c => c.NativeMailId == pair.Reply),
+                    $"Quest #168 wrong answer {pair.Outgoing} must include reply {pair.Reply}");
+            }
+            var quizState = new ScenarioGameState();
+            for (var mailId = 553; mailId <= 567; mailId++)
+            {
+                LovePlusFriendMailNativeCatalog.ApplyFriendToDoProgress(mailId, quizState);
+            }
+            Require(
+                LovePlusFriendQuestState.ReadActionCount(quizState, 168) == 15 &&
+                quizState.ReadU8Flag(0x0300000eu) == 5,
+                "Quest #168 increments ActionCount for all 15 answers and 0x0300000e for the 5 right answers");
+
+            // 4. FUN_0066b7d0: readResultFlag marks seen events with NativeFlag=1 so unseen events win Pick.
+            var db = LovePlusFriendConditionDatabase.LoadFromResources();
+            var queryWithIdentity = LovePlusFriendScheduleEventResolver.ReachableQueryNames
+                .FirstOrDefault(q =>
+                {
+                    var rows = db.AllPossibleResults(q).Where(r => r.NativeIdentity != 0).ToArray();
+                    if (rows.Length < 2) return false;
+                    var maxP = rows.Max(r => r.Priority);
+                    return rows.Where(r => r.Priority == maxP).Select(r => r.NativeIdentity).Distinct().Count() >= 2;
+                });
+            Require(queryWithIdentity != null, "found reachable query with distinct NativeIdentity rows");
+            var sampleRows = db.AllPossibleResults(queryWithIdentity).Where(r => r.NativeIdentity != 0).ToArray();
+            var topPriority = sampleRows.Max(r => r.Priority);
+            var topGroup = sampleRows.Where(r => r.Priority == topPriority).ToArray();
+            var distinctIds = topGroup.Select(r => r.NativeIdentity).Distinct().ToArray();
+            var unseenId = distinctIds[distinctIds.Length - 1];
+            var seenState = new ScenarioGameState();
+            for (var i = 0; i < distinctIds.Length - 1; i++)
+            {
+                seenState.WriteBitFlag(distinctIds[i], 1);
+            }
+            var evaluated = db.Evaluate(
+                queryWithIdentity,
+                _ => true,
+                LovePlusFriendConditionDatabase.OriginalResultCount,
+                seenState.ReadBitFlag);
+            var topEvaluated = evaluated.Where(r => r.Priority == topPriority && r.NativeIdentity != 0).ToArray();
+            var pickedToken = LovePlusLoverCallingTalkResolver.Pick(topEvaluated, _ => 0);
+            var expectedUnseenTokens = topEvaluated.Where(r => r.NativeIdentity == unseenId).Select(r => r.Token).ToHashSet();
+            Require(
+                topEvaluated.Where(r => r.NativeIdentity != unseenId).All(r => r.NativeFlag == 1) &&
+                topEvaluated.Where(r => r.NativeIdentity == unseenId).All(r => r.NativeFlag == 0) &&
+                expectedUnseenTokens.Contains(pickedToken),
+                "readResultFlag must deprioritize seen NativeIdentity rows in Pick");
         }
 
         private static void TestDayEndMailConsumeExactlyOnce()

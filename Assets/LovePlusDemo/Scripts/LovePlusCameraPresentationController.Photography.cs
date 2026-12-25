@@ -54,6 +54,25 @@ namespace LovePlus.Demo
         private OriginalCameraPose photographyDistanceBasePose;
         private bool photographyDistanceChanged;
         public float? PhotographyDistanceCentimeters => photographyDistance?.Value;
+        /// <summary>
+        /// Effective magnification applied to camera-attached 2D static backdrops during
+        /// photography (code.bin 0x22e670..0x22e6ac): preserves unzoomed world-plane scale
+        /// under optical FOV zoom so the backdrop zooms 1:1 with the 3D heroine, and scales
+        /// by initialDistance / currentDistance when zooming via camera distance without an
+        /// optical zoom lens.
+        /// </summary>
+        public float PhotographyBackdropScale
+        {
+            get
+            {
+                var distanceScale = photographyDistance != null &&
+                    photographyDistance.Value > 0f &&
+                    photographyDistance.Maximum > photographyDistance.Value
+                    ? photographyDistance.Maximum / photographyDistance.Value
+                    : 1f;
+                return Mathf.Max(1f, appliedPhotographyOpticalScale * distanceScale);
+            }
+        }
         public void BeginPhotographyDistance(int girl,int pose)
         {
             RequireInitialized();
@@ -73,6 +92,7 @@ namespace LovePlus.Demo
             if(photographyDistance==null)return;
             photographyDistance=null;photographyDistanceChanged=false;photographyOrbit=null;
             if(photographyFraming==null){currentPose=photographyDistanceBasePose;if(worldCamera!=null)RenderPose(currentPose);}
+            else PoseRendered?.Invoke();
         }
         private LovePlusPhotographyFraming photographyFraming;
         private OriginalCameraPose photographyBasePose;

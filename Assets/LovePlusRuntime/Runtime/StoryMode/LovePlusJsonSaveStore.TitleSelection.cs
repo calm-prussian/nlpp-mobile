@@ -30,20 +30,53 @@ namespace LovePlus.Scenario
         /// the first valid slot. This fallback is not an original-game rule.
         /// A deleted/corrupt recorded slot produces no Title actor.
         /// </summary>
-        public string ResolveTitlePreviewSlot(string legacyCursorSlot = null)
+        public string ResolveTitlePreviewSlot(string legacyCursorSlot = null) =>
+            TryResolveAndRestoreTitlePreview(legacyCursorSlot, out var slot, out _, out _) ? slot : null;
+
+        /// <summary>
+        /// Thread-safe single-pass Title preview resolution and restoration so startup
+        /// can resolve and deserialize multi-megabyte saves off the Unity main thread
+        /// in one pass instead of loading twice.
+        /// </summary>
+        public bool TryResolveAndRestoreTitlePreview(
+            string legacyCursorSlot,
+            out string resolvedSlot,
+            out LovePlusSaveDocument document,
+            out LovePlusLoadedSave loaded)
         {
+            resolvedSlot = null;
+            document = null;
+            loaded = null;
             foreach (var path in new[] { TitleSelectionPath, TitleSelectionPath + ".bak" })
-                if (TryReadTitleSelection(path, out var selected))
-                    return TryLoad(selected, out _) ? selected : null;
-            if (File.Exists(TitleSelectionPath) || File.Exists(TitleSelectionPath + ".bak")) return null;
-            var slot = IsStorySlot(legacyCursorSlot) && TryLoad(legacyCursorSlot, out _) ? legacyCursorSlot : null;
-            for (var index = 1; slot == null && index <= StorySlotCount; index++)
             {
-                var candidate = $"save{index:00}";
-                if (TryLoad(candidate, out _)) slot = candidate;
+                if (TryReadTitleSelection(path, out var selected))
+                {
+                    if (!TryLoadAndRestore(selected, out document, out loaded)) return false;
+                    resolvedSlot = selected;
+                    return true;
+                }
             }
-            if (slot != null) WriteTitleSelection(slot);
-            return slot;
+            if (File.Exists(TitleSelectionPath) || File.Exists(TitleSelectionPath + ".bak"))
+                return false;
+            if (IsStorySlot(legacyCursorSlot) && TryLoadAndRestore(legacyCursorSlot, out document, out loaded))
+            {
+                resolvedSlot = legacyCursorSlot;
+            }
+            else
+            {
+                for (var index = 1; index <= StorySlotCount; index++)
+                {
+                    var candidate = $"save{index:00}";
+                    if (TryLoadAndRestore(candidate, out document, out loaded))
+                    {
+                        resolvedSlot = candidate;
+                        break;
+                    }
+                }
+            }
+            if (resolvedSlot == null) return false;
+            WriteTitleSelection(resolvedSlot);
+            return true;
         }
 
         private bool TryReadTitleSelection(string path, out string slot)

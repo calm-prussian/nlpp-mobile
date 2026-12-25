@@ -51,6 +51,7 @@
 - **维护 Unity `.meta` 一致性**：新增、移动或重命名 Unity 脚本与资源时同步维护 `.meta`，确保每个资源仅有一个导入路径，避免 GUID 冲突；严禁通过删除 `.meta` 修引用。
 - **严格区分验证级别**：代码实现、Editor 冒烟测试、Python 单元测试与真机实测必须分别如实记录，不得互相替代；缺少本地素材导致的测试跳过不等于验证通过。
 - **Android 交付构建默认 Release**：用于真机验收的 APK 默认使用 `release`（`OptimizeSpeed` + Release C++），除非明确要求才构建开发/快速包。
+- **构建版本号规范**：交付构建的版本号（`LOVEPLUS_RELEASE_VERSION` / `versionName`）采用 `<主版本>.<次版本>.<修订>.<Build号>` 四段格式（例如 `1.0.7.1105`），前三段为当前发布版本号（未经用户明确要求不得擅自升版），第四段与 `LOVEPLUS_RELEASE_VERSION_CODE`（Build 号）保持一致，便于在标题页、关于页、Bug 报告与系统应用信息中直接区分构建；若需提交 iOS App Store / TestFlight 且受 `CFBundleShortVersionString` 三段限制，则前三段写入 `bundleVersion`、Build 号写入 `iOS.buildNumber`。
 - **Android 画质与存档迁移**：构建后检查生成的启动 Activity 为 `dev.loveplus.content.GraphicsActivity`，并核对包名、版本和签名。修改本地 ZIP 迁移时运行 `LovePlusLocalBackupSmoke.Run`，用临时存档验证整目录替换和回滚。此流程独立于 3DS 的空槽导入。
 - **存档与 3DS 导入边界**：Unity 故事档位统一使用 `LovePlusJsonSaveStore.StorySlotCount`（当前 6 槽 `save01..save06`）；原版 3DS Save/ExtData 全程只读，仅导入至空闲槽位并按槽隔离个人媒体目录（`<slot>.3ds`）。
 - **构建与临时目录唯一规范（强制）**：
@@ -96,4 +97,4 @@ python3 -m tools.LovePlusBclytPreview --open
    - 架构与原版格式：[`docs/architecture/overview.md`](docs/architecture/overview.md)、[`docs/architecture/original-3ds-save-format.md`](docs/architecture/original-3ds-save-format.md)
    - 公共 UI 组件：[`docs/guide/ui-components.md`](docs/guide/ui-components.md)
 3. 涉及目录结构、公共契约或构建流程改动时，同步更新 [`README.md`](README.md)、本文件与对应 `docs/` 文档。
-4. Bug 使用 [GitHub Issues](https://github.com/dongxuan/nlpp-mobile/issues) 跟踪，先查重，再登记或补充已有 Issue。具体流程见 [Bug 报告与跟踪](CONTRIBUTING.md#5-bug-报告与跟踪)。
+4. Bug 使用 [GitHub Issues](https://github.com/dongxuan/nlpp-mobile/issues) 跟踪，先查重，再登记或补充已有 Issue；**修复完成后须在对应 GitHub Issue 中回复修复说明与验证结果，并将看板状态改为 `In Review`（不要直接关闭为 `Done`，留待后续实机验收）**。具体流程见 [Bug 报告与跟踪](CONTRIBUTING.md#5-bug-报告与跟踪)。

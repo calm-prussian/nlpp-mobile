@@ -23,8 +23,10 @@ namespace LovePlus.Scenario
         public static bool Apply(ScenarioGameState state, DateTime clock)
         {
             if (state == null) throw new ArgumentNullException(nameof(state));
-            if (clock.Year < 1900 || clock.Year > 2189)
-                throw new NotSupportedException("Original travel ticket calendar supports1900..2189.");
+            // 0x40ff58 queries Today::Rtm::IsDay (0x3ca8ec -> 0x602168) across
+            // the 7 travel windows; out-of-range years (<1900 or >2189) match
+            // no window and leave the ticket byte flags unchanged.
+            if (clock.Year < 1900 || clock.Year > 2189) return false;
             var key = clock.Month * 100 + clock.Day;
             var rows = Ranges[clock.Year - 1900];
             for (var index = 0; index < rows.Length; index += 3)

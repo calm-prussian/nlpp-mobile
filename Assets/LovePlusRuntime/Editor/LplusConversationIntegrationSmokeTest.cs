@@ -25,6 +25,7 @@ namespace LovePlus.Scenario.Editor
                     if (row.Type == 31 || row.Type == 60 || row.Type == 61)
                         GameInvitation(girl, row.KeywordId, row.Type == 31 ? 0u : row.Type == 60 ? 1u : 2u);
                 EndConversation(girl, false); EndConversation(girl, true);
+                ConversationRequestCounter(girl);
                 TimedMenuRequest(girl, 9, 0x161, 0x162);
                 TimedMenuRequest(girl, 10, 0x155, 0x156);
             }
@@ -81,6 +82,46 @@ namespace LovePlus.Scenario.Editor
             Need(!f.Session.HasPendingKeywordTouch && f.Session.Conversation.IsPlaying &&
                 choice.KeywordIds.Contains(f.Session.Conversation.CurrentId) && f.Feedback.Count == 0,
                 "Touch failed to play an actually qualified word through the real wait boundary.");
+        }
+        private static void ConversationRequestCounter(int girl)
+        {
+            using var f = new Fixture(girl);
+            var feedbackWords = new HashSet<short>(f.Catalog.FeedbackRows.Select(r => r.KeywordId));
+            f.Qualified = f.Catalog.Keywords.Where(x => (x.Flags & 0x46) == 0x46 && (x.Flags & 0x20) == 0 &&
+                !feedbackWords.Contains(x.Id) &&
+                x.ScriptToken != 0 && x.StringIndices.Any(i => i >= 0)).Select(x => (ushort)x.Id)
+                .Concat(new ushort[] { 334, 335, 336 }).ToArray();
+            f.MenuRequest(9); f.ReleaseMenu(); f.WaitForPlayback(1);
+            Need((f.Shared.ReadBits(0x38, 0x01e00000) >> 21) == 0,
+                "State12 entry did not reset the conversation topic request counter.");
+            f.CompletePlayback();
+            f.Shared.ObserveBits(0x30, 0x1000000, 0);
+            var played = 1;
+            for (var turn = 1; turn <= 8; turn++)
+            {
+                f.Pump(() => f.Session.NativeState == 13 && f.Session.CanTouchKeywords &&
+                    f.Session.Conversation.Choices.Any(x => !string.IsNullOrWhiteSpace(x.Caption) && !x.Caption.StartsWith("NULL")),
+                    "state13 touch turn " + turn);
+                f.Session.Conversation.SetKeywordMode(0);
+                var choice = f.Session.Conversation.Choices.First(x => !string.IsNullOrWhiteSpace(x.Caption) && !x.Caption.StartsWith("NULL"));
+                Need(f.Session.RequestKeywordTouch(choice.Index, f.Session.Conversation.ChoiceRevision, false),
+                    "State13 topic touch rejected on turn " + turn);
+                f.Monotonic += 300000001L; f.Session.Tick(0);
+                Need((f.Shared.ReadBits(0x38, 0x01e00000) >> 21) == (uint)turn,
+                    "State13 topic touch did not invoke native 0x1fb114 request counter on turn " + turn);
+                f.WaitForPlayback(++played);
+                f.CompletePlayback();
+                f.Shared.ObserveBits(0x30, 0x1000000, 0);
+            }
+            f.Pump(() => f.Session.NativeState == 13 && f.Session.CanEndConversation, "state13 end after 8 topics");
+            f.Session.Conversation.SetKeywordMode(0);
+            Need(f.Session.RequestEndConversation(), "State13 end conversation rejected.");
+            Need((f.Shared.ReadBits(0x38, 0x01e00000) >> 21) == 9u,
+                "State13 end conversation did not invoke native 0x1fb114 request counter (expected 9).");
+            var conditions = new LovePlusLplusSharedConditions(f.Shared, () => f.Now, () => 0u, () => 0L, () => 0);
+            Need(conditions.TryEvaluate(124, 3, 0, 2, out var talkedLots) && talkedLots &&
+                conditions.TryEvaluate(124, 4, 0, 2, out var barelyTalked) && !barelyTalked,
+                "Selector 124 did not qualify the talked-a-lot farewell after 8 topics + End.");
         }
         private sealed class ToolWait : LovePlusLplusHomeSession.IToolWait
         {

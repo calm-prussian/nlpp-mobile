@@ -72,7 +72,7 @@ namespace LovePlus.Demo
             if (hasRecord)
             {
                 stock.MarkViewed(category, item);
-                TryPersistBrowsingMutation("inventory-shared-viewed");
+                MarkBrowsingViewFlagDirty("inventory-shared-viewed");
             }
             var description = loverInventoryText.Resolve((ushort)metadata.DescriptionTable, metadata.DescriptionEntry);
             var music = category == 1 && LovePlusLoverMediaPlayback.IsMusic(item);
@@ -130,7 +130,7 @@ namespace LovePlus.Demo
             if (!coupons.IsKnown || !coupons.IsOwned(item)) { ShowLoverCouponInventory(); return; }
             var metadata = LovePlusInventoryPresentationCatalog.Resolve(4, item);
             coupons.MarkViewed(item);
-            TryPersistBrowsingMutation("inventory-coupon-viewed");
+            MarkBrowsingViewFlagDirty("inventory-coupon-viewed");
             var title = loverInventoryText.Resolve((ushort)metadata.NameTable, metadata.NameEntry);
             var description = loverInventoryText.Resolve((ushort)metadata.DescriptionTable, metadata.DescriptionEntry);
             var footer = "";

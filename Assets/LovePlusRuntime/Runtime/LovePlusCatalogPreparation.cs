@@ -10,13 +10,15 @@ namespace LovePlus.Content
         public static async Task<T> ReadResourcePairAsync<T>(string first, string second,
             Func<byte[], byte[], T> parse)
         {
-            if (LovePlus.Content.LovePlusResources.IsRomDirect(first) || LovePlus.Content.LovePlusResources.IsRomDirect(second))
+            if (LovePlus.Content.LovePlusResources.IsDirectBytes(first) && LovePlus.Content.LovePlusResources.IsDirectBytes(second))
             {
-                var fBytes = LovePlus.Content.LovePlusResources.LoadBytes(first);
-                var sBytes = LovePlus.Content.LovePlusResources.LoadBytes(second);
-                if (fBytes == null || sBytes == null)
-                    throw new InvalidDataException("Required catalogs are missing: " + first + ", " + second);
-                return await Task.Run(() => parse(fBytes, sBytes));
+                return await Task.Run(() =>
+                {
+                    if (!LovePlus.Content.LovePlusResources.TryReadDirectBytes(first, out var fBytes) ||
+                        !LovePlus.Content.LovePlusResources.TryReadDirectBytes(second, out var sBytes))
+                        throw new InvalidDataException("Required catalogs are missing: " + first + ", " + second);
+                    return parse(fBytes, sBytes);
+                });
             }
             var firstRequest = LovePlus.Content.LovePlusResources.LoadAsync<TextAsset>(first);
             var secondRequest = LovePlus.Content.LovePlusResources.LoadAsync<TextAsset>(second);
@@ -32,11 +34,14 @@ namespace LovePlus.Content
 
         public static async Task<T> ReadResourceBytesAsync<T>(string path, Func<byte[], T> parse)
         {
-            if (LovePlus.Content.LovePlusResources.IsRomDirect(path))
+            if (LovePlus.Content.LovePlusResources.IsDirectBytes(path))
             {
-                var raw = LovePlus.Content.LovePlusResources.LoadBytes(path);
-                if (raw == null) throw new InvalidDataException("Required catalog is missing: " + path);
-                return await Task.Run(() => parse(raw));
+                return await Task.Run(() =>
+                {
+                    if (!LovePlus.Content.LovePlusResources.TryReadDirectBytes(path, out var raw))
+                        throw new InvalidDataException("Required catalog is missing: " + path);
+                    return parse(raw);
+                });
             }
             var request = LovePlus.Content.LovePlusResources.LoadAsync<TextAsset>(path);
             while (!request.isDone) await Task.Yield();
@@ -50,11 +55,14 @@ namespace LovePlus.Content
         // only the detached JSON string crosses into the parsing worker.
         public static async Task<T> ReadResourceAsync<T>(string path, Func<string, T> parse)
         {
-            if (LovePlus.Content.LovePlusResources.IsRomDirect(path))
+            if (LovePlus.Content.LovePlusResources.IsDirectBytes(path))
             {
-                var raw = LovePlus.Content.LovePlusResources.LoadBytes(path);
-                if (raw == null) throw new InvalidDataException("Required catalog is missing: " + path);
-                return await Task.Run(() => parse(System.Text.Encoding.UTF8.GetString(raw)));
+                return await Task.Run(() =>
+                {
+                    if (!LovePlus.Content.LovePlusResources.TryReadDirectBytes(path, out var raw))
+                        throw new InvalidDataException("Required catalog is missing: " + path);
+                    return parse(System.Text.Encoding.UTF8.GetString(raw));
+                });
             }
             var request = LovePlus.Content.LovePlusResources.LoadAsync<TextAsset>(path);
             while (!request.isDone) await Task.Yield();
@@ -69,20 +77,23 @@ namespace LovePlus.Content
         public static async Task<T> ReadResourceAfterAsync<TPrepared, T>(string path,
             Task<TPrepared> preparation, Func<byte[], TPrepared, T> parse)
         {
-            byte[] bytes;
-            if (LovePlus.Content.LovePlusResources.IsRomDirect(path))
+            if (LovePlus.Content.LovePlusResources.IsDirectBytes(path))
             {
-                bytes = LovePlus.Content.LovePlusResources.LoadBytes(path);
-                if (bytes == null) throw new InvalidDataException("Required catalog is missing: " + path);
+                var directBytesTask = Task.Run(() =>
+                {
+                    if (!LovePlus.Content.LovePlusResources.TryReadDirectBytes(path, out var raw))
+                        throw new InvalidDataException("Required catalog is missing: " + path);
+                    return raw;
+                });
+                var directBytes = await directBytesTask;
+                var directPrepared = await preparation;
+                return await Task.Run(() => parse(directBytes, directPrepared));
             }
-            else
-            {
-                var request = LovePlus.Content.LovePlusResources.LoadAsync<TextAsset>(path);
-                while (!request.isDone) await Task.Yield();
-                var asset = request.asset as TextAsset;
-                if (asset == null) throw new InvalidDataException("Required catalog is missing: " + path);
-                bytes = asset.bytes;
-            }
+            var request = LovePlus.Content.LovePlusResources.LoadAsync<TextAsset>(path);
+            while (!request.isDone) await Task.Yield();
+            var asset = request.asset as TextAsset;
+            if (asset == null) throw new InvalidDataException("Required catalog is missing: " + path);
+            var bytes = asset.bytes;
             var prepared = await preparation;
             return await Task.Run(() => parse(bytes, prepared));
         }

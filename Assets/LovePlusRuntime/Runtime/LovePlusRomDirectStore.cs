@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -59,10 +60,17 @@ namespace LovePlus.Content
         private const int MaxAudioCacheEntries = 32;
         private const int MaxTextCacheEntries = 32;
         private const long MaxRawBytesCacheBytes = 16L * 1024L * 1024L;
+        private const int StreamDecompressBufferBytes = 64 * 1024;
+        private const string StreamCacheFolderName = "loveplus-rom-stream-cache";
+
+        private static string cachedTemporaryCachePath;
+        public static string StreamCacheRootOverrideForTests;
 
         private readonly string root;
         private readonly Dictionary<string, LovePlusRomEntry> entries;
         private readonly Dictionary<string, string> packPaths;
+        private readonly Dictionary<string, string> packFingerprints;
+        private readonly object streamCacheLock = new object();
         private readonly Dictionary<string, byte[]> rawBytesCache = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         private readonly LinkedList<string> rawBytesLru = new LinkedList<string>();
         private readonly Dictionary<string, LinkedListNode<string>> rawBytesLruNodes = new Dictionary<string, LinkedListNode<string>>(StringComparer.Ordinal);
@@ -82,6 +90,7 @@ namespace LovePlus.Content
         private readonly Dictionary<string, GameObject> prefabCache = new Dictionary<string, GameObject>(StringComparer.Ordinal);
         private readonly Dictionary<string, AnimationClip[]> animationClipCache = new Dictionary<string, AnimationClip[]>(StringComparer.Ordinal);
         private readonly Dictionary<string, Task<Object>> inFlightPrefabs = new Dictionary<string, Task<Object>>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Task<Object>> inFlightAudio = new Dictionary<string, Task<Object>>(StringComparer.Ordinal);
         private readonly List<GltfImport> gltfImporters = new List<GltfImport>();
         private GameObject prefabContainer;
         private bool disposed;
@@ -89,11 +98,29 @@ namespace LovePlus.Content
         private LovePlusRomDirectStore(
             string root,
             Dictionary<string, LovePlusRomEntry> entries,
-            Dictionary<string, string> packPaths)
+            Dictionary<string, string> packPaths,
+            Dictionary<string, string> packFingerprints)
         {
             this.root = root;
             this.entries = entries;
             this.packPaths = packPaths;
+            this.packFingerprints = packFingerprints;
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        internal static void CaptureTemporaryCachePathSafe()
+        {
+            if (!string.IsNullOrEmpty(cachedTemporaryCachePath)) return;
+            try
+            {
+                var path = Application.temporaryCachePath;
+                if (!string.IsNullOrWhiteSpace(path))
+                    cachedTemporaryCachePath = path;
+            }
+            catch
+            {
+                // Ignored when invoked from a worker thread before main-thread init.
+            }
         }
 
         public int EntryCount => entries.Count;
@@ -118,7 +145,9 @@ namespace LovePlus.Content
             var index = JsonConvert.DeserializeObject<LovePlusRomIndex>(File.ReadAllText(indexPath, Encoding.UTF8));
             if (index == null || index.schema != LovePlusRomIndex.Schema || index.entries == null)
                 throw new InvalidDataException("ROM direct resource index is missing or incompatible.");
+            CaptureTemporaryCachePathSafe();
             var packs = new Dictionary<string, string>(StringComparer.Ordinal);
+            var fingerprints = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var pack in index.packs ?? Array.Empty<LovePlusRomPack>())
             {
                 if (pack == null || string.IsNullOrWhiteSpace(pack.path))
@@ -129,6 +158,9 @@ namespace LovePlus.Content
                 if (!File.Exists(full) || new FileInfo(full).Length != pack.size)
                     throw new InvalidDataException("Missing or incomplete ROM pack: " + pack.path);
                 packs.Add(pack.path, full);
+                fingerprints.Add(pack.path, !string.IsNullOrWhiteSpace(pack.sha256)
+                    ? pack.sha256
+                    : $"{pack.size}:{File.GetLastWriteTimeUtc(full).Ticks}");
             }
             var lookup = new Dictionary<string, LovePlusRomEntry>(StringComparer.Ordinal);
             foreach (var entry in index.entries)
@@ -160,37 +192,259 @@ namespace LovePlus.Content
                     throw new InvalidDataException("Unsupported ROM entry compression: " + entry.compression);
                 lookup.Add(entry.resource, entry);
             }
-            return new LovePlusRomDirectStore(root, lookup, packs);
+            return new LovePlusRomDirectStore(root, lookup, packs, fingerprints);
         }
 
         public bool CanOpenReadStream(string resource)
         {
             if (disposed || string.IsNullOrEmpty(resource) || !entries.TryGetValue(resource, out var entry))
                 return false;
-            return string.IsNullOrEmpty(entry.compression) || entry.compression == "none";
+            return string.IsNullOrEmpty(entry.compression) ||
+                   entry.compression == "none" ||
+                   entry.compression == "deflate" ||
+                   entry.compression == "gzip";
         }
 
         /// <summary>
-        /// Opens a bounded seekable read-only FileStream slice directly over an uncompressed
-        /// ROM entry (loose or packed inside .lpar) without buffering multi-megabyte archives in RAM.
+        /// Ensures a seekable read stream can be opened immediately (for compressed entries,
+        /// materializes the decompressed cache file on disk using a small streaming buffer).
+        /// Safe to call from a background thread after main-thread initialization.
+        /// </summary>
+        public bool PrepareReadStream(string resource)
+        {
+            if (!TryOpenReadStream(resource, out var stream))
+                return false;
+            stream.Dispose();
+            return true;
+        }
+
+        /// <summary>
+        /// Deletes the on-disk stream cache file for a compressed entry so the next open
+        /// re-decompresses cleanly from the authoritative ROM pack.
+        /// </summary>
+        public bool InvalidateReadStreamCache(string resource)
+        {
+            if (disposed || string.IsNullOrEmpty(resource) || !entries.TryGetValue(resource, out var entry))
+                return false;
+            if (string.IsNullOrEmpty(entry.compression) || entry.compression == "none")
+                return false;
+            lock (streamCacheLock)
+            {
+                var cacheDir = ResolveStreamCacheDirectory();
+                if (string.IsNullOrEmpty(cacheDir)) return false;
+                var cachePath = BuildStreamCachePath(cacheDir, entry, out _);
+                if (!File.Exists(cachePath)) return false;
+                try
+                {
+                    File.Delete(cachePath);
+                    return true;
+                }
+                catch
+                {
+                    return false;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Opens a bounded seekable read-only FileStream directly over an uncompressed ROM entry
+        /// (loose or packed inside .lpar), or streams a compressed entry to an on-disk cache file
+        /// with a 64 KiB buffer so multi-hundred-megabyte archives (e.g. NativeMotions) never spike
+        /// the managed heap or trigger iOS/Android OOMs.
         /// </summary>
         public bool TryOpenReadStream(string resource, out Stream stream)
         {
             stream = null;
             if (disposed || string.IsNullOrEmpty(resource) || !entries.TryGetValue(resource, out var entry))
                 return false;
-            if (!string.IsNullOrEmpty(entry.compression) && entry.compression != "none")
+            if (string.IsNullOrEmpty(entry.compression) || entry.compression == "none")
+            {
+                stream = OpenRawEntryStream(entry);
+                return true;
+            }
+            if (!TryMaterializeCompressedStreamCache(entry, out var cachePath))
                 return false;
+            try
+            {
+                stream = new FileStream(cachePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                return true;
+            }
+            catch (Exception error)
+            {
+                Debug.LogWarning($"[LovePlusRomDirectStore] Failed to open cached stream for {entry.resource}: {error.Message}");
+                return false;
+            }
+        }
+
+        private Stream OpenRawEntryStream(LovePlusRomEntry entry)
+        {
             if (!string.IsNullOrEmpty(entry.pack))
             {
                 var fullPack = packPaths[entry.pack];
                 var file = new FileStream(fullPack, FileMode.Open, FileAccess.Read, FileShare.Read);
-                stream = new BoundedReadOnlyStream(file, entry.offset, entry.length);
-                return true;
+                return new BoundedReadOnlyStream(file, entry.offset, entry.length);
             }
             var fullPath = LovePlusOfflineContent.SafeCombine(root, entry.path);
-            stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            return true;
+            return new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        }
+
+        private bool TryMaterializeCompressedStreamCache(LovePlusRomEntry entry, out string cachePath)
+        {
+            cachePath = null;
+            lock (streamCacheLock)
+            {
+                if (disposed) return false;
+                var cacheDir = ResolveStreamCacheDirectory();
+                if (string.IsNullOrEmpty(cacheDir)) return false;
+                cachePath = BuildStreamCachePath(cacheDir, entry, out var resourcePrefix);
+                if (IsValidStreamCacheFile(cachePath, entry))
+                    return true;
+
+                string tempPath = null;
+                try
+                {
+                    Directory.CreateDirectory(cacheDir);
+                    tempPath = Path.Combine(cacheDir, $"{resourcePrefix}_{Guid.NewGuid():N}.tmp");
+                    long totalWritten = 0;
+                    using (var rawStream = OpenRawEntryStream(entry))
+                    using (var decompressor = CreateDecompressionStream(rawStream, entry.compression))
+                    using (var output = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, StreamDecompressBufferBytes))
+                    {
+                        var buffer = new byte[StreamDecompressBufferBytes];
+                        int read;
+                        while ((read = decompressor.Read(buffer, 0, buffer.Length)) > 0)
+                        {
+                            output.Write(buffer, 0, read);
+                            totalWritten += read;
+                        }
+                        output.Flush();
+                    }
+
+                    if (totalWritten <= 0 || (entry.uncompressedLength > 0 && totalWritten != entry.uncompressedLength))
+                        throw new InvalidDataException(
+                            $"Streamed cache length mismatch for {entry.resource}: {totalWritten} != {entry.uncompressedLength}");
+
+                    CommitStreamCacheFile(tempPath, cachePath, entry);
+                    tempPath = null;
+                    PruneStaleStreamCacheFiles(cacheDir, resourcePrefix, cachePath);
+                    return true;
+                }
+                catch (Exception error)
+                {
+                    Debug.LogWarning($"[LovePlusRomDirectStore] Streaming cache fallback for {entry.resource}: {error.Message}");
+                    cachePath = null;
+                    return false;
+                }
+                finally
+                {
+                    if (!string.IsNullOrEmpty(tempPath) && File.Exists(tempPath))
+                    {
+                        try { File.Delete(tempPath); } catch { }
+                    }
+                }
+            }
+        }
+
+        private static void CommitStreamCacheFile(string tempPath, string cachePath, LovePlusRomEntry entry)
+        {
+            if (File.Exists(cachePath))
+            {
+                if (IsValidStreamCacheFile(cachePath, entry))
+                {
+                    File.Delete(tempPath);
+                    return;
+                }
+                try { File.Delete(cachePath); } catch { }
+            }
+            try
+            {
+                File.Move(tempPath, cachePath);
+            }
+            catch (IOException) when (IsValidStreamCacheFile(cachePath, entry))
+            {
+                try { File.Delete(tempPath); } catch { }
+            }
+        }
+
+        private static void PruneStaleStreamCacheFiles(string cacheDir, string resourcePrefix, string activePath)
+        {
+            try
+            {
+                var fullActive = Path.GetFullPath(activePath);
+                foreach (var file in Directory.GetFiles(cacheDir, resourcePrefix + "_*"))
+                {
+                    if (string.Equals(Path.GetFullPath(file), fullActive, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    try { File.Delete(file); } catch { }
+                }
+            }
+            catch
+            {
+                // Best-effort stale cache cleanup.
+            }
+        }
+
+        private static bool IsValidStreamCacheFile(string cachePath, LovePlusRomEntry entry)
+        {
+            if (string.IsNullOrEmpty(cachePath) || !File.Exists(cachePath))
+                return false;
+            try
+            {
+                var length = new FileInfo(cachePath).Length;
+                return entry.uncompressedLength > 0 ? length == entry.uncompressedLength : length > 0;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static string ResolveStreamCacheDirectory()
+        {
+            if (!string.IsNullOrWhiteSpace(StreamCacheRootOverrideForTests))
+                return StreamCacheRootOverrideForTests;
+            if (!string.IsNullOrWhiteSpace(cachedTemporaryCachePath))
+                return Path.Combine(cachedTemporaryCachePath, StreamCacheFolderName);
+            try
+            {
+                var tempRoot = Path.GetTempPath();
+                if (!string.IsNullOrWhiteSpace(tempRoot))
+                    return Path.Combine(tempRoot, StreamCacheFolderName);
+            }
+            catch
+            {
+                // Ignore temp path lookup failures.
+            }
+            return null;
+        }
+
+        private string BuildStreamCachePath(string cacheDir, LovePlusRomEntry entry, out string resourcePrefix)
+        {
+            resourcePrefix = ComputeShortSha256Hex(entry.resource, 12);
+            string sourceFingerprint;
+            if (!string.IsNullOrEmpty(entry.pack) && packFingerprints.TryGetValue(entry.pack, out var packFp))
+            {
+                sourceFingerprint = $"pack|{entry.pack}|{packFp}|{entry.offset}|{entry.length}|{entry.compression}|{entry.uncompressedLength}";
+            }
+            else
+            {
+                var fullPath = LovePlusOfflineContent.SafeCombine(root, entry.path);
+                var info = new FileInfo(fullPath);
+                sourceFingerprint = $"loose|{entry.path}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{entry.compression}|{entry.uncompressedLength}";
+            }
+            var contentTag = ComputeShortSha256Hex(sourceFingerprint, 16);
+            return Path.Combine(cacheDir, $"{resourcePrefix}_{contentTag}.bin");
+        }
+
+        private static string ComputeShortSha256Hex(string input, int hexChars)
+        {
+            using var sha = SHA256.Create();
+            var hash = sha.ComputeHash(Encoding.UTF8.GetBytes(input ?? string.Empty));
+            var take = Math.Min(hexChars, hash.Length * 2);
+            var sb = new StringBuilder(take);
+            for (var i = 0; i < hash.Length && sb.Length < take; i++)
+                sb.Append(hash[i].ToString("x2"));
+            return sb.Length > take ? sb.ToString(0, take) : sb.ToString();
         }
 
         private sealed class BoundedReadOnlyStream : Stream
@@ -343,7 +597,21 @@ namespace LovePlus.Content
                 }
                 return new LovePlusResourceRequest(task);
             }
-            // Textures, sprites, text, and audio decode quickly; preload bytes synchronously on demand.
+            if ((typeof(T) == typeof(AudioClip) || typeof(T) == typeof(Object)) && entry.kind == "audio")
+            {
+                if (audioCache.TryGetValue(entry.resource, out var existingClip) && existingClip != null)
+                {
+                    TouchLru(audioLru, audioLruNodes, entry.resource);
+                    return new LovePlusResourceRequest(null, () => existingClip);
+                }
+                if (!inFlightAudio.TryGetValue(entry.resource, out var audioTask))
+                {
+                    audioTask = LoadAudioClipAsync(entry);
+                    inFlightAudio[entry.resource] = audioTask;
+                }
+                return new LovePlusResourceRequest(audioTask);
+            }
+            // Textures, sprites, and text decode quickly on demand.
             var loaded = LoadEntry<T>(entry);
             return new LovePlusResourceRequest(null, () => loaded);
         }
@@ -484,20 +752,65 @@ namespace LovePlus.Content
                 TouchLru(audioLru, audioLruNodes, entry.resource);
                 return cached;
             }
+            if (inFlightAudio.TryGetValue(entry.resource, out var completedTask) &&
+                completedTask.IsCompletedSuccessfully && completedTask.Result is AudioClip completedClip &&
+                completedClip != null)
+            {
+                TouchLru(audioLru, audioLruNodes, entry.resource);
+                return completedClip;
+            }
+            var pcm = DecodeAudioEntryToPcm(entry, out var name);
+            var clip = LovePlusVorbisDecoder.CreateClip(name, pcm);
+            CacheAudioClip(entry.resource, clip);
+            return clip;
+        }
+
+        private async Task<Object> LoadAudioClipAsync(LovePlusRomEntry entry)
+        {
+            try
+            {
+                if (audioCache.TryGetValue(entry.resource, out var cached) && cached != null)
+                {
+                    TouchLru(audioLru, audioLruNodes, entry.resource);
+                    return cached;
+                }
+                var (name, pcm) = await Task.Run(() =>
+                {
+                    var decoded = DecodeAudioEntryToPcm(entry, out var clipName);
+                    return (clipName, decoded);
+                });
+                if (disposed) return null;
+                if (audioCache.TryGetValue(entry.resource, out cached) && cached != null)
+                {
+                    TouchLru(audioLru, audioLruNodes, entry.resource);
+                    return cached;
+                }
+                var clip = LovePlusVorbisDecoder.CreateClip(name, pcm);
+                CacheAudioClip(entry.resource, clip);
+                return clip;
+            }
+            finally
+            {
+                inFlightAudio.Remove(entry.resource);
+            }
+        }
+
+        private LovePlusVorbisDecoder.DecodedPcm DecodeAudioEntryToPcm(LovePlusRomEntry entry, out string name)
+        {
             var bytes = ReadEntryBytes(entry);
-            var name = AssetName(entry.resource);
-            AudioClip clip;
+            name = AssetName(entry.resource);
             if (string.Equals(entry.format, "ogg", StringComparison.OrdinalIgnoreCase) ||
                 (bytes.Length >= 4 && bytes[0] == (byte)'O' && bytes[1] == (byte)'g' && bytes[2] == (byte)'g' && bytes[3] == (byte)'S'))
             {
-                clip = LovePlusVorbisDecoder.Decode(bytes, name);
+                return LovePlusVorbisDecoder.DecodeToPcm(bytes);
             }
-            else
-            {
-                clip = DecodePcm16Wave(bytes, name);
-            }
-            audioCache[entry.resource] = clip;
-            TouchLru(audioLru, audioLruNodes, entry.resource);
+            return DecodePcm16WaveToPcm(bytes, name);
+        }
+
+        private void CacheAudioClip(string resource, AudioClip clip)
+        {
+            audioCache[resource] = clip;
+            TouchLru(audioLru, audioLruNodes, resource);
             while (audioCache.Count > MaxAudioCacheEntries && audioLru.Last != null)
             {
                 var victim = audioLru.Last.Value;
@@ -505,7 +818,6 @@ namespace LovePlus.Content
                 audioLruNodes.Remove(victim);
                 audioCache.Remove(victim);
             }
-            return clip;
         }
 
         private static void TouchLru(LinkedList<string> list, Dictionary<string, LinkedListNode<string>> nodes, string key)
@@ -629,11 +941,17 @@ namespace LovePlus.Content
 
         private byte[] ReadEntryBytes(LovePlusRomEntry entry)
         {
-            byte[] raw;
+            if (!string.IsNullOrEmpty(entry.compression) && entry.compression != "none")
+            {
+                using (var rawStream = OpenRawEntryStream(entry))
+                {
+                    return DecompressStream(rawStream, entry.compression, entry.uncompressedLength, entry.resource);
+                }
+            }
             if (!string.IsNullOrEmpty(entry.pack))
             {
                 var fullPack = packPaths[entry.pack];
-                raw = new byte[checked((int)entry.length)];
+                var raw = new byte[checked((int)entry.length)];
                 using (var stream = new FileStream(fullPack, FileMode.Open, FileAccess.Read, FileShare.Read))
                 {
                     stream.Seek(entry.offset, SeekOrigin.Begin);
@@ -645,35 +963,55 @@ namespace LovePlus.Content
                         cursor += read;
                     }
                 }
-            }
-            else
-            {
-                raw = File.ReadAllBytes(LovePlusOfflineContent.SafeCombine(root, entry.path));
-            }
-            if (string.IsNullOrEmpty(entry.compression) || entry.compression == "none")
                 return raw;
-            return Decompress(raw, entry.compression, entry.uncompressedLength, entry.resource);
+            }
+            return File.ReadAllBytes(LovePlusOfflineContent.SafeCombine(root, entry.path));
         }
 
-        internal static byte[] Decompress(byte[] raw, string compression, long expectedLength, string label)
+        public static byte[] Decompress(byte[] raw, string compression, long expectedLength, string label)
         {
             using (var input = new MemoryStream(raw, false))
-            using (var decompressor = compression == "gzip"
-                ? (Stream)new GZipStream(input, CompressionMode.Decompress, false)
-                : new DeflateStream(input, CompressionMode.Decompress, false))
-            using (var output = expectedLength > 0 && expectedLength <= int.MaxValue
-                ? new MemoryStream(checked((int)expectedLength))
-                : new MemoryStream())
             {
-                decompressor.CopyTo(output);
-                var result = output.ToArray();
-                if (expectedLength > 0 && result.Length != expectedLength)
-                    throw new InvalidDataException($"Decompressed length mismatch for {label}: {result.Length} != {expectedLength}");
-                return result;
+                return DecompressStream(input, compression, expectedLength, label);
             }
         }
 
-        private static AudioClip DecodePcm16Wave(byte[] bytes, string clipName)
+        private static Stream CreateDecompressionStream(Stream compressedInput, string compression) =>
+            compression == "gzip"
+                ? (Stream)new GZipStream(compressedInput, CompressionMode.Decompress, leaveOpen: true)
+                : new DeflateStream(compressedInput, CompressionMode.Decompress, leaveOpen: true);
+
+        private static byte[] DecompressStream(Stream compressedInput, string compression, long expectedLength, string label)
+        {
+            using (var decompressor = CreateDecompressionStream(compressedInput, compression))
+            {
+                if (expectedLength > 0 && expectedLength <= int.MaxValue)
+                {
+                    var expected = checked((int)expectedLength);
+                    var result = new byte[expected];
+                    var offset = 0;
+                    while (offset < expected)
+                    {
+                        var read = decompressor.Read(result, offset, expected - offset);
+                        if (read <= 0)
+                            throw new InvalidDataException($"Decompressed length mismatch for {label}: {offset} != {expectedLength}");
+                        offset += read;
+                    }
+                    var probe = new byte[1];
+                    if (decompressor.Read(probe, 0, 1) > 0)
+                        throw new InvalidDataException($"Decompressed length mismatch for {label}: >{expectedLength} != {expectedLength}");
+                    return result;
+                }
+
+                using (var output = new MemoryStream())
+                {
+                    decompressor.CopyTo(output);
+                    return output.ToArray();
+                }
+            }
+        }
+
+        private static LovePlusVorbisDecoder.DecodedPcm DecodePcm16WaveToPcm(byte[] bytes, string clipName)
         {
             if (bytes.Length < 44 || !HasTag(bytes, 0, "RIFF") || !HasTag(bytes, 8, "WAVE"))
                 throw new FormatException("ROM audio is not a RIFF/WAVE file: " + clipName);
@@ -714,13 +1052,7 @@ namespace LovePlus.Content
                 var sample = (short)(bytes[offset] | (bytes[offset + 1] << 8));
                 samples[i] = sample / 32768f;
             }
-            var clip = AudioClip.Create(clipName, samples.Length / channels, channels, sampleRate, false);
-            if (!clip.SetData(samples, 0))
-            {
-                DestroyOwned(clip);
-                throw new InvalidOperationException("Unity rejected decoded WAV samples: " + clipName);
-            }
-            return clip;
+            return new LovePlusVorbisDecoder.DecodedPcm(samples, samples.Length / channels, channels, sampleRate);
         }
 
         private static bool HasTag(byte[] bytes, int offset, string tag) =>
@@ -761,6 +1093,8 @@ namespace LovePlus.Content
             textLruNodes.Clear();
             prefabCache.Clear();
             animationClipCache.Clear();
+            inFlightPrefabs.Clear();
+            inFlightAudio.Clear();
             DestroyOwned(prefabContainer);
             prefabContainer = null;
             foreach (var importer in gltfImporters) importer?.Dispose();

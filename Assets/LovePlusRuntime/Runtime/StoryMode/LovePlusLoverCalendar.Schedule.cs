@@ -8,6 +8,7 @@ namespace LovePlus.Scenario
         public int SchoolCalendarClass(DateTime date)
         {
             date = date.Date;
+            if (date.Year < 1900 || date.Year > 2189) return 0;
             if (Window(date, Sunday(date.Year, 1, 4).AddDays(1), 6)) return 9;
             if (Window(date, Sunday(date.Year, 2, 3), 7)) return 7;
             if (Window(date, Sunday(date.Year, 4, 2).AddDays(1), 6) && !(girl == 2 && date.Day == 20)) return 4;
@@ -33,8 +34,9 @@ namespace LovePlus.Scenario
             }
             // Original queries150/151/152 are five days after the fourth
             // Sunday in March, July, August and December, respectively.
-            foreach (var month in new[] { 3, 7, 8, 12 })
-                if (Window(date.Date, Sunday(date.Year, month, 4).AddDays(1), 5)) return 10;
+            if (date.Year >= 1900 && date.Year <= 2189)
+                foreach (var month in new[] { 3, 7, 8, 12 })
+                    if (Window(date.Date, Sunday(date.Year, month, 4).AddDays(1), 5)) return 10;
             // Today::Rtm virtual+0c ->3ca568/3ca580:115/121/127 then111.
             return RequiredDay(date, 115) || RequiredDay(date, 121) ||
                 RequiredDay(date, 127) || RequiredDay(date, 111) ? 0 : (int)date.DayOfWeek;

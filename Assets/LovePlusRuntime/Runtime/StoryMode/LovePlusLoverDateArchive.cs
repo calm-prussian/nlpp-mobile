@@ -438,14 +438,27 @@ namespace LovePlus.Scenario
             });
         }
 
-        public static LovePlusLoverDateArchive FromSnapshot(Snapshot snapshot)
+        internal static void ValidateSnapshot(Snapshot snapshot)
         {
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
-            if (snapshot.events?.Length != 192 || snapshot.words?.Length != 1024 || snapshot.descriptors?.Length != 32 ||
-                snapshot.events.Any(x => x == null) || snapshot.words.Any(x => x == null) ||
-                snapshot.descriptors.Any(x => x?.semantic?.Length != 42))
-                throw new ArgumentException("Incomplete original archive pools.",nameof(snapshot));
-            ValidateCursor(snapshot.event_cursor,192); ValidateCursor(snapshot.word_cursor,1024);
+            if (snapshot.events?.Length != 192 || snapshot.words?.Length != 1024 || snapshot.descriptors?.Length != 32)
+                throw new ArgumentException("Incomplete original archive pools.", nameof(snapshot));
+            for (var i = 0; i < 192; i++)
+                if (snapshot.events[i] == null)
+                    throw new ArgumentException("Incomplete original archive pools.", nameof(snapshot));
+            for (var i = 0; i < 1024; i++)
+                if (snapshot.words[i] == null)
+                    throw new ArgumentException("Incomplete original archive pools.", nameof(snapshot));
+            for (var i = 0; i < 32; i++)
+                if (snapshot.descriptors[i]?.semantic?.Length != 42)
+                    throw new ArgumentException("Incomplete original archive pools.", nameof(snapshot));
+            ValidateCursor(snapshot.event_cursor, 192);
+            ValidateCursor(snapshot.word_cursor, 1024);
+        }
+
+        public static LovePlusLoverDateArchive FromSnapshot(Snapshot snapshot)
+        {
+            ValidateSnapshot(snapshot);
             return new LovePlusLoverDateArchive(Clone(snapshot));
         }
 
@@ -662,14 +675,40 @@ namespace LovePlus.Scenario
             if(c==null || (c.search!=None && c.search>=size) || (c.current!=None && c.current>=size) || (c.previous!=None && c.previous>=size))
                 throw new ArgumentException("Invalid archive cursor.");
         }
-        internal static Snapshot Clone(Snapshot s)=>new Snapshot
+        internal static Snapshot Clone(Snapshot s)
         {
-            events=s.events.Select(e=>new Event{used=e.used,token=e.token,background=e.background,descriptor=e.descriptor,
-                word=e.word,ordinal=e.ordinal,next=e.next,weather=e.weather,lighting=e.lighting,wind=e.wind}).ToArray(),
-            words=s.words.Select(w=>new Word{sequence=w.sequence,value=w.value,next=w.next}).ToArray(),
-            descriptors=s.descriptors.Select(d=>new Descriptor{references=d.references,semantic=(byte[])d.semantic.Clone()}).ToArray(),
-            event_cursor=Clone(s.event_cursor),word_cursor=Clone(s.word_cursor)
-        };
+            var events = new Event[s.events.Length];
+            for (var i = 0; i < events.Length; i++)
+            {
+                var e = s.events[i];
+                events[i] = new Event
+                {
+                    used = e.used, token = e.token, background = e.background, descriptor = e.descriptor,
+                    word = e.word, ordinal = e.ordinal, next = e.next, weather = e.weather,
+                    lighting = e.lighting, wind = e.wind
+                };
+            }
+            var words = new Word[s.words.Length];
+            for (var i = 0; i < words.Length; i++)
+            {
+                var w = s.words[i];
+                words[i] = new Word { sequence = w.sequence, value = w.value, next = w.next };
+            }
+            var descriptors = new Descriptor[s.descriptors.Length];
+            for (var i = 0; i < descriptors.Length; i++)
+            {
+                var d = s.descriptors[i];
+                descriptors[i] = new Descriptor { references = d.references, semantic = (byte[])d.semantic.Clone() };
+            }
+            return new Snapshot
+            {
+                events = events,
+                words = words,
+                descriptors = descriptors,
+                event_cursor = Clone(s.event_cursor),
+                word_cursor = Clone(s.word_cursor)
+            };
+        }
         private static Cursor Clone(Cursor c)=>new Cursor{previous=c.previous,current=c.current,search=c.search,ordinal=c.ordinal,enabled=c.enabled};
     }
 }

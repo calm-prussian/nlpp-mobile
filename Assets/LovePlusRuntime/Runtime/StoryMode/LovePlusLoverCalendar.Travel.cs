@@ -18,7 +18,7 @@ namespace LovePlus.Scenario
         {
             result = false;
             if ((query < 93 || query > 106) && (query < 198 || query > 239)) return false;
-            if (date.Year < 1900 || date.Year > 2189) return false;
+            if (date.Year < 1900 || date.Year > 2189) return true;
             result = MatchTravelDay(date.Date, query);
             return true;
         }

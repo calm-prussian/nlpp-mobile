@@ -67,7 +67,7 @@ namespace LovePlus.Demo.Editor
         public static void RunFromCommandLine()
         {
             checks = 0;
-            StatusView(); ActualRegisteredWait(); ActualCamera();
+            StatusView(); ObjectInterruptAndShadow(); ActualRegisteredWait(); ActualCamera();
             Debug.Log("LOVEPLUS_LPLUS_AUXILIARY_UI_PASS checks=" + checks +
                 " actual-InfoPlate/temporary-script-text/Refresh/activity-mode-boundary/Bootstrap-native1/CameraManager32; pixels=0 natural-route=0 device=0");
         }
@@ -158,6 +158,123 @@ namespace LovePlus.Demo.Editor
                 Need(vm.Start(Program(Call(484, 10, 71))) == ScenarioRuntimeStatus.Completed,
                     "A disposed view wrongly retired the live script owner.");
                 panel.Refresh(session); //Retired renderer must not touch a destroyed Text.
+            }
+            finally { UnityEngine.Object.DestroyImmediate(node); }
+        }
+        private sealed class InterruptHost : LovePlusLplusHomeSession.IHost, LovePlusLplusHomeSession.IObjectInterruptHost
+        {
+            public Wait Playback, FadeOut;
+            public int StoppedObjects;
+            public LovePlusLplusHomeSession.IWait Initialize(LovePlusLplusHomeSession.Context context) => new Wait();
+            public LovePlusLplusHomeSession.IWait PrepareAppearance(LovePlusLplusHomeSession.Context context) => new Wait();
+            public LovePlusLplusHomeSession.IWait Fade(bool show) => show ? new Wait() : (FadeOut = new Wait { Complete = false });
+            public LovePlusLplusHomeSession.IDialog ShowGuide(int id, int buttons) => throw new InvalidOperationException("Guide should already be read.");
+            public LovePlusLplusHomeSession.IWait ShowPendingNotifications(LovePlusLplusHomeSession.Context context) => new Wait();
+            public ulong SelectObjectScript(LovePlusLplusHomeSession.Context context) => 0x0103ba0007000000UL;
+            public LovePlusLplusHomeSession.IWait Play(LovePlusLplusHomeSession.Context context, LovePlusLplusHomeSession.Playback content)
+            { Playback = new Wait { Complete = false }; return Playback; }
+            public void StopObjectScript(LovePlusLplusHomeSession.Context context) { StoppedObjects++; }
+            public void Release(LovePlusLplusHomeSession.Context context) { }
+        }
+        public static void RunObjectInterruptAndShadowFromCommandLine()
+        {
+            checks = 0;
+            ObjectInterruptAndShadow();
+            ActualRegisteredWait();
+            ActualCamera();
+            Debug.Log("LOVEPLUS_LPLUS_OBJECT_INTERRUPT_SHADOW_PASS checks=" + checks);
+        }
+        private static void ObjectInterruptAndShadow()
+        {
+            var node = new GameObject("Lplus Object Interrupt & Shadow Checks", typeof(RectTransform), typeof(Canvas));
+            try
+            {
+                node.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
+                var font = LovePlusResources.Load<Font>("LovePlusDemo/Fonts/NotoSansCJKjp-Regular") ??
+                    Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf") ??
+                    Resources.GetBuiltinResource<Font>("Arial.ttf");
+                var text = LovePlusFriendMailTextCatalog.TryLoadFromResources();
+                var now = new DateTime(2026, 12, 23, 18, 18, 0);
+                var host = new InterruptHost();
+                var state = new ScenarioGameState();
+                LovePlusLplusHomeSession.InitializeNewSave(state);
+                state.WriteNativeValue(LovePlusLplusHomeSession.GuideStateKey, 1);
+                var overlayBlocked = true;
+                using var session = new LovePlusLplusHomeSession(2, state, host, () => now,
+                    at => new LovePlusLplusTimetable(2, at, 0, _ => 0),
+                    _ => Array.Empty<ushort>(), _ => 0, _ => { }, () => (0u, (short)0));
+                using var panel = new LovePlusLplusHomePanel(node.transform, font,
+                    (category, id) => text != null ? text.Resolve((ushort)category, id) : $"0x{category:x4}:{id}",
+                    () => { if (session.CanInterruptObject && !overlayBlocked) session.RequestInterruptObject(); },
+                    tools: () => { },
+                    isObjectInterruptBlocked: () => overlayBlocked);
+                for (var i = 0; i < 80 && session.NativeState != 9; i++)
+                {
+                    if (host.FadeOut != null) host.FadeOut.Complete = true;
+                    session.Tick(0);
+                }
+                Need(session.NativeState == 9, "Interrupt check did not reach state 9.");
+                session.Tick(31);
+                for (var i = 0; i < 20 && host.Playback == null; i++)
+                {
+                    if (host.FadeOut != null) host.FadeOut.Complete = true;
+                    session.Tick(0);
+                }
+                Need(session.NativeState == 11 && session.CanInterruptObject, "State 11 did not arm UI state 1 interrupt.");
+                var exitBtn = panel.Root.GetComponentsInChildren<LovePlusTexturedButton>(true).Single(x => x.name == "Lplus Exit");
+                var toolsBtn = panel.Root.GetComponentsInChildren<LovePlusTexturedButton>(true).Single(x => x.name == "Lplus Tools");
+                // While script dialogue/overlay is active on single-screen mobile, footer stays suppressed.
+                panel.Refresh(session);
+                Need(!exitBtn.gameObject.activeSelf && !toolsBtn.gameObject.activeSelf,
+                    "UI state 1 button overlapped active single-screen dialogue overlay.");
+                // Once dialogue closes (e.g. a954.object[6] 30s off-screen wait), UI state 1 shows Pos_LPM_Btn_MOD ("返回") only.
+                overlayBlocked = false;
+                panel.Refresh(session);
+                Need(exitBtn.gameObject.activeSelf && exitBtn.interactable && exitBtn.Label.text == "返回" &&
+                    !toolsBtn.gameObject.activeSelf,
+                    "UI state 1 did not show Pos_LPM_Btn_MOD ('返回') without Pos_LPM_Btn_MNU ('菜单').");
+                exitBtn.onClick.Invoke();
+                panel.Refresh(session);
+                Need(!session.CanInterruptObject && !exitBtn.gameObject.activeSelf && host.StoppedObjects == 0 &&
+                    host.FadeOut != null && !host.FadeOut.Complete,
+                    "Clicking '返回' in state 11 did not hide button and wait for white fade-out.");
+                host.FadeOut.Complete = true;
+                for (var i = 0; i < 40 && session.NativeState != 9; i++) session.Tick(0);
+                panel.Refresh(session);
+                Need(host.StoppedObjects == 1 && session.NativeState == 9 && session.CanExit &&
+                    exitBtn.gameObject.activeSelf && exitBtn.Label.text == "结束对话" && toolsBtn.gameObject.activeSelf,
+                    "Interrupting state 11 did not stop object script and restore state 9 footer.");
+
+                // Native 0x5bda4c..0x5bdac8: actorShadow tracks bone 12 (hip) X/Z + ShadowOffsets[girl], Y=0.
+                var rootObj = new GameObject("Shadow Coordinate Check");
+                try
+                {
+                    var bootstrap = rootObj.AddComponent<LovePlusDemoBootstrap>();
+                    var coord = new GameObject("Original Coordinate").transform;
+                    coord.SetParent(rootObj.transform, false);
+                    coord.localPosition = new Vector3(0f, -1.26f, 0f);
+                    coord.localRotation = Quaternion.Euler(0f, 180f, 0f);
+                    coord.localScale = Vector3.one * 1.55f;
+                    var avatar = coord.gameObject.AddComponent<LovePlusCharacterAvatarController>();
+                    var visual = new GameObject("Visual");
+                    visual.transform.SetParent(coord, false);
+                    var hip = new GameObject("bone_12").transform;
+                    hip.SetParent(visual.transform, false);
+                    hip.localPosition = new Vector3(1.85f, 0.82f, -0.45f);
+                    var identity = visual.AddComponent<LovePlus.Models.LovePlusModelIdentity>();
+                    identity.InitializeDocument(Newtonsoft.Json.Linq.JObject.Parse(
+                        "{\"nodes\":[{\"name\":\"bone_12\",\"extras\":{\"globalBoneId\":12}}]}"));
+                    typeof(LovePlusCharacterAvatarController).GetField("activeVisual", Private).SetValue(avatar, visual);
+                    typeof(LovePlusDemoBootstrap).GetField("originalCharacterCoordinateRoot", Private).SetValue(bootstrap, coord);
+                    typeof(LovePlusDemoBootstrap).GetField("characterAvatar", Private).SetValue(bootstrap, avatar);
+                    typeof(LovePlusDemoBootstrap).GetField("actorShadowGirl", Private).SetValue(bootstrap, 2);
+                    var shadowPos = (Vector3)typeof(LovePlusDemoBootstrap).GetMethod("ActorShadowPosition", Private).Invoke(bootstrap, null);
+                    Need(Mathf.Abs(shadowPos.x - 1.85f) < 1e-4f &&
+                        Mathf.Abs(shadowPos.y) < 1e-5f &&
+                        Mathf.Abs(shadowPos.z - (-0.45f + 0.02f)) < 1e-4f,
+                        "ActorShadowPosition did not follow bone 12 X/Z + ShadowOffsets[2] on floor Y=0: " + shadowPos);
+                }
+                finally { UnityEngine.Object.DestroyImmediate(rootObj); }
             }
             finally { UnityEngine.Object.DestroyImmediate(node); }
         }

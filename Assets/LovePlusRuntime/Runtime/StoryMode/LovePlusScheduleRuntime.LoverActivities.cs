@@ -69,7 +69,7 @@ namespace LovePlus.Scenario
                 return; // Resume the saved night before consuming another clock boundary.
             }
             var stagedProgression = LovePlusProgressionState.FromSnapshot(progression.CaptureSnapshot());
-            var stagedState = ScenarioGameState.FromSnapshot(scenarioState.CaptureSnapshot());
+            var stagedState = scenarioState.CloneInMemory();
             var stagedDay = LovePlusLoverDayState.Restore(day.CaptureSnapshot());
             var stagedDiary = StoryMode.LoverDiary?.Copy();
             var stagedFashion = homeFashion?.Copy();
@@ -93,7 +93,7 @@ namespace LovePlus.Scenario
             if (stagedProgression.PlayerActive != null) progression.CommitPlayerActive(stagedProgression.PlayerActive);
             StoryMode.CommitLoverDay(stagedDay);
             if (stagedDiary != null) StoryMode.CommitLoverDiary(stagedDiary);
-            scenarioState.RestoreSnapshot(stagedState.CaptureSnapshot());
+            scenarioState.CopyFrom(stagedState);
             telephoneReset?.Publish();
             if (homeFashion != null) homeFashion.Publish(stagedFashion);
             if (stagedApplication != null)

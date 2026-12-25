@@ -82,6 +82,14 @@ namespace LovePlus.Scenario
         public bool TryIsDay(DateTime date, int query, out bool result)
         {
             result = false;
+            if (query < 0 || query > 255) return false;
+            if (query == 74 && profile == null || query == 75 && !anniversary.HasValue) return false;
+            // 0x3ca8ec -> 0x602168: Today::Rtm::IsDay checks nn::fnd::DateTime
+            // bounds (1900..2189) first and returns 0 for out-of-range years
+            // (such as an accelerated Friend/Retrospect calendar advancing past
+            // 2189-12-31 into 2190), while unknown query IDs remain unavailable.
+            if (date.Year < 1900 || date.Year > 2189)
+                return TryIsDay(new DateTime(2012, 1, 1), query, out _);
             if (TryTravelDay(date, query, out result)) return true;
             if (query == 148)
             {
@@ -192,8 +200,17 @@ namespace LovePlus.Scenario
         private bool TryEvent(int year, int query, out DateTime date)
         {
             date = default;
+            // 0x3cedbc initializes *outDate to the 1900-01-01 lower-bound sentinel
+            // and still returns true when year is outside nn::fnd::DateTime's
+            // 1900..2189 range (e.g. an imported 2189-12-31 Retrospect save
+            // advancing into 2190, or late-2189 TryEvaluateUpcoming probing year+1).
+            if (year < 1900 || year > 2189)
+            {
+                if (!TryEvent(2012, query, out _)) return false;
+                date = new DateTime(1900, 1, 1);
+                return true;
+            }
             if (query >= 93 && query <= 106) return TryTravelPoint(year, query, out date);
-            if (year < 1900 || year > 2189) return false;
             int month, day;
             if (query == 74 || query == 75)
             {

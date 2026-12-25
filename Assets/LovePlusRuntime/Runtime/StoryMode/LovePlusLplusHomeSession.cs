@@ -30,6 +30,8 @@ namespace LovePlus.Scenario
         }
         public interface ISettingsHost
         { IWait ShowSettings(LovePlusLplusSettings settings); }
+        public interface IObjectInterruptHost
+        { void StopObjectScript(Context context); }
         public sealed class Context
         {
             public int Girl { get; }
@@ -77,6 +79,8 @@ namespace LovePlus.Scenario
         public byte NativeState { get; private set; }
         public bool Complete { get; private set; }
         public bool CanExit => !disposed && !HasPendingKeywordTouch && NativeState == 9;
+        public bool CanInterruptObject => !disposed && NativeState == 11 && step == 1 &&
+            wait != null && !wait.Complete && host is IObjectInterruptHost;
         public bool GuideRead => state.ReadNativeValue(GuideStateKey) != 0;
         public int LastGreetingPeriod => (int)state.ReadNativeValue(GreetingPeriodKey);
 
@@ -247,7 +251,8 @@ namespace LovePlus.Scenario
                     else Go(9);
                     break;
                 case 11:
-                    if (step++ == 0) { Current.Mode = 1; wait = Required(host.Play(Current, playback)); }
+                    if (step == 0) { step = 1; Current.Mode = 1; wait = Required(host.Play(Current, playback)); }
+                    else if (step == 2) { ((IObjectInterruptHost)host).StopObjectScript(Current); Go(6); }
                     else Go(6);
                     break;
                 case 12: case 13: case 14: case 15: case 16:
@@ -276,6 +281,15 @@ namespace LovePlus.Scenario
         {
             if (!CanExit) return false;
             FadeTo(false, 19); return true;
+        }
+        public bool RequestInterruptObject()
+        {
+            if (!CanInterruptObject) return false;
+            // Native 0x4a797c..0x4a7b70 (UI state 1 Pos_LPM_Btn_MOD -> steps 4..6):
+            // fade out to white first (0x6bc570), then stop the running object script VM (0x1f218c) and enter state 6.
+            step = 2;
+            wait = Required(host.Fade(false));
+            return true;
         }
         private bool UpdateActivity()
         {

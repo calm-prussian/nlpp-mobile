@@ -440,7 +440,10 @@ namespace LovePlus.Scenario
 
         private void ProducePeriodicNotices()
         {
-            if (!new LovePlusLoverStatisticsState(State).TryReadClockTotal(0x10, out var days))
+            uint days;
+            if (realtimeRelationshipDaysOverride.HasValue)
+                days = realtimeRelationshipDaysOverride.Value;
+            else if (!new LovePlusLoverStatisticsState(State).TryReadClockTotal(0x10, out days))
             {
                 if (skip != null) throw new NotSupportedException("Original Clock+10 relationship total is unknown.");
                 return;

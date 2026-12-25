@@ -30,6 +30,7 @@ namespace LovePlus.Scenario
         private LovePlusNativeMotionManagerState manager = new LovePlusNativeMotionManagerState();
         private TextAsset archiveAsset;
         private ZipArchive archive;
+        private Dictionary<string, string> facialEntryFullNames;
         private readonly Dictionary<string, LovePlusAnimationRuntimePlayer> facialPlayers =
             new Dictionary<string, LovePlusAnimationRuntimePlayer>(StringComparer.Ordinal);
         private LovePlusAnimationRuntimePlayer player, previous;
@@ -138,17 +139,34 @@ namespace LovePlus.Scenario
 
         private void EnsureArchive()
         {
-            if (archive == null)
+            if (archive != null) return;
+
+            const string motionArchiveResource = "LovePlusDemo/Characters/NativeMotions";
+            for (var attempt = 0; attempt < 2; attempt++)
             {
-                if (LovePlus.Content.LovePlusResources.TryOpenReadStream("LovePlusDemo/Characters/NativeMotions", out var stream))
+                if (!LovePlus.Content.LovePlusResources.TryOpenReadStream(motionArchiveResource, out var stream))
+                    break;
+                try
                 {
                     archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false);
                     return;
                 }
-                var raw = LovePlus.Content.LovePlusResources.LoadBytes("LovePlusDemo/Characters/NativeMotions");
-                if (raw == null) throw new InvalidDataException("Embedded original MOT archive is missing.");
-                archive = new ZipArchive(new MemoryStream(raw, false), ZipArchiveMode.Read);
+                catch (Exception error)
+                {
+                    stream.Dispose();
+                    if (attempt == 0 && LovePlus.Content.LovePlusResources.InvalidateReadStreamCache(motionArchiveResource))
+                    {
+                        Debug.LogWarning($"[LovePlusEmbeddedMotionRuntime] Corrupted motion stream cache invalidated; retrying: {error.Message}");
+                        continue;
+                    }
+                    Debug.LogWarning($"[LovePlusEmbeddedMotionRuntime] Failed to open streamed motion archive; falling back to memory load: {error.Message}");
+                    break;
+                }
             }
+
+            var raw = LovePlus.Content.LovePlusResources.LoadBytes(motionArchiveResource);
+            if (raw == null) throw new InvalidDataException("Embedded original MOT archive is missing.");
+            archive = new ZipArchive(new MemoryStream(raw, false), ZipArchiveMode.Read);
         }
 
         // Packaged Mecanim clips have no Legacy curves in a Player. Toggling
@@ -160,12 +178,32 @@ namespace LovePlus.Scenario
             {
                 EnsureArchive();
                 var name = clipName + ".mot";
-                var entry = archive.Entries.SingleOrDefault(value => value.Name == name) ??
+                var fullName = ResolveFacialEntryFullName(name) ??
                     throw new InvalidDataException("No original embedded facial MOT: " + clipName);
-                facial = Create("mot:" + entry.FullName);
+                facial = Create("mot:" + fullName);
                 facialPlayers.Add(clipName, facial);
             }
             facial.SampleFrame(0);
+        }
+
+        private string ResolveFacialEntryFullName(string fileName)
+        {
+            if (facialEntryFullNames != null)
+                return facialEntryFullNames.TryGetValue(fileName, out var cached) ? cached : null;
+            var lookup = new Dictionary<string, string>(StringComparer.Ordinal);
+            var duplicates = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var entry in archive.Entries)
+            {
+                if (string.IsNullOrEmpty(entry.Name)) continue;
+                if (lookup.ContainsKey(entry.Name))
+                    duplicates.Add(entry.Name);
+                else
+                    lookup[entry.Name] = entry.FullName;
+            }
+            foreach (var dup in duplicates)
+                lookup.Remove(dup);
+            facialEntryFullNames = lookup;
+            return lookup.TryGetValue(fileName, out var fullName) ? fullName : null;
         }
 
         private void ReleaseFacialPlayers()
@@ -370,6 +408,7 @@ namespace LovePlus.Scenario
             DisposePlayer(ref previous);
             archive?.Dispose();
             archive = null;
+            facialEntryFullNames = null;
             if (archiveAsset != null) Resources.UnloadAsset(archiveAsset);
             archiveAsset = null;
         }

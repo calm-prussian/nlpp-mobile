@@ -1756,7 +1756,17 @@ namespace LovePlus.Demo.Editor
                     Path.Combine(questSource, asset + ".png"),
                     Path.Combine(TodoUiDirectory, asset + ".png"));
             }
-            // Reuse the game's neutral heart underneath status-row numbers.
+            // Stage original Lyt_Scd_Result dotted heart icons (Heat01 locked gray, Heat02 unlocked pink).
+            var scdStatusSource = Path.Combine(
+                repository, "resource", "textures", "converted", "partition0",
+                "romfs", "Image", "Package_05245", "ScdStatus", "timg");
+            CopyRequiredAsset(
+                Path.Combine(scdStatusSource, "Scd_Result_Icon_Heat01.png"),
+                Path.Combine(TodoUiDirectory, "Scd_Result_Icon_Heat01.png"));
+            CopyRequiredAsset(
+                Path.Combine(scdStatusSource, "Scd_Result_Icon_Heat02.png"),
+                Path.Combine(TodoUiDirectory, "Scd_Result_Icon_Heat02.png"));
+            // Keep legacy neutral heart for backward compatibility with older scenes/tests.
             CopyRequiredAsset(
                 Path.Combine(repository, "resource", "textures", "converted", "partition0",
                     "romfs", "Image", "Package_04136", "HeartOff.png"),

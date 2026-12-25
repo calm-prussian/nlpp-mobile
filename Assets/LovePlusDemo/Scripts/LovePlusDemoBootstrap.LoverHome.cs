@@ -78,9 +78,51 @@ namespace LovePlus.Demo
             try
             {
                 if (deliverMail) PollLoverResultMail(now);
-                if (!profilePreviewOnly) SettleLoverHomeExpiredAppointment(now);
+                if (!profilePreviewOnly)
+                {
+                    SettleLoverHomeExpiredAppointment(now);
+                    SyncLoverHomeTodos(now);
+                }
             }
             catch (Exception exception) { Debug.LogWarning("LOVEPLUS_HOME_DELIVERY_PENDING: " + exception); }
+        }
+
+        private void SyncLoverHomeTodos(DateTime now)
+        {
+            var lover = persistentSession?.Progression?.LoverMode;
+            if (lover?.IsActive != true) return;
+            var sync = LovePlusLoverTodoRuntime.SyncHomeState(
+                persistentSession.ScenarioState,
+                lover.GirlId,
+                now,
+                CreateLoverTodoConditionEvaluator(now));
+            if (sync.Mutated)
+            {
+                TryPersistBrowsingMutation("lover-todo-home-sync");
+            }
+        }
+
+        private Func<LovePlusFriendConditionPredicate, bool> CreateLoverTodoConditionEvaluator(DateTime now)
+        {
+            var progression = persistentSession?.Progression;
+            var state = persistentSession?.ScenarioState;
+            var profile = persistentSession?.StoryMode?.Profile;
+            if (progression?.LoverMode?.IsActive != true || state == null || profile == null)
+            {
+                return null;
+            }
+            var input = new LovePlusLoverDreamProgressionInput(
+                progression, now,
+                bitFlagsAvailable: true, byteFlagsAvailable: true, spotCountsAvailable: true,
+                scenarioState: state, playerProfile: profile, weatherAvailable: false,
+                currentDay: storyModeSession?.LoverCurrentDay, calendarEnabled: true)
+            {
+                IsFriendContext = false,
+                IgnoreFixedStudySessionCapacity = true,
+                NativeClockTime = now
+            };
+            var context = new LovePlusLoverDreamConditionContext(state, input);
+            return context.Evaluate;
         }
 
         private void ContinueLoverHome(string clockFailure)

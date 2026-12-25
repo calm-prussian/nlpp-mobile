@@ -12,6 +12,9 @@ namespace LovePlus.Demo
         private LovePlusLplusSceneObjectPresenter actorShadow;
         private Task actorShadowLoad;
         private int actorShadowGirl;
+        private GameObject actorShadowVisual;
+        private Transform actorShadowHipBone;
+        private bool actorShadowHipBoneResolved;
 
         private void UpdateActorShadow()
         {
@@ -31,8 +34,51 @@ namespace LovePlus.Demo
                 actorShadowLoad = LoadActorShadow();
         }
 
-        private Vector3 ActorShadowPosition() =>
-            Vector3.forward * (.01f * LovePlusNativeSceneObjects.ShadowOffsetCentimeters(actorShadowGirl));
+        private Transform ResolveActorShadowHipBone()
+        {
+            var visual = scenarioFashionSession?.IsActive == true
+                ? scenarioFashionSession.ActiveVisual
+                : characterAvatar?.ActiveVisual;
+            if (visual == null)
+            {
+                actorShadowVisual = null;
+                actorShadowHipBone = null;
+                actorShadowHipBoneResolved = false;
+                return null;
+            }
+            if (!ReferenceEquals(visual, actorShadowVisual))
+            {
+                actorShadowVisual = visual;
+                actorShadowHipBone = null;
+                actorShadowHipBoneResolved = false;
+            }
+            if (!actorShadowHipBoneResolved)
+            {
+                var identity = visual.GetComponent<LovePlusModelIdentity>();
+                if (identity != null && (identity.BoneIds != null || identity.ControllerBoneIds != null))
+                {
+                    identity.BoneTransforms().TryGetValue(12, out actorShadowHipBone);
+                    actorShadowHipBoneResolved = true;
+                }
+            }
+            return actorShadowHipBone;
+        }
+
+        private Vector3 ActorShadowPosition()
+        {
+            var zOffsetMeters = .01f * LovePlusNativeSceneObjects.ShadowOffsetCentimeters(actorShadowGirl);
+            var hipBone = ResolveActorShadowHipBone();
+            if (hipBone == null || actorShadowVisual == null || originalCharacterCoordinateRoot == null)
+                return Vector3.forward * zOffsetMeters;
+            // Native 0x5bda4c..0x5bdac8: read bone 12 (hip) translation in model space,
+            // add DAT_0079d700[girl] (cm) to model-space Z, transform into scene space,
+            // and project onto floor (x, 0, z).
+            var modelPosition = actorShadowVisual.transform.InverseTransformPoint(hipBone.position);
+            modelPosition.z += zOffsetMeters;
+            var worldPosition = actorShadowVisual.transform.TransformPoint(modelPosition);
+            var scenePosition = originalCharacterCoordinateRoot.InverseTransformPoint(worldPosition);
+            return new Vector3(scenePosition.x, 0f, scenePosition.z);
+        }
 
         private async Task LoadActorShadow()
         {

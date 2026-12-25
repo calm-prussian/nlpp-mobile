@@ -22,12 +22,31 @@ namespace LovePlus.Demo.Editor
         {
             var defer = new GLTFast.UninterruptedDeferAgent();
             GLTFast.GltfImport.SetDefaultDeferAgent(defer);
+            var mountedRom = false;
             try
             {
                 var contentRoot = Environment.GetEnvironmentVariable("LOVEPLUS_EXTERNAL_CONTENT_ROOT") ??
                     Path.GetFullPath("Builds/tmp/LovePlusContentFull/v1");
-                var database = LovePlusFashionDocument.FromJson(File.ReadAllText(
-                    Path.Combine(contentRoot, "performance/unity_fashion_v1.json")));
+                if (!LovePlusResources.HasRomStore && File.Exists(Path.Combine(contentRoot, "rom/rom-index.json")))
+                {
+                    var mount = LovePlusResources.Mount(contentRoot);
+                    while (mount.MoveNext())
+                    {
+                        if (mount.Current is AsyncOperation op)
+                            while (!op.isDone) await Task.Yield();
+                        else
+                            await Task.Yield();
+                    }
+                    mountedRom = true;
+                }
+                var scanRoot = !string.IsNullOrEmpty(LovePlusResources.RomRoot)
+                    ? LovePlusResources.RomRoot
+                    : contentRoot;
+                var fashionJsonPath = Path.Combine(scanRoot, "performance/unity_fashion_v1.json");
+                var fashionJson = File.Exists(fashionJsonPath)
+                    ? File.ReadAllText(fashionJsonPath)
+                    : LovePlusResources.Load<TextAsset>("LovePlusDemo/Runtime/unity_fashion_v1")?.text;
+                var database = LovePlusFashionDocument.FromJson(fashionJson);
 
                 VerifySpecialItemsAndRenderableCheck(database);
                 VerifyHairAuxiliaryTable();
@@ -40,7 +59,7 @@ namespace LovePlus.Demo.Editor
                 VerifyLoverAlternateContexts12To14();
                 VerifyLoverAllScriptContextsAndFixedTail(database);
                 VerifyNativeColorKindAndSuntanAlphaAndHairGrowthTables();
-                await VerifyExternalSessionAssemblyAsync(contentRoot);
+                await VerifyExternalSessionAssemblyAsync(scanRoot);
                 Debug.Log("LOVEPLUS_FASHION_ASSEMBLY_FIXES_OK");
                 EditorApplication.Exit(0);
             }
@@ -51,6 +70,7 @@ namespace LovePlus.Demo.Editor
             }
             finally
             {
+                if (mountedRom) LovePlusResources.UnmountForTests();
                 GLTFast.GltfImport.UnsetDefaultDeferAgent(defer);
             }
         }
@@ -60,6 +80,7 @@ namespace LovePlus.Demo.Editor
             var root = new GameObject("Fashion assembly external session regression");
             try
             {
+                LovePlusPerformanceLibrary.PreloadBuiltInCatalogs();
                 var scan = LovePlusExternalContentScanner.ScanPackagesFast(contentRoot,
                     new[] { LovePlusPerformanceLibrary.PackageId, LovePlusModelDebugLibrary.PackageId });
                 if (!LovePlusPerformanceLibrary.TryCreate(scan, out var library, out var error))
@@ -108,6 +129,18 @@ namespace LovePlus.Demo.Editor
                     propPlayersField.GetValue(session);
                 Need(propPlayers.Count == 1 && propPlayers.Values.First().MappedTrackCount == 7,
                     "Animated prop 166 did not bind all 7 tracks of i_00010.mot.");
+                var bikeModel = Components().Single(value => value.Asset.Entry.id == "Package_02435/i_obj_037_00");
+                var bikeBones = bikeModel.Container.GetComponent<LovePlusModelIdentity>().BoneTransforms();
+                var bikeRootPos = bikeBones[11].localPosition;
+                Need(Mathf.Abs(bikeRootPos.x - 0.30085f) < 0.01f && Mathf.Abs(bikeRootPos.z - (-0.36375f)) < 0.02f,
+                    $"Animated bicycle root bone 11 did not apply i_00010.mot frame 0 offset; got {bikeRootPos}.");
+                var rearWheelBefore = bikeBones[981].localRotation;
+                var frontWheelBefore = bikeBones[982].localRotation;
+                for (var tick = 0; tick < 10; tick++) session.Tick(0.05f);
+                var rearDelta = Quaternion.Angle(rearWheelBefore, bikeBones[981].localRotation);
+                var frontDelta = Quaternion.Angle(frontWheelBefore, bikeBones[982].localRotation);
+                Need(rearDelta > 30f && frontDelta > 30f,
+                    $"Bicycle wheels did not rotate across 10x0.05s ticks: rear={rearDelta:F2}deg, front={frontDelta:F2}deg.");
                 var hiddenRoles = (HashSet<string>)hiddenBaseRolesField.GetValue(session);
                 Need(hiddenRoles.Contains("neck_accessory"),
                     "Neck item 729/730 did not record hidden base neck_accessory role.");
@@ -572,10 +605,10 @@ namespace LovePlus.Demo.Editor
 
         private static void VerifyStagedPropMotion()
         {
-            var asset = LovePlus.Content.LovePlusResources.Load<TextAsset>("LovePlusDemo/Animations/i_00010");
-            Need(asset != null && asset.bytes != null && asset.bytes.Length == 1808,
+            var bytes = LovePlus.Content.LovePlusResources.LoadBytes("LovePlusDemo/Animations/i_00010");
+            Need(bytes != null && bytes.Length == 1808,
                 "Staged prop motion LovePlusDemo/Animations/i_00010 is missing or has unexpected length.");
-            var clip = LovePlusMotClip.Parse(asset.bytes);
+            var clip = LovePlusMotClip.Parse(bytes);
             Need(clip.DurationFrames == 96 && clip.TrackCount == 7,
                 $"Unexpected i_00010.mot metadata: frames={clip.DurationFrames}, tracks={clip.TrackCount}.");
         }
@@ -892,6 +925,101 @@ namespace LovePlus.Demo.Editor
             Need(LovePlusNativeHairGrowth.TryGetEntries("Package_00239/m_00_000", out var entries) && entries.Length > 0 &&
                  LovePlusNativeHairGrowth.TryGetEntries("m_00_000", out var stemEntries) && stemEntries.Length == entries.Length,
                 "HairGrowth lookup by full key and stem failed for m_00_000.");
+        }
+
+        public static async void RunBicyclePropMotionSmokeFromCommandLine()
+        {
+            var defer = new GLTFast.UninterruptedDeferAgent();
+            GLTFast.GltfImport.SetDefaultDeferAgent(defer);
+            var mountedRom = false;
+            try
+            {
+                var contentRoot = Environment.GetEnvironmentVariable("LOVEPLUS_EXTERNAL_CONTENT_ROOT") ??
+                    Path.GetFullPath("Builds/tmp/LovePlusContentFull/v1");
+                if (!LovePlusResources.HasRomStore && File.Exists(Path.Combine(contentRoot, "rom/rom-index.json")))
+                {
+                    var mount = LovePlusResources.Mount(contentRoot);
+                    while (mount.MoveNext())
+                    {
+                        if (mount.Current is AsyncOperation op)
+                            while (!op.isDone) await Task.Yield();
+                        else
+                            await Task.Yield();
+                    }
+                    mountedRom = true;
+                }
+                VerifyStagedPropMotion();
+                var scanRoot = !string.IsNullOrEmpty(LovePlusResources.RomRoot)
+                    ? LovePlusResources.RomRoot
+                    : contentRoot;
+                LovePlusPerformanceLibrary.PreloadBuiltInCatalogs();
+                var scan = LovePlusExternalContentScanner.ScanPackagesFast(scanRoot,
+                    new[] { LovePlusPerformanceLibrary.PackageId, LovePlusModelDebugLibrary.PackageId });
+                if (!LovePlusPerformanceLibrary.TryCreate(scan, out var library, out var error))
+                    throw new InvalidDataException("External performance library unavailable: " + error);
+
+                var cases = new (uint Girl, uint Selector, string ExpectedId)[]
+                {
+                    (0u, 166u, "Package_02435/i_obj_037_00"),
+                    (1u, 167u, "Package_02436/i_obj_038_00"),
+                    (2u, 168u, "Package_02437/i_obj_039_00")
+                };
+                var componentsField = typeof(LovePlusExternalModelCommandSession).GetField("fashionComponents", Private);
+                var propPlayersField = typeof(LovePlusExternalModelCommandSession).GetField("itemMotionPlayers", Private);
+                foreach (var entry in cases)
+                {
+                    var root = new GameObject($"Bicycle prop motion regression ({entry.Girl}:{entry.Selector})");
+                    try
+                    {
+                        using var session = new LovePlusExternalModelCommandSession(
+                            root.transform,
+                            root.AddComponent<LovePlusCharacterAvatarController>(),
+                            preparedPerformance: library);
+                        await session.ActivateAsync((int)entry.Girl);
+                        await session.ApplyItemStateAsync(new LovePlusFashionItemVisualState(
+                            entry.Girl,
+                            new uint?[] { entry.Selector, null, null, null, null, null, null },
+                            Array.Empty<uint>()));
+                        var components = ((IEnumerable<LovePlusLoadedDebugModel>)componentsField.GetValue(session)).ToArray();
+                        var bike = components.SingleOrDefault(value => value.Asset.Entry.id == entry.ExpectedId);
+                        Need(bike != null, $"Bicycle prop {entry.Selector} ({entry.ExpectedId}) did not assemble for girl {entry.Girl}.");
+                        var propPlayers = (Dictionary<LovePlusLoadedDebugModel, LovePlusAnimationRuntimePlayer>)
+                            propPlayersField.GetValue(session);
+                        Need(propPlayers.Count == 1 && propPlayers.Values.First().MappedTrackCount == 7,
+                            $"Bicycle prop {entry.Selector} did not bind all 7 tracks of i_00010.mot (count={propPlayers.Count}).");
+                        var bikeBones = bike.Container.GetComponent<LovePlusModelIdentity>().BoneTransforms();
+                        var bikeRootPos = bikeBones[11].localPosition;
+                        Need(Mathf.Abs(bikeRootPos.x - 0.30085f) < 0.01f && Mathf.Abs(bikeRootPos.z - (-0.36375f)) < 0.02f,
+                            $"Bicycle prop {entry.Selector} root bone 11 did not apply i_00010.mot frame 0 offset; got {bikeRootPos}.");
+                        var rearBefore = bikeBones[981].localRotation;
+                        var frontBefore = bikeBones[982].localRotation;
+                        for (var tick = 0; tick < 10; tick++) session.Tick(0.05f);
+                        var rearDelta = Quaternion.Angle(rearBefore, bikeBones[981].localRotation);
+                        var frontDelta = Quaternion.Angle(frontBefore, bikeBones[982].localRotation);
+                        Need(rearDelta > 30f && frontDelta > 30f,
+                            $"Bicycle prop {entry.Selector} wheels did not rotate: rear={rearDelta:F2}deg, front={frontDelta:F2}deg.");
+                        await session.ApplyItemStateAsync(new LovePlusFashionItemVisualState(
+                            entry.Girl, new uint?[7], Array.Empty<uint>()));
+                        Need(propPlayers.Count == 0, $"Removing bicycle prop {entry.Selector} leaked its MOT player.");
+                    }
+                    finally
+                    {
+                        UnityEngine.Object.DestroyImmediate(root);
+                    }
+                }
+                Debug.Log("LOVEPLUS_BICYCLE_PROP_MOTION_OK");
+                EditorApplication.Exit(0);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+                EditorApplication.Exit(1);
+            }
+            finally
+            {
+                if (mountedRom) LovePlusResources.UnmountForTests();
+                GLTFast.GltfImport.UnsetDefaultDeferAgent(defer);
+            }
         }
 
         private static void Need(bool condition, string message)
