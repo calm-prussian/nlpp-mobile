@@ -57,6 +57,7 @@ node_modules/
 .env.*
 !.env.example
 /config.local.json
+/config.local.bk.json
 /.local-signing/
 **/keystore-password.txt
 
@@ -80,6 +81,8 @@ PrismDuel*.zip
 /docs/others/
 /docs/project/
 /docs/learning/
+/docs/game-testing/
+
 
 /tools/ffmpeg-loveplus-macos-arm64
 /tools/resource_builder/bin/
