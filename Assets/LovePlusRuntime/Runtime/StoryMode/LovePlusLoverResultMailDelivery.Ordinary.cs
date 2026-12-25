@@ -8,12 +8,109 @@ namespace LovePlus.Scenario
         private static readonly int[] RealtimeFixedNoticeIds = { 0x532, 0x545, 0x563 };
         private static readonly int[] RealtimeQuestNoticeIds = { 1, 2, 3, 4, 5, 13, 14, 15, 17 };
         private static readonly uint[] ContactNoticeFlags = { 0x94003179, 0x8b0031c3, 0x8100313f };
+        // code.bin 0x0070d3f0 / DAT_007e391a: representative start hour for each RTM band 0..6.
+        private static readonly int[] RealtimeBandStartHours = { 0, 5, 8, 12, 15, 18, 21 };
 
         private bool IsKnownUnreceived(int id, int girl) =>
             new LovePlusLoverMailNotificationState(state).TryReadReceived(id, girl, out var received) && !received;
 
-        private void DeliverRealtimeNoticesAndOrdinaryMail(DateTime now, bool holiday, bool calendarBusy, bool changedBand,
-            List<LovePlusFriendMail> delivered, LovePlusLoverCalendar calendar, LovePlusLoverSchedulePlanState schedule)
+        // code.bin 0x0027e04c (called from 0x0027e470 before current-clock 0x00285b08/0x0027e744):
+        // when RTM resumes after skipping >1 time band or >=12 hours, replay missed bands
+        // (capped at yesterday..today, skipping band 1 / 05:00) at each band's representative
+        // start hour so midnight holiday/birthday notices (0x5b8 Christmas 0:00, 0x59c Birthday 0:00)
+        // and other band-specific notices arrive with their original timestamps.
+        private DateTime ReplayMissedRealtimeBands(
+            LovePlusLoverDateMailRequests.Snapshot bank,
+            DateTime previous,
+            DateTime now,
+            bool currentHoliday,
+            bool currentCalendarBusy,
+            List<LovePlusFriendMail> delivered,
+            LovePlusLoverCalendar calendar,
+            LovePlusLoverSchedulePlanState schedule,
+            out int catchupDeliveredCount)
+        {
+            catchupDeliveredCount = 0;
+            if (previous.Year <= 2000 || now <= previous) return previous;
+            var totalDays = (now.Date - previous.Date).Days;
+            if (totalDays < 0) return previous;
+
+            var nowBand = LovePlusLoverTelephoneRules.TimeBandForHour(now.Hour);
+            var prevBand = LovePlusLoverTelephoneRules.TimeBandForHour(previous.Hour);
+            var bandDelta = nowBand - prevBand;
+            if (bandDelta < 0) bandDelta += 7;
+            if (bandDelta <= 1 && (now - previous).Ticks < 12L * TimeSpan.TicksPerHour) return previous;
+
+            var startDaysBack = totalDays;
+            var firstDayBandAnchor = prevBand;
+            if (totalDays >= 2)
+            {
+                startDaysBack = 1;
+                firstDayBandAnchor = nowBand;
+            }
+
+            var hasRelationshipDays = new LovePlusLoverStatisticsState(state).TryReadClockTotal(0x10, out var currentRelationshipDays);
+            var schoolTrip = state.ReadBitFlag(0x01000012u) != 0 ||
+                state.ReadBitFlag(0x02000012u) != 0 || state.ReadBitFlag(0x03000012u) != 0;
+            var stepPrev = previous;
+            var countBefore = delivered.Count;
+
+            for (var daysBack = startDaysBack; daysBack >= 0; daysBack--)
+            {
+                var endBand = daysBack == 0 ? nowBand - 1 : 6;
+                if (endBand < 0) break;
+                var startBand = daysBack == startDaysBack ? firstDayBandAnchor + 1 : 0;
+                if (startBand >= 7) continue;
+
+                var replayDate = now.Date.AddDays(-daysBack);
+                uint? replayRelationshipDays = hasRelationshipDays
+                    ? (daysBack <= currentRelationshipDays ? currentRelationshipDays - (uint)daysBack : currentRelationshipDays)
+                    : (uint?)null;
+
+                for (var replayBand = startBand; replayBand <= endBand; replayBand++)
+                {
+                    if (replayBand == 1) continue; // 0027e04c skips band 1 (05:00).
+                    var replayNow = new DateTime(replayDate.Year, replayDate.Month, replayDate.Day,
+                        RealtimeBandStartHours[replayBand], 0, 0);
+                    ResetRealtimeReceiptWindow();
+                    if (replayNow.Date != stepPrev.Date)
+                        ResetRealtimeRequestDay(bank, stepPrev, replayNow);
+                    stepPrev = replayNow;
+                    if (HasActiveTravelOn(replayNow)) continue;
+
+                    var replayHoliday = ResolveReplayHoliday(replayNow, now, currentHoliday, calendar);
+                    var replayBusy = ResolveReplayCalendarBusy(replayNow, replayBand, currentCalendarBusy, calendar, schoolTrip);
+                    DeliverRealtimeEventNotices(replayNow, replayHoliday, replayBusy, changedBand: true,
+                        delivered, calendar, replayNow.Date == now.Date ? schedule : null, replayRelationshipDays);
+                }
+            }
+
+            catchupDeliveredCount = delivered.Count - countBefore;
+            return stepPrev;
+        }
+
+        private static bool ResolveReplayHoliday(DateTime replayNow, DateTime currentNow, bool currentHoliday,
+            LovePlusLoverCalendar calendar)
+        {
+            if (calendar != null)
+                return replayNow.DayOfWeek == DayOfWeek.Sunday || calendar.IsSchoolHoliday(replayNow);
+            return replayNow.Date == currentNow.Date ? currentHoliday : replayNow.DayOfWeek == DayOfWeek.Sunday;
+        }
+
+        private static bool ResolveReplayCalendarBusy(DateTime replayNow, int replayBand, bool currentCalendarBusy,
+            LovePlusLoverCalendar calendar, bool schoolTrip)
+        {
+            if (calendar == null) return currentCalendarBusy;
+            return LovePlusLoverTelephoneRules.IsCalendarBusy(
+                replayBand,
+                query => calendar.TryIsDay(replayNow, query, out var match) && match,
+                true,
+                schoolTrip);
+        }
+
+        private void DeliverRealtimeEventNotices(DateTime now, bool holiday, bool calendarBusy, bool changedBand,
+            List<LovePlusFriendMail> delivered, LovePlusLoverCalendar calendar, LovePlusLoverSchedulePlanState schedule,
+            uint? relationshipDaysOverride = null)
         {
             var lover = progression.LoverMode;
             if (!lover.CharacterType.HasValue || !lover.Feeling.HasValue || !lover.Friendship.HasValue) return;
@@ -33,7 +130,7 @@ namespace LovePlus.Scenario
                     requests.SubmitHostRequest((byte)kind, (byte)recipient);
                     requests.StoreInGameState(state);
                     LastPollChangedDelivery = true;
-                }, () => LastPollChangedDelivery = true);
+                }, () => LastPollChangedDelivery = true, relationshipDaysOverride);
             sources.ProduceRealtimePersonalityNotice();
             // 27e810 runs the active ToDo notices before the fixed notices.
             DeliverRealtimeQuestNotices(now.Date, changedBand, girl, id => Deliver(id, true));
@@ -54,12 +151,28 @@ namespace LovePlus.Scenario
                 DeliverRealtimeContactMail(now, holiday, calendarBusy, delivered);
                 sources.ProduceRealtimeRelationshipFollowups();
             }
+        }
+
+        private void DeliverRealtimeNoticesAndOrdinaryMail(DateTime now, bool holiday, bool calendarBusy, bool changedBand,
+            List<LovePlusFriendMail> delivered, LovePlusLoverCalendar calendar, LovePlusLoverSchedulePlanState schedule,
+            int catchupDeliveredCount = 0)
+        {
+            var lover = progression.LoverMode;
+            if (!lover.CharacterType.HasValue || !lover.Feeling.HasValue || !lover.Friendship.HasValue) return;
+            var girl = lover.GirlId;
+            var band = LovePlusLoverTelephoneRules.TimeBandForHour(now.Hour);
+            bool Deliver(int id, bool once, bool qualify = true)
+            {
+                return TryDeliverRealtimeNotice(id, girl, now, holiday, calendarBusy, delivered, once, qualify);
+            }
+
+            DeliverRealtimeEventNotices(now, holiday, calendarBusy, changedBand, delivered, calendar, schedule);
             DeliverRealtimeTravelMail(now, Deliver);
 
-            // 288518 and 2885cc. Earlier deliveries, including fixed notices,
-            // claim the window before the ordinary category is selected.
+            // 288518 and 2885cc. Earlier deliveries (including 27e04c catch-up +0xf4
+            // and fixed notices) claim the window before the ordinary category is selected.
             var flags = new LovePlusLoverMailNotificationState(state);
-            if (!flags.TryReadPrivateFlag(14, out var receivedThisWindow) || receivedThisWindow || now.Hour < 7) return;
+            if (catchupDeliveredCount > 0 || !flags.TryReadPrivateFlag(14, out var receivedThisWindow) || receivedThisWindow || now.Hour < 7) return;
             state.NextRandom(3); // 2885f0 draws before replacing the result with the active Lover.
             if (band == 2 && girl == 1 && LovePlusFriendQuestState.IsActive(state, 0x91)) return;
             var stage = LovePlusLoverTelephoneRules.FeelingCategory(lover.CharacterType.Value, lover.Feeling.Value);

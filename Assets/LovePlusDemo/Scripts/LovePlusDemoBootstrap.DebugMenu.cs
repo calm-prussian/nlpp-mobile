@@ -24,6 +24,16 @@ namespace LovePlus.Demo
                 realtimeTools ? StartInteractionTest : null, ShowDateTravelDebugCategories, ShowWeatherDebugMenu,
                 host == LovePlusGameSettingsHost.Title ? new[] { titleOptionsRoot } :
                     new[] { loverInventoryRoot, loverRoomPageHeader });
+            settingsOverlay?.ConfigureTwinTest(() =>
+            {
+                if (IsDebugModeEnabled) OpenArcadeGame(-1, true);
+            }, () =>
+            {
+                if (IsDebugModeEnabled) OpenArcadeGame(-1, true, kungFu: true);
+            }, () =>
+            {
+                if (IsDebugModeEnabled) OpenPrismDuelGame(-1, transform, testMode: true);
+            });
             settingsOverlay?.ConfigureScriptBankEntry(OpenDebugScriptBank);
             settingsOverlay?.ConfigureTravelDreamEntry(ShowTravelDreamDebugMenu);
             settingsOverlay?.ConfigureVoiceBlowEntry(ShowVoiceBlowDebugMenu);

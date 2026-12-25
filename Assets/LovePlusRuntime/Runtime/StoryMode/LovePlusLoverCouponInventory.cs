@@ -22,7 +22,28 @@ namespace LovePlus.Scenario
             for (uint item = 0; item < 17; item++) state.WriteNativeValue(KnownKey + 0x80 + item, 0x10000);
             state.WriteNativeValue(KnownKey, 1);
         }
-        public bool IsKnown => state.ReadNativeValue(KnownKey) == 1;
+        public bool IsKnown => state.ReadNativeValue(KnownKey) == 1 || HasLegacyImportedCouponBank();
+        private bool HasLegacyImportedCouponBank()
+        {
+            if (state.TryReadNativeValue(KnownKey, out _)) return false;
+            for (uint item = 0; item < 17; item++)
+                if (!state.TryReadNativeValue(KnownKey + 0x80u + item, out var effect) || (effect & 0x10000u) == 0)
+                    return false;
+            return true;
+        }
+        private bool TryReadCouponValue(int item, out uint value)
+        {
+            if (state.ReadNativeValue(KnownKey) == 1)
+                return state.TryReadNativeValue(ValuesKey + (uint)item, out value);
+            if (!HasLegacyImportedCouponBank())
+            {
+                value = 0;
+                return false;
+            }
+            if (!state.TryReadNativeValue(ValuesKey + (uint)item, out value))
+                value = 0;
+            return true;
+        }
         public bool HasDiscount(int category, DateTime clock)
         {
             var item = LovePlusLoverFoodMenuCatalog.CouponItem(category);
@@ -54,8 +75,8 @@ namespace LovePlus.Scenario
         }
         public bool IsNew(int item)
         {
-            if (item < 0 || item >= 71 || !IsKnown) return false;
-            return state.TryReadNativeValue(ValuesKey + (uint)item, out var value) && (value & 0x02000000u) != 0;
+            if (item < 0 || item >= 71) return false;
+            return TryReadCouponValue(item, out var value) && (value & 0x02000000u) != 0;
         }
         public void MarkViewed(int item)
         {
@@ -68,13 +89,13 @@ namespace LovePlus.Scenario
         {
             if (!IsKnown) return false;
             for (var item = 0; item < 71; item++)
-                if (IsNew(item)) return true;
+                if (IsOwned(item) && IsNew(item)) return true;
             return false;
         }
         public bool TryReadAcquiredDate(int item, out DateTime date)
         {
             date = default;
-            if (item < 0 || item >= 71 || !IsKnown || !state.TryReadNativeValue(ValuesKey + (uint)item, out var value)) return false;
+            if (item < 0 || item >= 71 || !TryReadCouponValue(item, out var value)) return false;
             var year = 2000 + (int)(value & 255);
             var month = (int)(value >> 8 & 255);
             var day = (int)(value >> 16 & 255);
@@ -84,7 +105,7 @@ namespace LovePlus.Scenario
         }
         private uint ReadRequired(int item)
         {
-            if (!IsKnown || !state.TryReadNativeValue(ValuesKey + (uint)item,out var value))
+            if (!TryReadCouponValue(item, out var value))
                 throw new NotSupportedException("Original category4 coupon record is unavailable in this save.");
             return value;
         }

@@ -18,6 +18,9 @@ namespace LovePlus.Scenario
             else
             {
                 if (!Conversation.RequestKind(0)) return false;
+                // Native state 13 (0x4a763c -> 0x4a764c) calls 0x1fb114 before Go(14);
+                // state 15 (0x4a6b40..0x4a6b60) transitions directly to state 14 without it.
+                if (NativeState == 13) Shared.RecordConversationRequest();
                 Go(14);
             }
             return true;
@@ -73,7 +76,12 @@ namespace LovePlus.Scenario
             else if (Conversation.ChooseTouch(index))
             {
                 if (NativeState == 9) FadeTo(false, 12);
-                else Go(14);
+                else
+                {
+                    // Native state 13 (0x4a76e0 -> 0x4a77b8 -> 0x4a7648) calls 0x1fb114 before Go(14).
+                    if (NativeState == 13) Shared.RecordConversationRequest();
+                    Go(14);
+                }
             }
             return true;
         }

@@ -450,6 +450,60 @@ namespace LovePlus.Scenario.Editor
             Need(coupons.HasAnyNew() && coupons.IsNew(48), "A13: coupon NEW flag missing.");
             coupons.MarkViewed(48);
             Need(!coupons.HasAnyNew() && !coupons.IsNew(48), "A13: coupon MarkViewed did not clear NEW.");
+
+            // Consumed category-2 event tickets retain raw NEW bit (0x2000000) while unowned; HasAnyNew must ignore unowned rows.
+            stock.Acquire(2, 0, new DateTime(2026, 7, 18));
+            Need(stock.HasAnyNew(2), "A13: acquired cat 2 event ticket should report NEW.");
+            stock.ConsumeEventTicket(0);
+            Need(!stock.IsOwned(2, 0) && stock.IsNew(2, 0) && !stock.HasAnyNew(2),
+                "A13: consumed cat 2 event ticket with retained fresh bit must not report HasAnyNew.");
+
+            // Unowned coupon with retained fresh bit must not report HasAnyNew.
+            state.WriteNativeValue(LovePlusLoverCouponInventory.KnownKey + 0x10u + 10u, 0x02010118u);
+            Need(!coupons.IsOwned(10) && coupons.IsNew(10) && !coupons.HasAnyNew(),
+                "A13: unowned coupon with fresh bit must not report HasAnyNew.");
+
+            // Already-imported 3DS saves prior to KnownKey write remain readable without re-importing.
+            var legacyImported = new ScenarioGameState();
+            for (uint i = 0; i < 17; i++)
+                legacyImported.WriteNativeValue(LovePlusLoverCouponInventory.KnownKey + 0x80u + i, 0x10000u);
+            legacyImported.WriteNativeValue(LovePlusLoverCouponInventory.KnownKey + 0x10u + 54u, 0x030f0518u);
+            var legacyCoupons = new LovePlusLoverCouponInventory(legacyImported);
+            Need(legacyCoupons.IsKnown && legacyCoupons.IsOwned(54) && !legacyCoupons.IsOwned(0) &&
+                 legacyCoupons.IsNew(54) && legacyCoupons.HasAnyNew(),
+                "A13: legacy imported coupon bank without KnownKey was not recognized.");
+            legacyCoupons.MarkViewed(54);
+            Need(!legacyCoupons.IsNew(54) && !legacyCoupons.HasAnyNew(),
+                "A13: legacy imported coupon MarkViewed did not clear NEW.");
+
+            // Verify LovePlusLoverDiaryArchive Copy-on-Write isolation across historical days.
+            var diaryA = new LovePlusLoverDiaryArchive();
+            diaryA.BeginCurrentDay(new DateTime(2026, 7, 17));
+            diaryA.Current.RecordOutcome(0, 3, 2);
+            diaryA.ArchiveCurrentDay();
+            diaryA.BeginCurrentDay(new DateTime(2026, 7, 18));
+            var diaryB = diaryA.Copy();
+            diaryB.ToggleDayLock(new DateTime(2026, 7, 17));
+            diaryB.GetOrCreate(new DateTime(2026, 7, 17)).RecordOutcome(0, 4, 5);
+            Need(!diaryA.IsDayLocked(new DateTime(2026, 7, 17)) && diaryB.IsDayLocked(new DateTime(2026, 7, 17)) &&
+                 diaryA.FindArchivedDay(new DateTime(2026, 7, 17)).slots[0].category == 3 &&
+                 diaryB.FindArchivedDay(new DateTime(2026, 7, 17)).slots[0].category == 4,
+                "A13: diary Copy-on-Write leaked archived day mutations across copies.");
+
+            // Verify ScenarioGameState order-independent in-memory fingerprint.
+            var fp1 = new ScenarioGameState();
+            fp1.WriteBitFlag(10, 1); fp1.WriteBitFlag(20, 1);
+            fp1.WriteU8Flag(30, 7); fp1.WriteU8Flag(40, 9);
+            fp1.WriteNativeValue(50, 100); fp1.WriteNativeValue(60, 200);
+            var fp2 = new ScenarioGameState();
+            fp2.WriteNativeValue(60, 200); fp2.WriteNativeValue(50, 100);
+            fp2.WriteU8Flag(40, 9); fp2.WriteU8Flag(30, 7);
+            fp2.WriteBitFlag(20, 1); fp2.WriteBitFlag(10, 1);
+            Need(fp1.ComputeInMemoryFingerprint() == fp2.ComputeInMemoryFingerprint(),
+                "A13: ComputeInMemoryFingerprint depended on dictionary insertion order.");
+            fp2.WriteNativeValue(60, 201);
+            Need(fp1.ComputeInMemoryFingerprint() != fp2.ComputeInMemoryFingerprint(),
+                "A13: ComputeInMemoryFingerprint missed a native value mutation.");
         }
 
         private static void VerifyA15PhotoAlbumCacheInvalidation()
@@ -710,6 +764,9 @@ namespace LovePlus.Scenario.Editor
                 var stock = new LovePlusLoverSharedStock(st, lover.Inventory);
                 Need(stock.IsOwned(0, 5) && stock.IsOwned(1, 2) && stock.IsOwned(2, 4),
                     "B7: Section 07 shared stock cat 0/1/2 not imported.");
+                var importedCoupons = new LovePlusLoverCouponInventory(st);
+                Need(importedCoupons.IsKnown && importedCoupons.IsOwned(54) && !importedCoupons.IsOwned(0) && importedCoupons.IsNew(54),
+                    "B7: Section 07 coupons KnownKey/ownership/fresh not imported.");
                 var pledge = new LovePlusLoverPledgeState(st);
                 Need(pledge.IsOwned(3), "B7: Section 07 pledge cat 5 not imported.");
                 Need(lover.Inventory.selected2 == 11, "B7: Section 07 selected2 not imported.");
@@ -844,10 +901,11 @@ namespace LovePlus.Scenario.Editor
             BinaryPrimitives.WriteUInt32LittleEndian(sec[6].AsSpan(0x2a, 4), 40); // clockCc
             BinaryPrimitives.WriteUInt32LittleEndian(sec[6].AsSpan(0x39, 4), 19); // login count
             WriteClock(sec[6], 0x3d, observed);
-            // Sec 7: items (cat 0 bit 5, cat 1 bit 64+2=66, cat 2 bit 100+4=104, cat 5 bit 261+3=264, selected2=11)
+            // Sec 7: items (cat 0 bit 5, cat 1 bit 64+2=66, cat 2 bit 100+4=104, coupon #54 bit 190+54=244, cat 5 bit 261+3=264, selected2=11)
             BinaryPrimitives.WriteUInt16LittleEndian(sec[7].AsSpan(0, 2), 5);
             void SetBit(byte[] b, int o, int idx) => b[o + (idx >> 3)] |= (byte)(1 << (idx & 7));
-            SetBit(sec[7], 2, 5); SetBit(sec[7], 2, 66); SetBit(sec[7], 2, 104); SetBit(sec[7], 2, 264);
+            SetBit(sec[7], 2, 5); SetBit(sec[7], 2, 66); SetBit(sec[7], 2, 104); SetBit(sec[7], 2, 244); SetBit(sec[7], 2, 264);
+            SetBit(sec[7], 0xa6, 244);
             BinaryPrimitives.WriteInt16LittleEndian(sec[7].AsSpan(0x13a1, 2), 11);
             BinaryPrimitives.WriteInt16LittleEndian(sec[7].AsSpan(0x13a3, 2), -1);
             BinaryPrimitives.WriteInt16LittleEndian(sec[7].AsSpan(0x13a5, 2), -1);

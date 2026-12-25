@@ -178,6 +178,9 @@ namespace LovePlus.Scenario
                     if (lover.Inventory == null) return false;
                     value = lover.Inventory.CountStatus(1);
                     return true;
+                case LovePlusLoverDreamField.PreviousYearStatus7GiftCategory:
+                    value = ResolvePreviousYearStatus7GiftCategory(lover.Inventory, currentDate.Year);
+                    return true;
                 case LovePlusLoverDreamField.LoverFriendship:
                     if (!lover.Friendship.HasValue || !lover.IsActive) return false;
                     value = lover.Friendship.Value;
@@ -307,5 +310,42 @@ namespace LovePlus.Scenario
         public bool TryWrite(LovePlusLoverDreamField field, int index, long value) =>
             field == LovePlusLoverDreamField.Owner28Counter38 && index == 0 && value == 7 &&
             progression.LoginDayCounter.TryRaiseRollbackFloor();
+
+        // 40628c case 0xef: scans items 0..512 for status==7 whose givenRecord year byte
+        // matches currentYear - 1 ((*pbVar8 - currentYear) == -2001), then maps FUN_004cac6c(6, id)
+        // category 0 -> 3, category 1 -> 1, otherwise 0. Missing inventory yields 0.
+        private static int ResolvePreviousYearStatus7GiftCategory(LovePlusLoverItemInventory inventory, int currentYear)
+        {
+            if (inventory == null) return 0;
+            var targetYear = currentYear - 1;
+            for (var id = 0; id < 513; id++)
+            {
+                if (inventory.GetStatus((uint)id) != 7 ||
+                    !inventory.TryReadGivenDate(id, out var givenDate) ||
+                    !givenDate.HasValue ||
+                    givenDate.Value.Year != targetYear)
+                {
+                    continue;
+                }
+                var kind = Category6ItemKind((uint)id);
+                return kind == 0 ? 3 : kind == 1 ? 1 : 0;
+            }
+            return 0;
+        }
+
+        // FUN_004cac6c(6, itemId)
+        private static int Category6ItemKind(uint itemId)
+        {
+            if (itemId < 0x24u) return 1;
+            if (itemId - 0x24u <= 0xfu) return 0;
+            if (itemId - 0x34u < 0xb7u) return 1;
+            if (itemId - 0xebu < 0xcu) return 9;
+            if (itemId - 0xf7u <= 0x8cu) return 0;
+            if (itemId - 0x184u < 0xfu) return 9;
+            if (itemId - 0x193u < 0xfu) return 7;
+            if (itemId - 0x1a2u <= 0xbu) return 2;
+            if (itemId - 0x1aeu <= 0x22u) return 9;
+            return 0;
+        }
     }
 }

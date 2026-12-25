@@ -282,6 +282,37 @@ namespace LovePlus.Demo
             {
                 session.CompleteStage(runtime);
                 DisposeLoverRenewalSkinship();
+            }
+            catch (Exception error)
+            {
+                loverDateAdvancing = false;
+                AbortLoverDate(error.ToString());
+                yield break;
+            }
+            // Command 602 selects the application controller (0 = PazzleDama, 1 = TwinBee, 2 = Kung-Fu).
+            // Wait before ResolveNextToken advances Stage 12 -> 13 (main date) or Stage 21 -> 22 (after-date)
+            // and command 1045 retires the controller.
+            var miniApp = LovePlusMiniGameControllerState.Application;
+            if (!session.Date.IsReplay && (session.Date.Stage == 12 || session.Date.Stage == 21) && miniApp.Created)
+            {
+                var arcadeKind = miniApp.ReadType();
+                var girl = session.Progression.LoverMode.GirlId;
+                if (arcadeKind <= 2u)
+                {
+                    yield return RunCompanionMinigameWithWhiteTransition(
+                        (int)arcadeKind,
+                        girl,
+                        transform,
+                        shouldContinue: () => ReferenceEquals(loverDateSession, session) && ReferenceEquals(scenarioDriver?.Runtime, runtime));
+                    if (!ReferenceEquals(loverDateSession, session) || !ReferenceEquals(scenarioDriver?.Runtime, runtime))
+                    {
+                        loverDateAdvancing = false;
+                        yield break;
+                    }
+                }
+            }
+            try
+            {
                 if (session.AtReturnBoundary)
                 {
                     if (session.Entry.IsSkip)

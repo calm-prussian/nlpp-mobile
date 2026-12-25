@@ -31,25 +31,50 @@ namespace LovePlus.Scenario
         {
             switch (category)
             {
-                case 0x02: return "决定";
+                case 0x02: return "外出";
                 case 0x03: return "预习复习";
                 case 0x04: return "运动";
-                case 0x05: return "睡觉";
-                case 0x06: return "外出";
+                case 0x05: return "打扮";
+                case 0x06: return "兴趣";
                 case 0x07: return "理科课程";
                 case 0x08: return "文科课程";
                 case 0x09: return "美术课";
                 case 0x0a: return "音乐课";
                 case 0x0b: return "体育课";
-                case 0x0c: return "社团活动";
-                case 0x0d: return "委员会";
-                case 0x0e: return "打工";
+                case 0x0c:
+                case 0x0f:
+                    return "社团活动";
+                case 0x0d:
+                case 0x10:
+                    return "委员会";
+                case 0x0e:
+                case 0x11:
+                    return "打工";
+                case 0x12: return "游泳";
                 case 0x13: return "教室自习";
+                case 0x14: return "学习会";
+                case 0x16: return "休养";
+                case 0x17: return "探病";
+                case 0x18:
+                case 0x19:
+                case 0x1a:
+                    return "约会";
+                case 0x1b: return "纪念日";
+                case 0x1c: return "特别活动";
                 case 0x1d: //Original fixed special-day EVENT icon; accessible single-screen label.
                 case 0x1f:
                 case 0x20:
                     return "特别日程";
+                case 0x1e: return "学校活动";
                 case 0x21: return "特别日程";
+                case 0x22:
+                case 0x23:
+                case 0x24:
+                case 0x25:
+                    return "ToDo";
+                case 0x26: return "移动";
+                case 0x27: return "观光";
+                case 0x28: return "酒店";
                 default: return $"行动 0x{category:X2}";
             }
         }

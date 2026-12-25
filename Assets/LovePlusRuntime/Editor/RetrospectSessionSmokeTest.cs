@@ -45,6 +45,15 @@ namespace LovePlus.Scenario.Editor
             VerifyOriginal3dsImport();
             VerifyOriginal3dsToleranceAndRegressions();
             VerifyFileSelectModes();
+            VerifyRetrospectScheduleAndPost2189Calendar(root);
+        }
+
+        private static LovePlusFriendConditionDatabase LoadConditionDatabase(string root)
+        {
+            var staged = Path.Combine(root, "unity-assets/content/LovePlusDemo/Runtime/FriendMode/condition_database.bytes");
+            return File.Exists(staged)
+                ? LovePlusFriendConditionDatabase.Parse(File.ReadAllBytes(staged))
+                : LovePlusFriendConditionDatabase.LoadFromResources();
         }
 
         private static void VerifyCounter(string root)
@@ -108,8 +117,7 @@ namespace LovePlus.Scenario.Editor
                 persistent.Progression.LoverMode.CompleteConfession(0, persistent.Progression.Relationship(0),
                     new LovePlusOriginalCalendarDate(now.Year, now.Month, now.Day, LovePlusOriginalCalendarDateSeed.Id));
                 persistent.StoryMode.CompleteFriendMode();
-                var database = LovePlusFriendConditionDatabase.Parse(File.ReadAllBytes(Path.Combine(root,
-                    "unity-assets/content/LovePlusDemo/Runtime/FriendMode/condition_database.bytes")));
+                var database = LoadConditionDatabase(root);
                 var host = new LovePlusStoryModeSession(persistent.Progression, persistent.ScenarioState,
                     persistent.StoryMode, LovePlusStoryModeDemoContent.Create(), new LovePlusFriendScheduleEventResolver(database));
                 host.InitializeLoverHome(observedTime: now);
@@ -243,8 +251,7 @@ namespace LovePlus.Scenario.Editor
                 persistent.Progression.LoverMode.CompleteConfession(0, persistent.Progression.Relationship(0),
                     new LovePlusOriginalCalendarDate(now.Year, now.Month, now.Day, LovePlusOriginalCalendarDateSeed.Id));
                 persistent.StoryMode.CompleteFriendMode();
-                var database = LovePlusFriendConditionDatabase.Parse(File.ReadAllBytes(Path.Combine(root,
-                    "unity-assets/content/LovePlusDemo/Runtime/FriendMode/condition_database.bytes")));
+                var database = LoadConditionDatabase(root);
                 var host = new LovePlusStoryModeSession(persistent.Progression, persistent.ScenarioState,
                     persistent.StoryMode, LovePlusStoryModeDemoContent.Create(), new LovePlusFriendScheduleEventResolver(database))
                 { CurrentNativeTime = () => now };
@@ -431,12 +438,20 @@ namespace LovePlus.Scenario.Editor
                 for (var b = 6; b < 12; b++) slot0Mail[b] = 0;
                 File.WriteAllBytes(slot0MailPath, slot0Mail);
 
-                // Slot 1: mode == 2 && retrospectActive == 1 (switched from unfinished Retrospect back to normal Lover Mode).
+                // Slot 1: mode == 2 && retrospectActive == 1 (switched from unfinished Retrospect back to normal Lover Mode),
+                // with uninitialized 3DS SDK MAX_DATETIME sentinel (2189-12-31 23:59:59.999) in Section 18 retroPlan + 4.
                 var slot1Sec0Path = Path.Combine(rawDir, "savedata31");
                 var slot1Sec0 = File.ReadAllBytes(slot1Sec0Path);
                 slot1Sec0[0x51] = 1; // retrospectActive = 1 while Section 12 mode = 2!
                 slot1Sec0[0x52] = 4; slot1Sec0[0x53] = 0; // retrospectCount = 4
                 File.WriteAllBytes(slot1Sec0Path, slot1Sec0);
+                var slot1Sec18Path = Path.Combine(rawDir, "savedata49");
+                var slot1Sec18 = File.ReadAllBytes(slot1Sec18Path);
+                slot1Sec18[0x5d7 + 4] = 0x8d; slot1Sec18[0x5d7 + 5] = 0x08; slot1Sec18[0x5d7 + 6] = 0; slot1Sec18[0x5d7 + 7] = 0; // 2189
+                slot1Sec18[0x5d7 + 8] = 12; slot1Sec18[0x5d7 + 9] = 31;
+                slot1Sec18[0x5d7 + 11] = 23; slot1Sec18[0x5d7 + 12] = 59; slot1Sec18[0x5d7 + 13] = 59;
+                slot1Sec18[0x5d7 + 14] = 0xe7; slot1Sec18[0x5d7 + 15] = 0x03; // 999 ms
+                File.WriteAllBytes(slot1Sec18Path, slot1Sec18);
 
                 // Delete unoccupied Slot 2 files (savedata56..80) and pack into a ZIP with Windows '\' paths + __MACOSX junk.
                 for (var s = 56; s <= 80; s++) File.Delete(Path.Combine(rawDir, "savedata" + s));
@@ -494,10 +509,11 @@ namespace LovePlus.Scenario.Editor
                     "Imported mode==2 && retrospectActive==1 lost Lover mode or Retrospect active/count.");
                 loaded1.SelectSavedPlayMode(true, new DateTime(2026, 11, 5, 10, 0, 0));
                 Need(loaded1.Progression.IsRetrospectActive && loaded1.Progression.Calendar.Day == 15 &&
+                    loaded1.Progression.Calendar.OriginalDate.Year == 2026 &&
                     loaded1.Progression.LoverMode.Wallet.balance == 555 &&
                     new LovePlusRetrospectProgress(loaded1.ScenarioState).TryRead(out act1, out cnt1) &&
                     act1 == 1 && cnt1 == 4,
-                    "Resuming unfinished Retrospect from mode==2 && retrospectActive==1 reset or incremented count.");
+                    "Resuming unfinished Retrospect from mode==2 && retrospectActive==1 reset, incremented count, or used 2189 MAX_DATETIME sentinel.");
 
                 // 2) Corrupt Section 18 on a mode == 3 save + attach mismatched SD ExtData -> must still import main Lover save with warnings!
                 var corruptDir = Path.Combine(root, "corrupt-sec18");
@@ -698,6 +714,89 @@ namespace LovePlus.Scenario.Editor
                 for (var s = 0; s < secs.Length; s++)
                     File.WriteAllBytes(Path.Combine(dir, "savedata" + (commonSizes.Length + slot * 25 + s)), secs[s]);
             }
+        }
+
+        private static void VerifyRetrospectScheduleAndPost2189Calendar(string root)
+        {
+            var database = LoadConditionDatabase(root);
+            var resolver = new LovePlusFriendScheduleEventResolver(database);
+            var content = LovePlusStoryModeDemoContent.Create();
+            var now = new DateTime(2026, 12, 25, 12, 0, 0);
+            var path = Path.Combine(Path.GetTempPath(), "loveplus-retrospect-2190-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                // Reproduce an already-imported Retrospect save anchored at 2189-12-26 advancing
+                // into Day 7 (2190-01-01, Wednesday) after >=364 days since Lover confession and
+                // meeting Nene on Day 6 (score = 8 > 0).
+                var store = new LovePlusJsonSaveStore(path);
+                var persistent = new LovePlusPersistentSession(store, localNowProvider: () => now);
+                persistent.StoryMode.BeginOpening(); persistent.StoryMode.CompleteOpening();
+                persistent.Progression.FriendMode.Complete(2);
+                persistent.Progression.LoverMode.CompleteConfession(2, persistent.Progression.Relationship(2),
+                    new LovePlusOriginalCalendarDate(2012, 2, 14, LovePlusOriginalCalendarDateSeed.Id));
+                persistent.StoryMode.CompleteFriendMode();
+                var host = new LovePlusStoryModeSession(persistent.Progression, persistent.ScenarioState,
+                    persistent.StoryMode, content, resolver) { CurrentNativeTime = () => now };
+                host.InitializeLoverHome(observedTime: now);
+                persistent.BeginRetrospect(now);
+                var doc = persistent.Save();
+                doc.progression.profile_confession_date = "2012-02-14T13:11:15.5720000";
+                doc.progression.profile_girl = 2;
+                doc.progression.calendar.day = 6;
+                doc.progression.calendar.day_part = 0;
+                doc.progression.calendar.original_year = 2190;
+                doc.progression.calendar.original_month = 1;
+                doc.progression.calendar.original_day = 1;
+                doc.progression.calendar.original_date_seed = "original-device-local-calendar-v1:21891226";
+                doc.progression.calendar.friend_day_kind_plus_one = 4;
+                store.Save(persistent.SlotName, doc);
+                Need(persistent.TryLoad() && persistent.Progression.IsRetrospectActive, "Reload 2190-01-01 Retrospect fixture.");
+                persistent.Progression.Relationship(2).SetNativeCandidateScores(8, 8);
+                persistent.ScenarioState.WriteBitFlag(0x81000002u, 1); // Nene introduced
+
+                var schedule = new LovePlusScheduleCandidateBuilder(content, resolver).Build(
+                    persistent.Progression, persistent.ScenarioState, dayKind: 3, generationRevision: 1);
+                for (var s = 0; s < schedule.Slots.Count; s++)
+                {
+                    foreach (var candidate in schedule.Slots[s].Candidates)
+                    {
+                        Need(candidate.Source != LovePlusScheduleCandidateSource.MemorialDayFriend &&
+                            candidate.Source != LovePlusScheduleCandidateSource.SpecialDayFriend &&
+                            candidate.Action.Category != 0x1b && candidate.Action.Category != 0x1c,
+                            $"Spurious Lover memorial/cultural-festival candidate leaked into Retrospect slot {s}: " +
+                            $"source={candidate.Source}, cat=0x{candidate.Action.Category:x2}, token=0x{candidate.EventState.Token:x16}");
+                    }
+                }
+                Need(schedule.Slots[2].Candidates.Any(c => c.Source == LovePlusScheduleCandidateSource.Normal),
+                    "Retrospect Day 7 Evening slot lost its normal actions.");
+
+                // Verify post-2189 calendar queries (TryIsDay, SchoolCalendarClass, ScheduleDayKind,
+                // TryMatches, TryEvaluateUpcoming, TryEvaluateDaysSince, TryEvaluateUpcomingWeeks, ForcedSunny).
+                var calendar = new LovePlusLoverCalendar(persistent.StoryMode.Profile, new DateTime(2012, 2, 14, 13, 11, 15), 2);
+                foreach (var probe in new[]
+                {
+                    new DateTime(2189, 12, 31, 12, 0, 0),
+                    new DateTime(2190, 1, 1, 9, 0, 0),
+                    new DateTime(2190, 2, 14, 15, 0, 0),
+                    new DateTime(2190, 4, 5, 18, 0, 0)
+                })
+                {
+                    foreach (var q in new[] { 10, 74, 75, 93, 111, 115, 121, 127, 148, 198, 224, 239 })
+                        Need(calendar.TryIsDay(probe, q, out _), $"TryIsDay unavailable on {probe:yyyy-MM-dd} for query {q}.");
+                    _ = calendar.IsSchoolHoliday(probe);
+                    _ = calendar.SchoolCalendarClass(probe);
+                    _ = calendar.ScheduleDayKind(probe);
+                    Need(calendar.ForcedSunny(probe).HasValue, $"ForcedSunny returned unavailable on {probe:yyyy-MM-dd}.");
+                    foreach (var arg in new uint[] { 1, 2, 10, 40, 57, 61 })
+                    {
+                        Need(calendar.TryMatches(probe, arg, out _), $"TryMatches unavailable on {probe:yyyy-MM-dd} for arg {arg}.");
+                        Need(calendar.TryEvaluateUpcoming(probe, arg, 7, 3, out _), $"TryEvaluateUpcoming unavailable on {probe:yyyy-MM-dd} for arg {arg}.");
+                        Need(calendar.TryEvaluateDaysSince(probe, arg, 7, 3, out _), $"TryEvaluateDaysSince unavailable on {probe:yyyy-MM-dd} for arg {arg}.");
+                        Need(calendar.TryEvaluateUpcomingWeeks(probe, arg, 2, 3, out _), $"TryEvaluateUpcomingWeeks unavailable on {probe:yyyy-MM-dd} for arg {arg}.");
+                    }
+                }
+            }
+            finally { if (Directory.Exists(path)) Directory.Delete(path, true); }
         }
 
         private static void Expect<T>(Action action) where T : Exception

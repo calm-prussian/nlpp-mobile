@@ -21,7 +21,8 @@ namespace LovePlus.Scenario
         SpotCountsAvailable, BitFlagsAvailable, U8FlagsAvailable, WeatherAvailable,
         Owner28ClockTotal10, AppointmentSlot3Status, AppointmentSlot3DateTicks, PlayerBirthdayMonthDaySum,
         DownloadedSpotEventMatch, StorageTaskPresent, StorageTaskError,
-        AppointmentOwnerPresent, AppointmentDraftDateTicks
+        AppointmentOwnerPresent, AppointmentDraftDateTicks,
+        PreviousYearStatus7GiftCategory
     }
 
     public interface ILovePlusLoverDreamConditionInput
@@ -304,6 +305,14 @@ namespace LovePlus.Scenario
                     Available(LovePlusLoverDreamField.BitFlagsAvailable);
                     return (state.ReadBitFlag(0x04000611u) != 0) != (argument == 0);
                 case 171: return Compare(unchecked((uint)Read(LovePlusLoverDreamField.Owner44UIntAc)), argument, operand);
+                case 174:
+                {
+                    Available(LovePlusLoverDreamField.SpotCountsAvailable);
+                    var mappedSpot = argument < SpotMap.Length ? SpotMap[argument] : -1;
+                    if (mappedSpot != 201) return false;
+                    var cooldown = unchecked((sbyte)LovePlusFriendSpotCounts.ReadDateCooldown(state));
+                    return cooldown >= 0 && Compare(cooldown, auxiliary, operand);
+                }
                 case 181: case 182: case 225: case 274: return false; // Original dispatcher returns false unconditionally.
                 case 146: case 147: case 148:
                     if (argument == 87) return true;
@@ -413,6 +422,11 @@ namespace LovePlus.Scenario
                     Available(LovePlusLoverDreamField.BitFlagsAvailable);
                     return Compare(state.ReadBitFlag(selector == 237 ? 0x0400060bu : 0x0400060au) != 0 ? 1 : 0,
                         argument != 0 ? 1 : 0, operand);
+                case 239:
+                {
+                    var giftCategory = (uint)Read(LovePlusLoverDreamField.PreviousYearStatus7GiftCategory);
+                    return Invert(argument == giftCategory, operand);
+                }
                 case 240: return Compare(ByteFlag(0x0400081au), unchecked((byte)argument), operand);
                 case 267: return Compare(ByteFlag(unchecked(0x0400020au + argument)), unchecked((int)auxiliary), operand);
                 case 268: return Compare(Spot(2, 606), unchecked((int)argument), operand);

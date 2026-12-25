@@ -417,6 +417,22 @@ namespace LovePlus.Scenario
                 group.RequestedBus == bus || group.Bus == bus).ToArray(), arguments != null && arguments.Count > 0 ? arguments[0] : 0);
         }
 
+        public void StopScriptSoundEffects(uint fadeMilliseconds = 0)
+        {
+            RequireInitialized();
+            var frames = LovePlusNativeSoundEffectPool.FadeFrames(fadeMilliseconds);
+            foreach (var slot in soundEffectPool.Slots)
+            {
+                if (slot.State == 4) slot.Clear();
+                else if (slot.State == 1)
+                {
+                    slot.Playback?.Stop(slot.Handle, frames);
+                    if (frames <= 0) slot.Clear();
+                }
+            }
+            if (footstepsActive) StopFootsteps(new[] { fadeMilliseconds });
+        }
+
         /// <summary>
         /// Stops sound owned by a standalone portable event when its host UI
         /// crosses an event boundary. The original game normally supplies an

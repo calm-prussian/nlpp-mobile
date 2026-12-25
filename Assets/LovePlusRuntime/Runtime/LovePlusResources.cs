@@ -68,7 +68,7 @@ namespace LovePlus.Content
     }
 
     /// <summary>Resource IDs retain their existing meaning in Editor, loose folders, ROM direct stores and installed packs.</summary>
-    public static class LovePlusResources
+    public static partial class LovePlusResources
     {
         private static readonly Dictionary<string, AssetBundle> bundles = new Dictionary<string, AssetBundle>();
         private static readonly Dictionary<string, string> deferredBundlePaths = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -262,6 +262,7 @@ namespace LovePlus.Content
                 prepared?.Dispose();
                 yield break;
             }
+            LovePlusRomDirectStore.CaptureTemporaryCachePathSafe();
             if (MountedRoot != null)
             {
                 prepared?.Dispose();
@@ -458,6 +459,21 @@ namespace LovePlus.Content
             (ActiveLooseExtraStore()?.CanOpenReadStream(path) == true) ||
             (ActiveRomStore()?.CanOpenReadStream(path) == true);
 
+        public static bool PrepareReadStream(string path)
+        {
+            var loose = ActiveLooseExtraStore();
+            if (loose != null && loose.CanOpenReadStream(path))
+                return true;
+            var activeRom = ActiveRomStore();
+            return activeRom != null && activeRom.PrepareReadStream(path);
+        }
+
+        public static bool InvalidateReadStreamCache(string path)
+        {
+            var activeRom = ActiveRomStore();
+            return activeRom != null && activeRom.InvalidateReadStreamCache(path);
+        }
+
         public static bool TryOpenReadStream(string path, out Stream stream)
         {
             var loose = ActiveLooseExtraStore();
@@ -468,6 +484,44 @@ namespace LovePlus.Content
                 return true;
             stream = null;
             return false;
+        }
+
+        // Scoped supplement for player-provided resources absent from the installed LPK.
+        // Lookups are relative logical IDs. Nothing is extracted into the main store.
+        public sealed class Supplement : IDisposable
+        {
+            private const int MaxEntryBytes = 16 * 1024 * 1024;
+            private readonly System.IO.Compression.ZipArchive archive;
+
+            public Supplement(string path)
+            {
+                archive = System.IO.Compression.ZipFile.OpenRead(path);
+            }
+
+            public byte[] LoadBytes(string path)
+            {
+                var entry = archive.GetEntry(path);
+                if (entry == null) return null;
+                if (entry.Length <= 0 || entry.Length > MaxEntryBytes)
+                    throw new InvalidDataException("Invalid entry size for " + path);
+
+                var bytes = new byte[(int)entry.Length];
+                using (var stream = entry.Open())
+                {
+                    int offset = 0;
+                    while (offset < bytes.Length)
+                    {
+                        int count = stream.Read(bytes, offset, bytes.Length - offset);
+                        if (count == 0) throw new InvalidDataException("Incomplete entry " + path);
+                        offset += count;
+                    }
+                    if (stream.ReadByte() != -1) throw new InvalidDataException("Invalid entry length for " + path);
+                }
+
+                return bytes;
+            }
+
+            public void Dispose() => archive.Dispose();
         }
 
         public static byte[] LoadBytes(string path) =>
@@ -558,8 +612,44 @@ namespace LovePlus.Content
         public static bool IsBundled(string path) => assets?.ContainsKey(path) == true;
         public static bool IsRomDirect(string path) => ActiveRomStore()?.Contains(path) == true;
         public static bool IsLooseExtra(string path) => ActiveLooseExtraStore()?.Contains(path) == true;
+        public static bool IsDirectBytes(string path) => IsLooseExtra(path) || IsRomDirect(path);
+
+        // Thread-safe raw file/pack byte read that never touches UnityEngine.Object APIs,
+        // allowing startup catalog preparation to run off the Unity main thread.
+        public static bool TryReadDirectBytes(string path, out byte[] bytes)
+        {
+            var loose = ActiveLooseExtraStore();
+            if (loose != null && loose.TryReadBytes(path, out bytes))
+                return true;
+            var activeRom = ActiveRomStore();
+            if (activeRom != null && activeRom.TryReadBytes(path, out bytes))
+                return true;
+            bytes = null;
+            return false;
+        }
         public static IReadOnlyList<string> LooseFontResources() =>
             ActiveLooseExtraStore()?.GetFontResources() ?? Array.Empty<string>();
+
+        // Incrementally pre-decodes loose HD direct-redraw sprites across frames so
+        // creating UI screens never bursts dozens of PNG + mipmap decodes in one frame.
+        public static System.Collections.IEnumerator PrewarmLooseSpritesCoroutine(
+            string prefix,
+            System.Diagnostics.Stopwatch budget,
+            long maxFrameMs = 10)
+        {
+            var loose = ActiveLooseExtraStore();
+            if (loose == null || string.IsNullOrEmpty(prefix)) yield break;
+            var resources = loose.GetTextureResourcesWithPrefix(prefix);
+            for (var i = 0; i < resources.Count; i++)
+            {
+                if (budget != null && budget.ElapsedMilliseconds >= maxFrameMs)
+                {
+                    yield return null;
+                    budget.Restart();
+                }
+                Load<Sprite>(resources[i]);
+            }
+        }
         public static bool IsExternalAvailable(string path) =>
             IsLooseExtra(path) || IsBundled(path) || IsRomDirect(path);
 

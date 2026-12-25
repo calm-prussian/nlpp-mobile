@@ -80,9 +80,17 @@ namespace LovePlus.Demo.Editor
                     Click(panel, "Lplus Tool Back");
                     Click(panel, "Lplus Tool Item 2");
                     foreach (var raw in new[] { 25, 26, 27 })
-                        Need(panel.Root.GetComponentsInChildren<Button>().Single(x => x.name == "Lplus Tool Item " + raw).interactable == false,
-                            "Unlocked mini-game should be visible with gameplay disabled.");
+                        Need(panel.Root.GetComponentsInChildren<Button>().Single(x => x.name == "Lplus Tool Item " + raw).interactable,
+                            "Unlocked mini-game should be selectable in L+ Tool Menu.");
                     Click(panel, "Lplus Tool Item 24"); Need(panel.PendingRequestItem == 24, "Actual request was not queued.");
+                }
+                foreach (var raw in new[] { 25, 26, 27 })
+                {
+                    using var gamePanel = new LovePlusLplusToolPanel(root.transform, font,
+                        new LovePlusLplusToolMenu(shared, tools, () => now), Text);
+                    Click(gamePanel, "Lplus Tool Item 2");
+                    Click(gamePanel, "Lplus Tool Item " + raw);
+                    Need(gamePanel.PendingRequestItem == raw, "Unlocked L+ mini-game request was not queued: " + raw);
                 }
                 var preferences=shared.ToNativePayload();
                 using (var panel=new LovePlusLplusToolPanel(root.transform,font,

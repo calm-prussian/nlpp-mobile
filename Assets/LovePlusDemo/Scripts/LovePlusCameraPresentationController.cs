@@ -58,6 +58,7 @@ namespace LovePlus.Demo
         internal bool RequiresSeatedTableFraming => RequiresStoryFraming && worldCamera.aspect < OriginalCharacterScreenAspect &&
             seatedTableFramingRequired?.Invoke() == true;
         private float appliedAspect;
+        private float appliedPhotographyOpticalScale = 1f;
         private bool appliedNativeReflection;
         private bool fullActivityFraming;
         private bool RequiresStoryFraming => !EffectiveFullActivityFraming && storyFramingRequired?.Invoke() == true;
@@ -99,6 +100,7 @@ namespace LovePlus.Demo
         public Vector2 CurrentViewportEffectOffset { get; private set; }
         public event Action<Vector2> ViewportEffectOffsetChanged;
         public event Action<uint> SelectorChanged;
+        public event Action PoseRendered;
         public int CharacterAxis
         {
             get => characterAxis;
@@ -559,31 +561,14 @@ namespace LovePlus.Demo
             }
             var originalFieldOfView = Mathf.Clamp(pose.FieldOfViewDegrees*PhotographyZoomScale, 1f, 179f);
             var framing = EffectiveActivityFraming;
-            // L+ activity/conversation uses the same portrait character
-            // aperture as ordinary dialogue, without its story-only translation.
-            // Reserve the landscape aperture for explicitly wide presentations.
-            var fieldOfView = framing == ActivityFramingMode.FullActivity || framing == ActivityFramingMode.LunchBox ||
-                framing == ActivityFramingMode.LplusLunchBox
-                ? FullActivityVerticalFieldOfView(originalFieldOfView, worldCamera.aspect)
-                : PortableVerticalFieldOfView(originalFieldOfView, worldCamera.aspect);
             appliedTableDialogueFraming = RequiresTableDialogueFraming;
-            if (appliedTableDialogueFraming)
-            {
-                // Keep the near edge of the table below the portrait viewport
-                // while retaining more shoulder room than the original aperture.
-                var originalHalfAngle = originalFieldOfView * Mathf.Deg2Rad * .5f;
-                fieldOfView = Mathf.Min(fieldOfView, 2f * Mathf.Atan(1.35f * Mathf.Tan(originalHalfAngle)) * Mathf.Rad2Deg);
-            }
+            var fieldOfView = ComputeRuntimeFieldOfView(originalFieldOfView, framing, appliedTableDialogueFraming);
+            var unzoomedFieldOfView = PhotographyZoomScale < 1f
+                ? ComputeRuntimeFieldOfView(Mathf.Clamp(pose.FieldOfViewDegrees, 1f, 179f), framing, appliedTableDialogueFraming)
+                : fieldOfView;
             appliedSeatedTableFraming = RequiresSeatedTableFraming;
             var seatedTarget = appliedSeatedTableFraming && seatedTableTarget != null ? seatedTableTarget() : default;
             appliedSeatedTableTarget = seatedTarget;
-            // Leave room for the animated box and both hands on a narrow phone.
-            if (framing == ActivityFramingMode.PresentBox && worldCamera.aspect < 1f)
-                fieldOfView = 2f * Mathf.Atan(PresentBoxApertureScale * Mathf.Tan(fieldOfView * .5f * Mathf.Deg2Rad)) * Mathf.Rad2Deg;
-            // The tabletop sits near the side of the original view. Reserve
-            // extra aperture on portrait displays while both L+ and its meal own it.
-            if (framing == ActivityFramingMode.LplusLunchBox && worldCamera.aspect < 1f)
-                fieldOfView = 2f * Mathf.Atan(1.3f * Mathf.Tan(fieldOfView * .5f * Mathf.Deg2Rad)) * Mathf.Rad2Deg;
             appliedAspect = worldCamera.aspect;
             appliedNativeReflection = PhotographyReflectsNativeX;
             appliedStoryFraming = RequiresStoryFraming;
@@ -621,7 +606,48 @@ namespace LovePlus.Demo
                 ApplyShiftOnlySeatedTableFraming(ref position, ref lookAt, rotation, fieldOfView, seatedTarget);
             }
             FrameLplusTable(ref position, ref lookAt, rotation, ref fieldOfView);
+            if (PhotographyZoomScale < 1f)
+            {
+                var activeHalfTan = Mathf.Tan(fieldOfView * .5f * Mathf.Deg2Rad);
+                var unzoomedHalfTan = Mathf.Tan(unzoomedFieldOfView * .5f * Mathf.Deg2Rad);
+                appliedPhotographyOpticalScale = activeHalfTan > 1e-6f
+                    ? Mathf.Max(1f, unzoomedHalfTan / activeHalfTan)
+                    : 1f;
+            }
+            else
+            {
+                appliedPhotographyOpticalScale = 1f;
+            }
             SetWorldPose(position, lookAt, fieldOfView, rotation * storyPhotographyRotation);
+        }
+
+        private float ComputeRuntimeFieldOfView(
+            float originalFieldOfView,
+            ActivityFramingMode framing,
+            bool tableDialogueFraming)
+        {
+            // L+ activity/conversation uses the same portrait character
+            // aperture as ordinary dialogue, without its story-only translation.
+            // Reserve the landscape aperture for explicitly wide presentations.
+            var fieldOfView = framing == ActivityFramingMode.FullActivity || framing == ActivityFramingMode.LunchBox ||
+                framing == ActivityFramingMode.LplusLunchBox
+                ? FullActivityVerticalFieldOfView(originalFieldOfView, worldCamera.aspect)
+                : PortableVerticalFieldOfView(originalFieldOfView, worldCamera.aspect);
+            if (tableDialogueFraming)
+            {
+                // Keep the near edge of the table below the portrait viewport
+                // while retaining more shoulder room than the original aperture.
+                var originalHalfAngle = originalFieldOfView * Mathf.Deg2Rad * .5f;
+                fieldOfView = Mathf.Min(fieldOfView, 2f * Mathf.Atan(1.35f * Mathf.Tan(originalHalfAngle)) * Mathf.Rad2Deg);
+            }
+            // Leave room for the animated box and both hands on a narrow phone.
+            if (framing == ActivityFramingMode.PresentBox && worldCamera.aspect < 1f)
+                fieldOfView = 2f * Mathf.Atan(PresentBoxApertureScale * Mathf.Tan(fieldOfView * .5f * Mathf.Deg2Rad)) * Mathf.Rad2Deg;
+            // The tabletop sits near the side of the original view. Reserve
+            // extra aperture on portrait displays while both L+ and its meal own it.
+            if (framing == ActivityFramingMode.LplusLunchBox && worldCamera.aspect < 1f)
+                fieldOfView = 2f * Mathf.Atan(1.3f * Mathf.Tan(fieldOfView * .5f * Mathf.Deg2Rad)) * Mathf.Rad2Deg;
+            return fieldOfView;
         }
 
         private void ApplyShiftOnlySeatedTableFraming(
@@ -746,6 +772,7 @@ namespace LovePlus.Demo
             worldCamera.fieldOfView = fieldOfView;
             currentLookAtWorld = lookAt;
             hasCurrentLookAt = true;
+            PoseRendered?.Invoke();
         }
 
         private void SetViewportEffectOffset(Vector2 offset)
@@ -796,17 +823,28 @@ namespace LovePlus.Demo
             }
         }
 
-        private static int ResolveNativeCameraOrientationRow(uint selector, int characterAxis)
+        public static int ResolveNativeCameraOrientationRow(uint selector, int characterAxis)
         {
             // Verified from code.bin (0x001643cc -> 0x0021d494, 0x00166714, 0x0022ea9c):
             // Column 1 of the 0x00892A08 camera table (0/1/2) is 3DS hold orientation
             // [camera+0x241] (0 = vertical portrait, 1 = horizontal landscape,
             // 2 = opposite-hand portrait), not heroine identity (selectors already encode
-            // tkn/kby/ang). For travel selectors 422..451 (notably 426..429, 436..439,
-            // 446..449), only portrait row 0 was authored with the real yaw/framing while
-            // rows 1/2 remained default yaw=0 stubs. Resolve row 0 for portrait travel
-            // cameras while preserving existing lookup for 0..250 calibrated StoryFraming.
-            return selector >= 422u && selector <= 451u ? 0 : characterAxis;
+            // tkn/kby/ang).
+            // - Travel selectors 422..451 (notably 426..429, 436..439, 446..449) only
+            //   author portrait row 0 with the real yaw/framing while rows 1/2 are stubs.
+            // - Portrait kiss zoom levels (15..18, 63 for tkn; 100..103, 146 for kby;
+            //   182..185, 230 for ang) run in 3DS vertical portrait hold (row 0), and the
+            //   Renewal mouth-contact cameras (63, 146, 230 = cam_*_ui_camera_b_0.cdb)
+            //   only author row 0 (Z=83cm, FOV=14.1 deg) while rows 1/2 are unauthored
+            //   Z=150cm waist-up stubs that pull the lips away from a held finger.
+            if ((selector >= 422u && selector <= 451u) ||
+                (selector >= 15u && selector <= 18u) || selector == 63u ||
+                (selector >= 100u && selector <= 103u) || selector == 146u ||
+                (selector >= 182u && selector <= 185u) || selector == 230u)
+            {
+                return 0;
+            }
+            return characterAxis;
         }
 
         private static Vector3 ToOriginalCentimeters(float[] values) =>

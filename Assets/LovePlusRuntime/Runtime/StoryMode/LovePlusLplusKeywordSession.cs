@@ -82,6 +82,13 @@ namespace LovePlus.Scenario
         public long PlaybackDelayNanoseconds { get; private set; } //1fa804 initializes0.
         public bool MinigameRequested { get; private set; }
         public uint MinigameKind { get; private set; }
+        internal bool TakeMinigameRequest(out uint kind)
+        {
+            kind = MinigameKind;
+            if (!MinigameRequested) return false;
+            MinigameRequested = false;
+            return true;
+        }
         public bool HasNormalCandidates => normal.Count > 0;
         public int ForcedCandidateCount => forced.Count;
         public int AnswerCount => answers.Count;
@@ -169,6 +176,18 @@ namespace LovePlus.Scenario
             }
             if (catalog.Find(id) == null) throw Missing("requested keyword descriptor "+id);
             CurrentId = id; return true;
+        }
+        //4a8d60 (previousScene == 0x6d) -> 1f89b0(24 + kind) -> state12.
+        public bool RequestPostMinigameReturn(uint minigameKind)
+        {
+            Alive();
+            if (playing || minigameKind > 2u) return false;
+            ClearKeywordMode();
+            normal.Clear(); forced.Clear(); answers.Clear(); timedAnswers.Clear();
+            ChoiceRevision++;
+            selectedClock = Clock;
+            input.CaptureProcessClock?.Invoke(selectedClock);
+            return RequestKind(24u + minigameKind);
         }
         public bool RequestItem(uint rawMenuItem) => rawMenuItem switch
         {

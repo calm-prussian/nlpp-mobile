@@ -826,10 +826,11 @@ namespace LovePlus.Scenario
                 var value = (uint)(record[0] | record[1] << 8 | record[2] << 16);
                 if (Bit(bytes, owned, 190 + i)) value |= 0x01000000;
                 if (Bit(bytes, fresh, 190 + i)) value |= 0x02000000;
-                if (value != 0) state.WriteNativeValue(LovePlusLoverCouponInventory.KnownKey + 0x10u + (uint)i, value);
+                state.WriteNativeValue(LovePlusLoverCouponInventory.KnownKey + 0x10u + (uint)i, value);
             }
             for (var i = 0; i < 17; i++)
                 state.WriteNativeValue(LovePlusLoverCouponInventory.KnownKey + 0x80u + (uint)i, 0x10000u | U16(bytes, 0x137f + i * 2));
+            state.WriteNativeValue(LovePlusLoverCouponInventory.KnownKey, 1u);
         }
 
         private static void ImportPlayerDetails(ReadOnlySpan<byte> player, ScenarioGameState state,
@@ -1271,6 +1272,10 @@ namespace LovePlus.Scenario
             int month = row[4], day = row[5], hour = row[7], minute = row[8], second = row[9], ms = U16(row, 10);
             if (year < 1900 || year > 9999 || month < 1 || month > 12 || day < 1 ||
                 day > DateTime.DaysInMonth(year, month) || hour > 23 || minute > 59 || second > 59 || ms > 999)
+                return null;
+            // 3DS nn::fnd::DateTime::MAX_DATETIME (2189-12-31 23:59:59.999) is stored
+            // as an uninitialized sentinel in unused Plan+4 clocks (e.g. section 18 retroPlan+4).
+            if (year == 2189 && month == 12 && day == 31 && hour == 23 && minute == 59 && second == 59)
                 return null;
             return new DateTime(year, month, day, hour, minute, second, ms);
         }

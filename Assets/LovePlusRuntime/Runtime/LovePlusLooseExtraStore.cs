@@ -285,6 +285,23 @@ namespace LovePlus.Content
             return list;
         }
 
+        public IReadOnlyList<string> GetTextureResourcesWithPrefix(string prefix)
+        {
+            if (disposed || entries.Count == 0 || string.IsNullOrEmpty(prefix))
+                return Array.Empty<string>();
+            var list = new List<string>();
+            foreach (var pair in entries)
+            {
+                if (pair.Value.Kind == LooseKind.Texture &&
+                    pair.Key.StartsWith(prefix, StringComparison.Ordinal))
+                {
+                    list.Add(pair.Key);
+                }
+            }
+            list.Sort(StringComparer.Ordinal);
+            return list;
+        }
+
         public bool CanOpenReadStream(string resource) => Contains(resource);
 
         public bool TryOpenReadStream(string resource, out Stream stream)

@@ -155,7 +155,8 @@ namespace LovePlus.Scenario
                 var fallback=LovePlusLoverMeetingCoordinate.Prepare(input.Girl,1,input.Clock,-1,input.Personality,input.Feeling,
                     owner,relation,input.OwnsItem,input.OwnsSpecialItem,input.NextRandom,input.Equipment,input.Charm,
                     input.State ?? throw new NotSupportedException("Actual Process state is required for category12..14 school fallback."),false,casual,
-                    activityMode:input.ActivityMode,suntanOverride:input.SuntanOverride,overrideStrength:input.OverrideStrength);
+                    activityMode:input.ActivityMode,suntanOverride:input.SuntanOverride,overrideStrength:input.OverrideStrength,
+                    temporary:temporary);
                 history.Casual=fallback.Casual?.Copy();
                 return new Prepared {Owner=owner,Relationship=relation,History=history,Fashion=fallback.Visible,Casual=fallback.Casual,
                     Temporary=temporary?.Copy(),BodyStyle=fallback.BodyStyle,Context=1,Coordinate=fallback.Coordinate};

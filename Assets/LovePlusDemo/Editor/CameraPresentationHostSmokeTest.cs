@@ -372,6 +372,69 @@ namespace LovePlus.Demo.Editor
                     sr.transform.localScale.x > midScale * 1.40f,
                     "Pyramid camel 20020 did not shift saddle to center.");
 
+                // Photography zoom sync on 2D static backgrounds (code.bin 0x22e670..0x22e6ac):
+                // 1) Optical zoom (5x grade 3 lens, scale 0.70) must keep static backdrop world scale
+                //    invariant so shrinking worldCamera.fieldOfView magnifies backdrop 1:1 with heroine.
+                // 2) Distance zoom (standard 1x lens without optical zoom) must scale static backdrop
+                //    by initialDistance / currentDistance (160 / 120 = 1.3333x).
+                bgCtrl.BindPhotographyBackdropScale(() => camCtrl.PhotographyBackdropScale);
+                camCtrl.PoseRendered += bgCtrl.RefreshViewport;
+                bgCtrl.GetType().GetProperty("Current").SetValue(bgCtrl, res5120);
+                var wideTex = new Texture2D(672, 512, TextureFormat.RGB24, false);
+                var wideSprite = Sprite.Create(wideTex, new Rect(0, 0, 672, 512), new Vector2(0.5f, 0.5f), 100f);
+                try
+                {
+                    camCtrl.SetCamera(0u);
+                    Invoke(bgCtrl, "PublishStaticImage", wideSprite, true, 10697u, false);
+                    bgCtrl.SetBackgroundOffset(2, 1u);
+                    bgCtrl.AdvanceBackgroundOffset(10_000_000ul);
+                    var baseFov = cam.fieldOfView;
+                    var baseWorldScale = sr.transform.localScale.x;
+                    var baseFrustumHeight = 2f * 18f * Mathf.Tan(baseFov * 0.5f * Mathf.Deg2Rad);
+                    var baseProjectedCoverage = (wideSprite.bounds.size.y * baseWorldScale) / baseFrustumHeight;
+                    var basePixelOffset = bgCtrl.StaticBackgroundPixelOffset.x;
+                    Need(Mathf.Abs(basePixelOffset) > 1f, "Expected nonzero panned static background offset before zoom.");
+
+                    var zoomSettings = new byte[11];
+                    zoomSettings[4] = 3; // 5x optical zoom lens (minimum scale 0.70)
+                    camCtrl.BeginPhotographyZoom(zoomSettings);
+                    camCtrl.PulsePhotographyZoom(-30f); // 1.00 -> 0.70 (5x)
+                    Invoke(camCtrl, "AdvancePhotographyZoom");
+                    var zoomedFov = cam.fieldOfView;
+                    var zoomedFrustumHeight = 2f * 18f * Mathf.Tan(zoomedFov * 0.5f * Mathf.Deg2Rad);
+                    var zoomedProjectedCoverage = (wideSprite.bounds.size.y * sr.transform.localScale.x) / zoomedFrustumHeight;
+                    var expectedOpticalMagnification = Mathf.Tan(baseFov * 0.5f * Mathf.Deg2Rad) /
+                        Mathf.Tan(zoomedFov * 0.5f * Mathf.Deg2Rad);
+                    Need(zoomedFov < baseFov - 5f &&
+                        Mathf.Abs(sr.transform.localScale.x - baseWorldScale) < 0.0005f &&
+                        Mathf.Abs(zoomedProjectedCoverage / baseProjectedCoverage - expectedOpticalMagnification) < 0.001f &&
+                        expectedOpticalMagnification > 1.40f,
+                        "Optical photography zoom shrank static background world scale instead of zooming it with camera FOV.");
+                    Need(Mathf.Abs(bgCtrl.StaticBackgroundPixelOffset.x - basePixelOffset * expectedOpticalMagnification) < 0.5f,
+                        "Optical photography zoom did not keep panned static background offset locked to zoom magnification.");
+
+                    camCtrl.EndPhotographyZoom();
+                    Need(Mathf.Abs(cam.fieldOfView - baseFov) < 0.001f &&
+                        Mathf.Abs(sr.transform.localScale.x - baseWorldScale) < 0.0005f &&
+                        Mathf.Abs(bgCtrl.StaticBackgroundPixelOffset.x - basePixelOffset) < 0.01f,
+                        "Ending optical photography zoom did not restore 1x static background framing.");
+
+                    camCtrl.BeginPhotographyDistance(1, 8); // initial/max = 160 cm
+                    var distStartScale = sr.transform.localScale.x;
+                    camCtrl.PulsePhotographyDistance(-20f); // 160 cm -> 120 cm (step = 2 cm)
+                    Need(Mathf.Abs(camCtrl.PhotographyDistanceCentimeters.GetValueOrDefault() - 120f) < 0.001f &&
+                        Mathf.Abs(sr.transform.localScale.x / distStartScale - (160f / 120f)) < 0.001f,
+                        "Standard-lens distance photography zoom did not magnify static background by initialDistance/currentDistance.");
+                    camCtrl.EndPhotographyDistance();
+                    Need(Mathf.Abs(sr.transform.localScale.x - distStartScale) < 0.0005f,
+                        "Ending distance photography zoom did not restore 1x static background scale.");
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(wideSprite);
+                    UnityEngine.Object.DestroyImmediate(wideTex);
+                }
+
                 // #49: Showcase camera (selector 19 fashion_start) & bgFadeOut guard rejects Story Camera overlay
                 var host = root.AddComponent<LovePlusDemoBootstrap>();
                 Set(host, "cameraPresentation", camCtrl);
