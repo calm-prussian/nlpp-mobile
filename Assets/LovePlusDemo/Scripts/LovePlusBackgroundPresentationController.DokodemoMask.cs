@@ -182,6 +182,13 @@ namespace LovePlus.Demo
                     name = "Dokodemo Foreground Quad",
                     hideFlags = HideFlags.HideAndDontSave,
                 };
+                dokodemoQuadMesh.vertices = new[]
+                {
+                    Vector3.zero,
+                    Vector3.right,
+                    Vector3.one,
+                    Vector3.up,
+                };
                 dokodemoQuadMesh.SetUVs(0, new[]
                 {
                     new Vector2(0f, 0f),

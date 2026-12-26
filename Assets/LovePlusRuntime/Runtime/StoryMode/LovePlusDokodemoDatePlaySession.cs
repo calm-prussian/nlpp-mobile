@@ -154,6 +154,7 @@ namespace LovePlus.Scenario
 
         public int CurrentSpotIndex { get; private set; }
         public bool IsPushWaitActive { get; private set; }
+        public bool YieldPushPollEachFrame { get; set; }
         public bool BackdropVisible { get; private set; }
         public bool MaskVisible { get; private set; }
         public bool UmbrellaVisible { get; private set; }
@@ -394,7 +395,18 @@ namespace LovePlus.Scenario
                 return ScenarioCommandResult.Completed(0u);
             }, replace: true);
             commands.Register(690, _ =>
-                ScenarioCommandResult.Completed((pushNextRequested || pushAbortRequested) ? 1u : 0u), replace: true);
+            {
+                if (pushNextRequested || pushAbortRequested)
+                    return ScenarioCommandResult.Completed(1u);
+                if (YieldPushPollEachFrame)
+                {
+                    return ScenarioCommandResult.Suspended(
+                        new ScenarioAsyncTicket(ScenarioTicketKind.Timer, 16, "dateEditPushPoll"),
+                        0u,
+                        preserveNativeReturnValue: true);
+                }
+                return ScenarioCommandResult.Completed(0u);
+            }, replace: true);
             commands.Register(691, _ =>
             {
                 IsPushWaitActive = false;

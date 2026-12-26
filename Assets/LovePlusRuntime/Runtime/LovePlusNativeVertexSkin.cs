@@ -176,7 +176,6 @@ namespace LovePlus.Models
             var bindposesHash = HashBindposes(bindposes);
 
             CachedExpandedMesh cached = null;
-            CachedExpandedMesh idleTopologyTemplate = null;
             CachedExpandedMesh anyTopologyTemplate = null;
             for (var i = 0; i < ExpandedEntries.Count; i++)
             {
@@ -189,8 +188,6 @@ namespace LovePlus.Models
                     cached = candidate;
                     break;
                 }
-                if (candidate.ActiveUsers <= 0 && idleTopologyTemplate == null)
-                    idleTopologyTemplate = candidate;
                 anyTopologyTemplate ??= candidate;
             }
 
@@ -209,24 +206,8 @@ namespace LovePlus.Models
 
             // All unindexed geometry streams (positions, normals, weights, colors, UV0..UV6,
             // submesh indices, and palette remap) depend ONLY on cacheSourceMesh, never on bindposes.
-            // On hairstyle/controller swaps where only bindposes change, rebind or clone the existing
-            // expanded mesh directly without re-running CPU triangle unindexing.
-            if (idleTopologyTemplate != null)
-            {
-                ValidatePaletteBounds(idleTopologyTemplate.Palette, bones, bindposes);
-                idleTopologyTemplate.Expanded.bindposes = bindposes;
-                idleTopologyTemplate.Bindposes = bindposes;
-                idleTopologyTemplate.BindposesHash = bindposesHash;
-                cachedEntry = idleTopologyTemplate;
-                cachedEntry.ActiveUsers++;
-                cachedEntry.LastUsed = ++cacheClock;
-                expanded = cachedEntry.Expanded;
-                palette = cachedEntry.Palette;
-                renderer.sharedMesh = expanded;
-                LovePlusModelLoadTiming.Mark(timing, "native-vertex/topology-rebind-hit");
-                return;
-            }
-
+            // On hairstyle/controller swaps where only bindposes change, clone the already-expanded
+            // mesh natively without re-running CPU triangle unindexing or aliasing distinct bindposes.
             if (anyTopologyTemplate != null)
             {
                 ValidatePaletteBounds(anyTopologyTemplate.Palette, bones, bindposes);

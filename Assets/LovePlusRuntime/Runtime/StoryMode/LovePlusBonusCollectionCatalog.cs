@@ -20,7 +20,14 @@ namespace LovePlus.Scenario
         public int DescriptionTable { get; }
         public int DescriptionEntry { get; }
         public uint IconSelector { get; }
-        public string BlindResourcePath => "LovePlusDemo/UI/Gallery/Gal_blind";
+        public string BlindResourcePath => GetBlindResourcePath(Slot);
+
+        public string GetBlindResourcePath(int cellSlot)
+        {
+            var clamped = Math.Clamp(cellSlot, 0, 8);
+            var blindIndex = (clamped % 3) * 3 + clamped / 3 + 1;
+            return $"LovePlusDemo/UI/Gallery/Special/Manaka/Tm_Blind_Prize01_{blindIndex:00}";
+        }
 
         public LovePlusBonusCollectionEntry(
             int index,

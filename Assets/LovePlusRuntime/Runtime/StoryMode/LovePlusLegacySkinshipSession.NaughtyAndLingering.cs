@@ -66,6 +66,18 @@ namespace LovePlus.Scenario
 
             // 863 nskspWait (0x3ec80c -> 0x578d04).
             RegisterCommand(commands, 863, _ => ExecuteNaughtyWait());
+
+            // 864 nskspEnd (0x403b20 -> 0x57893c): retires active D3/D4 naughty task slots.
+            RegisterCommand(commands, 864, _ =>
+            {
+                naughtyStartupQueued = false;
+                naughtyWaitPending = false;
+                State.NaughtyTasks.Retire();
+                return ScenarioCommandResult.Completed(1u);
+            });
+
+            // 865 nskspGetStatus: reads active D3/D4 naughty reaction status.
+            RegisterCommand(commands, 865, _ => ScenarioCommandResult.Completed(State.ReadNaughtyStatus()));
         }
 
         private ScenarioCommandResult ExecuteSkspFirst()

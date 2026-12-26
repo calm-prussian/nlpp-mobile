@@ -177,8 +177,16 @@ namespace LovePlus.Demo.Editor
                         label = "L0",
                         offset = 0,
                         operations = ops.ToArray(),
-                        state_out = new ScenarioBlockState { accumulator = new ScenarioExpression { kind = "constant", value = 0 } },
-                        terminator = new ScenarioTerminator { op = "return" }
+                        state_out = new ScenarioBlockState
+                        {
+                            accumulator = new ScenarioExpression { kind = "constant", value = 0 },
+                            condition_flag = new ScenarioExpression { kind = "constant", value = 0 }
+                        },
+                        terminator = new ScenarioTerminator
+                        {
+                            op = "return",
+                            value = new ScenarioExpression { kind = "constant", value = 0 }
+                        }
                     }
                 }
             };

@@ -160,7 +160,24 @@ namespace LovePlus.Demo
                     var entry = bonusCatalog.EntryAt(index);
                     var unlocked = IsBonusVisible(entry);
                     var pos = new Vector2(-62 + slot % 3 * 62, 66 - slot / 3 * 58);
-                    var frame = Thumbnail(grid, "Bonus Cell " + slot, pos, entry.BlindResourcePath, out var selection);
+                    var blindPath = entry.GetBlindResourcePath(slot);
+                    RectTransform frame;
+                    GameObject selection;
+                    if (LovePlusResources.Load<Texture2D>("LovePlusDemo/UI/Gallery/Thumbnails/" + blindPath.Substring(ResourceRoot.Length)) != null ||
+                        LovePlusResources.Load<Texture2D>(blindPath) != null)
+                    {
+                        frame = Thumbnail(grid, "Bonus Cell " + slot, pos, blindPath, out selection);
+                    }
+                    else
+                    {
+                        frame = Rect("Bonus Cell " + slot, grid, pos, new Vector2(56, 56));
+                        var fallbackBg = frame.gameObject.AddComponent<Image>();
+                        fallbackBg.color = new Color32(226, 232, 236, 255);
+                        var raw = Rect("Dream Thumbnail", frame, Vector2.zero, new Vector2(50, 50)).gameObject.AddComponent<RawImage>();
+                        raw.color = new Color32(204, 214, 220, 255);
+                        raw.raycastTarget = false;
+                        selection = Rect("Selection", frame, Vector2.zero, new Vector2(56, 56)).gameObject;
+                    }
                     selection.SetActive(false);
 
                     if (unlocked)
@@ -168,9 +185,12 @@ namespace LovePlus.Demo
                         var artworkTex = TryLoadBonusArtworkTexture(entry.ArtworkPath);
                         if (artworkTex != null)
                         {
-                            var thumbImage = frame.Find("Thumbnail")?.GetComponent<RawImage>();
+                            var thumbImage = (frame.Find("Dream Thumbnail") ?? frame.Find("Thumbnail"))?.GetComponent<RawImage>();
                             if (thumbImage != null)
+                            {
                                 thumbImage.texture = artworkTex;
+                                thumbImage.color = Color.white;
+                            }
                         }
                         else
                         {

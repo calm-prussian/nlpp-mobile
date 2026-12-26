@@ -69,7 +69,13 @@ namespace LovePlus.Scenario.Editor
         private static void OriginalRouteWaitsForRealTouch()
         {
             var root = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
-            var scan = LovePlusExternalContentScanner.Scan(Path.Combine(root, "build/LovePlusContent/v1"));
+            var externalRoot = Environment.GetEnvironmentVariable("LOVEPLUS_EXTERNAL_CONTENT_ROOT");
+            var contentPath = !string.IsNullOrWhiteSpace(externalRoot) && Directory.Exists(externalRoot)
+                ? externalRoot
+                : Directory.Exists(Path.Combine(root, "resource"))
+                    ? Path.Combine(root, "resource")
+                    : Path.Combine(root, "Builds/LovePlusContent/v1");
+            var scan = LovePlusExternalContentScanner.Scan(contentPath);
             var catalog = LovePlusScenarioPlayerLoader.LoadCatalog(scan);
             for (var girl = 0; girl < 3; girl++)
             {

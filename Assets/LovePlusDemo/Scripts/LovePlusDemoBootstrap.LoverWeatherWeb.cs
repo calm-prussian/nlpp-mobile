@@ -191,9 +191,19 @@ namespace LovePlus.Demo
             {
                 if (string.IsNullOrWhiteSpace(dir) || !System.IO.Directory.Exists(dir))
                     continue;
+                string[] files;
                 try
                 {
-                    foreach (var file in System.IO.Directory.GetFiles(dir).OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+                    files = System.IO.Directory.GetFiles(dir);
+                }
+                catch
+                {
+                    continue;
+                }
+
+                foreach (var file in files.OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+                {
+                    try
                     {
                         var ext = System.IO.Path.GetExtension(file);
                         if (!string.Equals(ext, ".json", StringComparison.OrdinalIgnoreCase) &&
@@ -226,10 +236,10 @@ namespace LovePlus.Demo
                             }
                         }
                     }
-                }
-                catch
-                {
-                    // Ignore malformed user archive files and keep remaining issues readable.
+                    catch
+                    {
+                        // Ignore malformed user archive file and keep remaining issues readable.
+                    }
                 }
             }
             return issues;

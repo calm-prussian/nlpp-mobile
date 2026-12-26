@@ -29,7 +29,7 @@ namespace LovePlus.Scenario.Editor
         private static void Run(bool envelope)
         {
             testVolumeEnvelope = envelope; volumeEnvelopeSamples.Clear();
-            output = Path.GetFullPath((envelope ? "build/volume-envelope-20261031/output-" : "build/audio-volume-20261031/output-") + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss"));
+            output = Path.GetFullPath((envelope ? "Builds/tmp/volume-envelope/output-" : "Builds/tmp/audio-volume/output-") + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss"));
             Directory.CreateDirectory(output);
             oldOptionsEnabled = EditorSettings.enterPlayModeOptionsEnabled;
             oldOptions = EditorSettings.enterPlayModeOptions;

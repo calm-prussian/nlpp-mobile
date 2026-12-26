@@ -109,7 +109,7 @@ namespace LovePlus.Scenario.Editor
             {
                 menu.Select(2);
                 Need(menu.Items().OrderBy(item => item).SequenceEqual(new[] { 24, 25, 26, 27 }) &&
-                    menu.Items().Where(LovePlusLplusToolMenu.SupportsSelection).SequenceEqual(new[] { 24 }),
+                    menu.Items().OrderBy(item => item).Where(LovePlusLplusToolMenu.SupportsSelection).SequenceEqual(new[] { 24, 25, 26, 27 }),
                     "Unlocked game rows or their supported actions differ.");
             }
             using (var menu = new LovePlusLplusToolMenu(shared, tools, () => now))

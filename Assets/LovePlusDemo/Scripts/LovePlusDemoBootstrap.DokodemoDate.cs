@@ -78,7 +78,10 @@ namespace LovePlus.Demo
                 loverSlotId,
                 sandbox.ScenarioState,
                 sandbox.Progression,
-                sandbox.StoryMode.Profile);
+                sandbox.StoryMode.Profile)
+            {
+                YieldPushPollEachFrame = true
+            };
 
             dokodemoDateSession.BackdropStateChanged += ApplyDokodemoSpotBackdrop;
             dokodemoDateSession.MaskStateChanged += ApplyDokodemoSpotMask;
@@ -160,7 +163,6 @@ namespace LovePlus.Demo
             dokodemoDateFoodManager.BindRecipeMenuTextSlots(dokodemoDateText.SetNativeSlot);
             dokodemoDateFoodManager.BindRegisteredLoadWait(CreateRegisteredFoodLoadWait);
 
-            dokodemoDateFoodKvs?.Dispose();
             dokodemoDateFoodKvs = LovePlusProcessKvsCommands.WaitForProcess(runtime);
             dokodemoDateFoodKvs.Configure(commands, runtime);
             dokodemoDateFoodKvs.BindRegisteredWait(CreateRegisteredFoodKvsWait);
@@ -255,7 +257,6 @@ namespace LovePlus.Demo
                 dokodemoRuntimeMaskTex = null;
             }
 
-            dokodemoDateFoodKvs?.Dispose();
             dokodemoDateFoodKvs = null;
             if (ReferenceEquals(subscribedFoodManager, dokodemoDateFoodManager) && dokodemoDateFoodManager != null)
             {
@@ -361,15 +362,18 @@ namespace LovePlus.Demo
                 return;
             }
             if (dokodemoDateSession == null) return;
+            if (dialogueRoot != null)
+                dialogueRoot.SetActive(false);
             if (dokodemoPushWaitHud == null)
             {
+                var hudParent = canvas != null ? canvas.transform : safeAreaRoot;
                 dokodemoPushWaitHud = new GameObject("Dokodemo Spot Push Wait HUD", typeof(RectTransform), typeof(Image));
-                dokodemoPushWaitHud.transform.SetParent(safeAreaRoot, false);
+                dokodemoPushWaitHud.transform.SetParent(hudParent, false);
                 var rt = (RectTransform)dokodemoPushWaitHud.transform;
                 rt.anchorMin = new Vector2(0.5f, 0f);
                 rt.anchorMax = new Vector2(0.5f, 0f);
                 rt.pivot = new Vector2(0.5f, 0f);
-                rt.anchoredPosition = new Vector2(0f, 8f);
+                rt.anchoredPosition = new Vector2(0f, 44f);
                 rt.sizeDelta = new Vector2(226f, 34f);
                 dokodemoPushWaitHud.GetComponent<Image>().color = new Color(0.18f, 0.14f, 0.22f, 0.82f);
 

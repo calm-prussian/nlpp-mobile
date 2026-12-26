@@ -92,8 +92,6 @@ namespace LovePlus.Scenario
             RegisterCommand(commands, 234, c => ScenarioCommandResult.Completed(unchecked((uint)State.LastTouchPosition)));
             RegisterCommand(commands, 237, c => ScenarioCommandResult.Completed(unchecked((uint)State.SkinshipSituation)));
             RegisterCommand(commands, 262, c => ScenarioCommandResult.Completed(unchecked((uint)State.KissEnding)));
-            RegisterCommand(commands, 864, LovePlusReviewedInteractionCommands.ExecuteNaughtyEnd);
-            RegisterCommand(commands, 865, LovePlusReviewedInteractionCommands.ExecuteNaughtyStatus);
             RegisterCommand(commands, 242, c => StartLegacyCommand(c));
             RegisterCommand(commands, 243, _ => ContinueTouch(registeredWaits));
             RegisterCommand(commands, 247, _ => ScenarioCommandResult.Completed(EndTouch(true) ? 1u : 0u));

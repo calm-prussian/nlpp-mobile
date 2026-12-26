@@ -711,7 +711,7 @@ namespace LovePlus.Demo.Editor
             {
                 ReadMode = () => 0,
                 ReadChannel = () => 0,
-                ReadSharedFlags = () => 0x100000u,
+                ReadSharedFlags = () => 0u,
                 Clock = () => new DateTime(2026, 6, 1, 12, 0, 0),
                 NextRandom = _ => 0,
                 Query = (_, _) => callAndFallbackIds,

@@ -85,6 +85,7 @@ namespace LovePlus.Demo
         private Texture2D previewOverlayTex;
         private RawImage maskBackdropImage;
         private RawImage maskOverlayImage;
+        private Text maskStatsLabel;
         private LovePlusDokodemoMaskCanvas activeMaskCanvas;
         private MaskPaintTool activeTool = MaskPaintTool.Pen;
         private int activeBrushSizeIndex = 2;
@@ -466,13 +467,13 @@ namespace LovePlus.Demo
                 () => { activeTool = MaskPaintTool.Bucket; Render(); }, activeTool == MaskPaintTool.Bucket);
 
             // Tool selector row 2
-            CreateButton(body, "Tool Rect", "矩形", new Vector2(-78f, -43f), new Vector2(46f, 19f),
+            CreateButton(body, "Tool Rect", "矩形", new Vector2(-80f, -43f), new Vector2(44f, 19f),
                 () => { activeTool = MaskPaintTool.Rect; Render(); }, activeTool == MaskPaintTool.Rect);
-            CreateButton(body, "Tool Ellipse", "椭圆", new Vector2(-26f, -43f), new Vector2(46f, 19f),
+            CreateButton(body, "Tool Ellipse", "椭圆", new Vector2(-30f, -43f), new Vector2(44f, 19f),
                 () => { activeTool = MaskPaintTool.Ellipse; Render(); }, activeTool == MaskPaintTool.Ellipse);
-            CreateButton(body, "Cycle Brush", $"笔刷:{BrushRadii[activeBrushSizeIndex]}px", new Vector2(26f, -43f), new Vector2(48f, 19f),
+            CreateButton(body, "Cycle Brush", $"笔刷 {BrushRadii[activeBrushSizeIndex]}px", new Vector2(25f, -43f), new Vector2(56f, 19f),
                 () => { activeBrushSizeIndex = (activeBrushSizeIndex + 1) % BrushRadii.Length; Render(); });
-            CreateButton(body, "Toggle Preview", showSilhouetteInMask ? "剪影:开" : "剪影:关", new Vector2(78f, -43f), new Vector2(46f, 19f),
+            CreateButton(body, "Toggle Preview", showSilhouetteInMask ? "剪影:开" : "剪影:关", new Vector2(81f, -43f), new Vector2(44f, 19f),
                 () => { showSilhouetteInMask = !showSilhouetteInMask; RefreshMaskOverlayTexture(spot); });
 
             // Undo / Redo / Clear row
@@ -492,11 +493,9 @@ namespace LovePlus.Demo
                 RefreshMaskOverlayTexture(spot);
             });
 
-            var fgPct = activeMaskCanvas != null
-                ? (100f * activeMaskCanvas.CountForegroundPixels() / Math.Max(1, activeMaskCanvas.Pixels.Length))
-                : 0f;
-            CreateLabel(body, "Mask Stats", $"青色涂抹区（{fgPct:F1}%）将在3D渲染与拍照时遮挡在女友前方",
+            maskStatsLabel = CreateLabel(body, "Mask Stats", string.Empty,
                 new Vector2(0f, -94f), new Vector2(206f, 18f), 8);
+            UpdateMaskStatsLabel();
 
             CreateButton(body, "Save Mask", "保存遮罩并返回", new Vector2(0f, -126f), new Vector2(140f, 22f), () =>
             {
@@ -948,6 +947,16 @@ namespace LovePlus.Demo
             }
             previewOverlayTex.SetPixels32(colors);
             previewOverlayTex.Apply(false, false);
+            UpdateMaskStatsLabel();
+        }
+
+        private void UpdateMaskStatsLabel()
+        {
+            if (maskStatsLabel == null) return;
+            var fgPct = activeMaskCanvas != null
+                ? (100f * activeMaskCanvas.CountForegroundPixels() / Math.Max(1, activeMaskCanvas.Pixels.Length))
+                : 0f;
+            maskStatsLabel.text = $"青色涂抹区（{fgPct:F1}%）将在3D渲染与拍照时遮挡在女友前方";
         }
 
         private static Texture2D BuildSilhouetteOverlayTexture(byte guideId, byte poseIndex, int width, int height)

@@ -357,14 +357,22 @@ namespace LovePlus.Demo.Editor
                 skin1.Dispose();
 
                 // Simulate hairstyle change modifying bindposes on a controller clone pointing back to SourceMesh
-                var ctrl = smrGo.AddComponent<LovePlusControllerSkinMesh>();
+                smrGo.AddComponent<LovePlusControllerSkinMesh>();
                 var reboundBindposes = new[] { Matrix4x4.identity, Matrix4x4.Translate(Vector3.up * 1.25f) };
                 srcMesh.bindposes = reboundBindposes;
                 smr.sharedMesh = srcMesh;
                 var skin2 = new LovePlusNativeVertexSkin(smr);
-                Need(ReferenceEquals(smr.sharedMesh, expandedRef) && LovePlusNativeVertexSkin.CachedEntryCount == 1,
-                    "Idle topology template should rebind bindposes in-place without allocating a 2nd expanded mesh.");
+                var secondExpanded = smr.sharedMesh;
+                Need(!ReferenceEquals(secondExpanded, expandedRef) && secondExpanded.isReadable && LovePlusNativeVertexSkin.CachedEntryCount == 2,
+                    "Topology template clone should produce a distinct readable cached mesh without CPU triangle unindexing.");
                 skin2.Dispose();
+
+                smr.sharedMesh = srcMesh;
+                using (var skin3 = new LovePlusNativeVertexSkin(smr))
+                {
+                    Need(ReferenceEquals(smr.sharedMesh, secondExpanded) && LovePlusNativeVertexSkin.CachedEntryCount == 2,
+                        "Repeating the rebound hairstyle bindposes must hit the cached expanded mesh.");
+                }
             }
             finally
             {
@@ -423,8 +431,16 @@ namespace LovePlus.Demo.Editor
                                     arguments = exprs,
                                 }
                             },
-                            state_out = new ScenarioBlockState { accumulator = new ScenarioExpression { kind = "constant", value = 0 } },
-                            terminator = new ScenarioTerminator { op = "return" }
+                            state_out = new ScenarioBlockState
+                            {
+                                accumulator = new ScenarioExpression { kind = "constant", value = 0 },
+                                condition_flag = new ScenarioExpression { kind = "constant", value = 0 }
+                            },
+                            terminator = new ScenarioTerminator
+                            {
+                                op = "return",
+                                value = new ScenarioExpression { kind = "constant", value = 0 }
+                            }
                         }
                     }
                 };

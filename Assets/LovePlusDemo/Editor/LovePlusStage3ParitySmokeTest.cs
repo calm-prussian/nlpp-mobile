@@ -228,7 +228,8 @@ namespace LovePlus.Demo.Editor
             // 3. Dynamic Suntan exposure & multi-day decay
             var appearance = LovePlusLoverAppearanceState.CreateNew();
             appearance.EnsureInitializedForFashion(0, 0);
-            var exposureKind = LovePlusLoverDateOutfitCompletion.ExposureKind(106);
+            var exposureKind = LovePlusLoverDateOutfitCompletion.ExposureKind(80);
+            appearance.CommitExposure(exposureKind, loverMode: true);
             appearance.CommitExposure(exposureKind, loverMode: true);
             var suntanned = appearance.suntan_26b;
             Need(suntanned > 0, "Swimsuit sun exposure did not increase suntan_26b.");
@@ -261,8 +262,16 @@ namespace LovePlus.Demo.Editor
                                 arguments = Array.Empty<ScenarioArgument>()
                             }
                         },
-                        state_out = new ScenarioBlockState { accumulator = new ScenarioExpression { kind = "constant", value = 0 } },
-                        terminator = new ScenarioTerminator { op = "return" }
+                        state_out = new ScenarioBlockState
+                        {
+                            accumulator = new ScenarioExpression { kind = "constant", value = 0 },
+                            condition_flag = new ScenarioExpression { kind = "constant", value = 0 }
+                        },
+                        terminator = new ScenarioTerminator
+                        {
+                            op = "return",
+                            value = new ScenarioExpression { kind = "constant", value = 0 }
+                        }
                     }
                 }
             };
@@ -317,8 +326,16 @@ namespace LovePlus.Demo.Editor
                             new ScenarioOperation { op = "call_native", function = "bookMonthGetSpotIdReading", function_id = 1086, argument_count = 0, source_offsets = new[] { 8, 10 }, arguments = Array.Empty<ScenarioArgument>() },
                             new ScenarioOperation { op = "call_native", function = "bookMonthEnd", function_id = 889, argument_count = 0, source_offsets = new[] { 10, 12 }, arguments = Array.Empty<ScenarioArgument>() }
                         },
-                        state_out = new ScenarioBlockState { accumulator = new ScenarioExpression { kind = "constant", value = 0 } },
-                        terminator = new ScenarioTerminator { op = "return" }
+                        state_out = new ScenarioBlockState
+                        {
+                            accumulator = new ScenarioExpression { kind = "constant", value = 0 },
+                            condition_flag = new ScenarioExpression { kind = "constant", value = 0 }
+                        },
+                        terminator = new ScenarioTerminator
+                        {
+                            op = "return",
+                            value = new ScenarioExpression { kind = "constant", value = 0 }
+                        }
                     }
                 }
             };

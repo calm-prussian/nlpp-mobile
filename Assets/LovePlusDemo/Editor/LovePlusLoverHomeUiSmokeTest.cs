@@ -74,7 +74,7 @@ namespace LovePlus.Demo.Editor
             testClockSynchronization = clockSynchronization;
             testScheduleOnly = scheduleOnly;
             testActivities = activities; activityCalendarBaseline = null; nextInput = 0; blockedClicks = 0;
-            output = Path.GetFullPath("build/lover-home-ui/" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss"));
+            output = Path.GetFullPath("Builds/tmp/lover-home-ui/" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss"));
             if (testArchiveReplay && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("LOVEPLUS_ARCHIVE_REPLAY_UI_OUTPUT")))
                 output = Path.GetFullPath(Environment.GetEnvironmentVariable("LOVEPLUS_ARCHIVE_REPLAY_UI_OUTPUT"));
             if (testDeferred && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("LOVEPLUS_DEFERRED_UI_OUTPUT")))

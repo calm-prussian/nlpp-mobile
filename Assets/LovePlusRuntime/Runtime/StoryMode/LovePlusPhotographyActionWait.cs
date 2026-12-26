@@ -130,7 +130,7 @@ namespace LovePlus.Scenario
                     state.NextAction = 502 + bias;
                     return output;
                 case 502:
-                    if (audioBusy || !any) return output;
+                    if (audioBusy || !any || state.CloseFadePhase < 2) return output;
                     output.BeforeVoiceMotions.Add(new LovePlusPhotographySpeechPlan.Motion(1179, 1000, 0));
                     SelectCloseRangeBank(state, CloseRange502BankOffset, CloseRange502Entries[girl], output);
                     state.ActionTimer = 5f;
@@ -145,7 +145,7 @@ namespace LovePlus.Scenario
                     state.NextAction = 504 + bias;
                     return output;
                 case 504:
-                    if (audioBusy || !any) return output;
+                    if (audioBusy || !any || state.CloseFadePhase < 2) return output;
                     output.SetSuspended = false;
                     state.BodyState = 0;
                     state.NextAction = Idle(awareness, headFacing) + bias;
@@ -194,6 +194,7 @@ namespace LovePlus.Scenario
                 state.CloseFadeTicks += 2;
                 if (state.CloseFadeTicks == fadeInTriggerTicks)
                 {
+                    state.CloseFadePhase = 2;
                     output.WhiteFadeOut = false;
                     output.WhiteFadeMilliseconds = fadeInMilliseconds;
                 }

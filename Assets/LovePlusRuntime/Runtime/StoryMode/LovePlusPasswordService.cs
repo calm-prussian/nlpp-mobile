@@ -32,9 +32,9 @@ namespace LovePlus.Scenario
         private readonly LovePlusJsonSaveStore store;
         private static readonly HashSet<string> Special = new HashSet<string>(LovePlusPasswordData.SpecialPasswords, StringComparer.Ordinal);
         private static readonly Dictionary<string, int> LegacyIndices = BuildLegacyIndexMap();
-        private static readonly Dictionary<int, int> LegacyEvsRawVoices = BuildLegacyEvsMap();
 
         // Verified 549 (LegacyPasswords index, EVSDB raw voice ID) pairs from Package_04074/EVSDB.evsvbin (535 unique overrides).
+        // Must be declared BEFORE LegacyEvsRawVoices = BuildLegacyEvsMap() due to C# textual static initializer order.
         private static readonly int[] LegacyEvsPairs =
         {
             2, 61131, 5, 4717, 7, 59926, 9, 565, 20, 4722, 24, 2880, 25, 32413, 90, 61145, 212, 4731, 214, 32979, 217, 32980, 218, 4734,
@@ -84,6 +84,8 @@ namespace LovePlus.Scenario
             45864, 61212, 45868, 4788, 45869, 61222, 45870, 33031, 45871, 4793, 45872, 4796, 45875, 33041, 45877, 4802, 45879, 33048, 45880, 33051, 45891, 33059, 45892, 4811,
             45898, 33070, 45901, 33081, 45902, 4835, 45903, 4838, 45905, 4542, 45906, 33094, 45909, 33096, 45911, 4845, 45913, 33101
         };
+
+        private static readonly Dictionary<int, int> LegacyEvsRawVoices = BuildLegacyEvsMap();
 
         private static Dictionary<string, int> BuildLegacyIndexMap()
         {
