@@ -4,8 +4,45 @@ namespace LovePlus.Scenario
 {
     internal static partial class LovePlusOriginal3dsSaveImporter
     {
+        private const uint Section13ControlBaseKey = 0x334D1300u;
         private const uint Section20RawBaseKey = 0x33540000u;
         private const uint Section21TailBaseKey = 0x4c480200u;
+
+        // 003d9928: Section 13 (0x43 bytes, version 1):
+        // +0x04 subrecord 1 (ver 1): +0x08/+0x0c/+0x10 u32 wallpaper IDs (0..2 standard, 3..202 SD album index+3, 0xffff none).
+        // +0x1c subrecord 2 (ver 1): +0x20..0x22 3 bytes + +0x23/+0x27/+0x2b/+0x2f four u32 main-menu control masks.
+        private static void ImportSection13(ReadOnlySpan<byte> sec13, ScenarioGameState state)
+        {
+            if (sec13.Length < 0x33 || U32(sec13, 0) != 1u) return;
+            if (U32(sec13, 0x04) == 1u)
+            {
+                state.WriteNativeValue(Section13ControlBaseKey + 1u, U32(sec13, 0x08));
+                state.WriteNativeValue(Section13ControlBaseKey + 2u, U32(sec13, 0x0c));
+                state.WriteNativeValue(Section13ControlBaseKey + 3u, U32(sec13, 0x10));
+            }
+            if (U32(sec13, 0x1c) == 1u)
+            {
+                uint packedBytes = (uint)(sec13[0x20] | (sec13[0x21] << 8) | (sec13[0x22] << 16));
+                state.WriteNativeValue(Section13ControlBaseKey + 4u, packedBytes);
+                state.WriteNativeValue(Section13ControlBaseKey + 5u, U32(sec13, 0x23));
+                state.WriteNativeValue(Section13ControlBaseKey + 6u, U32(sec13, 0x27));
+                state.WriteNativeValue(Section13ControlBaseKey + 7u, U32(sec13, 0x2b));
+                state.WriteNativeValue(Section13ControlBaseKey + 8u, U32(sec13, 0x2f));
+                state.WriteNativeValue(Section13ControlBaseKey, 1u);
+            }
+        }
+
+        internal static uint ResolveSection13WallpaperSelection(LovePlusOriginal3dsArchive archive, int slot)
+        {
+            if (archive == null || !archive.HasSection(slot, 13)) return 0xffffu;
+            var sec13 = archive.Section(slot, 13).Span;
+            if (sec13.Length < 0x14 || U32(sec13, 0) != 1u || U32(sec13, 0x04) != 1u) return 0xffffu;
+            // 006d14a4 / 002be74c: +0x10 is primary screen wallpaper, +0x0c is secondary screen wallpaper.
+            var primary = U32(sec13, 0x10);
+            if (primary <= 0xcau) return primary;
+            var secondary = U32(sec13, 0x0c);
+            return secondary <= 0xcau ? secondary : 0xffffu;
+        }
 
         private static void ImportCameraEquipment(ReadOnlySpan<byte> player, ScenarioGameState state)
         {
@@ -589,7 +626,68 @@ namespace LovePlus.Scenario
                 }
             }
 
-            store.MergeImportedCommonData(capsuleUnlocked, capsuleNew, capsuleHistory, band);
+            bool[,] specialUnlocked = null;
+            bool[,] specialNew = null;
+            const int specialHeader = 0x35e;
+            if (specialHeader + 4 + 6 * 0x18 <= common.Length)
+            {
+                var specialVer = U32(common, specialHeader);
+                if (specialVer == 2u || specialVer == 1u)
+                {
+                    specialUnlocked = new bool[3, 192];
+                    specialNew = new bool[3, 192];
+                    for (var girl = 0; girl < 3; girl++)
+                    {
+                        var unlockedOff = specialHeader + 4 + girl * 0x30;
+                        var newOff = unlockedOff + 0x18;
+                        var uBytes = common.Slice(unlockedOff, 0x18).ToArray();
+                        var nBytes = common.Slice(newOff, 0x18).ToArray();
+                        if (specialVer == 1u)
+                        {
+                            // 00439a88 param_2==8 upgrade shifts trailing 30 bits per heroine.
+                            uint srcStart = girl == 0 ? 0xa2u : girl == 1 ? 0xa0u : 0x9cu;
+                            uint dstStart = girl == 0 ? 0xc2u : girl == 1 ? 0xbfu : 0xbau;
+                            ShiftLegacySpecialGalleryBits(uBytes, srcStart, dstStart);
+                            ShiftLegacySpecialGalleryBits(nBytes, srcStart, dstStart);
+                        }
+                        for (var bit = 0; bit < 192; bit++)
+                        {
+                            specialUnlocked[girl, bit] = ((uBytes[bit >> 3] >> (bit & 7)) & 1) != 0;
+                            specialNew[girl, bit] = ((nBytes[bit >> 3] >> (bit & 7)) & 1) != 0;
+                        }
+                    }
+                }
+            }
+
+            byte[] passwordClaims = null;
+            var legacyPasswordVoiceCode = -1;
+            if (archive.HasCommon(5))
+            {
+                var common5 = archive.Common(5).Span;
+                // 00357c64: savedata5 version 0; subrecord 2 at +0x1d (0035763c version 1: 8B claims + i32 legacy voice).
+                if (common5.Length >= 0x2d && U32(common5, 0) == 0u && U32(common5, 0x1d) == 1u)
+                {
+                    passwordClaims = common5.Slice(0x21, 7).ToArray();
+                    passwordClaims[6] &= 0x1f;
+                    legacyPasswordVoiceCode = I32(common5, 0x29);
+                }
+            }
+
+            store.MergeImportedCommonData(capsuleUnlocked, capsuleNew, capsuleHistory, band,
+                specialUnlocked, specialNew, passwordClaims, legacyPasswordVoiceCode);
+        }
+
+        private static void ShiftLegacySpecialGalleryBits(byte[] bank, uint srcStart, uint dstStart)
+        {
+            for (uint k = 0; k < 0x1eu; k++)
+            {
+                var src = srcStart - k;
+                var dst = dstStart - k;
+                if (dst >= 0xc0u) continue;
+                var set = src < 0xc0u && ((bank[src >> 3] >> (int)(src & 7)) & 1) != 0;
+                if (set) bank[dst >> 3] |= (byte)(1 << (int)(dst & 7));
+                else bank[dst >> 3] &= (byte)~(1 << (int)(dst & 7));
+            }
         }
 
         private static LovePlusLoverDateStageRules.Clock[] ReadSection21CategoryClocks(

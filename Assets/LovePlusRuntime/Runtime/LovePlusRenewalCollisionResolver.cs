@@ -71,6 +71,49 @@ namespace LovePlus.Scenario
             return Resolve(worldRay, region => LovePlusRenewalCollisionCatalog.IsEnabled((byte)region, stage));
         }
 
+        // Capacitive finger pads (~8-10 mm) are much wider than the 3DS stylus tip,
+        // so taps aimed at the narrow lip capsule (region 3, radius 192-256) can
+        // clip adjacent chin/nose/cheek volumes. When capacitiveMouthBias is enabled
+        // (mobile-easy mode in Kiss stage), give region 3 a small finger-pad radius
+        // priority margin while preserving exact native 0x21e3c0 hits when disabled.
+        public const float CapacitiveMouthRadiusMultiplier = 1.85f;
+
+        public byte ResolveForTouch(Ray worldRay, LovePlusRenewalSkinshipStage stage, bool capacitiveMouthBias)
+        {
+            var exact = Resolve(worldRay, stage);
+            if (!capacitiveMouthBias || exact == 3 || exact == 4) return exact;
+            if (!LovePlusRenewalCollisionCatalog.IsEnabled(3, stage)) return exact;
+            var ray = InPresentationSpace(worldRay);
+            for (var index = 0; index < shapes.Length; index++)
+            {
+                if (shapes[index].Region != 3) continue;
+                var probe = ReadProbe(index);
+                var distance = Intersect(ray, probe.A, probe.B, probe.Radius * CapacitiveMouthRadiusMultiplier);
+                if (distance > 0f && !float.IsPositiveInfinity(distance))
+                    return 3;
+            }
+            return exact;
+        }
+
+        public bool TryGetRegionWorldCenter(byte region, out Vector3 worldCenter)
+        {
+            worldCenter = Vector3.zero;
+            if (!IsSkeletonAlive) return false;
+            var sum = Vector3.zero;
+            var count = 0;
+            for (var index = 0; index < shapes.Length; index++)
+            {
+                if (shapes[index].Region != region) continue;
+                var bone = bones[index];
+                if (bone == null) continue;
+                sum += bone.TransformPoint((shapes[index].A + shapes[index].B) * 0.5f);
+                count++;
+            }
+            if (count == 0) return false;
+            worldCenter = sum / count;
+            return true;
+        }
+
         public byte Resolve(Ray worldRay, Func<int, bool> enabledRegion)
         {
             if (enabledRegion == null) throw new ArgumentNullException(nameof(enabledRegion));

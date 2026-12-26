@@ -21,6 +21,7 @@ namespace LovePlus.Scenario
         {
             internal byte[] Jpeg;
             internal LovePlusPhotoRecord Record;
+            internal int PhysicalAlbumSlot = -1;
         }
 
         internal static ImportResult Import(LovePlusOriginal3dsArchive archive, int sourceSlot,
@@ -54,11 +55,16 @@ namespace LovePlus.Scenario
 
             var hasAnySd = hasDiaryBank || hasPhotosBank || hasPhotoMailBank;
             var document = ConvertCore(archive, sourceSlot, store, warnings);
+            var wallpaperSelection = ResolveSection13WallpaperSelection(archive, sourceSlot);
             var result = new ImportResult { HasSd = hasAnySd };
             if (!hasAnySd)
             {
                 result.Published = store.TryImportEmptySlot(destinationSlot, document);
-                if (result.Published) TryPublishImportedCommonData(archive, store, warnings);
+                if (result.Published)
+                {
+                    TryPublishImportedWallpaper(store, destinationSlot, wallpaperSelection, null, null, warnings);
+                    TryPublishImportedCommonData(archive, store, warnings);
+                }
                 result.Warnings.AddRange(warnings);
                 return result;
             }
@@ -72,6 +78,13 @@ namespace LovePlus.Scenario
                 : null;
             var mailSpan = archive.HasSection(sourceSlot, 15) ? archive.Section(sourceSlot, 15).Span : ReadOnlySpan<byte>.Empty;
             var photos = ReadSdPhotosTolerant(albumBytes, photoMailBytes, mailSpan, slotGirl, warnings);
+            ImportedPhoto selectedAlbumWallpaper = null;
+            string selectedAlbumWallpaperRecordId = null;
+            if (wallpaperSelection >= 3u && wallpaperSelection <= 0xcau)
+            {
+                var targetPhysicalSlot = (int)(wallpaperSelection - 3u);
+                selectedAlbumWallpaper = photos.FirstOrDefault(p => p.PhysicalAlbumSlot == targetPhysicalSlot);
+            }
             result.DiaryDays = (document.story_mode.lover_diary ?? Array.Empty<LovePlusLoverDiaryDaySnapshot>())
                 .Select(day => day.date).Concat(document.story_mode.lover_current_diary == null
                     ? Array.Empty<string>() : new[] { document.story_mode.lover_current_diary.date })
@@ -82,14 +95,24 @@ namespace LovePlus.Scenario
             {
                 archive.WritePersonalSdCopies(sourceSlot, Path.Combine(staging, "original"));
                 var album = new LovePlusPhotoAlbum(Path.Combine(staging, "photographs"));
-                foreach (var photo in photos) album.SaveImported(photo.Jpeg, photo.Record);
+                foreach (var photo in photos)
+                {
+                    album.SaveImported(photo.Jpeg, photo.Record);
+                    if (ReferenceEquals(photo, selectedAlbumWallpaper))
+                        selectedAlbumWallpaperRecordId = photo.Record?.id;
+                }
                 File.WriteAllText(Path.Combine(staging, "import.json"), JsonConvert.SerializeObject(new
                 {
                     schema = "loveplus-original-3ds-personal-data-v1", original_slot = sourceSlot + 1,
                     diary_days = result.DiaryDays, photos = result.Photos, photo_mail = result.PhotoMail
                 }), new UTF8Encoding(false));
             });
-            if (result.Published) TryPublishImportedCommonData(archive, store, warnings);
+            if (result.Published)
+            {
+                TryPublishImportedWallpaper(store, destinationSlot, wallpaperSelection,
+                    selectedAlbumWallpaper?.Jpeg, selectedAlbumWallpaperRecordId, warnings);
+                TryPublishImportedCommonData(archive, store, warnings);
+            }
             result.Warnings.AddRange(warnings);
             return result;
         }
@@ -105,6 +128,32 @@ namespace LovePlus.Scenario
             {
                 AddWarning(warnings, label + "读取异常，已跳过");
                 return null;
+            }
+        }
+
+        private static void TryPublishImportedWallpaper(LovePlusJsonSaveStore store, string destinationSlot,
+            uint wallpaperSelection, byte[] albumWallpaperJpeg, string sourcePhotoId, List<string> warnings)
+        {
+            if (store == null || string.IsNullOrWhiteSpace(destinationSlot) || wallpaperSelection > 0xcau)
+                return;
+            try
+            {
+                var wallpaperStore = LovePlusRoomWallpaperStore.ForSlot(store.RootDirectory, destinationSlot);
+                if (wallpaperSelection < 3u)
+                {
+                    var resourcePath = LovePlusPhotoAlbumEntry.Wallpaper((int)wallpaperSelection).ResourcePath;
+                    var bytes = LovePlus.Content.LovePlusResources.LoadBytes(resourcePath);
+                    if (bytes != null && bytes.Length > 0)
+                        wallpaperStore.SaveImportedImage(bytes);
+                }
+                else if (albumWallpaperJpeg != null && albumWallpaperJpeg.Length > 0)
+                {
+                    wallpaperStore.SaveImportedImage(albumWallpaperJpeg, sourcePhotoId);
+                }
+            }
+            catch (Exception ex) when (IsRecoverableImportError(ex) || ex is IOException || ex is ArgumentException)
+            {
+                AddWarning(warnings, "房间自定义壁纸恢复异常，已重置为默认房间背景");
             }
         }
 
@@ -167,6 +216,7 @@ namespace LovePlus.Scenario
                             photo.Record.is_new = album[p + 6] != 0;
                             var bgId = U32(row, 0x50a0);
                             if (bgId > 0 && bgId <= int.MaxValue) photo.Record.background = (int)bgId;
+                            photo.PhysicalAlbumSlot = index;
                             photo.Record.source = "3ds-album";
                             photo.Record.title = SdPhotoText(row.Slice(0x5004, 60));
                             photo.Record.original_3ds_metadata = album.AsSpan(p, 20).ToArray()

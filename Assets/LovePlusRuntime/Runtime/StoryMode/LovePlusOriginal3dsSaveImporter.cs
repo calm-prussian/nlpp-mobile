@@ -157,6 +157,9 @@ namespace LovePlus.Scenario
             }
             if (archive.HasSection(slot, 20))
                 ImportSection20Raw(archive.Section(slot, 20).Span, state);
+            if (archive.HasSection(slot, 13))
+                TryRunOptional(warnings, "房间壁纸或主页控制记录异常，已跳过",
+                    () => ImportSection13(archive.Section(slot, 13).Span, state));
 
             var progression = stage.Progression.CaptureSnapshot();
             // Profile writer/reader +0x92 -> original Profile RAM +0x30.

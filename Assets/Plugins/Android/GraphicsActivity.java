@@ -21,6 +21,16 @@ public final class GraphicsActivity extends UnityPlayerActivity {
     private SharedPreferences prefs;
     private volatile int requestedFps = 60;
     private SurfaceView hookedSurfaceView;
+    private static volatile boolean activityResumed = false;
+    private static volatile boolean lplusForegroundActive = false;
+
+    public static void setLplusForegroundActive(boolean active) {
+        lplusForegroundActive = active;
+    }
+
+    public static boolean isLplusForegroundActive() {
+        return activityResumed && lplusForegroundActive;
+    }
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         prefs = getSharedPreferences("graphics_backend", MODE_PRIVATE);
@@ -48,8 +58,14 @@ public final class GraphicsActivity extends UnityPlayerActivity {
 
     @Override protected void onResume() {
         super.onResume();
+        activityResumed = true;
         applyJumpCutRotationAnimation();
         applyWindowRefreshRate(requestedFps);
+    }
+
+    @Override protected void onPause() {
+        activityResumed = false;
+        super.onPause();
     }
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {

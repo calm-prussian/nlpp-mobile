@@ -16017,6 +16017,7 @@ namespace LovePlus.Demo
                 FlushPendingBrowsingFlagsIfNeeded("browsing-flags-pause-flush");
                 ResetFriendPendingMailPacing();
             }
+            SyncLplusSystemNotifications(forceReschedule: paused);
             SetLoverRenewalPaused(paused);
             WriteDeviceRecoveryLifecycleStatus(paused);
         }

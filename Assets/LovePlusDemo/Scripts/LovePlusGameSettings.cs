@@ -32,6 +32,7 @@ namespace LovePlus.Demo
         public bool UseHighDefinitionBackgrounds = true;
         public bool UseHighDefinitionCg = true;
         public bool BlurSceneBackgrounds;
+        public bool UseNativeSkinshipTuning;
         public int ResolutionPercent = 100;
         public int WorldSamples = 1;
         public int HairQuality = 0; // 0 original, 1 exact specialization, 2 diffuse only
@@ -119,6 +120,7 @@ namespace LovePlus.Demo
             UseHighDefinitionBackgrounds = true;
             UseHighDefinitionCg = true;
             BlurSceneBackgrounds = false;
+            UseNativeSkinshipTuning = false;
             ResetGraphics();
             DebugModeOverride = null;
             ShowDebugFps = true;
@@ -185,6 +187,7 @@ namespace LovePlus.Demo
                 WorldSamples = readInt(Prefix + "WorldSamples", readInt(Prefix + "WorldAA", 0) == 1 ? 4 : 1),
                 ResolutionPercent = readInt(Prefix + "ResolutionPercent", 100),
                 BlurSceneBackgrounds = readInt(Prefix + "BlurSceneBackgrounds", 0) != 0,
+                UseNativeSkinshipTuning = readInt(Prefix + "UseNativeSkinshipTuning", 0) != 0,
                 DebugModeOverride = hasKey(DebugModeOverrideKey)
                     ? readInt(DebugModeOverrideKey, 0) != 0
                     : (bool?)null,
@@ -237,6 +240,7 @@ namespace LovePlus.Demo
             writeInt(Prefix + "WorldSamples", settings.WorldSamples);
             writeInt(Prefix + "ResolutionPercent", settings.ResolutionPercent);
             writeInt(Prefix + "BlurSceneBackgrounds", settings.BlurSceneBackgrounds ? 1 : 0);
+            writeInt(Prefix + "UseNativeSkinshipTuning", settings.UseNativeSkinshipTuning ? 1 : 0);
             if (settings.DebugModeOverride.HasValue)
                 writeInt(DebugModeOverrideKey, settings.DebugModeOverride.Value ? 1 : 0);
             else

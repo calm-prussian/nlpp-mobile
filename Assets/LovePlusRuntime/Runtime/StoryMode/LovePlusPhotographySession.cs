@@ -367,8 +367,6 @@ namespace LovePlus.Scenario
             Prepare2D(girl,durationSeconds);
             Pose=LovePlusPhotographyPose.Select((uint)girl,feeling,experience,game.NextRandom);
             Difficulty=difficulty;
-            if ((Pose==6 || Pose==7) && work.CaptureOriginalSettings()[9]!=0)
-                throw new NotSupportedException("近距离摄影特殊机身反馈尚未恢复。");
         }
         public void Prepare2D(int girl, uint durationSeconds)
         {

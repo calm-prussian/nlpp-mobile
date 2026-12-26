@@ -350,12 +350,9 @@ namespace LovePlus.Scenario
         private IEnumerator FadeCoroutine(bool fadeOut, uint durationMilliseconds)
         {
             var interactive = Application.isPlaying && !Application.isBatchMode;
-            if (!fadeOut && (OverlayAlpha > 0f || revealBlocked?.Invoke() == true))
+            if (!fadeOut && OverlayAlpha > 0f)
             {
-                if (OverlayAlpha <= 0f && revealBlocked?.Invoke() == true)
-                {
-                    SetAlpha(1f);
-                }
+                var wasRevealBlocked = revealBlocked?.Invoke() == true;
                 while (revealBlocked?.Invoke() == true) yield return null;
                 if (interactive && OverlayAlpha >= 0.99f && durationMilliseconds > 1u)
                 {
@@ -367,6 +364,14 @@ namespace LovePlus.Scenario
                     yield return null;
                     yield return new WaitForEndOfFrame();
                     yield return null;
+                    yield return null;
+                }
+                else if (interactive && OverlayAlpha >= 0.99f && wasRevealBlocked)
+                {
+                    // 1 ms instant cuts that waited behind full opaque cover for async
+                    // model/background staging still need one end-of-frame GPU skinning
+                    // pass before uncovering so an unposed frame never flashes.
+                    yield return new WaitForEndOfFrame();
                     yield return null;
                 }
             }

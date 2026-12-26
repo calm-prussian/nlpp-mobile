@@ -44,6 +44,7 @@ namespace LovePlus.Demo
             lplusProcessWeather = entryWeather.selected;
             var tools = new LovePlusLplusTimeTools(shared, ReadLplusClock,
                 () => LplusNativeWeekday(session.Current.Clock));
+            tools.ScheduleChanged += () => SyncLplusSystemNotifications();
             var lover = persistentSession.Progression.LoverMode;
             var feedback = new LovePlusLplusKeywordFeedback(new LovePlusLplusKeywordFeedback.Inputs
             {

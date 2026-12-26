@@ -35,9 +35,12 @@ namespace LovePlus.Scenario
             ModeChanged?.Invoke(mode);
         }
 
-        internal void AdvanceIdle(bool busy)
+        internal void AdvanceIdle(bool busy, bool lButtonActive = false)
         {
-            if (Mode == 0 && !busy) SetMode(1);
+            if (busy) return;
+            if (Mode == 0) SetMode(1);
+            else if (Mode == 1 && lButtonActive) SetMode(2);
+            else if (Mode == 2 && !lButtonActive) SetMode(1);
         }
 
         internal void EnterView()
@@ -102,11 +105,10 @@ namespace LovePlus.Scenario
             ClearEventPhotographBuffer();
             owner?.Retire(this);
         }
-        public void AdvanceNativeGyroIdle()
+        public void AdvanceNativeGyroIdle(bool lButtonActive = false)
         {
-            //16fb58 normal CameraUI standby tick, held X is absent in the
-            //current portrait host. It cannot invent mode2/stereo input.
-            NativeGyroOwner?.AdvanceIdle(taskExists||IsStoryView);
+            // 16fb58 normal CameraUI standby tick; PAD_L (0x200) toggles Mode 1 <-> 2.
+            NativeGyroOwner?.AdvanceIdle(taskExists||IsStoryView, lButtonActive);
             NativeGyroOwner?.AdvanceControlPresentation();
         }
         private void EnterNativeGyroView()

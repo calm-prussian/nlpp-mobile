@@ -1422,10 +1422,12 @@ namespace LovePlus.Demo
             currentHairVariant = hairVariant;
             if (loaded?.Container == null) return;
             var matrices = LovePlusNativeBoneMatrices.Bind(loaded.Container);
+            var physics = loaded.Container.GetComponent<LovePlusNativePhysicsController>();
             var factor = LovePlusNativeHairGrowth.GrowthFactor(hairVariant);
             if (factor <= 0f)
             {
                 matrices.ClearHairGrowth();
+                physics?.RefreshHairGrowthRestLengths();
                 return;
             }
             var hairModelKey = fashionComponents.FirstOrDefault(component =>
@@ -1437,12 +1439,14 @@ namespace LovePlus.Demo
             if (!LovePlusNativeHairGrowth.TryGetEntries(hairModelKey, out var entries) || entries == null || entries.Length == 0)
             {
                 matrices.ClearHairGrowth();
+                physics?.RefreshHairGrowthRestLengths();
                 return;
             }
             var hostBones = loaded.Container.GetComponent<LovePlusModelIdentity>()?.BoneTransforms();
             if (hostBones == null || hostBones.Count == 0)
             {
                 matrices.ClearHairGrowth();
+                physics?.RefreshHairGrowthRestLengths();
                 return;
             }
             var offsets = new Dictionary<Transform, Vector3>(entries.Length);
@@ -1452,6 +1456,7 @@ namespace LovePlus.Demo
                     offsets[bone] = new Vector3(entry.X * factor, entry.Y * factor, entry.Z * factor);
             }
             matrices.SetHairGrowth(offsets);
+            physics?.RefreshHairGrowthRestLengths();
         }
 
         private async Task ApplySlotZeroControllerAsync(LovePlusLoadedDebugModel primary,

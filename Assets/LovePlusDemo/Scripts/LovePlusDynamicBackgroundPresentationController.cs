@@ -82,6 +82,16 @@ namespace LovePlus.Demo
                     LovePlusRoomAuxiliaryPresentation.ApplyMaterialPalette(material, palette);
             }
 
+            public void ApplyBackgroundFade(Color color, float amount)
+            {
+                foreach (var material in ownedMaterials)
+                {
+                    if (material == null) continue;
+                    material.SetColor("_FadeColor", color);
+                    material.SetFloat("_FadeAmount", amount);
+                }
+            }
+
             public void TrackAttachmentResources(
                 List<Material> materials,
                 List<Texture2D> textures,
@@ -160,6 +170,8 @@ namespace LovePlus.Demo
         private bool loading;
         private bool presentationVisible = true;
         private bool movementEnabled = true;
+        private Color backgroundFadeColor = Color.black;
+        private float backgroundFadeAmount;
         private Transform previousPresentationRoot;
         private readonly List<LoadedPart> previousParts = new List<LoadedPart>();
 
@@ -294,6 +306,16 @@ namespace LovePlus.Demo
             roomAuxiliary?.SetPresentationVisible(visible && IsReady);
             if (previousPresentationRoot != null)
                 previousPresentationRoot.gameObject.SetActive(visible);
+        }
+
+        public void SetBackgroundFade(Color color, float amount)
+        {
+            backgroundFadeColor = color;
+            backgroundFadeAmount = Mathf.Clamp01(amount);
+            foreach (var part in loadedParts)
+                part?.ApplyBackgroundFade(backgroundFadeColor, backgroundFadeAmount);
+            foreach (var part in previousParts)
+                part?.ApplyBackgroundFade(backgroundFadeColor, backgroundFadeAmount);
         }
 
         public void Initialize(
@@ -482,6 +504,8 @@ namespace LovePlus.Demo
                     }
                     staged.Add(part);
                     if (palette.HasValue) part.SetPalette(palette.Value);
+                    if (backgroundFadeAmount > 0f)
+                        part.ApplyBackgroundFade(backgroundFadeColor, backgroundFadeAmount);
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();

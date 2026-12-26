@@ -30,6 +30,8 @@ namespace LovePlus.Demo
                     {
                         InvalidateTitleSaveSummaries(index);
                         PublishImportedTravelGallery(index);
+                        specialGalleryProgress = null;
+                        InvalidateRoomWallpaper();
                         SyncEventGalleryProgress(includeOtherSlots: true);
                         var importedSlot = SaveSlotName(index);
                         if (persistentSession != null &&

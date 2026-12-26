@@ -120,10 +120,12 @@ namespace LovePlus.Scenario
             var given=inputs?.FindCallingReadings!=null?inputs.FindCallingReadings(profile.GivenNameReading,girl):reading.FindCalling(profile.GivenNameReading,(int)girl);
             //3a6628 constructs the first entry only once.3a6160 resets the
             //count to1 but retains that entry; unknown modes retain the list.
+            TryReadLegacyVoiceOverride(state, out var custom28, out var custom2c);
+            var specialOverride = LovePlusNativeNameVoice.ResolveLegacyOverrideForGirl(custom28, girl);
             if(mode<=2)
                 entries=BuildCandidates(mode,kind,codes,MergeReadings(family,given,codes[kind]),
                     mode==0?ReadFriendshipLevel(girl):0,Qualified,inputs?.Random??state.NextRandom,
-                    entries==null?null:entries[0]);
+                    entries==null?null:entries[0], specialOverride, custom2c != 0);
             else if(entries==null)entries=new[]{new Entry(5,-1)};
             selectedGirl=girl;
             if(inputs?.WriteBitFlag!=null)
@@ -155,10 +157,16 @@ namespace LovePlus.Scenario
                     if(i<source.Count&&source[i]>=0&&source[i]!=current&&!result.Contains(source[i]))result.Add(source[i]);
             return result.ToArray();
         }
-        public static Entry[] BuildCandidates(byte mode,int kind,int[] codes,IReadOnlyList<int> readings,int friendshipLevel,Func<int,bool> qualified,Func<uint,uint> random,Entry previousFirst=null)
+        public static Entry[] BuildCandidates(byte mode,int kind,int[] codes,IReadOnlyList<int> readings,int friendshipLevel,Func<int,bool> qualified,Func<uint,uint> random,Entry previousFirst=null,int legacyOverrideCode=-1,bool legacyOverrideActive=false)
         {
             var result=new List<Entry>{previousFirst??new Entry(5,-1)};var current=codes[kind];
-            if(mode==0)
+            // Original 003a55fc: when Player+3c custom_2c != 0 and custom_28 resolves for this heroine,
+            // it takes priority as the proposed slot[0] entry (Kind = 4).
+            if(legacyOverrideActive&&legacyOverrideCode>0&&legacyOverrideCode<0xc3ea&&legacyOverrideCode!=current&&(mode==0||mode==1))
+            {
+                result[0]=new Entry(4,legacyOverrideCode);
+            }
+            else if(mode==0)
             {
                 var first=friendshipLevel>1?readings.FirstOrDefault(x=>x!=current):-1;
                 if(friendshipLevel>1&&readings.Any(x=>x!=current))result[0]=new Entry(2,first);
@@ -172,6 +180,10 @@ namespace LovePlus.Scenario
                 result[0]=new Entry(3,LovePlusCallingNameTables.CommonCodes[index]);
             }
             else if(mode!=2)return result.ToArray();
+            if(mode!=0&&mode!=1&&mode!=2)return result.ToArray();
+            // Original 003a6160: appends Kind=4 legacy special nickname before family/given alternatives.
+            if(legacyOverrideCode>=0&&legacyOverrideCode<0xc3ea&&kind!=4&&current!=legacyOverrideCode&&!result.Any(x=>x.Code==legacyOverrideCode))
+                result.Add(new Entry(4,legacyOverrideCode));
             //3a6160 writes type3 for the family-code alternative (ARM STR #3).
             if(kind!=0&&!result.Any(x=>x.Kind==0))result.Add(new Entry(3,codes[0]));
             if(kind!=1&&!result.Any(x=>x.Kind==1))result.Add(new Entry(1,codes[1]));

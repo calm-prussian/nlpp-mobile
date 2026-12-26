@@ -765,7 +765,8 @@ namespace LovePlus.Demo
 
         private bool HasStaticBackgroundFadePlane => spriteRenderer != null &&
             (Current?.Resource.status != "dynamic_special" ||
-             Current.Resource.background_id == 11104u || Current.Resource.background_id == 11105u);
+             Current.Resource.background_id == 11104u || Current.Resource.background_id == 11105u ||
+             Current.Resource.background_id == 30000u);
 
         public void FadeBackground(bool fadeOut, uint mode, uint durationMilliseconds, uint targetState)
         {
@@ -1101,6 +1102,9 @@ namespace LovePlus.Demo
                 spriteMaterial.SetColor("_FadeColor", backgroundFadeColor);
                 spriteMaterial.SetFloat("_FadeAmount", backgroundFadeAmount);
             }
+            dynamicPresentation?.SetBackgroundFade(
+                backgroundFadeColor,
+                HasStaticBackgroundFadePlane ? backgroundFadeAmount : 0f);
         }
 
         private void ResetBackgroundMotionEffects()

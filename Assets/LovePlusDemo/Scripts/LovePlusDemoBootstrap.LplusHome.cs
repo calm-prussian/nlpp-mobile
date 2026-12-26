@@ -10,6 +10,8 @@ namespace LovePlus.Demo
     public sealed partial class LovePlusDemoBootstrap
     {
         private LovePlusLplusHomeSession lplusHomeSession;
+        private readonly LovePlusLplusNotificationCoordinator lplusNotificationCoordinator =
+            new LovePlusLplusNotificationCoordinator();
         private IDisposable lplusAppearanceMode;
         private LovePlusLplusHomePanel lplusHomePanel;
         private Coroutine lplusHomeCoroutine;
@@ -175,6 +177,7 @@ namespace LovePlus.Demo
                 lplusEntryRevealed=false;
                 fullBleedBackdrop.SetActive(false);backgroundPresentation.SetBackgroundVisible(true);
                 scenarioSessionActive=true;scenarioRuntimeCompleted=false;ConfigureStoryFashionContext();
+                SyncLplusSystemNotifications();
                 lplusHomeCoroutine=StartCoroutine(RunLplusHome());
             }
             catch(Exception error)
@@ -225,6 +228,7 @@ namespace LovePlus.Demo
                     if (idleInteractive && dialogueRoot.activeSelf)
                         dialoguePresenter.HideScenarioContent();
                     lplusToolsPanel?.Refresh();
+                    SyncLplusSystemNotifications();
                 }
                 catch(Exception error){failure=error;}
                 if(failure!=null)
@@ -286,6 +290,7 @@ namespace LovePlus.Demo
                     RecreateStoryModeSession();
                 if(activePlayMode==DemoPlayMode.LplusHome)
                     activePlayMode=DemoPlayMode.Story;
+                SyncLplusSystemNotifications();
 #if UNITY_EDITOR
                 lplusEditorStopped?.Invoke();
 #endif
@@ -296,6 +301,56 @@ namespace LovePlus.Demo
                 finally{lplusHomeStopping=false;}
             }
         }
+        private byte LplusWeekdayForNotification(DateTime at)
+        {
+            if (lplusCalendar != null)
+            {
+                try { return LplusNativeWeekday(at); }
+                catch { return (byte)at.DayOfWeek; }
+            }
+            var lover = persistentSession?.Progression?.LoverMode;
+            var profile = persistentSession?.StoryMode?.Profile;
+            if (lover != null && lover.IsActive && profile != null)
+            {
+                try
+                {
+                    var calendar = new LovePlusLoverCalendar(
+                        profile, persistentSession.Progression.ProfileConfessionDate, lover.GirlId);
+                    foreach (var query in new[] { 115, 121, 127, 111 })
+                        if (calendar.TryIsDay(at, query, out var holiday) && holiday)
+                            return 0;
+                }
+                catch
+                {
+                    // Fallback to standard DayOfWeek when calendar tables are unmounted in headless fixtures.
+                }
+            }
+            return (byte)at.DayOfWeek;
+        }
+
+        private void SyncLplusSystemNotifications(bool forceReschedule = false)
+        {
+            if (lplusNotificationCoordinator == null) return;
+            var lplusForeground = !applicationPaused &&
+                activePlayMode == DemoPlayMode.LplusHome &&
+                lplusHomeSession != null &&
+                !lplusHomeStopping;
+            lplusNotificationCoordinator.SetLplusForegroundActive(lplusForeground);
+
+            var state = activePlayMode == DemoPlayMode.LplusHome && activeScenarioState != null
+                ? activeScenarioState
+                : persistentSession?.ScenarioState;
+            var shared = state?.LplusShared;
+            var lover = persistentSession?.Progression?.LoverMode;
+            var girlId = lover != null && lover.IsActive ? lover.GirlId : -1;
+            lplusNotificationCoordinator.Sync(
+                shared,
+                girlId,
+                ReadLplusClock(),
+                LplusWeekdayForNotification,
+                forceReschedule);
+        }
+
         private void ReturnLplusHome(string status = null)
         {
             if (voiceBlowDebugOriginal != null)

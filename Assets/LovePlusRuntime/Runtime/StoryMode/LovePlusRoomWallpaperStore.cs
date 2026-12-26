@@ -73,14 +73,35 @@ namespace LovePlus.Scenario
 
         public void Save(byte[] png, string sourcePhotoId = null)
         {
-            if (png == null || png.Length < 24 || png[0] != 137 || png[1] != 80 || png[2] != 78 || png[3] != 71 ||
-                png[4] != 13 || png[5] != 10 || png[6] != 26 || png[7] != 10) throw new ArgumentException("Invalid wallpaper PNG.");
+            if (!IsValidPng(png)) throw new ArgumentException("Invalid wallpaper PNG.");
+            WriteWallpaperBytes(png, sourcePhotoId);
+        }
+
+        public void SaveImportedImage(byte[] imageBytes, string sourcePhotoId = null)
+        {
+            if (!IsValidPng(imageBytes) && !IsValidJpeg(imageBytes))
+                throw new ArgumentException("Invalid imported wallpaper image.");
+            WriteWallpaperBytes(imageBytes, sourcePhotoId);
+        }
+
+        private static bool IsValidPng(byte[] bytes) =>
+            bytes != null && bytes.Length >= 24 &&
+            bytes[0] == 137 && bytes[1] == 80 && bytes[2] == 78 && bytes[3] == 71 &&
+            bytes[4] == 13 && bytes[5] == 10 && bytes[6] == 26 && bytes[7] == 10;
+
+        private static bool IsValidJpeg(byte[] bytes) =>
+            bytes != null && bytes.Length >= 4 &&
+            bytes[0] == 0xff && bytes[1] == 0xd8 &&
+            bytes[bytes.Length - 2] == 0xff && bytes[bytes.Length - 1] == 0xd9;
+
+        private void WriteWallpaperBytes(byte[] bytes, string sourcePhotoId)
+        {
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path));
             var pending = Path + ".pending-" + Guid.NewGuid().ToString("N");
             try
             {
                 using (var file = new FileStream(pending, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                { file.Write(png, 0, png.Length); file.Flush(true); }
+                { file.Write(bytes, 0, bytes.Length); file.Flush(true); }
                 if (HasWallpaper) File.Replace(pending, Path, null); else File.Move(pending, Path);
             }
             finally { if (File.Exists(pending)) File.Delete(pending); }

@@ -37,7 +37,7 @@ namespace LovePlus.Scenario.Editor
                 using var menu = new LovePlusLplusToolMenu(shared, tools, () => Epoch);
                 Need(menu.ItemAvailable((int)row["item"]) == ((uint)row["available"] != 0), "Original menu availability differs.");
             }
-            MenuTransactions(); UnknownAndRetirement();
+            MenuTransactions(); UnknownAndRetirement(); NotificationCoordinatorContracts();
             return "LOVEPLUS_LPLUS_TIME_TOOLS_PASS checks=" + checks + " originalLifecycle=" + proof["rows"].Count() +
                 " predicates=" + proof["predicates"].Count() + " menu=" + proof["menu"].Count() +
                 " real-shared/RTC/day-windows/response-count/confirm-cancel/save-copy/unknown-retirement; UI=separate device=0";
@@ -138,6 +138,48 @@ namespace LovePlus.Scenario.Editor
             Reject(() => tools.ConfigureTimer(TimeSpan.FromSeconds(1)));
             Need(retired.payload.SequenceEqual(partial.CaptureSnapshot().payload), "Retired tool changed shared storage.");
             valid = true; tools.Dispose(); Reject(() => tools.DisableAlarm());
+        }
+        private sealed class RecordingNotificationBackend : ILovePlusLocalNotificationBackend
+        {
+            public int PermissionRequests;
+            public bool ForegroundActive;
+            public readonly System.Collections.Generic.Dictionary<int, (string StringId, DateTime TriggerAt, double Delay, string Title, string Body)> Active =
+                new System.Collections.Generic.Dictionary<int, (string, DateTime, double, string, string)>();
+            public void RequestPermission() => PermissionRequests++;
+            public void SetLplusForegroundActive(bool active) => ForegroundActive = active;
+            public void Schedule(int numericId, string stringId, DateTime triggerLocalTime, double delaySeconds, string title, string body) =>
+                Active[numericId] = (stringId, triggerLocalTime, delaySeconds, title, body);
+            public void Cancel(int numericId, string stringId) => Active.Remove(numericId);
+        }
+        private static void NotificationCoordinatorContracts()
+        {
+            var backend = new RecordingNotificationBackend();
+            var coordinator = new LovePlusLplusNotificationCoordinator(backend);
+            var now = new DateTime(2026, 11, 20, 22, 0, 0); // Friday
+            var shared = LovePlusLplusSharedState.NativeConstructor();
+            using var tools = new LovePlusLplusTimeTools(shared, () => now, () => (byte)now.DayOfWeek);
+
+            // Holiday-only alarm set for 08:30 on Friday night -> must schedule Saturday 2026-11-21 08:30:00.
+            tools.ConfigureAlarm(LovePlusLplusTimeTools.AlarmDays.Holidays, new DateTime(2026, 11, 20, 8, 30, 0));
+            tools.ConfigureTimer(0, 5, 0);
+            coordinator.SetLplusForegroundActive(true);
+            coordinator.Sync(shared, 1, now, d => (byte)d.DayOfWeek);
+            Need(backend.PermissionRequests == 1 && backend.ForegroundActive, "Notification permission/foreground flag mismatch.");
+            Need(backend.Active.TryGetValue(LovePlusLplusNotificationCoordinator.AlarmNumericId, out var alarm) &&
+                 alarm.TriggerAt == new DateTime(2026, 11, 21, 8, 30, 0) &&
+                 alarm.Title.Contains("凛子"),
+                "Holiday alarm did not skip Friday to Saturday 08:30.");
+            Need(backend.Active.TryGetValue(LovePlusLplusNotificationCoordinator.TimerNumericId, out var timer) &&
+                 timer.TriggerAt == now.AddMinutes(5),
+                "Timer notification did not schedule exact 5-minute deadline.");
+
+            // Stopping timer (feedback 17) and disabling alarm must cancel both OS notifications.
+            tools.TryApplyFeedback(17, 0, now);
+            tools.DisableAlarm();
+            coordinator.SetLplusForegroundActive(false);
+            coordinator.Sync(shared, 1, now, d => (byte)d.DayOfWeek);
+            Need(backend.Active.Count == 0 && !backend.ForegroundActive,
+                "Disabling L+ alarm and timer did not cancel OS local notifications.");
         }
         private static void Reject(Action action)
         {
