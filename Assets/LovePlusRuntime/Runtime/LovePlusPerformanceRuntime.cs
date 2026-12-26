@@ -130,7 +130,8 @@ namespace LovePlus.Models
             LovePlusFashionTextureLibrary textureLibrary = null,
             bool activateWhenReady = true,
             LovePlusPerformanceModelCache modelCache = null,
-            LovePlusOriginalTextureCache textureCache = null)
+            LovePlusOriginalTextureCache textureCache = null,
+            bool productionMode = false)
         {
             if (asset == null || !asset.IsAvailable)
             {
@@ -187,9 +188,12 @@ namespace LovePlus.Models
                 if (deferAgent != null) await deferAgent.BreakPoint();
                 else await Task.Yield();
                 cancellationToken.ThrowIfCancellationRequested();
-                var diagnosticsTiming = LovePlusModelLoadTiming.Start();
-                loaded.Diagnostics = LovePlusModelDiagnosticsBuilder.Analyze(asset.Variant.id, container);
-                LovePlusModelLoadTiming.Mark(diagnosticsTiming, asset.Variant.id + "/presentation-diagnostics");
+                if (!productionMode)
+                {
+                    var diagnosticsTiming = LovePlusModelLoadTiming.Start();
+                    loaded.Diagnostics = LovePlusModelDiagnosticsBuilder.Analyze(asset.Variant.id, container);
+                    LovePlusModelLoadTiming.Mark(diagnosticsTiming, asset.Variant.id + "/presentation-diagnostics");
+                }
                 LovePlusModelLoadTiming.Mark(timing, asset.Variant.id + "/presentation-materials");
                 await LovePlusNativeMaterialState.LoadComplexTexturesAsync(container, loaded.ownedTextures, cancellationToken, textureLibrary, importer.DeferAgent, textureCache, loaded.textureLeases);
                 LovePlusModelLoadTiming.Mark(timing, asset.Variant.id + "/original-textures");
@@ -589,13 +593,38 @@ namespace LovePlus.Models
             AccessoryHost = hostName;
         }
 
+        private static readonly Dictionary<string, (long Length, long Ticks, Texture2D Texture)> SharedFaceLayerCache =
+            new Dictionary<string, (long Length, long Ticks, Texture2D Texture)>(StringComparer.Ordinal);
+
         private void LoadFaceLayers()
         {
-            EyeWetTexture = LoadTexture(Asset.EyeWetFile.FullPath, Asset.Character.id + " eye wet");
-            EyeLightTexture = LoadTexture(Asset.EyeLightFile.FullPath, Asset.Character.id + " eye light");
-            FaceOverlayTexture = LoadTexture(
-                Asset.FaceOverlayFile.FullPath,
-                Asset.Character.id + " face overlay");
+            EyeWetTexture = LoadSharedFaceLayerTexture(Asset.EyeWetFile.FullPath);
+            EyeLightTexture = LoadSharedFaceLayerTexture(Asset.EyeLightFile.FullPath);
+            FaceOverlayTexture = LoadSharedFaceLayerTexture(Asset.FaceOverlayFile.FullPath);
+        }
+
+        private static Texture2D LoadSharedFaceLayerTexture(string path)
+        {
+            var info = new FileInfo(path);
+            if (info.Exists && SharedFaceLayerCache.TryGetValue(path, out var hit) &&
+                hit.Texture != null && hit.Length == info.Length && hit.Ticks == info.LastWriteTimeUtc.Ticks)
+            {
+                return hit.Texture;
+            }
+            var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false, false)
+            {
+                name = Path.GetFileNameWithoutExtension(path),
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Repeat
+            };
+            if (!texture.LoadImage(File.ReadAllBytes(path), false))
+            {
+                DestroyObject(texture);
+                throw new InvalidDataException("Could not decode performance face layer: " + path);
+            }
+            if (info.Exists)
+                SharedFaceLayerCache[path] = (info.Length, info.LastWriteTimeUtc.Ticks, texture);
+            return texture;
         }
 
         private Texture2D EyeWetTexture { get; set; }

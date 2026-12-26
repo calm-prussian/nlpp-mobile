@@ -1,22 +1,22 @@
-# LovePlus+ native animation core
+# LovePlus+ native animation core (`libloveplus_anim`)
 
-This C++17 library is the platform-neutral animation core for the native
-iOS/Android port. It parses validated `BONE`, `MOT`, and `MANM` payloads from
+This zero-dependency C++17 library is the platform-neutral animation evaluator
+for `nlpp-mobile`. It parses validated `BONE`, `MOT`, and `MANM` payloads from
 memory, evaluates original linear/Hermite curves, applies explicit global-bone
 aliases, mixes skeletal layers per channel, and evaluates material parameters.
 
-The library performs no file I/O and has no third-party dependency. Platform
-adapters should read an LPAP entry by its `offset` and `size`, verify its hash
-when installing/downloading assets, and pass the payload bytes to `parseMot` or
-`parseManm`. Swift can call it through a thin Objective-C++ wrapper; Android can
-use the same static library through JNI.
+It exposes a C ABI (`include/loveplus/animation_c_api.h`) bound in Unity C# via
+`LovePlusNativeAnimationBridge` (`Assets/LovePlusRuntime/Runtime/LovePlusNativeAnimationBridge.cs`)
+with automatic managed C# fallback whenever the native binary is absent.
 
-Build and validate against the extracted corpus:
+Build and run `ctest` (`animation_runtime_test` + `animation_c_api_test`):
 
 ```sh
-cmake -S runtime/native -B Builds/native-animation
-cmake --build Builds/native-animation
-ctest --test-dir Builds/native-animation --output-on-failure
+# Build macOS Universal + Android ARM64 plugins into Builds/anim-native/ and run ctest
+python3 -m tools.LovePlusBuildNativeAnim
+
+# Build iOS ARM64 static library (macOS + Xcode)
+python3 -m tools.LovePlusBuildNativeAnim --platform ios
 ```
 
 Layer order is defined by each character animation manifest. Call

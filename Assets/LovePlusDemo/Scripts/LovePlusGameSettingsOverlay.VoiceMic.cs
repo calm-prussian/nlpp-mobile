@@ -273,7 +273,9 @@ namespace LovePlus.Demo
                 }
                 else
                 {
-                    voiceModelStatusText.text = "当前状态：未安装模型\n推荐导入 ggml-tiny-q5_1.bin (约31MB) 或 ggml-base-q5_1.bin (约57MB)。";
+                    voiceModelStatusText.text = settings.EnableVoiceRecognition
+                        ? "当前状态：未安装模型（已回退触屏）\n请从 whisper.cpp 官方获取 ggml-tiny-q5_1.bin (约31MB) 并点击下方导入，或放入 extra/ASR/。"
+                        : "当前状态：未安装模型\n推荐导入多语种 ggml-tiny-q5_1.bin (约31MB) 或 ggml-base-q5_1.bin (约57MB)。";
                 }
             }
         }

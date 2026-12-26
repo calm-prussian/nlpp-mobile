@@ -711,16 +711,15 @@ namespace LovePlus.Demo.Editor
                         Advance(0.1);
                         return;
                     case 8:
-                        Require(ActiveObjectsNamed("Title Unavailable Process Modal") == 1,
-                            "Dokodemo Date (0x89) did not display the unavailable process modal.");
+                        var dokodemoUi = UnityEngine.Object.FindObjectOfType<LovePlusDokodemoDateUi>(true);
+                        Require(dokodemoUi != null && dokodemoUi.IsVisible,
+                            "Dokodemo Date (0x89) did not open LovePlusDokodemoDateUi.");
                         Require(!UnityEngine.Object.FindObjectOfType<
                                 LovePlusInstructionDebugPage>(true).IsVisible,
                             "Dokodemo Date left the instruction debug page visible.");
-                        var unavailableModal = UnityEngine.Object.FindObjectsOfType<Transform>(true)
-                            .Single(value => value.name == "Title Unavailable Process Modal" && value.gameObject.activeInHierarchy);
-                        unavailableModal.GetComponentInChildren<Button>().onClick.Invoke();
-                        Require(ActiveObjectsNamed("Title Unavailable Process Modal") == 0,
-                            "Unavailable process modal did not close on acknowledgement.");
+                        dokodemoUi.CloseToTitle();
+                        Require(!dokodemoUi.IsVisible,
+                            "Dokodemo Date UI did not close back to Title.");
                         DispatchTitleSelection(1, 0x30, false);
                         Advance(0.2);
                         return;

@@ -1027,6 +1027,7 @@ namespace LovePlus.Scenario
             }
             var commExtras = new (string Condition, uint SpecialItemId)[]
             {
+                ("集齐全国47都道府县的名片", 129),
                 ("瞬缘连接100人", 130), ("瞬缘连接200人", 131), ("瞬缘连接300人", 132),
                 ("进行女友介绍", 136), ("进行女友介绍20次", 137), ("介绍女友50次", 138)
             };

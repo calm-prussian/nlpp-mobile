@@ -13,6 +13,7 @@ namespace LovePlus.Demo
 
         private object ActiveLoverFoodOwner => activePlayMode == DemoPlayMode.LplusHome ? (object)lplusPendingScript :
             activePlayMode == DemoPlayMode.CallingDate ? (object)callingDateSession :
+            activePlayMode == DemoPlayMode.DokodemoDate ? (object)dokodemoDateSession :
             activePlayMode == DemoPlayMode.LoverArchiveReplay && loverArchiveEvent != null ? (object)loverArchiveEvent :
             loverQuizActivity != null ? (object)loverQuizActivity :
             activePlayMode == DemoPlayMode.LoverDate ? loverDateSession : (object)scheduledInteraction;
@@ -20,6 +21,7 @@ namespace LovePlus.Demo
         {
             if (activePlayMode == DemoPlayMode.LplusHome) lplusScriptRuntime?.ReportExternalFailure(new InvalidOperationException(detail));
             else if (activePlayMode == DemoPlayMode.CallingDate) AbortCallingDate(detail);
+            else if (activePlayMode == DemoPlayMode.DokodemoDate) AbortDokodemoDate(detail);
             else if (activePlayMode == DemoPlayMode.LoverArchiveReplay || loverQuizActivity != null) ShowScenarioFailure(detail);
             else AbortLoverDate(detail);
         }

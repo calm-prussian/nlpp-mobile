@@ -80,16 +80,28 @@ namespace LovePlus.Content
             public int Sequence;
         }
 
+        public const int MaxPendingUtterances = 3;
         private readonly object contextGate = new object();
+        private readonly object pendingQueueGate = new object();
+        private readonly Queue<PendingRequest> pendingQueue = new Queue<PendingRequest>(MaxPendingUtterances);
         private readonly AutoResetEvent workSignal = new AutoResetEvent(false);
         private readonly ConcurrentQueue<LovePlusBilingualTranscript> completed =
             new ConcurrentQueue<LovePlusBilingualTranscript>();
 
         private IntPtr nativeContext;
         private Thread workerThread;
-        private PendingRequest latestPending;
         private volatile bool stopping;
         private int sequenceCounter;
+        private string preferredPrimaryLanguage = "ja";
+
+        public int PendingUtteranceCount
+        {
+            get
+            {
+                lock (pendingQueueGate)
+                    return pendingQueue.Count;
+            }
+        }
 
         public string ActiveModelPath { get; private set; } = string.Empty;
         public string LastStatusMessage { get; private set; } = string.Empty;
@@ -150,7 +162,30 @@ namespace LovePlus.Content
 
             var candidateDirs = new List<string>();
             if (!string.IsNullOrWhiteSpace(Application.persistentDataPath))
+            {
                 candidateDirs.Add(PersistentAsrDirectory);
+                // Also support dropping ggml-*.bin directly into iOS Files / persistentDataPath root.
+                foreach (var preferred in PreferredModelFileNames)
+                {
+                    var rootCandidate = Path.Combine(Application.persistentDataPath, preferred);
+                    if (IsCandidateModelFile(rootCandidate))
+                        return Path.GetFullPath(rootCandidate);
+                }
+                try
+                {
+                    if (Directory.Exists(Application.persistentDataPath))
+                    {
+                        var rootGgml = Directory.GetFiles(Application.persistentDataPath, "ggml*.bin", SearchOption.TopDirectoryOnly)
+                            .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+                            .FirstOrDefault(IsCandidateModelFile);
+                        if (!string.IsNullOrEmpty(rootGgml))
+                            return Path.GetFullPath(rootGgml);
+                    }
+                }
+                catch
+                {
+                }
+            }
 
             var mounted = LovePlusResources.MountedRoot;
             if (!string.IsNullOrWhiteSpace(mounted))
@@ -376,14 +411,19 @@ namespace LovePlus.Content
             var bufferCopy = new float[count];
             Array.Copy(pcm16kMono, bufferCopy, count);
             var nextSeq = Interlocked.Increment(ref sequenceCounter);
-            Interlocked.Exchange(ref latestPending, new PendingRequest
+            lock (pendingQueueGate)
             {
-                Pcm16k = bufferCopy,
-                SampleCount = count,
-                JapanesePrompt = japanesePrompt,
-                ChinesePrompt = chinesePrompt,
-                Sequence = nextSeq,
-            });
+                while (pendingQueue.Count >= MaxPendingUtterances)
+                    pendingQueue.Dequeue();
+                pendingQueue.Enqueue(new PendingRequest
+                {
+                    Pcm16k = bufferCopy,
+                    SampleCount = count,
+                    JapanesePrompt = japanesePrompt,
+                    ChinesePrompt = chinesePrompt,
+                    Sequence = nextSeq,
+                });
+            }
             workSignal.Set();
             return true;
         }
@@ -411,7 +451,8 @@ namespace LovePlus.Content
 
         public void ClearPendingTranscripts()
         {
-            Interlocked.Exchange(ref latestPending, null);
+            lock (pendingQueueGate)
+                pendingQueue.Clear();
             while (completed.TryDequeue(out _))
             {
             }
@@ -454,12 +495,25 @@ namespace LovePlus.Content
         {
             while (!stopping)
             {
-                workSignal.WaitOne(250);
-                if (stopping)
-                    break;
-                var request = Interlocked.Exchange(ref latestPending, null);
+                PendingRequest request = null;
+                lock (pendingQueueGate)
+                {
+                    if (pendingQueue.Count > 0)
+                        request = pendingQueue.Dequeue();
+                }
                 if (request == null)
-                    continue;
+                {
+                    workSignal.WaitOne(250);
+                    if (stopping)
+                        break;
+                    lock (pendingQueueGate)
+                    {
+                        if (pendingQueue.Count > 0)
+                            request = pendingQueue.Dequeue();
+                    }
+                    if (request == null)
+                        continue;
+                }
                 var transcript = RunNativeBilingual(
                     request.Pcm16k,
                     request.SampleCount,
@@ -473,6 +527,12 @@ namespace LovePlus.Content
                 }
             }
         }
+
+        private static bool CanShortCircuitSecondPass(string text, float avgProb, float noSpeechProb) =>
+            !string.IsNullOrWhiteSpace(text) &&
+            text.Trim().Length >= 2 &&
+            avgProb >= 0.80f &&
+            noSpeechProb <= 0.25f;
 
         private LovePlusBilingualTranscript RunNativeBilingual(
             float[] pcm16kMono,
@@ -493,27 +553,36 @@ namespace LovePlus.Content
             {
                 if (nativeContext != IntPtr.Zero)
                 {
-                    LovePlusOfflineAsrNative.Transcribe(
-                        nativeContext,
-                        pcm16kMono,
-                        sampleCount,
-                        "ja",
-                        japanesePrompt,
-                        0,
-                        out jaText,
-                        out jaProb,
-                        out jaNoSpeech);
+                    var zhFirst = string.Equals(preferredPrimaryLanguage, "zh", StringComparison.Ordinal);
+                    if (zhFirst)
+                    {
+                        LovePlusOfflineAsrNative.Transcribe(
+                            nativeContext, pcm16kMono, sampleCount, "zh", chinesePrompt, 0,
+                            out zhText, out zhProb, out zhNoSpeech);
+                        if (!CanShortCircuitSecondPass(zhText, zhProb, zhNoSpeech))
+                        {
+                            LovePlusOfflineAsrNative.Transcribe(
+                                nativeContext, pcm16kMono, sampleCount, "ja", japanesePrompt, 0,
+                                out jaText, out jaProb, out jaNoSpeech);
+                        }
+                    }
+                    else
+                    {
+                        LovePlusOfflineAsrNative.Transcribe(
+                            nativeContext, pcm16kMono, sampleCount, "ja", japanesePrompt, 0,
+                            out jaText, out jaProb, out jaNoSpeech);
+                        if (!CanShortCircuitSecondPass(jaText, jaProb, jaNoSpeech))
+                        {
+                            LovePlusOfflineAsrNative.Transcribe(
+                                nativeContext, pcm16kMono, sampleCount, "zh", chinesePrompt, 0,
+                                out zhText, out zhProb, out zhNoSpeech);
+                        }
+                    }
 
-                    LovePlusOfflineAsrNative.Transcribe(
-                        nativeContext,
-                        pcm16kMono,
-                        sampleCount,
-                        "zh",
-                        chinesePrompt,
-                        0,
-                        out zhText,
-                        out zhProb,
-                        out zhNoSpeech);
+                    if (!string.IsNullOrWhiteSpace(zhText) && zhProb > jaProb + 0.08f)
+                        preferredPrimaryLanguage = "zh";
+                    else if (!string.IsNullOrWhiteSpace(jaText) && jaProb > zhProb + 0.08f)
+                        preferredPrimaryLanguage = "ja";
                 }
             }
 
@@ -580,7 +649,8 @@ namespace LovePlus.Content
         public void Dispose()
         {
             stopping = true;
-            Interlocked.Exchange(ref latestPending, null);
+            lock (pendingQueueGate)
+                pendingQueue.Clear();
             workSignal.Set();
             if (workerThread != null && workerThread.IsAlive)
                 workerThread.Join(500);

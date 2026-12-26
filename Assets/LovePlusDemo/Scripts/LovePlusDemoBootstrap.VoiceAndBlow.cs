@@ -113,7 +113,9 @@ namespace LovePlus.Demo
 
             var voiceSettingOn = gameSettings != null && gameSettings.EnableVoiceRecognition;
             var blowSettingOn = gameSettings != null && gameSettings.EnableMicrophoneBlow;
+            var asrReady = microphoneService != null && microphoneService.Asr.IsReady;
             var photographyVoice = voiceSettingOn &&
+                                   asrReady &&
                                    loverPhotographyMicLease != null &&
                                    loverPhotographyFeedback != null &&
                                    !loverPhotographyFeedback.Suspended &&

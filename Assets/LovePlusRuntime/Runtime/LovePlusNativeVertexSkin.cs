@@ -176,28 +176,27 @@ namespace LovePlus.Models
             var bindposesHash = HashBindposes(bindposes);
 
             CachedExpandedMesh cached = null;
+            CachedExpandedMesh idleTopologyTemplate = null;
+            CachedExpandedMesh anyTopologyTemplate = null;
             for (var i = 0; i < ExpandedEntries.Count; i++)
             {
                 var candidate = ExpandedEntries[i];
-                if (!candidate.Retired &&
-                    candidate.SourceMesh == cacheSourceMesh &&
-                    candidate.BindposesHash == bindposesHash &&
-                    candidate.Expanded != null &&
+                if (candidate.Retired || candidate.SourceMesh != cacheSourceMesh || candidate.Expanded == null)
+                    continue;
+                if (candidate.BindposesHash == bindposesHash &&
                     BindposesEqual(candidate.Bindposes, bindposes))
                 {
                     cached = candidate;
                     break;
                 }
+                if (candidate.ActiveUsers <= 0 && idleTopologyTemplate == null)
+                    idleTopologyTemplate = candidate;
+                anyTopologyTemplate ??= candidate;
             }
 
             if (cached != null)
             {
-                for (var i = 0; i < cached.Palette.Length; i++)
-                {
-                    var boneIndex = cached.Palette[i];
-                    if (boneIndex >= bones.Length || boneIndex >= bindposes.Length || bones[boneIndex] == null)
-                        throw new InvalidOperationException("Original lighting palette references an unbound bone");
-                }
+                ValidatePaletteBounds(cached.Palette, bones, bindposes);
                 cachedEntry = cached;
                 cachedEntry.ActiveUsers++;
                 cachedEntry.LastUsed = ++cacheClock;
@@ -205,6 +204,51 @@ namespace LovePlus.Models
                 palette = cachedEntry.Palette;
                 renderer.sharedMesh = expanded;
                 LovePlusModelLoadTiming.Mark(timing, "native-vertex/cache-hit");
+                return;
+            }
+
+            // All unindexed geometry streams (positions, normals, weights, colors, UV0..UV6,
+            // submesh indices, and palette remap) depend ONLY on cacheSourceMesh, never on bindposes.
+            // On hairstyle/controller swaps where only bindposes change, rebind or clone the existing
+            // expanded mesh directly without re-running CPU triangle unindexing.
+            if (idleTopologyTemplate != null)
+            {
+                ValidatePaletteBounds(idleTopologyTemplate.Palette, bones, bindposes);
+                idleTopologyTemplate.Expanded.bindposes = bindposes;
+                idleTopologyTemplate.Bindposes = bindposes;
+                idleTopologyTemplate.BindposesHash = bindposesHash;
+                cachedEntry = idleTopologyTemplate;
+                cachedEntry.ActiveUsers++;
+                cachedEntry.LastUsed = ++cacheClock;
+                expanded = cachedEntry.Expanded;
+                palette = cachedEntry.Palette;
+                renderer.sharedMesh = expanded;
+                LovePlusModelLoadTiming.Mark(timing, "native-vertex/topology-rebind-hit");
+                return;
+            }
+
+            if (anyTopologyTemplate != null)
+            {
+                ValidatePaletteBounds(anyTopologyTemplate.Palette, bones, bindposes);
+                expanded = UnityEngine.Object.Instantiate(anyTopologyTemplate.Expanded);
+                expanded.name = original.name + " (native lighting)";
+                expanded.bindposes = bindposes;
+                palette = anyTopologyTemplate.Palette;
+                cachedEntry = new CachedExpandedMesh
+                {
+                    SourceMesh = cacheSourceMesh,
+                    Bindposes = bindposes,
+                    BindposesHash = bindposesHash,
+                    Expanded = expanded,
+                    Palette = palette,
+                    EstimatedBytes = anyTopologyTemplate.EstimatedBytes,
+                    LastUsed = ++cacheClock,
+                    ActiveUsers = 1
+                };
+                ExpandedEntries.Add(cachedEntry);
+                TrimCache();
+                renderer.sharedMesh = expanded;
+                LovePlusModelLoadTiming.Mark(timing, "native-vertex/topology-clone-hit");
                 return;
             }
 
@@ -399,6 +443,16 @@ namespace LovePlus.Models
                     DestroyMesh(cachedEntry.Expanded);
                 }
                 TrimCache();
+            }
+        }
+
+        private static void ValidatePaletteBounds(int[] candidatePalette, Transform[] candidateBones, Matrix4x4[] candidateBindposes)
+        {
+            for (var i = 0; i < candidatePalette.Length; i++)
+            {
+                var boneIndex = candidatePalette[i];
+                if (boneIndex >= candidateBones.Length || boneIndex >= candidateBindposes.Length || candidateBones[boneIndex] == null)
+                    throw new InvalidOperationException("Original lighting palette references an unbound bone");
             }
         }
 

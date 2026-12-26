@@ -67,6 +67,7 @@ namespace LovePlus.Demo
             LoverDate,
             LplusHome,
             CallingDate,
+            DokodemoDate,
             Skip,
             LoverTravel,
             LoverArchiveReplay,
@@ -1504,6 +1505,7 @@ namespace LovePlus.Demo
         private void Update()
         {
             TickMicrophoneAndVoiceSubsystem();
+            TickPendingLidWakeOutsideLplus();
             if (scenarioActorRoot != null)
             {
                 var activeGirl = scenarioFashionSession?.IsActive == true
@@ -2766,6 +2768,7 @@ namespace LovePlus.Demo
                 activePlayMode == DemoPlayMode.LoverTravel && loverTravelSession != null ? loverTravelSession.Progression :
                 activePlayMode == DemoPlayMode.Skip && skipSession != null ? skipSession.Progression :
                 activePlayMode == DemoPlayMode.CallingDate && callingDateSession != null ? callingDateSession.Progression :
+                activePlayMode == DemoPlayMode.DokodemoDate && dokodemoDateSession != null ? dokodemoDateSession.Progression :
                 defaultProgression;
             var lover = activeProgression.LoverMode;
             int characterType;
@@ -2803,6 +2806,7 @@ namespace LovePlus.Demo
                 case DemoPlayMode.LoverTelephone:
                 case DemoPlayMode.LoverDate:
                 case DemoPlayMode.CallingDate:
+                case DemoPlayMode.DokodemoDate:
                 case DemoPlayMode.Skip:
                 case DemoPlayMode.LoverTravel:
                 case DemoPlayMode.LoverArchiveReplay:
@@ -2875,6 +2879,8 @@ namespace LovePlus.Demo
                     return "DATE";
                 case DemoPlayMode.CallingDate:
                     return "REAL";
+                case DemoPlayMode.DokodemoDate:
+                    return "DOKODEMO";
                 case DemoPlayMode.Skip:
                     return "SKIP";
                 case DemoPlayMode.LoverTravel:
@@ -3411,6 +3417,7 @@ namespace LovePlus.Demo
             if (activePlayMode == DemoPlayMode.LoverDate && loverDateSession != null) return;
             if (activePlayMode == DemoPlayMode.LoverTravel && loverTravelSession != null) return;
             if (activePlayMode == DemoPlayMode.CallingDate && callingDateSession != null) return;
+            if (activePlayMode == DemoPlayMode.DokodemoDate && dokodemoDateSession != null) return;
             if (IsDeferredScene) return;
             if (isQuitting)
             {
@@ -3922,6 +3929,8 @@ namespace LovePlus.Demo
             settingsOverlay?.HideImmediately();
             eventGalleryUi?.Hide();
             dataManagementUi?.Hide();
+            dokodemoDateUi?.Hide();
+            meishiUi?.Hide();
             StopOriginalScenario();
             RetireLoverCapsuleHomeGallery();
             SetStoryModePanelsInactive();
@@ -4092,13 +4101,13 @@ namespace LovePlus.Demo
             }
             if (dispatch.Selection == 5)
             {
-                ShowTitleUnavailableProcess("随时随地约会", dispatch.ProcessId);
+                ShowDokodemoDateHome();
                 return;
             }
             if (dispatch.Selection == 4 &&
                 !ShouldOpenTitleInstructionDebug(dispatch.Selection, Application.isEditor, Debug.isDebugBuild))
             {
-                ShowTitleUnavailableProcess("通信", dispatch.ProcessId);
+                ShowCommunicationHome();
                 return;
             }
             titlePresentation.Hide();
@@ -5424,6 +5433,8 @@ namespace LovePlus.Demo
             StopLoverInventoryUi();
             eventGalleryUi?.Hide();
             dataManagementUi?.Hide();
+            dokodemoDateUi?.Hide();
+            meishiUi?.Hide();
             if (modelInspectionPage?.IsVisible == true)
             {
                 characterPresentation?.SetPlaybackPaused(false);
@@ -5974,6 +5985,7 @@ namespace LovePlus.Demo
             StopOriginalScenarioCore(
                 preserveScheduledExecution: playMode == DemoPlayMode.ScheduledEvent,
                 preserveLoverDate: playMode == DemoPlayMode.LoverDate || playMode == DemoPlayMode.CallingDate ||
+                    playMode == DemoPlayMode.DokodemoDate ||
                     playMode == DemoPlayMode.Skip || playMode == DemoPlayMode.LoverTravel || playMode == DemoPlayMode.LoverArchiveReplay ||
                     playMode == DemoPlayMode.LoverDeferredEvent ||
                     playMode == DemoPlayMode.LoverTelephone && IsSkipTelephone);
@@ -6017,6 +6029,8 @@ namespace LovePlus.Demo
                 ? skipSession.Progression.OpeningProfile
                 : playMode == DemoPlayMode.CallingDate
                 ? callingDateSession.Progression.OpeningProfile
+                : playMode == DemoPlayMode.DokodemoDate
+                ? dokodemoDateSession.Progression.OpeningProfile
                 : playMode == DemoPlayMode.LoverQuiz || playMode == DemoPlayMode.LoverShop || playMode == DemoPlayMode.LoverTelephone
                 ? LovePlusOpeningProfileState.FromSnapshot(
                     persistentSession.Progression.OpeningProfile.CaptureSnapshot())
@@ -6102,6 +6116,8 @@ namespace LovePlus.Demo
                 ? skipSession.State
                 : playMode == DemoPlayMode.CallingDate
                 ? callingDateSession.State
+                : playMode == DemoPlayMode.DokodemoDate
+                ? dokodemoDateSession.State
                 : playMode == DemoPlayMode.LoverTelephone
                 ? CreateLoverTelephoneScenarioState()
                 : playMode == DemoPlayMode.LoverQuiz
@@ -6154,6 +6170,8 @@ namespace LovePlus.Demo
                     ReadGalleryPlayerProfile());
             eventGalleryUi?.Hide();
             dataManagementUi?.Hide();
+            dokodemoDateUi?.Hide();
+            meishiUi?.Hide();
             ResetScenarioDebugTrace(
                 $"script bank {entry.id} object{objectIndex}:entry{entrySelector}");
             AppendDebugResource(
@@ -8051,6 +8069,7 @@ namespace LovePlus.Demo
             if (TryCompleteLoverDeferred()) return;
             if (TryCompleteLoverArchiveReplay()) return;
             if (TryCompleteCallingDate()) return;
+            if (TryCompleteDokodemoDate()) return;
             if (TryCompleteTravel()) return;
             if (TryCompleteSkip()) return;
             if (TryCompleteLoverDate()) return;
@@ -8160,6 +8179,7 @@ namespace LovePlus.Demo
             if (AbortLoverDeferred(detail)) return;
             if (AbortLoverArchiveReplay(detail)) return;
             if (AbortCallingDate(detail)) return;
+            if (AbortDokodemoDate(detail)) return;
             if (AbortTravel(detail)) return;
             if (AbortSkip(detail)) return;
             if (AbortLoverDate(detail)) return;
@@ -8295,6 +8315,7 @@ namespace LovePlus.Demo
             if (!preserveLoverDate) StopLoverArchiveReplay();
             if (!preserveLoverDate) StopLoverDateSession();
             if (!preserveLoverDate) StopCallingDateSession();
+            if (!preserveLoverDate) StopDokodemoDateSession();
             if (!preserveLoverDate) StopSkipSession();
             DisposeTravelFood();
             if (!preserveLoverDate) StopLoverTravel();
@@ -11008,6 +11029,7 @@ namespace LovePlus.Demo
                 characterRoot,
                 ResetInstructionDebugFashionSession,
                 ShowTitle);
+            instructionDebugPage.BindOpenCommunicationHome(() => ShowCommunicationHome());
         }
 
         private void ResetInstructionDebugFashionSession()
@@ -16117,6 +16139,7 @@ namespace LovePlus.Demo
         private void OnApplicationPause(bool paused)
         {
             applicationPaused = paused;
+            RecordApplicationLidPause(paused);
             microphoneService?.SetApplicationPaused(paused);
             AudioListener.pause = paused;
             audioPresentation?.SetApplicationPaused(paused);

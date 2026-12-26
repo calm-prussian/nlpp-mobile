@@ -250,7 +250,7 @@ int lp_asr_transcribe(
     wparams.n_threads = choose_thread_count(n_threads);
     wparams.translate = false;
     wparams.no_context = true;
-    wparams.no_timestamps = false;
+    wparams.no_timestamps = true;
     wparams.single_segment = true;
     wparams.print_special = false;
     wparams.print_progress = false;
@@ -283,14 +283,15 @@ int lp_asr_transcribe(
         wparams.carry_initial_prompt = false;
     }
 
-    /* Preserve at least 768 encoder frames (~15.3s of positional embeddings) so Whisper's
-     * end-of-segment timestamp & EOT heads see normal silence falloff without repetition loops,
-     * while still cutting 30s encoder work in half on short commands. */
+    /* With no_timestamps = true (<|nospeech|> is still evaluated at SOT before timestamp tokens),
+     * lowering the encoder window floor from 768 (~15.36s) to 256 (~5.12s, aligned to 64) cuts
+     * mobile ARM64 O(N^2) encoder self-attention by ~5x-9x on 0.5-1.5s voice commands while
+     * preserving clean EOT termination. */
     if (!auto_lang) {
         const int max_ctx = whisper_n_audio_ctx(ctx->handle);
         if (max_ctx > 0) {
             const int needed = (bounded_samples + 319) / 320 + 64;
-            const int aligned = ((std::max(768, needed) + 63) / 64) * 64;
+            const int aligned = ((std::max(256, needed) + 63) / 64) * 64;
             wparams.audio_ctx = std::min(max_ctx, aligned);
         }
     }

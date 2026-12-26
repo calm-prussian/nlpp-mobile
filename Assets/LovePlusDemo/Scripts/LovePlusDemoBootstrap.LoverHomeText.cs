@@ -25,6 +25,7 @@ namespace LovePlus.Demo
             //Task74 borrows the same Home ScriptProcess/text owner. Its
             //appointment/name/clock writes still run at scene initialization.
             if (mode == DemoPlayMode.CallingDate && callingDateSession != null) return;
+            if (mode == DemoPlayMode.DokodemoDate && dokodemoDateSession != null) return;
             if (mode == DemoPlayMode.LoverTelephone && (loverTelephoneTransaction != null ||
                 loverIncomingTelephoneTransaction != null || loverInvitationTransaction != null ||
                 loverCancellationTransaction != null)) return;

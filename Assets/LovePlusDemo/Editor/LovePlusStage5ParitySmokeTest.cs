@@ -1,0 +1,446 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using LovePlus.Content;
+using LovePlus.Models;
+using LovePlus.Scenario;
+using UnityEngine;
+
+namespace LovePlus.Demo.Editor
+{
+    public static class LovePlusStage5ParitySmokeTest
+    {
+        public static void RunFromCommandLine()
+        {
+            VerifyDokodemoMaskCanvasStoreAndDateEditPlay();
+            VerifyMeishiCatalogStoreAnd47Prefectures();
+            VerifyLidSleepWakeReactions();
+            VerifyVertexSkinTopologyReuseAndAsrBoundedQueue();
+            Debug.Log("LOVEPLUS_STAGE5_PARITY_SMOKE_OK");
+        }
+
+        private static void VerifyDokodemoMaskCanvasStoreAndDateEditPlay()
+        {
+            // 1. Foreground depth-mask paint primitives + multi-step Undo/Redo
+            var mask = new LovePlusDokodemoMaskCanvas(64, 48);
+            Need(!mask.CanUndo && !mask.CanRedo && mask.CountForegroundPixels() == 0, "Initial mask state invalid.");
+            mask.FillRect(4, 4, 19, 19, erase: false, recordUndo: true);
+            var rectCount = mask.CountForegroundPixels();
+            Need(rectCount == 16 * 16 && mask.CanUndo, "FillRect pixel count mismatch.");
+
+            mask.FillEllipse(24, 10, 44, 30, erase: false, recordUndo: true);
+            var afterEllipse = mask.CountForegroundPixels();
+            Need(afterEllipse > rectCount, "FillEllipse did not add foreground pixels.");
+
+            Need(mask.Undo() && mask.CountForegroundPixels() == rectCount && mask.CanRedo, "Mask Undo failed.");
+            Need(mask.Redo() && mask.CountForegroundPixels() == afterEllipse, "Mask Redo failed.");
+
+            var filled = mask.FloodFill(0, 0, erase: false, recordUndo: true);
+            Need(filled > 0 && mask.CountForegroundPixels() == 64 * 48, "Bucket FloodFill did not fill background.");
+            mask.Clear(recordUndo: true);
+            Need(mask.CountForegroundPixels() == 0, "Mask Clear failed.");
+
+            // 2. Course store, .lpdate package round-trip & 3DS LP_NET_MY_DATEEDIT binary import
+            var tempRoot = Path.Combine(Path.GetTempPath(), "lp-stage5-dokodemo-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var store = new LovePlusDokodemoDateStore(tempRoot);
+                var samplePng = LovePlusDokodemoDateUi.GenerateSampleLandscapePng(0, 1);
+                var spot1 = new LovePlusDokodemoSpot
+                {
+                    SpotId = "spot_a",
+                    Title = "公園ベンチ",
+                    GuideId = 1,   // standing
+                    PoseIndex = 0,
+                    Season = 1,
+                    TimeSlot = 3,
+                    Weather = 1,
+                    SpotCategory = 1,
+                };
+                var spot2 = new LovePlusDokodemoSpot
+                {
+                    SpotId = "spot_b",
+                    Title = "カフェ席",
+                    GuideId = 10,  // seated
+                    PoseIndex = 0,
+                    Season = 2,
+                    TimeSlot = 5,
+                    Weather = 3,
+                    SpotCategory = 14,
+                };
+                var rawMask = new byte[LovePlusDokodemoDateStore.DefaultMaskWidth * LovePlusDokodemoDateStore.DefaultMaskHeight];
+                rawMask[0] = 255;
+
+                var saved = store.SaveCourse(
+                    new LovePlusDokodemoCourse
+                    {
+                        Title = "十羽野さんぽ",
+                        Catchphrase = "春の並木道",
+                        Transportation = 2, // bus -> 0x01000553
+                        CanPutOnSkirt = true,
+                        SkipStartScene = false,
+                        SkipEndScene = false,
+                        Spots = new List<LovePlusDokodemoSpot> { spot1, spot2 },
+                    },
+                    new Dictionary<string, byte[]> { ["spot_a"] = samplePng, ["spot_b"] = samplePng },
+                    new Dictionary<string, byte[]> { ["spot_a"] = rawMask, ["spot_b"] = rawMask });
+
+                Need(store.GetSelfCourses().Count == 1, "Self course was not persisted.");
+                var pkg = store.ExportCoursePackageBytes(saved.CourseId);
+                var imported = store.ImportCoursePackageBytes(pkg, markAsReceived: true);
+                Need(store.GetReceivedCourses().Count == 1 && imported.Spots.Count == 2, ".lpdate round-trip failed.");
+
+                // Synthetic 3DS LP_NET_MY_DATEEDIT 0xE6E00 binary archive check
+                var nativeBytes = new byte[4 + LovePlusDokodemoDateStore.NativeCourseRecordBytes];
+                BitConverter.GetBytes(1u).CopyTo(nativeBytes, 0);
+                BitConverter.GetBytes(1u).CopyTo(nativeBytes, 4);
+                var ramBase = 8;
+                Encoding.UTF8.GetBytes("3DSテストコース").CopyTo(nativeBytes, ramBase);
+                nativeBytes[ramBase + 0x88] = 0x80; // canPutOnSkirt = 1
+                nativeBytes[ramBase + 0x98] = 3;    // train
+                var spotOff = ramBase + 0x9C;
+                Encoding.UTF8.GetBytes("海辺").CopyTo(nativeBytes, spotOff);
+                nativeBytes[spotOff + 0x60] = 3; // umbrella guide
+                nativeBytes[spotOff + 0x63] = 2; // summer
+                nativeBytes[spotOff + 0x64] = 4;
+                nativeBytes[spotOff + 0x65] = 3; // rain
+                var fakeJpeg = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0xFF, 0xD9 };
+                BitConverter.GetBytes((uint)fakeJpeg.Length).CopyTo(nativeBytes, spotOff + 0x6C);
+                fakeJpeg.CopyTo(nativeBytes, spotOff + 0x70);
+                nativeBytes[spotOff + 0xA076] = 1;
+                var extFile = Path.Combine(tempRoot, "LP_NET_MY_DATEE_00");
+                File.WriteAllBytes(extFile, nativeBytes);
+                Need(store.TryImport3dsExtData(extFile, out var cCount, out _, out _) && cCount == 1,
+                    "3DS LP_NET_MY_DATEEDIT binary import failed.");
+
+                // 3. DateEditPlay (0x8e / 0x001de904) strict VM opcode execution & non-mutating sandbox
+                var progression = new LovePlusProgressionState();
+                progression.LoverMode.CompleteConfession(0, progression.Relationship(0u), progression.Calendar.OriginalDate);
+                var state = new ScenarioGameState(1);
+                LovePlusLoverActivityStatistics.InitializeNewRelationship(state);
+                var profile = new LovePlusPlayerProfile("高嶺", "太郎", "たかね", "たろう", 4, 1);
+
+                using var play = new LovePlusDokodemoDatePlaySession(saved, "save01", state, progression, profile);
+                var sink = new LovePlusScenarioPlayerPresentationSink();
+                var registry = LovePlusNativeCommands.CreateDefault(sink);
+                var runtime = new ScenarioRuntime(state, registry) { RejectGenericPortableCommands = true };
+                play.Configure(registry, runtime);
+
+                var bgChanges = 0;
+                var maskChanges = 0;
+                play.BackdropStateChanged += (_, vis) => { if (vis) bgChanges++; };
+                play.MaskStateChanged += (_, vis) => { if (vis) maskChanges++; };
+
+                Need(EvalNative(runtime, 676u) == 1u, "Guide 1 pose 0 must be standing (676 == 1).");
+                Need(EvalNative(runtime, 688u) == 0x01000553u, "Transport 2 SE must match 0x01000553.");
+                Need(EvalNative(runtime, 1074u) == 1u && EvalNative(runtime, 1072u) == 0u && EvalNative(runtime, 1073u) == 0u,
+                    "Course flags 1072..1074 mismatch.");
+
+                EvalNative(runtime, 758u);
+                EvalNative(runtime, 759u);
+                Need(bgChanges == 1 && maskChanges == 1, "758/759 did not publish photo backdrop & mask.");
+
+                EvalNative(runtime, 689u);
+                Need(play.IsPushWaitActive && EvalNative(runtime, 690u) == 0u, "689/690 push-wait should start unpushed.");
+                play.TriggerAdvanceNextSpot();
+                Need(EvalNative(runtime, 690u) == 1u, "690 should report 1 after TriggerAdvanceNextSpot.");
+                EvalNative(runtime, 691u);
+                EvalNative(runtime, 680u);
+                Need(EvalNative(runtime, 681u) == 0u && play.CurrentSpotIndex == 1, "680/681 should advance to spot 2.");
+                Need(EvalNative(runtime, 676u) == 0u, "Guide 10 pose 0 must be seated (676 == 0).");
+                Need(EvalNative(runtime, 169u) == 0x1C2u, "SpotCategory 14 (0x0E) must map to cafe spot 0x1C2.");
+
+                EvalNative(runtime, 680u);
+                Need(EvalNative(runtime, 681u) == 1u, "681 should report end after spot 2.");
+                Need(EvalNative(runtime, 1047u) == 1u, "High compatibility course should qualify for 1047 ending kiss.");
+            }
+            finally
+            {
+                if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+
+        private static void VerifyMeishiCatalogStoreAnd47Prefectures()
+        {
+            // 1. Mount counts & Kira foil flags
+            Need(LovePlusMeishiCatalog.GetTotalMountCount(0) == 161 &&
+                 LovePlusMeishiCatalog.GetTotalMountCount(1) == 156 &&
+                 LovePlusMeishiCatalog.GetTotalMountCount(2) == 158,
+                "Heroine Meishi base mount counts must be 161 / 156 / 158.");
+            Need(!LovePlusMeishiCatalog.GetMount(0, 151).IsKiraFoil &&
+                 LovePlusMeishiCatalog.GetMount(0, 152).IsKiraFoil &&
+                 LovePlusMeishiCatalog.GetMount(1, 147).IsKiraFoil &&
+                 LovePlusMeishiCatalog.GetMount(2, 149).IsKiraFoil,
+                "Kira/Foil mount boundary mismatch.");
+
+            // 2. Binary .sealdat parser verification
+            using (var ms = new MemoryStream())
+            using (var bw = new BinaryWriter(ms))
+            {
+                bw.Write(2);
+                bw.Write(0); bw.Write(156); bw.Write(38);
+                bw.Write(1005); bw.Write(128); bw.Write(128);
+                var parsedSizes = LovePlusMeishiCatalog.ParseSealSizeTable(ms.ToArray());
+                Need(parsedSizes.Count == 2 && parsedSizes[0].IsDynamicProfilePlate &&
+                     parsedSizes[1005].ImageSubpath == "ExCardCommonP005/timg/Seal_P005.png",
+                    "SealSizeTable binary parser mismatch.");
+            }
+
+            // 3. Store, 25-sticker budget, LPC1 share code, 3DS 0x1EE import, and 47-prefecture SpecialItem 82..129
+            var tempRoot = Path.Combine(Path.GetTempPath(), "lp-stage5-meishi-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var store = new LovePlusMeishiStore(tempRoot);
+                var myCard = new LovePlusMeishiCard
+                {
+                    FamilyName = "十羽野",
+                    GivenName = "太郎",
+                    GirlId = 0,
+                    PrefectureIndex = 12, // Tokyo
+                    MountNumber = 155,    // Kira mount
+                    SelfIntroduction = "よろしく！",
+                };
+                for (var i = 0; i < 30; i++)
+                    myCard.PlacedStickers.Add(new LovePlusMeishiPlacedSticker { SealKey = 1000 + i, PosX = i, PosY = -i, ScalePercent = 75 });
+
+                var savedSelf = store.SaveSelfCard("save01", myCard);
+                Need(savedSelf.PlacedStickers.Count == LovePlusMeishiStore.MaxStickersPerCard,
+                    "Meishi card did not enforce 25-sticker budget cap.");
+
+                var shareCode = store.ExportShareCode(savedSelf);
+                Need(shareCode.StartsWith(LovePlusMeishiStore.ShareCodePrefix, StringComparison.Ordinal), "Missing LPC1 prefix.");
+                var received = store.ImportCardFromShareCode(shareCode);
+                Need(received.MountNumber == 155 && store.IsPrefectureCollected(12),
+                    "Share code import did not preserve mount or credit Tokyo prefecture.");
+
+                // Synthetic 3DS LP_NET_MY_CARD (0x7000 B: version 1 + 0x1EE record)
+                var nativeMyCard = new byte[LovePlusMeishiStore.NativeMyCardFileBytes];
+                BitConverter.GetBytes(1u).CopyTo(nativeMyCard, 0);
+                BitConverter.GetBytes(42).CopyTo(nativeMyCard, 4); // cardId = 42
+                Encoding.UTF8.GetBytes("北海道").CopyTo(nativeMyCard, 4 + 0x10);
+                nativeMyCard[4 + 0x78] = 1; // Rinko
+                nativeMyCard[4 + 0x7A] = 8;
+                nativeMyCard[4 + 0x7B] = 10;
+                nativeMyCard[4 + 0x7C] = 0; // Hokkaido (pref 0)
+                BitConverter.GetBytes((ushort)12).CopyTo(nativeMyCard, 4 + 0x85);
+                nativeMyCard[4 + 0x19B] = 1; // 1 sticker
+                BitConverter.GetBytes((ushort)1001).CopyTo(nativeMyCard, 4 + 0x88);
+                nativeMyCard[4 + 0x88 + 10] = 75;
+                var myCardFile = Path.Combine(tempRoot, "LP_NET_MY_CARD_00");
+                File.WriteAllBytes(myCardFile, nativeMyCard);
+                Need(store.TryImport3dsExtData(myCardFile, "save02", out var selfImp, out _, out _) && selfImp == 1,
+                    "3DS LP_NET_MY_CARD 0x1EE import failed.");
+
+                // Collect all 47 prefectures and verify SpecialItem 82..128 + SpecialItem 129 ("集齐全国47都道府县的名片")
+                for (byte pref = 0; pref < 47; pref++)
+                {
+                    store.AddOrReceiveFriendCard(new LovePlusMeishiCard
+                    {
+                        CardUid = "pref_" + pref,
+                        FamilyName = "Friend" + pref,
+                        PrefectureIndex = pref,
+                    });
+                }
+                Need(store.CollectedPrefectureCount == 47, "Expected all 47 prefectures collected.");
+
+                var gameState = new ScenarioGameState();
+                var special = new LovePlusLoverSpecialItemState(gameState);
+                special.InitializeNewSave();
+                store.SyncSpecialItems(gameState);
+                Need(special.TryOwns(82, out var has82) && has82 &&
+                     special.TryOwns(128, out var has128) && has128 &&
+                     special.TryOwns(129, out var has129) && has129,
+                    "Collecting all 47 prefectures must grant SpecialItem 82..128 and 129.");
+                Need(LovePlusAchievementCatalog.All.Any(a => a.Condition.Contains("47都道府县") &&
+                     LovePlusAchievementCatalog.IsUnlocked(a, gameState, 10)),
+                    "Achievement catalog is missing unlocked SpecialItem 129 goal.");
+            }
+            finally
+            {
+                if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+
+        private sealed class StubLplusHost : LovePlusLplusHomeSession.IHost
+        {
+            private sealed class DoneWait : LovePlusLplusHomeSession.IWait { public bool Complete => true; }
+            private sealed class DoneDialog : LovePlusLplusHomeSession.IDialog { public bool Complete => true; public int Result => 2; }
+            public int PlayCalls { get; private set; }
+            public LovePlusLplusHomeSession.IWait Initialize(LovePlusLplusHomeSession.Context context) => new DoneWait();
+            public LovePlusLplusHomeSession.IWait PrepareAppearance(LovePlusLplusHomeSession.Context context) => new DoneWait();
+            public LovePlusLplusHomeSession.IWait Fade(bool show) => new DoneWait();
+            public LovePlusLplusHomeSession.IDialog ShowGuide(int originalDialogId, int originalButtonKind) => new DoneDialog();
+            public LovePlusLplusHomeSession.IWait ShowPendingNotifications(LovePlusLplusHomeSession.Context context) => new DoneWait();
+            public ulong SelectObjectScript(LovePlusLplusHomeSession.Context context) => 0;
+            public LovePlusLplusHomeSession.IWait Play(LovePlusLplusHomeSession.Context context, LovePlusLplusHomeSession.Playback content)
+            {
+                PlayCalls++;
+                return new DoneWait();
+            }
+            public void Release(LovePlusLplusHomeSession.Context context) { }
+        }
+
+        private static void VerifyLidSleepWakeReactions()
+        {
+            var state = new ScenarioGameState();
+            LovePlusLplusHomeSession.InitializeNewSave(state);
+            state.WriteNativeValue(LovePlusLplusHomeSession.GuideStateKey, 1u);
+            var now = new DateTime(2026, 5, 10, 14, 0, 0);
+            state.WriteNativeValue(LovePlusLplusHomeSession.GreetingPeriodKey, (uint)LovePlusLplusHomeSession.GreetingPeriod(now));
+
+            var host = new StubLplusHost();
+            var session = new LovePlusLplusHomeSession(
+                girl: 0,
+                state: state,
+                host: host,
+                clock: () => now,
+                timetableFactory: at => new LovePlusLplusTimetable(0, at, 3, _ => 0),
+                queryVoices: _ => Array.Empty<ushort>(),
+                random: max => 0,
+                seed: _ => { },
+                relationship: () => (0u, (short)100));
+
+            // Advance state machine to idle NativeState == 9
+            for (var i = 0; i < 20 && session.NativeState != 9; i++)
+                session.Tick(0.05f);
+            Need(session.NativeState == 9, "Stub L+ session did not reach idle state 9.");
+
+            var shortWake = session.NotifyLidReopened(5.0, now.AddSeconds(5));
+            Need(shortWake == LovePlusLidWakeReaction.SeamlessShortPause, "5s lid reopen must be SeamlessShortPause.");
+
+            var mediumWake = session.NotifyLidReopened(120.0, now.AddMinutes(2));
+            Need(mediumWake == LovePlusLidWakeReaction.WakeIdleReaction, "2m lid reopen must arm WakeIdleReaction.");
+
+            Need(!string.IsNullOrWhiteSpace(LovePlusDemoBootstrap.ResolveLoverHomeWakeGreetingText(0, 8)) &&
+                 !string.IsNullOrWhiteSpace(LovePlusDemoBootstrap.ResolveLoverHomeWakeGreetingText(1, 14)) &&
+                 !string.IsNullOrWhiteSpace(LovePlusDemoBootstrap.ResolveLoverHomeWakeGreetingText(2, 21)),
+                "Lover Home wake greetings missing.");
+        }
+
+        private static void VerifyVertexSkinTopologyReuseAndAsrBoundedQueue()
+        {
+            // 1. Verify LovePlusNativeVertexSkin rebinds topology across bindposes change without rebuilding
+            LovePlusNativeVertexSkin.ClearCache();
+            var rootGo = new GameObject("Stage5SkinTestRoot");
+            var bone0 = new GameObject("Bone0").transform;
+            var bone1 = new GameObject("Bone1").transform;
+            bone0.SetParent(rootGo.transform, false);
+            bone1.SetParent(bone0, false);
+
+            var srcMesh = new Mesh { name = "Stage5Body" };
+            srcMesh.vertices = new[] { Vector3.zero, Vector3.right, Vector3.up };
+            srcMesh.normals = new[] { Vector3.back, Vector3.back, Vector3.back };
+            srcMesh.uv = new[] { Vector2.zero, Vector2.right, Vector2.up };
+            srcMesh.boneWeights = new[]
+            {
+                new BoneWeight { boneIndex0 = 0, weight0 = 1f },
+                new BoneWeight { boneIndex0 = 1, weight0 = 1f },
+                new BoneWeight { boneIndex0 = 0, weight0 = 0.5f, boneIndex1 = 1, weight1 = 0.5f },
+            };
+            srcMesh.bindposes = new[] { Matrix4x4.identity, Matrix4x4.Translate(Vector3.up) };
+            srcMesh.SetIndices(new[] { 0, 1, 2 }, MeshTopology.Triangles, 0);
+
+            var smrGo = new GameObject("Stage5Renderer", typeof(SkinnedMeshRenderer));
+            smrGo.transform.SetParent(rootGo.transform, false);
+            var smr = smrGo.GetComponent<SkinnedMeshRenderer>();
+            smr.bones = new[] { bone0, bone1 };
+            smr.sharedMesh = srcMesh;
+
+            try
+            {
+                var skin1 = new LovePlusNativeVertexSkin(smr);
+                Need(skin1.VertexCount == 3 && smr.sharedMesh.isReadable && LovePlusNativeVertexSkin.CachedEntryCount == 1,
+                    "Initial expanded mesh must be readable and cached.");
+                var expandedRef = smr.sharedMesh;
+                skin1.Dispose();
+
+                // Simulate hairstyle change modifying bindposes on a controller clone pointing back to SourceMesh
+                var ctrl = smrGo.AddComponent<LovePlusControllerSkinMesh>();
+                var reboundBindposes = new[] { Matrix4x4.identity, Matrix4x4.Translate(Vector3.up * 1.25f) };
+                srcMesh.bindposes = reboundBindposes;
+                smr.sharedMesh = srcMesh;
+                var skin2 = new LovePlusNativeVertexSkin(smr);
+                Need(ReferenceEquals(smr.sharedMesh, expandedRef) && LovePlusNativeVertexSkin.CachedEntryCount == 1,
+                    "Idle topology template should rebind bindposes in-place without allocating a 2nd expanded mesh.");
+                skin2.Dispose();
+            }
+            finally
+            {
+                LovePlusNativeVertexSkin.ClearCache();
+                UnityEngine.Object.DestroyImmediate(srcMesh);
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+
+            // 2. Verify LovePlusSpeechVadSegmenter short-command adaptive tail silence (14 frames = 224 ms)
+            var vad = new LovePlusSpeechVadSegmenter();
+            var completedCount = 0;
+            var lastSamples = 0;
+            vad.UtteranceCompleted += (_, count) => { completedCount++; lastSamples = count; };
+            var activeFrame = Enumerable.Repeat(0.15f, 256).ToArray();
+            var quietFrame = new float[256];
+            for (var i = 0; i < 18; i++) vad.ProcessFrame(activeFrame, 256, 30); // ~288 ms voiced command
+            for (var i = 0; i < 15; i++) vad.ProcessFrame(quietFrame, 256, 0);   // 240 ms quiet (< old 352 ms!)
+            Need(completedCount == 1 && lastSamples > 0,
+                "Short command should finish within 15 quiet frames (240 ms) via adaptive VAD.");
+        }
+
+        private static uint EvalNative(ScenarioRuntime runtime, uint functionId, params uint[] args)
+        {
+            uint observed = 0;
+            void Handler(NativeCommandContext ctx, ScenarioCommandResult res)
+            {
+                if (ctx.Operation.function_id == (int)functionId)
+                    observed = res.ReturnValue;
+            }
+            runtime.NativeCommandExecuted += Handler;
+            try
+            {
+                var exprs = (args ?? Array.Empty<uint>())
+                    .Select(a => new ScenarioArgument { value = new ScenarioExpression { kind = "constant", value = (int)a } })
+                    .ToArray();
+                var script = new ScenarioObjectIr
+                {
+                    index = 0,
+                    route = new ScenarioDispatchRoute(),
+                    entry_points = new[] { new ScenarioEntryPoint { selector = 0, target = "L0", code_offset = 0 } },
+                    blocks = new[]
+                    {
+                        new ScenarioBasicBlock
+                        {
+                            label = "L0",
+                            offset = 0,
+                            operations = new[]
+                            {
+                                new ScenarioOperation
+                                {
+                                    op = "call_native",
+                                    function = "native_" + functionId,
+                                    function_id = (int)functionId,
+                                    argument_count = exprs.Length,
+                                    source_offsets = new[] { 0, 2 },
+                                    arguments = exprs,
+                                }
+                            },
+                            state_out = new ScenarioBlockState { accumulator = new ScenarioExpression { kind = "constant", value = 0 } },
+                            terminator = new ScenarioTerminator { op = "return" }
+                        }
+                    }
+                };
+                var status = runtime.Start(script, 0);
+                Need(status == ScenarioRuntimeStatus.Completed, $"Opcode {functionId} status={status}");
+                return observed;
+            }
+            finally
+            {
+                runtime.NativeCommandExecuted -= Handler;
+            }
+        }
+
+        private static void Need(bool condition, string message)
+        {
+            if (!condition) throw new InvalidOperationException("Stage5ParitySmokeTest: " + message);
+        }
+    }
+}

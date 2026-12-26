@@ -24,6 +24,7 @@ namespace LovePlus.Demo
         private ScenarioRuntime runtime;
         private Action close;
         private Action resetSession;
+        private Action openCommunicationHome;
         private InputField commandInput;
         private Text statusText;
         private Text originalFashionStateText;
@@ -111,6 +112,11 @@ namespace LovePlus.Demo
             close = closeAction ?? throw new ArgumentNullException(nameof(closeAction));
             BuildInterface();
             gameObject.SetActive(false);
+        }
+
+        public void BindOpenCommunicationHome(Action openAction)
+        {
+            openCommunicationHome = openAction;
         }
 
         public void Show()
@@ -345,6 +351,10 @@ namespace LovePlus.Demo
 
             var previewControls = CreateRect("Preview Controls", root);
             Anchor(previewControls, 0f, 1f, 1f, 1f, 7f, -82f, -7f, -59f);
+            CreateButton(
+                "Open Communication Meishi Home", root, "通信・名刺 (0x09)",
+                0f, 1f, 0.48f, 1f, 7f, -106f, 0f, -85f,
+                () => openCommunicationHome?.Invoke());
             CreateButton(
                 "Frame Whole Character", previewControls, "全身",
                 0f, 0f, 1f / 6f, 1f, 0f, 0f, -2f, 0f,

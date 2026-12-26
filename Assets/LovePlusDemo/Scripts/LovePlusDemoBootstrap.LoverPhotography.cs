@@ -57,12 +57,14 @@ namespace LovePlus.Demo
                 var sharedLegacy = Path.Combine(gallerySaveRoot, "photographs");
                 if (persistentSession == null || string.IsNullOrWhiteSpace(persistentSession.SlotName))
                     return new LovePlusPhotoAlbum(sharedLegacy);
-                var slot = persistentSession.SlotName;
+                var isDokodemo = activePlayMode == DemoPlayMode.DokodemoDate && dokodemoDateSession != null;
+                var slot = isDokodemo ? dokodemoDateSession.LoverSaveSlotId : persistentSession.SlotName;
+                var activeProgression = isDokodemo ? dokodemoDateSession.Progression : persistentSession.Progression;
                 var slotPhotos = Path.Combine(sharedLegacy, slot);
                 var imported3dsDir = Path.Combine(gallerySaveRoot, slot + ".3ds");
                 var imported3dsPhotos = Path.Combine(imported3dsDir, "photographs");
                 var is3dsImported = Directory.Exists(imported3dsDir);
-                var loverActive = persistentSession.Progression.LoverMode.IsActive;
+                var loverActive = activeProgression.LoverMode.IsActive;
                 // Align with retail LP_PHOTO/NLPPARC_02_02_00..02 per-slot isolation:
                 // 3DS-imported slots never mix legacy shared Unity photos; legacy non-3DS
                 // slots keep reading their own heroine's pre-isolation photos.
@@ -70,7 +72,7 @@ namespace LovePlus.Demo
                     slotPhotos,
                     is3dsImported ? imported3dsPhotos : null,
                     !is3dsImported && loverActive ? sharedLegacy : null,
-                    loverActive ? (int?)persistentSession.Progression.LoverMode.GirlId : null);
+                    loverActive ? (int?)activeProgression.LoverMode.GirlId : null);
             }
         }
 

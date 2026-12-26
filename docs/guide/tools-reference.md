@@ -44,6 +44,7 @@
 | --- | --- |
 | `tools/LovePlusBuildVorbis.py` | 拉取固定 SHA-256 版本的 `libogg` / `libvorbis` 源码，编译 macOS（Universal）、Android ARM64（16 KiB ELF 对齐）与 iOS ARM64 原生音频插件 `libloveplus_vorbis` |
 | `tools/LovePlusBuildAsr.py` | 拉取固定 SHA-256 版本的 `whisper.cpp` 源码，编译 macOS（Universal）、Android ARM64（16 KiB ELF 对齐）与 iOS ARM64 离线语音识别插件 `libloveplus_asr`（支持可选下载量化 `.bin` 模型） |
+| `tools/LovePlusBuildNativeAnim.py` | 编译 macOS（Universal）、Android ARM64、iOS ARM64 与 Windows x64 原生 C++17 骨骼/材质动画求值插件 `libloveplus_anim` 并执行 `ctest` C ABI 自检 |
 | `tools/LovePlusOfflineRelease.py` | 组织 Unity 导入符号链接（`organize`）、编排 Android/iOS 构建、打包归档及调用真机增量同步 |
 | `tools/LovePlusResourceSync.py` | 基于 SHA-256 的 Android 真机资源增量同步（设备侧克隆不变文件 + 仅推差异 + 全量校验 + 原子切换），保留旧版本与玩家存档 |
 | `tools/LovePlusDevPipeline.py` | 面向多 Git worktree 的串行 Android 构建、版本码分配、正式签名与带锁真机交付流水线 |
@@ -91,6 +92,7 @@
 | `tools/SirenVoiceSampleExtractor.py` | 按语音 ID 提取并调用 Siren14 解码器导出单条 PCM WAV |
 | `tools/SirenVoiceBatchExtractor.py` | 全量并发解码 Siren14 语音库为分片 WAV，支持断点续跑与清单校验 |
 | `tools/VoiceDialogueMapper.py` | 建立 `DBIN2` / XML 说话人、台词、语音序列与 SPP 索引的静态映射 |
+| `tools/LovePlusMoflexTranscode.py` | 调用内置带 `mobiclip` / `adpcm_ima_moflex` 解码器的 `ffmpeg-loveplus` 将原版 3DS `.moflex` 影片离线转码为 `<contentRoot>/movies/*.mp4` 与 `movies/index.json` |
 
 ---
 

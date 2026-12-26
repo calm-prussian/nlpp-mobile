@@ -44,6 +44,7 @@ namespace LovePlus.Demo
             DemoPlayMode.LoverDate => loverDateSession?.StoryCamera,
             DemoPlayMode.LoverTravel => loverTravelSession?.Photography,
             DemoPlayMode.CallingDate => callingDateSession?.Photography,
+            DemoPlayMode.DokodemoDate => dokodemoDateSession?.Photography,
             _ => IsScheduledLoverScene ? scheduledInteraction?.Photography : null
         };
 
@@ -340,6 +341,7 @@ namespace LovePlus.Demo
                     DemoPlayMode.LoverDate => loverDateExit,
                     DemoPlayMode.LoverTravel => loverTravelExit,
                     DemoPlayMode.CallingDate => callingDateExit,
+                    DemoPlayMode.DokodemoDate => dokodemoPushWaitHud,
                     _ => null
                 };
                 if (activityExit != null && activityExit.activeSelf)

@@ -231,6 +231,7 @@ namespace LovePlus.Demo
             LovePlusLoverDateMailRequests.ConfigureForGameState(commands, scenarioDriver.Runtime);
             ConfigureLoverDateRuntime(commands);
             ConfigureCallingDateRuntime(commands);
+            ConfigureDokodemoDateRuntime(commands);
             ConfigureSkipRuntime(commands);
             ConfigureTravelRuntime(commands);
             ConfigureLoverOutingRuntime(commands);

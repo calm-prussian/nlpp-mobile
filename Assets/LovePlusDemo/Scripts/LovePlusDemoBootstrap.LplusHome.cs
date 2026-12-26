@@ -221,6 +221,7 @@ namespace LovePlus.Demo
                 Exception failure=null;
                 try
                 {
+                    ConsumePendingLidWakeInLplus(session);
                     session.Tick(Mathf.Min(Time.unscaledDeltaTime, 1f / 15f)); TickLplusLiveVoiceInput(session); TickLplusActivityMotion(); lplusHomePanel.Refresh(session);
                     var idleInteractive = (session.CanTouchKeywords && lplusHomePanel.HasReplyBubbles) ||
                         ((session.CanExit || session.CanEndConversation || session.CanOpenTools) &&
