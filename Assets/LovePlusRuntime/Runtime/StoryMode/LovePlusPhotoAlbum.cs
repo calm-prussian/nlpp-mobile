@@ -214,6 +214,68 @@ namespace LovePlus.Scenario
             }
             return record;
         }
+
+        /// <summary>
+        /// Saves a newly generated native Photo Mail (写メール) attachment into the independent 120-entry
+        /// photo-mail bank (source = "photo-mail", linked to mailSlotIndex). Returns null if the 120-entry
+        /// photo-mail bank is already full.
+        /// </summary>
+        public LovePlusPhotoRecord SaveGeneratedPhotoMail(
+            byte[] png,
+            DateTime takenAt,
+            int girl,
+            int width,
+            int height,
+            int mailSlotIndex,
+            string title = null,
+            int? background = null)
+        {
+            if (png == null || png.Length < 24 || png[0] != 137 || png[1] != 80 || png[2] != 78 || png[3] != 71 ||
+                png[4] != 13 || png[5] != 10 || png[6] != 26 || png[7] != 10)
+                throw new ArgumentException("Photo mail capture did not produce a PNG image.", nameof(png));
+            if (girl < 0 || girl > 2 || width < 1 || height < 1 || mailSlotIndex < 0)
+                throw new ArgumentException("Invalid photo mail metadata.");
+            if (CountPhotoMailEntries() >= MaxPhotoMailEntries)
+                return null;
+
+            var resolvedTitle = string.IsNullOrWhiteSpace(title)
+                ? $"照片邮件 {takenAt.Month:D2}/{takenAt.Day:D2} {takenAt.Hour:D2}:{takenAt.Minute:D2}"
+                : title.Trim();
+            var record = new LovePlusPhotoRecord
+            {
+                id = Guid.NewGuid().ToString("N"),
+                taken_at = takenAt.ToString("O", CultureInfo.InvariantCulture),
+                girl = girl,
+                width = width,
+                height = height,
+                source = "photo-mail",
+                title = resolvedTitle,
+                is_new = true,
+                mail_slot_index = mailSlotIndex,
+                background = background
+            };
+            Directory.CreateDirectory(root);
+            var pending = Path.Combine(root, ".pending-" + record.id);
+            var destination = Path.Combine(root, record.id);
+            Directory.CreateDirectory(pending);
+            try
+            {
+                WriteFlushed(Path.Combine(pending, "photo.png"), png);
+                WriteFlushed(Path.Combine(pending, "photo.json"), Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(record)));
+                Directory.Move(pending, destination);
+                lock (CacheSync)
+                {
+                    MetadataCache.Remove(destination);
+                    CountCache.Clear();
+                }
+            }
+            catch
+            {
+                if (Directory.Exists(pending)) Directory.Delete(pending, true);
+                throw;
+            }
+            return record;
+        }
         public void Update(string id, string title, bool favorite) => Update(id, title, (bool?)favorite);
 
         public void Update(string id, string title, bool? favorite)

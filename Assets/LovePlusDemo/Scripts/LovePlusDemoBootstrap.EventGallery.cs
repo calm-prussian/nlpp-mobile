@@ -17,6 +17,8 @@ namespace LovePlus.Demo
         private LovePlusDreamGalleryProgress dreamGalleryProgress;
         private LovePlusSpecialGalleryCatalog specialGalleryCatalog;
         private LovePlusSpecialGalleryProgress specialGalleryProgress;
+        private LovePlusBonusCollectionCatalog bonusCollectionCatalog;
+        private LovePlusBonusCollectionProgress bonusCollectionProgress;
         private bool eventGalleryReplay;
         private LovePlusEventGalleryPlaybackContext eventGalleryContext;
         private LovePlusEventGalleryEntry currentGalleryEntry;
@@ -334,6 +336,12 @@ namespace LovePlus.Demo
                 dreamGalleryProgress = LovePlusDreamGalleryProgress.Load(dreamGalleryCatalog,
                     Path.Combine(gallerySaveRoot, "dream-gallery.json"));
             }
+            if (bonusCollectionProgress == null)
+            {
+                bonusCollectionCatalog = LovePlusBonusCollectionCatalog.CreateDefault();
+                bonusCollectionProgress = LovePlusBonusCollectionProgress.Load(bonusCollectionCatalog,
+                    Path.Combine(gallerySaveRoot, "bonus-collection.json"));
+            }
         }
 
         private void PlaySpecialGalleryMusic(uint? selector)
@@ -354,6 +362,9 @@ namespace LovePlus.Demo
             EnsureEventGalleryProgress();
             var changed = eventGalleryProgress.MergeFrom(persistentSession.ScenarioState);
             var dreamChanged = dreamGalleryProgress.MergeFrom(persistentSession.ScenarioState);
+            var bonusChanged = bonusCollectionProgress.MergeFrom(
+                persistentSession.ScenarioState,
+                persistentSession.Progression?.LoverMode?.Inventory);
             var travel = ReadTitleTravelGallery();
             var travelChanged = travel != null && travel.ObserveFlags(persistentSession.ScenarioState);
             if (includeOtherSlots)
@@ -363,8 +374,10 @@ namespace LovePlus.Demo
                     if (saveStore.TryLoad(SaveSlotName(slot), out var document))
                     {
                         var state = ScenarioGameState.FromSnapshot(document.scenario_state);
+                        var slotLoverInventory = document.progression?.lover_mode?.inventory;
                         changed |= eventGalleryProgress.MergeFrom(state);
                         dreamChanged |= dreamGalleryProgress.MergeFrom(state);
+                        bonusChanged |= bonusCollectionProgress.MergeFrom(state, slotLoverInventory);
                         if (travel != null) travelChanged |= travel.ObserveFlags(state);
                     }
                 }
@@ -372,6 +385,7 @@ namespace LovePlus.Demo
             if (travel != null && travelChanged) saveStore.SaveTravelGallery(travel);
             if (changed) eventGalleryProgress.Save();
             if (dreamChanged) dreamGalleryProgress.Save();
+            if (bonusChanged) bonusCollectionProgress.Save();
         }
 
         private void TrySyncEventGalleryProgress()
@@ -416,6 +430,8 @@ namespace LovePlus.Demo
                     eventGalleryUi.InitializeDream(dreamGalleryCatalog, dreamGalleryProgress, PlayDreamGalleryEntry);
                     eventGalleryUi.InitializeSpecial(specialGalleryCatalog, specialGalleryProgress,
                         PlaySpecialGalleryMusic, specialGalleryProgress.Save);
+                    eventGalleryUi.InitializeBonus(bonusCollectionCatalog, bonusCollectionProgress,
+                        bonusCollectionProgress.Save);
                     eventGalleryUi.TryTitlePageTransition = TryTitleSettingsTransition;
                     eventGalleryUi.TransitionToReplay = StartGalleryReplayTransition;
                 }

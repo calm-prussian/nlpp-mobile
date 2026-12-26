@@ -328,7 +328,14 @@ namespace LovePlus.Demo
         private readonly LovePlusCharacterDrawSubmission characterDraws = new LovePlusCharacterDrawSubmission();
         public void BindCharacterCamera(Camera camera) => characterDraws.BindCamera(camera);
         public void BindSecondaryCharacterCamera(Camera camera) => characterDraws.BindSecondaryCamera(camera);
+        public IDisposable RegisterCharacterFloorShadowSurface(GameObject root) => characterDraws.RegisterFloorShadowSurface(root);
         public IDisposable RegisterCharacterSceneSurface(GameObject root) => characterDraws.RegisterSceneSurface(root);
+        public IDisposable RegisterCharacterFoodSource(Action<List<LovePlusCharacterDrawSubmission.FoodDrawGroup>> collector) =>
+            characterDraws.RegisterFoodSource(collector);
+        public void ConfigureCharacterOutline(bool enabled, Func<bool> suspended = null) =>
+            characterDraws.ConfigureRegularOutline(enabled, suspended);
+        public void SetCharacterOutlineEnabled(bool enabled) =>
+            characterDraws.SetRegularOutlineEnabled(enabled);
         public IReadOnlyList<LovePlusPhotographySceneDepth.Draw> PhotographyDraws(out Vector4 range, out Vector4 plane,
             Transform auxiliaryTransform = null, IReadOnlyList<Renderer> auxiliaryDraws = null) =>
             characterDraws.PhotographyDraws(out range, out plane, auxiliaryTransform, auxiliaryDraws);

@@ -23,6 +23,10 @@ namespace LovePlus.Demo
         private Coroutine storyRecoveryVoiceCoroutine;
         private LovePlusMicrophoneService.Lease storyRecoveryVoiceLease;
         private LovePlusVoiceRecognitionIndicator voiceRecognitionIndicator;
+        internal readonly LovePlusKonamiCommandSession activeKonamiCommand = new LovePlusKonamiCommandSession();
+        private int konamiTouchId = -1;
+        private Vector2 konamiTouchStart;
+        private bool konamiTouchSwipeConsumed;
 
         internal bool ForceScriptVoiceRecognitionInTests { get; set; }
 
@@ -52,6 +56,7 @@ namespace LovePlus.Demo
 
         private void TickMicrophoneAndVoiceSubsystem()
         {
+            TickKonamiCommandInput();
             microphoneService?.Tick();
             UpdateVoiceRecognitionIndicator();
         }
@@ -383,9 +388,93 @@ namespace LovePlus.Demo
             return EnsureMicrophoneService().Asr.EnsureLoaded();
         }
 
+        private void TickKonamiCommandInput()
+        {
+            var liveActive = activeKonamiCommand.IsActive;
+            var recoveryActive = StoryRecoveryKonamiSession.IsActive;
+            if (!liveActive && !recoveryActive)
+            {
+                konamiTouchId = -1;
+                konamiTouchSwipeConsumed = false;
+                return;
+            }
+
+            void Emit(KonamiCommandToken token)
+            {
+                if (token == KonamiCommandToken.None) return;
+                if (liveActive) activeKonamiCommand.PushInput(token);
+                if (recoveryActive) StoryRecoveryKonamiSession.PushInput(token);
+            }
+
+            if (Input.GetKeyDown(KeyCode.UpArrow) || Input.GetKeyDown(KeyCode.W))
+                Emit(KonamiCommandToken.Up);
+            else if (Input.GetKeyDown(KeyCode.DownArrow) || Input.GetKeyDown(KeyCode.S))
+                Emit(KonamiCommandToken.Down);
+            else if (Input.GetKeyDown(KeyCode.LeftArrow) || Input.GetKeyDown(KeyCode.A))
+                Emit(KonamiCommandToken.Left);
+            else if (Input.GetKeyDown(KeyCode.RightArrow) || Input.GetKeyDown(KeyCode.D))
+                Emit(KonamiCommandToken.Right);
+            else if (Input.GetKeyDown(KeyCode.X) || Input.GetKeyDown(KeyCode.Backspace) || Input.GetKeyDown(KeyCode.Escape))
+                Emit(KonamiCommandToken.B);
+            else if (Input.GetKeyDown(KeyCode.Z) || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space))
+                Emit(KonamiCommandToken.A);
+
+            if (Input.touchCount <= 0)
+            {
+                konamiTouchId = -1;
+                konamiTouchSwipeConsumed = false;
+                return;
+            }
+
+            var touch = Input.GetTouch(0);
+            if (touch.phase == TouchPhase.Began)
+            {
+                konamiTouchId = touch.fingerId;
+                konamiTouchStart = touch.position;
+                konamiTouchSwipeConsumed = false;
+            }
+            else if (touch.fingerId == konamiTouchId)
+            {
+                var delta = touch.position - konamiTouchStart;
+                const float swipeMinPixels = 32f;
+                if (!konamiTouchSwipeConsumed && delta.sqrMagnitude >= swipeMinPixels * swipeMinPixels)
+                {
+                    konamiTouchSwipeConsumed = true;
+                    if (Mathf.Abs(delta.y) >= Mathf.Abs(delta.x))
+                        Emit(delta.y > 0f ? KonamiCommandToken.Up : KonamiCommandToken.Down);
+                    else
+                        Emit(delta.x > 0f ? KonamiCommandToken.Right : KonamiCommandToken.Left);
+                }
+                else if (touch.phase == TouchPhase.Ended && !konamiTouchSwipeConsumed && delta.sqrMagnitude < 18f * 18f)
+                {
+                    // After the 8 directional swipes (Progress >= 8), left-half tap = B and right-half tap = A
+                    // so taps during normal choice clicks never collide with Konami progression.
+                    var progress = Mathf.Max(
+                        liveActive ? activeKonamiCommand.Progress : 0,
+                        recoveryActive ? StoryRecoveryKonamiSession.Progress : 0);
+                    if (progress >= 8)
+                    {
+                        Emit(touch.position.x < Screen.width * 0.5f ? KonamiCommandToken.B : KonamiCommandToken.A);
+                    }
+                }
+
+                if (touch.phase is TouchPhase.Ended or TouchPhase.Canceled)
+                {
+                    konamiTouchId = -1;
+                    konamiTouchSwipeConsumed = false;
+                }
+            }
+        }
+
         internal void ConfigureLiveScriptVoiceRecognition(NativeCommandRegistry commands)
         {
-            if (commands == null || !ShouldEnableLiveScriptVoiceRecognition())
+            if (commands == null)
+                return;
+
+            activeKonamiCommand.Reset();
+            activeKonamiCommand.Configure(commands);
+
+            if (!ShouldEnableLiveScriptVoiceRecognition())
                 return;
 
             var recSession = new LovePlusScriptRecognitionVoiceSession();
@@ -583,6 +672,9 @@ namespace LovePlus.Demo
                 activeScriptRecVoiceLease = lease;
             }
 
+            void OnKonamiCompleted() => CompleteWith(null, unrecognizedSpeech: false);
+            activeKonamiCommand.Completed += OnKonamiCompleted;
+
             try
             {
                 var startTime = Time.realtimeSinceStartupAsDouble;
@@ -645,6 +737,7 @@ namespace LovePlus.Demo
             }
             finally
             {
+                activeKonamiCommand.Completed -= OnKonamiCompleted;
                 if (ReferenceEquals(activeScriptRecVoiceLease, lease))
                     activeScriptRecVoiceLease = null;
                 lease?.Dispose();

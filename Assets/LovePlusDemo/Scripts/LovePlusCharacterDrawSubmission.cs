@@ -33,25 +33,67 @@ namespace LovePlus.Demo
         private int[] lightingOrder = Array.Empty<int>();
         private CommandBuffer depthBoundary;
         private bool depthBoundaryAttached;
-        private readonly List<SceneSurface> sceneSurfaces = new List<SceneSurface>();
+        public readonly struct FoodDrawGroup
+        {
+            public readonly Vector3 WorldPosition;
+            public readonly IReadOnlyList<Renderer> Renderers;
 
-        // L+ tables share the character pass's depth. Ordinary background
-        // objects remain before its depth clear. The model owner releases this
-        // registration on replacement/exit; an appearance republish retains it.
+            public FoodDrawGroup(Vector3 worldPosition, IReadOnlyList<Renderer> renderers)
+            {
+                WorldPosition = worldPosition;
+                Renderers = renderers;
+            }
+        }
+
+        private readonly List<SceneSurface> floorShadowSurfaces = new List<SceneSurface>();
+        private readonly List<SceneSurface> sceneSurfaces = new List<SceneSurface>();
+        private readonly List<FoodSourceRegistration> foodSources = new List<FoodSourceRegistration>();
+        private readonly List<FoodDrawGroup> foodGroupsBuffer = new List<FoodDrawGroup>(8);
+
+        public IDisposable RegisterFloorShadowSurface(GameObject root)
+        {
+            if (root == null) throw new ArgumentNullException(nameof(root));
+            var surface = new SceneSurface(this, floorShadowSurfaces, root.GetComponentsInChildren<Renderer>(true));
+            floorShadowSurfaces.Add(surface);
+            return surface;
+        }
+
+        // L+ and static background 3D tables share the character pass's depth.
+        // The model owner releases this registration on replacement/exit; an
+        // appearance republish retains it.
         public IDisposable RegisterSceneSurface(GameObject root)
         {
             if (root == null) throw new ArgumentNullException(nameof(root));
-            var surface = new SceneSurface(this, root.GetComponentsInChildren<Renderer>(true));
+            var surface = new SceneSurface(this, sceneSurfaces, root.GetComponentsInChildren<Renderer>(true));
             sceneSurfaces.Add(surface);
             return surface;
         }
+
+        public IDisposable RegisterFoodSource(Action<List<FoodDrawGroup>> collector)
+        {
+            if (collector == null) throw new ArgumentNullException(nameof(collector));
+            var registration = new FoodSourceRegistration(this, collector);
+            foodSources.Add(registration);
+            return registration;
+        }
+
         private sealed class SceneSurface : IDisposable
         {
             private LovePlusCharacterDrawSubmission owner;
+            private List<SceneSurface> list;
             public readonly Renderer[] Renderers;
-            public SceneSurface(LovePlusCharacterDrawSubmission owner, Renderer[] renderers)
-            { this.owner = owner; Renderers = renderers; }
-            public void Dispose() { owner?.sceneSurfaces.Remove(this); owner = null; }
+            public SceneSurface(LovePlusCharacterDrawSubmission owner, List<SceneSurface> list, Renderer[] renderers)
+            { this.owner = owner; this.list = list; Renderers = renderers; }
+            public void Dispose() { list?.Remove(this); list = null; owner = null; }
+        }
+
+        private sealed class FoodSourceRegistration : IDisposable
+        {
+            private LovePlusCharacterDrawSubmission owner;
+            public readonly Action<List<FoodDrawGroup>> Collector;
+            public FoodSourceRegistration(LovePlusCharacterDrawSubmission owner, Action<List<FoodDrawGroup>> collector)
+            { this.owner = owner; Collector = collector; }
+            public void Dispose() { owner?.foodSources.Remove(this); owner = null; }
         }
         public int[] LastOwnerOrder { get; private set; } = Array.Empty<int>();
         public int PreparedDrawCount { get; private set; }
@@ -189,15 +231,20 @@ namespace LovePlus.Demo
 
         private void BeforeCamera(Camera current)
         {
-            if ((current != camera && current != secondaryCamera) || owners.Length == 0) return;
+            if (current != camera && current != secondaryCamera) return;
+            if (owners.Length == 0 && floorShadowSurfaces.Count == 0 &&
+                sceneSurfaces.Count == 0 && foodSources.Count == 0)
+                return;
             Restore();
             activeRenderCamera = current;
-            var order = ResolveOwnerOrder(owners, current.transform.position);
+            var order = owners.Length > 0
+                ? ResolveOwnerOrder(owners, current.transform.position)
+                : Array.Empty<int>();
             try
             {
                 var clipRange = Vector4.zero;
                 var clipPlane = Vector4.zero;
-                var context = current.GetComponent<LovePlusCharacterClipContext>();
+                var context = owners.Length > 0 ? current.GetComponent<LovePlusCharacterClipContext>() : null;
                 if (context != null && context.Applies(current, owners[0].Transform))
                 {
                     Vector3? referenceWorld = null;
@@ -223,7 +270,7 @@ namespace LovePlus.Demo
                     current.nearClipPlane = Mathf.Min(current.nearClipPlane, clipRange.x / unitsPerMeter);
                     current.farClipPlane = Mathf.Max(current.farClipPlane, clipRange.y / unitsPerMeter);
                 }
-                if (!OrderEquals(order, lightingOrder))
+                if (owners.Length > 0 && !OrderEquals(order, lightingOrder))
                 {
                     var history = new Dictionary<int, int>();
                     var pendingLighting = new List<(Material material, LovePlusNativeLighting.InheritedBinding binding)>();
@@ -247,22 +294,8 @@ namespace LovePlus.Demo
                     lightingOrder = order;
                 }
                 var sequence = 1;
-                foreach (var surface in sceneSurfaces)
-                foreach (var renderer in surface.Renderers)
-                {
-                    if (renderer == null || !renderer.enabled || !renderer.gameObject.activeInHierarchy ||
-                        (current.cullingMask & (1 << renderer.gameObject.layer)) == 0) continue;
-                    savedOrders.Add(renderer, renderer.sortingOrder);
-                    savedLayers.Add(renderer, renderer.sortingLayerID);
-                    renderer.sortingLayerID = 0;
-                    renderer.sortingOrder = sequence++;
-                    foreach (var material in renderer.sharedMaterials)
-                    {
-                        if (material == null) continue;
-                        if (!savedQueues.ContainsKey(material)) savedQueues.Add(material, material.renderQueue);
-                        material.renderQueue = (int)RenderQueue.Transparent;
-                    }
-                }
+                SubmitSurfaceList(floorShadowSurfaces, current.cullingMask, ref sequence);
+                SubmitSurfaceList(sceneSurfaces, current.cullingMask, ref sequence);
                 var firstCharacterSequence = sequence;
                 foreach (var owner in order)
                 foreach (var renderer in draws[owner])
@@ -284,17 +317,17 @@ namespace LovePlus.Demo
                     }
                     material.renderQueue = (int)RenderQueue.Transparent;
                 }
+                var characterDrawCount = sequence - firstCharacterSequence;
+                SubmitFoodSources(current, clipRange, clipPlane, ref sequence);
                 LastOwnerOrder = order;
-                PreparedDrawCount = sequence - firstCharacterSequence;
-                if (HasVisibleCharacterDraw(draws, current.cullingMask))
+                PreparedDrawCount = characterDrawCount;
+                if (HasVisibleCharacterDraw(draws, current.cullingMask) || sequence > 1)
                 {
                     //6a70cc scene9 flags+40 ->690938(...,2): retain scene8
                     //color, clear its depth before character/food submissions.
-                    //Registered L+ tables are submitted after this boundary,
-                    //so their depth can occlude the seated character.
-                    //Their unchanged STAT must not compare against room depth.
-                    //A hidden character still owns this pass (food can remain).
-                    //Mask-zero explicit photography submissions own their depth.
+                    //Registered L+ and static 3D tables are submitted after this
+                    //boundary so their depth occludes the seated character while
+                    //food draws back-to-front after character/table color & depth.
                     if (depthBoundary == null)
                     {
                         depthBoundary = new CommandBuffer { name = "Original character scene9 depth boundary" };
@@ -303,9 +336,107 @@ namespace LovePlus.Demo
                     }
                     current.AddCommandBuffer(CameraEvent.BeforeForwardAlpha, depthBoundary);
                     depthBoundaryAttached = true;
+                    AttachRegularOutlineIfReady(current, order, characterDrawCount, clipRange, clipPlane);
                 }
             }
             catch { Restore(); throw; }
+        }
+
+        private void SubmitSurfaceList(List<SceneSurface> surfaces, int cullingMask, ref int sequence)
+        {
+            for (var s = 0; s < surfaces.Count; s++)
+            {
+                var renderers = surfaces[s].Renderers;
+                for (var r = 0; r < renderers.Length; r++)
+                {
+                    var renderer = renderers[r];
+                    if (renderer == null || !renderer.enabled || !renderer.gameObject.activeInHierarchy ||
+                        (cullingMask & (1 << renderer.gameObject.layer)) == 0 ||
+                        savedOrders.ContainsKey(renderer)) continue;
+                    savedOrders.Add(renderer, renderer.sortingOrder);
+                    savedLayers.Add(renderer, renderer.sortingLayerID);
+                    renderer.sortingLayerID = 0;
+                    renderer.sortingOrder = sequence++;
+                    foreach (var material in renderer.sharedMaterials)
+                    {
+                        if (material == null) continue;
+                        if (!savedQueues.ContainsKey(material)) savedQueues.Add(material, material.renderQueue);
+                        material.renderQueue = (int)RenderQueue.Transparent;
+                    }
+                }
+            }
+        }
+
+        private void SubmitFoodSources(Camera current, Vector4 clipRange, Vector4 clipPlane, ref int sequence)
+        {
+            if (foodSources.Count == 0) return;
+            foodGroupsBuffer.Clear();
+            for (var i = 0; i < foodSources.Count; i++)
+                foodSources[i].Collector(foodGroupsBuffer);
+            if (foodGroupsBuffer.Count == 0) return;
+
+            var cameraPos = current.transform.position;
+            int[] groupOrder;
+            if (foodGroupsBuffer.Count == 1)
+            {
+                groupOrder = SingleOwnerOrder;
+            }
+            else
+            {
+                var priorities = new float[foodGroupsBuffer.Count];
+                for (var i = 0; i < foodGroupsBuffer.Count; i++)
+                {
+                    var delta = foodGroupsBuffer[i].WorldPosition - cameraPos;
+                    var distSq = (delta.x * delta.x + delta.y * delta.y) + delta.z * delta.z;
+                    priorities[i] = float.IsNaN(distSq) || float.IsInfinity(distSq) ? 0f : -distSq;
+                }
+                groupOrder = LovePlusNativeSceneSort.Order(priorities);
+            }
+
+            var cullingMask = current.cullingMask;
+            var hasClip = clipRange.z != 0f || clipRange.y > clipRange.x;
+            for (var g = 0; g < groupOrder.Length; g++)
+            {
+                var renderers = foodGroupsBuffer[groupOrder[g]].Renderers;
+                if (renderers == null || renderers.Count == 0) continue;
+                // Pass 0: opaque/depth-writing food parts; Pass 1: translucent soup/glass/glaze parts.
+                for (var pass = 0; pass < 2; pass++)
+                {
+                    var expectOpaque = pass == 0;
+                    for (var r = 0; r < renderers.Count; r++)
+                    {
+                        var renderer = renderers[r];
+                        if (renderer == null || !renderer.enabled || !renderer.gameObject.activeInHierarchy ||
+                            (cullingMask & (1 << renderer.gameObject.layer)) == 0 ||
+                            savedOrders.ContainsKey(renderer)) continue;
+                        var primaryMat = renderer.sharedMaterial;
+                        var isOpaque = primaryMat == null || !primaryMat.HasProperty("_NativeZWrite") ||
+                                       primaryMat.GetFloat("_NativeZWrite") > 0.5f;
+                        if (isOpaque != expectOpaque) continue;
+                        savedOrders.Add(renderer, renderer.sortingOrder);
+                        savedLayers.Add(renderer, renderer.sortingLayerID);
+                        renderer.sortingLayerID = 0;
+                        renderer.sortingOrder = sequence++;
+                        foreach (var material in renderer.sharedMaterials)
+                        {
+                            if (material == null) continue;
+                            if (!savedQueues.ContainsKey(material))
+                            {
+                                savedQueues.Add(material, material.renderQueue);
+                                if (hasClip && material.HasProperty("_NativeCharacterClipRange"))
+                                {
+                                    savedClips.Add(material, (material.GetVector("_NativeCharacterClipRange"),
+                                        material.GetVector("_NativeCharacterClipPlane")));
+                                    material.SetVector("_NativeCharacterClipRange", clipRange);
+                                    material.SetVector("_NativeCharacterClipPlane", clipPlane);
+                                }
+                            }
+                            material.renderQueue = (int)RenderQueue.Transparent;
+                        }
+                    }
+                }
+            }
+            foodGroupsBuffer.Clear();
         }
 
         private void AfterCamera(Camera current)
@@ -316,6 +447,7 @@ namespace LovePlus.Demo
         private void Restore()
         {
             var targetCamera = activeRenderCamera ?? camera;
+            DetachRegularOutline(targetCamera);
             if (depthBoundaryAttached && targetCamera != null)
                 targetCamera.RemoveCommandBuffer(CameraEvent.BeforeForwardAlpha, depthBoundary);
             depthBoundaryAttached = false;
@@ -355,7 +487,10 @@ namespace LovePlus.Demo
             BindSecondaryCamera(null);
             BindCamera(null);
             Clear();
+            foreach (var surface in floorShadowSurfaces.ToArray()) surface.Dispose();
             foreach (var surface in sceneSurfaces.ToArray()) surface.Dispose();
+            foreach (var food in foodSources.ToArray()) food.Dispose();
+            ReleaseRegularOutlineResources();
             depthBoundary?.Release(); depthBoundary = null;
         }
     }

@@ -303,6 +303,11 @@ namespace LovePlus.Demo
             scaleUp.interactable = settings.ResolutionPercent < 100;
             aaToggle.Selected = settings.WorldSamples > 1;
             aaToggle.Label.text = settings.WorldSamples > 1 ? $"MSAA {settings.WorldSamples}×" : "关闭";
+            if (characterOutlineToggle != null)
+            {
+                characterOutlineToggle.Selected = settings.EnableCharacterOutline;
+                characterOutlineToggle.Label.text = settings.EnableCharacterOutline ? "原版开启" : "关闭";
+            }
 #endif
             cgHd.Selected = settings.UseHighDefinitionCg;
             cgOriginal.Selected = !settings.UseHighDefinitionCg;

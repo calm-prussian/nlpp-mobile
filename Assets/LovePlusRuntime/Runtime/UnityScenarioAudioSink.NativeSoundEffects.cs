@@ -14,10 +14,30 @@ namespace LovePlus.Scenario
         private bool audioDeviceResetPending;
         private long pausedAtMilliseconds;
         private long pausedDurationMilliseconds;
+        private double lastKnownDspTime;
         public LovePlusNativeSoundEffectPool SoundEffectPool => soundEffectPool;
         private static long RawRealtimeMilliseconds => (long)(Time.realtimeSinceStartupAsDouble * 1000d);
         private long SoundClockMilliseconds =>
             (applicationPaused ? pausedAtMilliseconds : RawRealtimeMilliseconds) - pausedDurationMilliseconds;
+
+        private void RecordIntroLoopSegment(
+            PlaybackGroup group,
+            AudioSource introSource,
+            AudioSource loopSource,
+            double startDsp)
+        {
+            if (group == null || loopSource?.clip == null) return;
+            var lookahead = Math.Max(0.0, startDsp - AudioSettings.dspTime);
+            group.IntroLoopSegments.Add(new IntroLoopSegment
+            {
+                IntroSource = introSource,
+                LoopSource = loopSource,
+                StartedSoundClockSeconds = SoundClockMilliseconds * 0.001 + lookahead,
+                IntroDurationSeconds = introSource?.clip != null ? introSource.clip.length : 0.0,
+                LoopDurationSeconds = Math.Max(0.001, loopSource.clip.length),
+            });
+            lastKnownDspTime = AudioSettings.dspTime;
+        }
 
         private void ResetPauseClockState()
         {
@@ -25,6 +45,7 @@ namespace LovePlus.Scenario
             audioDeviceResetPending = false;
             pausedAtMilliseconds = 0;
             pausedDurationMilliseconds = 0;
+            lastKnownDspTime = 0;
         }
 
         public void SetApplicationPaused(bool paused)
@@ -58,12 +79,26 @@ namespace LovePlus.Scenario
 
         private void RecoverActiveLoopSourcesAfterDeviceReset()
         {
+            var nowDsp = AudioSettings.dspTime;
+            var dspDelta = lastKnownDspTime > 0 && nowDsp + 0.05 < lastKnownDspTime
+                ? nowDsp - lastKnownDspTime
+                : 0.0;
+            lastKnownDspTime = nowDsp;
+            var nowSoundClockSeconds = SoundClockMilliseconds * 0.001;
+
             foreach (var values in groups.Values)
             {
                 for (var i = 0; i < values.Count; i++)
                 {
                     var group = values[i];
                     if (group.Stopped || !group.HasLoop || group.PendingLoads > 0) continue;
+                    if (dspDelta != 0.0)
+                    {
+                        if (group.NativeVolumeStartedDsp > 0)
+                            group.NativeVolumeStartedDsp = Math.Max(0.0, group.NativeVolumeStartedDsp + dspDelta);
+                        if (!double.IsNaN(group.NativeStartEnvelopeDsp))
+                            group.NativeStartEnvelopeDsp = Math.Max(0.0, group.NativeStartEnvelopeDsp + dspDelta);
+                    }
                     var anyPlaying = false;
                     for (var s = 0; s < group.Sources.Count; s++)
                     {
@@ -71,12 +106,63 @@ namespace LovePlus.Scenario
                         if (src != null && src.isPlaying) { anyPlaying = true; break; }
                     }
                     if (anyPlaying) continue;
+
+                    if (group.IntroLoopSegments.Count > 0)
+                    {
+                        var resumeDsp = nowDsp + ChainedScheduleLookaheadSeconds;
+                        for (var segIndex = 0; segIndex < group.IntroLoopSegments.Count; segIndex++)
+                        {
+                            var seg = group.IntroLoopSegments[segIndex];
+                            if (seg.LoopSource == null || seg.LoopSource.clip == null) continue;
+                            var elapsed = Math.Max(0.0, nowSoundClockSeconds - seg.StartedSoundClockSeconds);
+                            if (seg.IntroSource != null &&
+                                seg.IntroSource.clip != null &&
+                                elapsed < seg.IntroDurationSeconds - 0.02)
+                            {
+                                var introClip = seg.IntroSource.clip;
+                                var introSample = Mathf.Clamp(
+                                    (int)(elapsed * introClip.frequency),
+                                    0,
+                                    Math.Max(0, introClip.samples - 1));
+                                var remainingIntro = Math.Max(
+                                    0.005,
+                                    (introClip.samples - introSample) / (double)Math.Max(1, introClip.frequency));
+                                seg.IntroSource.Stop();
+                                seg.IntroSource.timeSamples = introSample;
+                                seg.IntroSource.volume = SourceVolume(group, seg.IntroSource, nowDsp);
+                                seg.IntroSource.PlayScheduled(resumeDsp);
+
+                                seg.LoopSource.Stop();
+                                seg.LoopSource.timeSamples = 0;
+                                seg.LoopSource.volume = SourceVolume(group, seg.LoopSource, nowDsp);
+                                seg.LoopSource.PlayScheduled(resumeDsp + remainingIntro);
+                            }
+                            else
+                            {
+                                if (seg.IntroSource != null)
+                                    seg.IntroSource.Stop();
+                                var loopClip = seg.LoopSource.clip;
+                                var loopElapsed = Math.Max(0.0, elapsed - seg.IntroDurationSeconds) %
+                                                  Math.Max(0.001, seg.LoopDurationSeconds);
+                                var loopSample = Mathf.Clamp(
+                                    (int)(loopElapsed * loopClip.frequency),
+                                    0,
+                                    Math.Max(0, loopClip.samples - 1));
+                                seg.LoopSource.Stop();
+                                seg.LoopSource.timeSamples = loopSample;
+                                seg.LoopSource.volume = SourceVolume(group, seg.LoopSource, nowDsp);
+                                seg.LoopSource.Play();
+                            }
+                        }
+                        continue;
+                    }
+
                     for (var s = 0; s < group.Sources.Count; s++)
                     {
                         var src = group.Sources[s];
                         if (src != null && src.loop && src.clip != null)
                         {
-                            src.volume = SourceVolume(group, src, AudioSettings.dspTime);
+                            src.volume = SourceVolume(group, src, nowDsp);
                             src.Play();
                         }
                     }

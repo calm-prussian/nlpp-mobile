@@ -472,6 +472,15 @@ namespace LovePlus.Scenario
                     firstGift: U16(sec17, 0x244),
                     lastQuizDate: ReadCompactFourByteDate(sec17, 0x255));
             }
+
+            // +0x2A0: Reading Month (u32 ver=1, FUN_0049d0e4 / FUN_0049d1bc: +0x2A4 start RTC12, +0x2B0 last RTC12).
+            if (sec17.Length >= 0x2bc && U32(sec17, 0x2a0) == 1u)
+            {
+                var startClock = Clock(sec17, 0x2a4);
+                var lastClock = Clock(sec17, 0x2b0);
+                if (startClock.HasValue || lastClock.HasValue)
+                    LovePlusBookMonthSession.RestoreImportedSection17(state, startClock, lastClock);
+            }
         }
 
         private static DateTime? ReadCompactFourByteDate(ReadOnlySpan<byte> bytes, int offset)

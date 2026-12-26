@@ -514,6 +514,11 @@ namespace LovePlus.Scenario
         void SetForceAutoMessage(bool enabled);
     }
 
+    public interface IScenarioFaceWindowSink
+    {
+        void SetFaceWindow(ScenarioRuntime runtime, ScenarioGameState state, uint selector);
+    }
+
     public interface IScenarioFacePresentationSink
     {
         void SetFaceCommand(LovePlusFaceCommand command);
@@ -1611,7 +1616,12 @@ namespace LovePlus.Scenario
             });
             RegisterPortable(registry, 583, context =>
             {
-                WriteLastArgument(context, 583);
+                if (context.Arguments.Count > 0)
+                    WriteLastArgument(context, 583);
+                // Native 0x3f73a8: argc == 0 stores r7 (0) as arg0 to clear TalkWindow FaceWindow.
+                var selector = context.Arguments.Count == 0 ? 0u : context.RequireLastArgument();
+                (presentation as IScenarioFaceWindowSink)?.SetFaceWindow(
+                    context.Runtime, context.GameState, selector);
                 return ScenarioCommandResult.Completed();
             });
             registry.Register(584, context => SetScriptCameraGaze(context, characterPresentation, head: true));

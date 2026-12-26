@@ -50,7 +50,8 @@ namespace LovePlus.Demo
                     scheduledFoodPresenter = new LovePlusLoverFoodPresenter(originalCharacterCoordinateRoot,
                         startupContentScan?.Status == TaskStatus.RanToCompletion ? startupContentScan.Result : null, importBudget,
                         () => cameraPresentation.AcquireFullActivityFraming(
-                            LovePlusCameraPresentationController.FullActivityFramingSource.LunchBoxPresentation));
+                            LovePlusCameraPresentationController.FullActivityFramingSource.LunchBoxPresentation),
+                        collector => scenarioFashionSession?.RegisterCharacterFoodSource(collector));
                     scheduledFoodPresenter.BindCharacter(() => scenarioFashionSession?.ActiveVisual);
                 }
                 if (temporary) await scheduledFoodPresenter.ShowTemporaryAsync(manager, ticket, () => scenarioFashionSession?.ActiveVisual);

@@ -79,6 +79,10 @@ namespace LovePlus.Demo
             var offset = up * shiftUp + rotation * Vector3.right * (side * aspect * viewHeight);
             position += offset;
             lookAt += offset;
+            if (viewHeight > 1e-5f && (shiftUp > 0f || side != 0f))
+            {
+                AppliedSeatedTableViewportShift = new Vector2(side, shiftUp / viewHeight);
+            }
         }
 
         private readonly HashSet<FullActivityFramingLease> activityFramingLeases =

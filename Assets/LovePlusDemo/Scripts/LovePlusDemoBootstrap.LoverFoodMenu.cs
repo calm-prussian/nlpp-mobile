@@ -42,7 +42,8 @@ namespace LovePlus.Demo
                         () => cameraPresentation.AcquireFullActivityFraming(
                             activePlayMode == DemoPlayMode.LplusHome
                                 ? LovePlusCameraPresentationController.FullActivityFramingSource.LplusLunchBoxPresentation
-                                : LovePlusCameraPresentationController.FullActivityFramingSource.LunchBoxPresentation));
+                                : LovePlusCameraPresentationController.FullActivityFramingSource.LunchBoxPresentation),
+                        collector => scenarioFashionSession?.RegisterCharacterFoodSource(collector));
                 loverDateFoodPresenter.BindCharacter(() => scenarioFashionSession?.ActiveVisual);
                 if (initialize) await loverDateFoodPresenter.InitializeAsync(value, ticket);
                 else await loverDateFoodPresenter.ShowFoodsetAsync(value, ticket);

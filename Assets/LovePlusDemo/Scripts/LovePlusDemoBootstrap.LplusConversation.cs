@@ -33,9 +33,9 @@ namespace LovePlus.Demo
             shared.Enter(ReadLplusClock());
             if (!ReadLplusBattery().HasValue)
                 Debug.Log("LOVEPLUS_LPLUS_BATTERY_UNAVAILABLE: device exposes no battery data; low-battery reminder disabled for this session, saved preference preserved.");
-            //49d074(NULL) constructs Home+14c independently of section17.
-            //Downloaded reading-month content remains excluded by decision.
-            lplusReadingMonth = LovePlusLplusReadingMonthContext.NativeConstructor();
+            // Restore Reading Month runtime context from Section 17 sub-record 5 / native 922 if started,
+            // falling back to 49d074(NULL) native constructor defaults when unstarted.
+            lplusReadingMonth = LovePlusBookMonthSession.ReadReadingMonthContext(activeScenarioState);
             //4b99b4 captures Home Context+10;3f46d8 copies it to B5+5c.
             //1f875c refreshes the Process clock only, not this weather field.
             var entryClock = storyModeSession.LoverCurrentDay?.ObservedAt ?? ReadLplusClock();
