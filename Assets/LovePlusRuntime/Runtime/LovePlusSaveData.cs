@@ -341,6 +341,7 @@ namespace LovePlus.Scenario
         public string birthplace;
         public string days_text;
         public int rank;
+        public bool has_predecessor_transfer;
 
         public LovePlusFileSelectSlotSummary Clone() => (LovePlusFileSelectSlotSummary)MemberwiseClone();
 
@@ -407,7 +408,8 @@ namespace LovePlus.Scenario
                 blood_type = (int)profile.BloodType,
                 birthplace = profile.Birthplace ?? string.Empty,
                 days_text = days,
-                rank = rank
+                rank = rank,
+                has_predecessor_transfer = LovePlusPredecessorSaveTransfer.HasTransferBadge(information.ScenarioState)
             };
         }
     }

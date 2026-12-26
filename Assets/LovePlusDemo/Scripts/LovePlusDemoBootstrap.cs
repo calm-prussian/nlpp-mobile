@@ -306,6 +306,9 @@ namespace LovePlus.Demo
         private GameObject sceneSelectRoot;
         private GameObject scriptBankSelectRoot;
         private GameObject scriptBankDetailRoot;
+        private bool sceneSelectScreenBuilt;
+        private bool scriptBankSelectScreenBuilt;
+        private bool scriptBankDetailScreenBuilt;
         private GameObject dialogueRoot;
         private CanvasGroup scenarioTopBarGroup;
         private GameObject[] dialogueMessageVisibilityRoots;
@@ -1236,10 +1239,16 @@ namespace LovePlus.Demo
             CreateDailyScreen();
             if (!synchronousLoading) yield return null;
             CreateNormalResultScreen();
-            if (!synchronousLoading) yield return null;
-            CreateSceneSelectScreen();
-            CreateScriptBankSelectScreen();
-            CreateScriptBankDetailScreen();
+            if (synchronousLoading)
+            {
+                CreateSceneSelectScreen();
+                CreateScriptBankSelectScreen();
+                CreateScriptBankDetailScreen();
+            }
+            else
+            {
+                EnsureDeferredDebugScreenRoots();
+            }
             LovePlusModelLoadTiming.Mark(timing, "startup/title-and-selection-ui");
             if (!synchronousLoading) yield return null;
             if (textPreparation != null)
@@ -1295,9 +1304,10 @@ namespace LovePlus.Demo
             {
                 if (!synchronousLoading) yield return configure.Current;
             }
-            if (!synchronousLoading) yield return null;
-            EnsureScriptBankCatalogLoaded();
-            if (!synchronousLoading) yield return null;
+            if (synchronousLoading)
+            {
+                EnsureScriptBankCatalogLoaded();
+            }
             LovePlusModelLoadTiming.Mark(timing, "startup/catalogs-and-binding");
             if (synchronousLoading)
             {
@@ -4168,6 +4178,7 @@ namespace LovePlus.Demo
 
         private void ShowSceneSelect()
         {
+            CreateSceneSelectScreen();
             StopOriginalScenario();
             ResetPortableScreenBoundary("show-scene-select");
             SetStoryModePanelsInactive();
@@ -4189,6 +4200,7 @@ namespace LovePlus.Demo
 
         private void ShowScriptBankSelect()
         {
+            CreateScriptBankSelectScreen();
             StopOriginalScenario();
             ResetPortableScreenBoundary("show-script-bank-select");
             SetPrimaryPanelsInactive();
@@ -4616,6 +4628,7 @@ namespace LovePlus.Demo
             }
 
             ResetPortableScreenBoundary("show-script-bank-detail");
+            CreateScriptBankDetailScreen();
             SetStoryModePanelsInactive();
             scenarioFashionSession?.Deactivate();
             characterRoot.SetActive(false);
@@ -7063,7 +7076,7 @@ namespace LovePlus.Demo
                                 shopSelection.OwnsProcess(runtime) && !shopSelection.PollCompletion(),
                             1021 => tutorialPopup?.PollBusy() == true,
                             1022 => PollLoverAllowanceNotice(runtime, allowanceNotice),
-                            239 or 242 or 243 or 260 => ReferenceEquals(GetRegisteredLegacySkinship(runtime), legacySkinship) &&
+                            218 or 239 or 242 or 243 or 260 or 862 or 863 => ReferenceEquals(GetRegisteredLegacySkinship(runtime), legacySkinship) &&
                                                        legacySkinship?.PollRegisteredWait(runtime, native) == true,
                             1042 => legacyCountResources != null &&
                                     ReferenceEquals(GetLegacyCountWindowResources(runtime), legacyCountResources) &&
@@ -13638,10 +13651,33 @@ namespace LovePlus.Demo
                 TextAnchor.MiddleRight);
         }
 
+        private void EnsureDeferredDebugScreenRoots()
+        {
+            if (sceneSelectRoot == null)
+            {
+                sceneSelectRoot = CreateSolidPanel("Playable Scene Select", safeAreaRoot, Paper);
+                sceneSelectRoot.SetActive(false);
+            }
+            if (scriptBankSelectRoot == null)
+            {
+                scriptBankSelectRoot = CreateSolidPanel("Script Bank Select", safeAreaRoot, Color.clear);
+                scriptBankSelectRoot.SetActive(false);
+            }
+            if (scriptBankDetailRoot == null)
+            {
+                scriptBankDetailRoot = CreateSolidPanel("Script Bank Detail", safeAreaRoot, Color.clear);
+                scriptBankDetailRoot.SetActive(false);
+            }
+        }
+
         private void CreateSceneSelectScreen()
         {
+            if (sceneSelectScreenBuilt && sceneSelectRoot != null)
+                return;
             using var profile = new Unity.Profiling.ProfilerMarker("LovePlus.Loading.CreateSceneSelectScreen").Auto();
-            sceneSelectRoot = CreateSolidPanel("Playable Scene Select", safeAreaRoot, Paper);
+            if (sceneSelectRoot == null)
+                sceneSelectRoot = CreateSolidPanel("Playable Scene Select", safeAreaRoot, Paper);
+            sceneSelectScreenBuilt = true;
             AddImage(
                 "Top Pattern", sceneSelectRoot.transform,
                 "LovePlusDemo/UI/Daily/common_BG_top_RGBA4",
@@ -13687,8 +13723,12 @@ namespace LovePlus.Demo
 
         private void CreateScriptBankSelectScreen()
         {
+            if (scriptBankSelectScreenBuilt && scriptBankSelectRoot != null)
+                return;
             using var profile = new Unity.Profiling.ProfilerMarker("LovePlus.Loading.CreateScriptBankSelectScreen").Auto();
-            scriptBankSelectRoot = CreateSolidPanel("Script Bank Select", safeAreaRoot, Color.clear);
+            if (scriptBankSelectRoot == null)
+                scriptBankSelectRoot = CreateSolidPanel("Script Bank Select", safeAreaRoot, Color.clear);
+            scriptBankSelectScreenBuilt = true;
 
             EnsureScriptBankTitleBar(
                 ref scriptBankSelectTitleBar,
@@ -13846,8 +13886,12 @@ namespace LovePlus.Demo
 
         private void CreateScriptBankDetailScreen()
         {
+            if (scriptBankDetailScreenBuilt && scriptBankDetailRoot != null)
+                return;
             using var profile = new Unity.Profiling.ProfilerMarker("LovePlus.Loading.CreateScriptBankDetailScreen").Auto();
-            scriptBankDetailRoot = CreateSolidPanel("Script Bank Detail", safeAreaRoot, Color.clear);
+            if (scriptBankDetailRoot == null)
+                scriptBankDetailRoot = CreateSolidPanel("Script Bank Detail", safeAreaRoot, Color.clear);
+            scriptBankDetailScreenBuilt = true;
 
             EnsureScriptBankTitleBar(
                 ref scriptBankDetailTitleBar,

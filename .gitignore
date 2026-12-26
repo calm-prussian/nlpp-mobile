@@ -100,6 +100,9 @@ PrismDuel*.zip
 /Assets/Plugins/Android/arm64-v8a/libloveplus_asr.so
 /Assets/Plugins/macOS/libloveplus_asr.dylib
 /Assets/Plugins/iOS/libloveplus_asr.a
+/Assets/Plugins/Android/arm64-v8a/libloveplus_anim.so
+/Assets/Plugins/macOS/libloveplus_anim.dylib
+/Assets/Plugins/iOS/libloveplus_anim.a
 /Assets/Plugins/x86_64
 /Assets/Plugins/x86_64.meta
 

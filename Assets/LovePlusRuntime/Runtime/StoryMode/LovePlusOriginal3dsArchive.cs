@@ -52,7 +52,8 @@ namespace LovePlus.Scenario
 
         private LovePlusOriginal3dsArchive(byte[][] common, bool[] commonPresent,
             byte[][] sections, bool[] sectionPresent,
-            IReadOnlyDictionary<string, SourceFile> sdFiles, SdStatus sdStatus, string[] warnings)
+            IReadOnlyDictionary<string, SourceFile> sdFiles, SdStatus sdStatus, string[] warnings,
+            bool isPredecessorArchive = false)
         {
             this.common = common;
             this.commonPresent = commonPresent;
@@ -61,10 +62,24 @@ namespace LovePlus.Scenario
             this.sdFiles = sdFiles;
             ExtensionStatus = sdStatus;
             Warnings = warnings ?? Array.Empty<string>();
+            IsPredecessorArchive = isPredecessorArchive;
         }
 
+        internal bool IsPredecessorArchive { get; }
         internal SdStatus ExtensionStatus { get; }
         internal IReadOnlyList<string> Warnings { get; }
+
+        internal bool HasSlotTransferHistory(int slot)
+        {
+            if (!IsOccupied(slot)) return false;
+            if (IsPredecessorArchive) return true;
+            if (!HasSection(slot, 1)) return false;
+            var sec01 = Section(slot, 1).Span;
+            if (sec01.Length < 0x7d) return false;
+            var subVer = BinaryPrimitives.ReadUInt32LittleEndian(sec01.Slice(0x34, 4));
+            if (subVer == 0u || subVer > 4u) return false;
+            return (BinaryPrimitives.ReadUInt32LittleEndian(sec01.Slice(0x38, 4)) & 0x0fu) != 0u;
+        }
         internal ReadOnlyMemory<byte> Common(int index) => common[index];
         internal bool HasCommon(int index) => index >= 0 && index < commonPresent.Length && commonPresent[index];
 
@@ -182,7 +197,9 @@ namespace LovePlus.Scenario
             var commonPresent = new bool[CommonSizes.Length];
             common[0] = ReadRequired(main, HeaderName, CommonSizes[0], archive);
             commonPresent[0] = true;
-            RequireMagic(common[0], "LP2H69", HeaderName);
+            RequireMagic(common[0], "LP2H", HeaderName);
+            var isPredecessor = !HasMagic(common[0], "LP2H69") ||
+                (mainDirectory != null && mainDirectory.IndexOf("0004d100", StringComparison.OrdinalIgnoreCase) >= 0);
 
             for (var index = 1; index < CommonSizes.Length; index++)
             {
@@ -225,7 +242,8 @@ namespace LovePlus.Scenario
             for (var index = 0; index < sections.Length; index++)
             {
                 var expectedSize = SectionSizes[index % SectionCount];
-                if (TryReadOptional(main, "savedata" + (index + CommonSizes.Length), expectedSize, archive, out var bytes))
+                if (TryReadOptional(main, "savedata" + (index + CommonSizes.Length), expectedSize, archive, out var bytes) ||
+                    (isPredecessor && TryReadPaddedPredecessorSection(main, "savedata" + (index + CommonSizes.Length), expectedSize, archive, out bytes)))
                 {
                     sections[index] = bytes;
                     sectionPresent[index] = true;
@@ -295,7 +313,8 @@ namespace LovePlus.Scenario
                 }
             }
             return new LovePlusOriginal3dsArchive(
-                common, commonPresent, sections, sectionPresent, sdFiles, sdStatus, warnings.ToArray());
+                common, commonPresent, sections, sectionPresent, sdFiles, sdStatus, warnings.ToArray(),
+                isPredecessorArchive: isPredecessor);
         }
 
         private static bool HasMagic(byte[] bytes, string magic) =>
@@ -352,6 +371,30 @@ namespace LovePlus.Scenario
             try
             {
                 bytes = file.Read(name, size, archive);
+                return true;
+            }
+            catch (InvalidDataException)
+            {
+                return false;
+            }
+        }
+
+        private static bool TryReadPaddedPredecessorSection(IReadOnlyDictionary<string, SourceFile> files, string name,
+            int targetSize, ZipArchive archive, out byte[] bytes)
+        {
+            bytes = null;
+            if (!files.TryGetValue(name, out var file) || file.Length <= 0 || file.Length > targetSize)
+                return false;
+            try
+            {
+                var raw = file.Read(name, checked((int)file.Length), archive);
+                if (raw.Length == targetSize)
+                {
+                    bytes = raw;
+                    return true;
+                }
+                bytes = new byte[targetSize];
+                Buffer.BlockCopy(raw, 0, bytes, 0, raw.Length);
                 return true;
             }
             catch (InvalidDataException)

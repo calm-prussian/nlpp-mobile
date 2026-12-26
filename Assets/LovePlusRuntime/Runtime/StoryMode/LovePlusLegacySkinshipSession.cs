@@ -59,11 +59,11 @@ namespace LovePlus.Scenario
         public uint VoiceToken { get => State.VoiceToken; private set => State.VoiceToken = value; }
         public int MotionRow { get; private set; } = -1;
         public int AcceptedPresses { get; private set; }
-        public bool Active => taskPhase != 0 || kissTask != 0;
-        public bool AcceptsPointer => pointerBound && (kissOwnsPointer ? IsKissContinuationPending : State.SkinshipPhase == 2);
+        public bool Active => taskPhase != 0 || kissTask != 0 || naughtyTask != 0 || naughtyStartupQueued || lingeringWaitActive;
+        public bool AcceptsPointer => pointerBound && (kissOwnsPointer ? IsKissContinuationPending : (State.SkinshipPhase == 2 || naughtyTask != 0 || lingeringWaitActive));
         private ScenarioAsyncTicket touchTicket, kissTicket;
         public ScenarioAsyncTicket PendingTicket => boundRuntime?.PendingTicket == touchTicket && touchTicket != null
-            ? touchTicket : kissTicket ?? touchTicket;
+            ? touchTicket : kissTicket ?? naughtyTicket ?? touchTicket;
         public event Action<ScenarioAsyncTicket, uint> ResultReady;
         public event Action<ScenarioAsyncTicket> WaitStarted;
 
@@ -87,6 +87,7 @@ namespace LovePlus.Scenario
         public void Configure(NativeCommandRegistry commands, ScenarioRuntime runtime = null)
         {
             PrepareCommandBinding(commands, runtime);
+            ConfigureNaughtyAndLingeringCommands(commands);
             RegisterCommand(commands, 223, c => ScenarioCommandResult.Completed(State.StartMode));
             RegisterCommand(commands, 234, c => ScenarioCommandResult.Completed(unchecked((uint)State.LastTouchPosition)));
             RegisterCommand(commands, 237, c => ScenarioCommandResult.Completed(unchecked((uint)State.SkinshipSituation)));
@@ -114,11 +115,13 @@ namespace LovePlus.Scenario
 
         public void BindRegisteredWaits() => registeredWaits = true;
 
-        public static bool UsesRegisteredWait(uint native) => native is 239 or 242 or 243 or 260;
+        public static bool UsesRegisteredWait(uint native) => native is 218 or 239 or 242 or 243 or 260 or 862 or 863;
 
         public bool PollRegisteredWait(ScenarioRuntime runtime, uint native)
         {
             if (!registeredWaits || disposed || runtime == null || !ReferenceEquals(runtime, boundRuntime)) return false;
+            if (native is 218 or 862 or 863)
+                return PollNaughtyOrLingeringRegisteredWait(native);
             if (native == 239 && kissStartupQueued)
             {
                 kissStartupQueued = false;
@@ -287,6 +290,7 @@ namespace LovePlus.Scenario
             SampleFaceStrength();
             if (kissTask != 0) TickKiss(deltaSeconds);
             if (taskPhase != 0 && !disposed) TickTouch();
+            if ((naughtyTask != 0 || lingeringWaitActive) && !disposed) TickNaughtyAndLingering();
         }
         private void TickTouch()
         {
@@ -347,8 +351,14 @@ namespace LovePlus.Scenario
         //squared native-screen displacement36. A held pointer is not a tap.
         public void Sample(bool pressed, bool held, int nativeRegion, float nativeX, float nativeY)
         {
+            if (!Active) { previousHeld = held; return; }
+            if (taskPhase == 0 && (naughtyTask != 0 || lingeringWaitActive))
+            {
+                TrySampleNaughtyOrLingering(pressed, held, nativeRegion, nativeX, nativeY);
+                return;
+            }
             var released = previousHeld && !held; previousHeld = held;
-            if (!Active || taskPhase != 5 || State.SkinshipPhase != 2) return;
+            if (taskPhase != 5 || State.SkinshipPhase != 2) return;
             if (pressed) { pressStarted = host.Milliseconds; pressX = nativeX; pressY = nativeY; pressRegion = nativeRegion; }
             if (held) deadline = host.Milliseconds + 10000;
             var dx = nativeX - pressX; var dy = nativeY - pressY;
@@ -480,6 +490,8 @@ namespace LovePlus.Scenario
         {
             if (disposed) return;
             touchStartupQueued = kissStartupQueued = false;
+            CancelLingeringWait();
+            State.NaughtyTasks.Retire();
             EndTouch(true, false);
             CancelKiss(false);
             State.StopFaceStrength();
@@ -492,7 +504,7 @@ namespace LovePlus.Scenario
             State.UnbindNativeModelPresence(this);
             commandGeneration++;
             boundCommands = null; boundRuntime = null;
-            ResultReady = null; WaitStarted = null;
+            ResultReady = null; WaitStarted = null; LingeringDialogueReenableRequested = null;
         }
         private static short Read16(byte[] bytes, int offset) => unchecked((short)(bytes[offset] | bytes[offset + 1] << 8));
         private static uint Read32(byte[] bytes, int offset) => (uint)(bytes[offset] | bytes[offset + 1] << 8 | bytes[offset + 2] << 16 | bytes[offset + 3] << 24);
