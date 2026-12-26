@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using UnityEngine;
 
@@ -11,10 +12,25 @@ namespace LovePlus.Scenario
     /// </summary>
     public sealed class LovePlusSoundFontPcm : IDisposable
     {
+        private sealed class VerifiedSignature
+        {
+            public long ByteLength;
+            public int SampleDataOffset;
+            public int SampleDataBytes;
+            public string FullSha256;
+            public string SamplePcmSha256;
+        }
+
+        private static readonly ConditionalWeakTable<byte[], VerifiedSignature> VerifiedBuffers =
+            new ConditionalWeakTable<byte[], VerifiedSignature>();
+        private static readonly object VerifyGate = new object();
+
         private readonly LovePlusRandomSoundFontData soundfont;
         private readonly byte[] data;
         private readonly Dictionary<string, AudioClip> clips =
             new Dictionary<string, AudioClip>(StringComparer.Ordinal);
+
+        public static int LastHashComputationCountForTests { get; private set; }
 
         public LovePlusSoundFontPcm(LovePlusRandomSoundFontData font, byte[] source)
         {
@@ -23,12 +39,45 @@ namespace LovePlus.Scenario
             if (data.LongLength != soundfont.bytes ||
                 soundfont.sample_data_offset < 0 || soundfont.sample_data_bytes <= 0 ||
                 (long)soundfont.sample_data_offset + soundfont.sample_data_bytes > data.LongLength ||
-                Sha256(data, 0, data.Length) != soundfont.sha256 ||
-                Sha256(data, soundfont.sample_data_offset, soundfont.sample_data_bytes) !=
-                    soundfont.sample_pcm_sha256)
+                !VerifyOrMatchCachedHashes(data, soundfont))
             {
                 throw new FormatException("SoundFont bytes or smpl PCM hash differs.");
             }
+        }
+
+        private static bool VerifyOrMatchCachedHashes(byte[] source, LovePlusRandomSoundFontData font)
+        {
+            lock (VerifyGate)
+            {
+                if (VerifiedBuffers.TryGetValue(source, out var cached) &&
+                    cached.ByteLength == source.LongLength &&
+                    cached.SampleDataOffset == font.sample_data_offset &&
+                    cached.SampleDataBytes == font.sample_data_bytes)
+                {
+                    return cached.FullSha256 == font.sha256 &&
+                           cached.SamplePcmSha256 == font.sample_pcm_sha256;
+                }
+            }
+
+            var fullHash = Sha256(source, 0, source.Length);
+            var pcmHash = Sha256(source, font.sample_data_offset, font.sample_data_bytes);
+            LastHashComputationCountForTests += 2;
+            if (fullHash != font.sha256 || pcmHash != font.sample_pcm_sha256)
+                return false;
+
+            lock (VerifyGate)
+            {
+                VerifiedBuffers.Remove(source);
+                VerifiedBuffers.Add(source, new VerifiedSignature
+                {
+                    ByteLength = source.LongLength,
+                    SampleDataOffset = font.sample_data_offset,
+                    SampleDataBytes = font.sample_data_bytes,
+                    FullSha256 = fullHash,
+                    SamplePcmSha256 = pcmHash,
+                });
+            }
+            return true;
         }
 
         public AudioClip GetFullClip(LovePlusRandomResolvedSampleData sample) =>

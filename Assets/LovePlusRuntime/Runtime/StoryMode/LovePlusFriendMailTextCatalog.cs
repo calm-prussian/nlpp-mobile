@@ -288,7 +288,18 @@ namespace LovePlus.Scenario
             return value.Substring(0, length);
         }
 
-        public string Resolve(ushort category, int itemIndex)
+        public string Resolve(ushort category, int itemIndex) =>
+            ResolveCore(category, itemIndex, useLocalizedWorkbook: true);
+
+        /// <summary>
+        /// Decodes the entry directly from the base TRB without applying the separate
+        /// localized workbook overlay, allowing bilingual voice matching to read the
+        /// underlying Japanese entry when an overlay workbook is active.
+        /// </summary>
+        public string ResolveRaw(ushort category, int itemIndex) =>
+            ResolveCore(category, itemIndex, useLocalizedWorkbook: false);
+
+        private string ResolveCore(ushort category, int itemIndex, bool useLocalizedWorkbook)
         {
             if (itemIndex < 0) throw new ArgumentOutOfRangeException(nameof(itemIndex));
             var high = category >> 8;
@@ -314,7 +325,7 @@ namespace LovePlus.Scenario
             RequireRange(table + 4, checked(itemCount * 2), indx, indxLength,
                 "INDX category items");
             var stringId = ReadUInt16(main, table + 4 + itemIndex * 2);
-            var text = localizedStrings.TryGetValue(stringId, out var localized)
+            var text = useLocalizedWorkbook && localizedStrings.TryGetValue(stringId, out var localized)
                 ? localized
                 : DecodeString(stringId);
             return ExpandLocalizedPrivateUseText(text)

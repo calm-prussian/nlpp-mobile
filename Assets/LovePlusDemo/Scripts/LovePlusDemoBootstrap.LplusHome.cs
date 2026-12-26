@@ -91,7 +91,9 @@ namespace LovePlus.Demo
 #if UNITY_EDITOR
             if(lplusEditorClock!=null)return lplusEditorClock();
 #endif
-            return LoverLocalNow;
+            // Original 3DS manual & 0x1f875c: L+ Mode always tracks hardware real-time clock,
+            // never the Lover Mode in-game time-adjustment offset.
+            return LoverDeviceNow;
         }
         private sealed class LplusScriptWait : LovePlusLplusHomeSession.IWait
         {

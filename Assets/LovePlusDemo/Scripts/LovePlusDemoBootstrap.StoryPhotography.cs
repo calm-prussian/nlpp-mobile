@@ -249,8 +249,8 @@ namespace LovePlus.Demo
                 storyPhotographyOwner = owner;
                 storyPhotographyDriver = scenarioDriver;
                 storyPhotographyDialogue = scenarioDriver.Runtime.PendingTicket;
-                storyPhotographyAlbumCount = PhotoAlbum.CountEntries();
-                owner.StorageUnavailable = storyPhotographyAlbumCount >= 200;
+                storyPhotographyAlbumCount = PhotoAlbum.CountCameraPhotographs();
+                owner.StorageUnavailable = storyPhotographyAlbumCount >= LovePlusPhotoAlbum.MaxCameraPhotographs;
                 PrepareLoverPhotography(owner);
                 storyPhotographyButton.gameObject.SetActive(false);
                 dialoguePresenter.SetScenarioPaused(true);
@@ -461,7 +461,7 @@ namespace LovePlus.Demo
             if (!save.IsFaulted && !save.IsCanceled)
             {
                 owner.CompleteStoryPhotograph();
-                owner.StorageUnavailable = ++storyPhotographyAlbumCount >= 200;
+                owner.StorageUnavailable = ++storyPhotographyAlbumCount >= LovePlusPhotoAlbum.MaxCameraPhotographs;
                 RefreshStoryPhotographyFilm(owner);
                 loverPhotographyStatus.text = "照片已保存。";
             }

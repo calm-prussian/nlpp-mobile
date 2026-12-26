@@ -14,7 +14,7 @@ namespace LovePlus.Demo
         private LovePlusTexturedButton everyTimeButton, onceButton;
         private LovePlusTexturedButton cgHd, cgOriginal, backgroundHd, backgroundOriginal;
         private LovePlusTexturedButton backgroundBlurOn, backgroundBlurOff;
-#if UNITY_ANDROID || UNITY_EDITOR
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
         private Text frameRateValue;
         private LovePlusTexturedButton scaleDown, scaleUp, aaToggle;
         private UnityEngine.UI.Text scaleValue;
@@ -290,7 +290,7 @@ namespace LovePlus.Demo
 
         private void RefreshPictureQualityButtons()
         {
-#if UNITY_ANDROID || UNITY_EDITOR
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
             hairQualityButton.Label.text = HairModes[settings.HairQuality] + "  ›";
             frameRateValue.text = settings.TargetFps + " FPS";
             scaleValue.text = settings.ResolutionPercent + "%";

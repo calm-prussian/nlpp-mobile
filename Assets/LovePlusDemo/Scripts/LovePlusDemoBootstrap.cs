@@ -787,7 +787,7 @@ namespace LovePlus.Demo
 #else
             Application.runInBackground = false;
 #endif
-#if UNITY_ANDROID || UNITY_EDITOR
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
             QualitySettings.vSyncCount = 0;
             var initialTargetFps = PlayerPrefs.GetInt("LovePlus.Settings.TargetFps", LovePlusGameSettingsState.DefaultTargetFps);
             Application.targetFrameRate = initialTargetFps > 0 ? initialTargetFps : LovePlusGameSettingsState.DefaultTargetFps;
@@ -3900,6 +3900,8 @@ namespace LovePlus.Demo
             ResetLoverHomeScriptContext();
             RetireGalleryProcessPersonEyes();
             roomSaveDialog?.HideImmediately();
+            if (titleUnavailableModalRoot != null)
+                titleUnavailableModalRoot.SetActive(false);
             settingsOverlay?.HideImmediately();
             eventGalleryUi?.Hide();
             dataManagementUi?.Hide();
@@ -4073,8 +4075,13 @@ namespace LovePlus.Demo
             }
             if (dispatch.Selection == 5)
             {
-                // Free Mode is kept empty on Title; script playback moved into Debug Menu.
-                ShowTitle();
+                ShowTitleUnavailableProcess("随时随地约会", dispatch.ProcessId);
+                return;
+            }
+            if (dispatch.Selection == 4 &&
+                !ShouldOpenTitleInstructionDebug(dispatch.Selection, Application.isEditor, Debug.isDebugBuild))
+            {
+                ShowTitleUnavailableProcess("通信", dispatch.ProcessId);
                 return;
             }
             titlePresentation.Hide();
@@ -4083,21 +4090,49 @@ namespace LovePlus.Demo
             fullBleedBackdrop.SetActive(true);
             switch (dispatch.Selection)
             {
-                case 4: // CommunicationHome (0x09)
-                    if (ShouldOpenTitleInstructionDebug(dispatch.Selection, Application.isEditor, Debug.isDebugBuild))
-                        ShowInstructionDebug();
-                    else
-                        ShowTitleUnavailableProcess("通信", dispatch.ProcessId);
+                case 4: // CommunicationHome (0x09) — developer command console in Editor / Debug builds
+                    ShowInstructionDebug();
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(dispatch));
             }
         }
 
+        private GameObject titleUnavailableModalRoot;
+        private LovePlusInformationDialog titleUnavailableDialog;
+
         private void ShowTitleUnavailableProcess(string title, int processId)
         {
-            ShowTitle();
-            StartCoroutine(OpenTitleMenuAfterIntro());
+            ShowTitleMenu();
+            if (titleRoot == null) return;
+            if (titleUnavailableModalRoot == null)
+            {
+                titleUnavailableModalRoot = CreateSolidPanel(
+                    "Title Unavailable Process Modal",
+                    titleRoot.transform,
+                    new Color(0f, 0f, 0f, 0.24f));
+                var safe = CreateRectObject("Title Unavailable Safe Area", titleUnavailableModalRoot.transform);
+                Stretch((RectTransform)safe.transform);
+                safe.AddComponent<LovePlusSafeArea>();
+                titleUnavailableDialog = LovePlusInformationDialog.Create(
+                    safe.transform,
+                    uiFont,
+                    "Title Unavailable Process Dialog",
+                    Vector2.zero,
+                    "I N F O R M A T I O N");
+                titleUnavailableDialog.ConfigureSysPopupSounds(PlayUiSoundEffect);
+            }
+            titleUnavailableModalRoot.SetActive(true);
+            titleUnavailableModalRoot.transform.SetAsLastSibling();
+            titleUnavailableDialog.ShowAcknowledgement(
+                $"「{title}」功能暂未开放。",
+                () =>
+                {
+                    if (titleUnavailableModalRoot != null)
+                        titleUnavailableModalRoot.SetActive(false);
+                },
+                "确定");
+            Debug.Log($"LOVEPLUS_TITLE_PROCESS_UNAVAILABLE: title={title}, process=0x{processId:x2}");
         }
 
         private void ShowDaily()
@@ -10216,7 +10251,7 @@ namespace LovePlus.Demo
             Stretch(safeAreaRoot);
             safeArea.AddComponent<LovePlusSafeArea>();
             debugFrameRate = LovePlusDebugFrameRate.Attach(safeAreaRoot, IsFpsOverlayEnabled);
-#if UNITY_ANDROID || UNITY_EDITOR
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
             debugFrameRate.RequestedSamples = () => gameSettings.WorldSamples;
             debugFrameRate.WorldSamples = () => worldResolution == null ? 1 : worldResolution.ActiveSamples;
             debugFrameRate.WorldSize = () =>
@@ -12234,7 +12269,7 @@ namespace LovePlus.Demo
                 uiFont,
                 gameSettings,
                 OnGameSettingsChanged, PlayUiSoundEffect);
-#if UNITY_ANDROID || UNITY_EDITOR
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
             settingsOverlay.LabDatabase = presentationDatabase;
 #endif
             settingsOverlay.GuideProvider = () => persistentSession?.Guide;
@@ -12271,7 +12306,7 @@ namespace LovePlus.Demo
                 $"hdCg={gameSettings.UseHighDefinitionCg}");
         }
 
-#if UNITY_ANDROID || UNITY_EDITOR
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
         private LovePlusWorldResolution worldResolution;
 
         private void ApplyWorldResolution()
@@ -12351,9 +12386,9 @@ namespace LovePlus.Demo
                 return;
             }
             gameSettings.Clamp();
-#if UNITY_ANDROID || UNITY_EDITOR
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
             // QualitySettings.vSyncCount > 0 overrides Application.targetFrameRate
-            // and locks Android Swappy to the boot 60Hz VSync period.
+            // and locks Android Swappy / iOS CADisplayLink to the boot 60Hz VSync period.
             if (QualitySettings.vSyncCount != 0)
                 QualitySettings.vSyncCount = 0;
             if (Application.targetFrameRate != gameSettings.TargetFps)

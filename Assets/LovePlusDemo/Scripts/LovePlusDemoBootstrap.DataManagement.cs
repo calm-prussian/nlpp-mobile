@@ -52,9 +52,21 @@ namespace LovePlus.Demo
                 dataManagementUi.TryTitlePageTransition = TryTitleSettingsTransition;
                 dataManagementUi.PlaySoundEffect = PlayUiSoundEffect;
                 dataManagementUi.DeleteSlotAsync = DeleteManagedSaveAsync;
+                dataManagementUi.DeleteGalleryData = DeleteManagedCommonGalleryData;
             }
             dataManagementUi.ShowHome();
             RefreshScenarioDebugPanel();
+        }
+
+        private void DeleteManagedCommonGalleryData()
+        {
+            saveStore.DeleteCommonGalleryData();
+            eventGalleryProgress = null;
+            dreamGalleryProgress = null;
+            specialGalleryProgress = null;
+            InvalidateRoomWallpaper();
+            RefreshPersistentUi();
+            Debug.Log("LOVEPLUS_GALLERY_DATA_DELETED");
         }
 
         private void PublishImportedTravelGallery(int index)
@@ -112,6 +124,7 @@ namespace LovePlus.Demo
 
         private void FinalizeDeletedManagedSave(int index, string slot)
         {
+            InvalidateRoomWallpaper();
             InvalidateTitleSaveSummaries(index);
             RefreshPersistentUi();
             Debug.Log("LOVEPLUS_GAME_SAVE_DELETED: " + slot);

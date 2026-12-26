@@ -392,7 +392,7 @@ namespace LovePlus.Demo
 
         private void Update()
         {
-#if UNITY_ANDROID || UNITY_EDITOR
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
             if (labRunning) { TickLab(); return; }
 #endif
             if (!IsVisible || textSpeedPreview == null)
@@ -426,7 +426,7 @@ namespace LovePlus.Demo
             blocker.color = Color.clear;
             BuildSoundDisplay();
             BuildGraphics();
-#if UNITY_ANDROID || UNITY_EDITOR
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
             BuildOptimizationPage();
 #endif
             BuildFontSettings();

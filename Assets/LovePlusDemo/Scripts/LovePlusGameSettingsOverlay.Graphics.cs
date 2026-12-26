@@ -23,7 +23,7 @@ namespace LovePlus.Demo
 
         public void ShowCategories()
         {
-#if UNITY_ANDROID || UNITY_EDITOR
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
             fromCategoryMenu = true;
             SelectCategory(categoryPage);
 #else
@@ -61,7 +61,7 @@ namespace LovePlus.Demo
             if (graphicsNoticeRoot != null) graphicsNoticeRoot.SetActive(false);
         }
 
-#if UNITY_ANDROID || UNITY_EDITOR
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
         private static readonly string[] HairModes = { "原版", "优化", "极速" };
         private static readonly string[] BackendChoices = { "自动（Unity 默认）", "Vulkan", "OpenGL ES 3" };
         private LovePlusTexturedButton hairQualityButton;
@@ -69,6 +69,18 @@ namespace LovePlus.Demo
         private readonly LovePlusOptionMenuItem[] backendOptionItems = new LovePlusOptionMenuItem[3];
         private int pendingBackendChoice;
         private int editorBackendChoice;
+
+        private static bool CanSwitchGraphicsBackendOnPlatform
+        {
+            get
+            {
+#if UNITY_IOS && !UNITY_EDITOR
+                return false;
+#else
+                return true;
+#endif
+            }
+        }
 
         private int ReadGraphicsBackendChoice()
         {
@@ -133,6 +145,12 @@ namespace LovePlus.Demo
 
         private void OpenGraphicsBackendDialog()
         {
+            if (!CanSwitchGraphicsBackendOnPlatform)
+            {
+                Play(cursorSound);
+                ShowGraphicsNotice("iOS 平台固定使用 Apple Metal 图形接口。");
+                return;
+            }
             if (graphicsModalRoot == null) return;
             if (graphicsNoticeRoot != null) graphicsNoticeRoot.SetActive(false);
             pendingBackendChoice = ReadGraphicsBackendChoice();
@@ -181,7 +199,7 @@ namespace LovePlus.Demo
             var menu = Area(categoryPage, "Category Area");
             LovePlusOptionMenuItem.Create(menu, font, "Room Sound", "声音显示", new Vector2(0, 56),
                 () => SelectCategory(soundPage), alignment: TextAnchor.MiddleCenter);
-#if UNITY_ANDROID || UNITY_EDITOR
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
             LovePlusOptionMenuItem.Create(menu, font, "Room Graphics", "画质设置", Vector2.zero,
                 () => SelectCategory(graphicsPage), alignment: TextAnchor.MiddleCenter);
 #endif
@@ -199,7 +217,7 @@ namespace LovePlus.Demo
             Stretch(graphicsArea);
             graphicsArea.offsetMin = new Vector2(0, 40);
             graphicsArea.offsetMax = new Vector2(0, -40);
-#if UNITY_ANDROID || UNITY_EDITOR
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
             const float height = 316;
 #else
             const float height = 150;
@@ -207,7 +225,7 @@ namespace LovePlus.Demo
             graphicsPanel = LovePlusWindowFrame.Create(graphicsArea, "Graphics Panel",
                 LovePlusWindowStyle.TelephonePlus, Vector2.zero, new Vector2(226, height)).rectTransform;
             var panel = graphicsPanel;
-#if UNITY_ANDROID || UNITY_EDITOR
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
             SettingsLabel(panel, "Frame Rate Label", "目标帧率", 11, new Vector2(-70, 131),
                 new Vector2(58, 20), TextAnchor.MiddleLeft);
             frameRateValue = SettingsLabel(panel, "Frame Rate Value", "", 11, new Vector2(32, 131),
@@ -253,7 +271,8 @@ namespace LovePlus.Demo
             var actual = SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.OpenGLES3
                 ? "OpenGL ES 3" : SystemInfo.graphicsDeviceType.ToString();
             RowLabel("Graphics Backend Label", "图形接口", 20);
-            graphicsBackendButton = LovePlusTexturedButton.Create(panel, font, "Graphics Backend", actual + "  ›",
+            graphicsBackendButton = LovePlusTexturedButton.Create(panel, font, "Graphics Backend",
+                CanSwitchGraphicsBackendOnPlatform ? actual + "  ›" : actual,
                 new Vector2(32, 20), new Vector2(134, 25), OpenGraphicsBackendDialog, fontSize: 11);
             RowLabel("Hair Quality Label", "头发画质", -17);
             hairQualityButton = LovePlusTexturedButton.Create(panel, font, "Hair Quality", "原版",
@@ -308,7 +327,7 @@ namespace LovePlus.Demo
             return area;
         }
 
-#if UNITY_ANDROID || UNITY_EDITOR
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
         private void BuildGraphicsModals(string actualBackend)
         {
             graphicsModalRoot = CreateRectObject("Graphics Backend Modal", graphicsPage.transform);

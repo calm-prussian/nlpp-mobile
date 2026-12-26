@@ -690,9 +690,54 @@ namespace LovePlus.Scenario
             if (Directory.Exists(imported)) Directory.Delete(imported, true);
             var slotPhotos = SlotPhotoDirectory(slot);
             if (Directory.Exists(slotPhotos)) Directory.Delete(slotPhotos, true);
+            LovePlusRoomWallpaperStore.ForSlot(rootDirectory, slot).Delete();
             InvalidateKnownValidBytes(PathFor(slot, ".json"));
             InvalidateKnownValidBytes(PathFor(slot, ".bak"));
             InvalidateFileSelectSummary(slot);
+        }
+
+        public bool HasAnyStorySlotData()
+        {
+            for (var index = 0; index < StorySlotCount; index++)
+            {
+                var slot = $"save{index + 1:00}";
+                if (SlotHasFiles(slot))
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Retail 0x29 DataDelete common gallery erase (ギャラリーデータ消去):
+        /// permitted strictly when all story save slots are empty. Removes shared
+        /// Event, Dream, Special, Travel, and Capsule gallery progress/history files.
+        /// </summary>
+        public void DeleteCommonGalleryData()
+        {
+            if (HasAnyStorySlotData())
+                throw new InvalidOperationException("存在游戏存档时无法删除公共画廊数据。");
+
+            var galleryBaseFiles = new[]
+            {
+                "event-gallery.json",
+                "dream-gallery.json",
+                "special-gallery.json",
+                "travel-gallery.json",
+                "common-capsule-progress.json",
+                "common-capsule-history.json",
+                "common-band-settings.json",
+                "common-title-selection.json",
+            };
+            foreach (var name in galleryBaseFiles)
+            {
+                var basePath = Path.Combine(rootDirectory, name);
+                foreach (var suffix in new[] { string.Empty, ".bak", ".tmp" })
+                {
+                    var target = basePath + suffix;
+                    if (File.Exists(target))
+                        File.Delete(target);
+                }
+            }
         }
 
         private string SummaryCachePath => Path.Combine(rootDirectory, SummaryCacheFileName);

@@ -158,18 +158,36 @@ namespace LovePlus.Demo
             if (Enumerable.Range(0,4).Any(page => history.IsNew(page) == true))
                 AddImage("Local Web NEW", local.transform, "LovePlusDemo/UI/Myroom/common_icon_new_RGBA4",
                     new Vector2(-89, 17), new Vector2(32, 12)).raycastTarget = false;
-            CreateLoverWebServiceButton("Towano Watcher", "十羽野观察者", 1, null);
+            CreateLoverWebServiceButton("Towano Watcher", "十羽野观察者", 1, ShowLoverTowanoWatcherUnavailableNotice, slideBeforeAction: false);
             AddLoverWebReturn("返回", () =>
                 LovePlusMenuSlide.Play<LovePlusOptionMenuItem>((RectTransform)loverWeatherWebRoot.transform, ReturnToLoverHome));
         }
-        private LovePlusOptionMenuItem CreateLoverWebServiceButton(string name, string label, int index, Action action)
+        private void ShowLoverTowanoWatcherUnavailableNotice()
+        {
+            if (loverWeatherWebRoot == null) return;
+            var existing = loverWeatherWebRoot.transform.Find("Towano Watcher Unavailable Modal");
+            if (existing != null) Destroy(existing.gameObject);
+            var modal = CreateSolidPanel("Towano Watcher Unavailable Modal", loverWeatherWebRoot.transform, new Color(0f, 0f, 0f, 0.2f));
+            modal.transform.SetAsLastSibling();
+            var dialog = LovePlusInformationDialog.Create(modal.transform, uiFont, "Towano Watcher Unavailable Dialog", Vector2.zero);
+            dialog.ConfigureSysPopupSounds(PlayUiSoundEffect);
+            dialog.ShowAcknowledgement("《十羽野观察者》需通过原版不知不觉通信接收期刊，当前暂未开放。", () =>
+            {
+                if (modal != null) Destroy(modal);
+            }, "知道了");
+        }
+        private LovePlusOptionMenuItem CreateLoverWebServiceButton(string name, string label, int index, Action action, bool slideBeforeAction = true)
         {
             var button = LovePlusOptionMenuItem.CreatePatterned(loverWeatherWebRoot.transform, uiFont, name, label,
                 LovePlusOptionMenuItem.PatternedRowPosition(index, 2), () =>
                 {
                     if (loverWeatherWebRoot != null && LovePlusMenuSlide.IsPlaying(loverWeatherWebRoot.transform)) return;
                     PlayUiSoundEffect(0x0100031au);
-                    if (action != null) LovePlusMenuSlide.Play<LovePlusOptionMenuItem>((RectTransform)loverWeatherWebRoot.transform, action);
+                    if (action == null) return;
+                    if (slideBeforeAction)
+                        LovePlusMenuSlide.Play<LovePlusOptionMenuItem>((RectTransform)loverWeatherWebRoot.transform, action);
+                    else
+                        action();
                 });
             BindRoomSubmenuPressSound(button);
             return button;

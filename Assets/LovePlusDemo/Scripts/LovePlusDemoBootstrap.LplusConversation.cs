@@ -66,12 +66,53 @@ namespace LovePlus.Demo
                     NextRandom = bound => (int)activeScenarioState.NextRandom((uint)bound),
                     Query = (group, captured) => QueryLplusKeywords(session, shared, group, captured),
                     ApplyFeedback = feedback.Apply, AfterFeedback = () => tools.Tick(),
+                    ReadCallingNameAliases = () => ResolveActiveLplusCallingNameAliases(session.Current.Girl),
                     Validate = () => RequireLplusConversation(session)
                 });
             session.ConversationMonotonicClock = () => (long)(System.Diagnostics.Stopwatch.GetTimestamp() * (1000000000.0 / System.Diagnostics.Stopwatch.Frequency));
             session.OpenConversationMinigame = OpenLplusGame;
             session.BindConversation(shared, keyword, tools);
         }
+        private (string[] JapaneseAliases, string[] ChineseAliases) ResolveActiveLplusCallingNameAliases(int girl)
+        {
+            var lover = persistentSession?.Progression?.LoverMode;
+            if (activeScenarioState == null || lover == null ||
+                !LovePlusLoverHerNameSession.TryReadName(activeScenarioState, lover, girl, out var callingIdx))
+                return (null, null);
+
+            var ja = new System.Collections.Generic.List<string>();
+            var zh = new System.Collections.Generic.List<string>();
+            if (LovePlusScriptRecognitionVoiceSession.TryGetHeroineCallingAliases(girl, callingIdx, out var kata, out var zhBase))
+            {
+                if (!string.IsNullOrWhiteSpace(kata)) ja.Add(kata);
+                if (zhBase != null)
+                {
+                    foreach (var item in zhBase)
+                        if (!string.IsNullOrWhiteSpace(item) && !zh.Contains(item))
+                            zh.Add(item);
+                }
+            }
+            try
+            {
+                var catalog = LovePlusFriendMailTextCatalog.LoadFromResources();
+                if (catalog != null)
+                {
+                    var category = (ushort)(0x0202 + girl);
+                    var localized = catalog.Resolve(category, callingIdx);
+                    if (!string.IsNullOrWhiteSpace(localized) && !zh.Contains(localized))
+                        zh.Add(localized.Trim());
+                    var raw = catalog.ResolveRaw(category, callingIdx);
+                    if (!string.IsNullOrWhiteSpace(raw) && !ja.Contains(raw))
+                        ja.Add(raw.Trim());
+                }
+            }
+            catch
+            {
+                // Ignore if text catalog is not mounted in isolated headless unit tests.
+            }
+            return (ja.Count > 0 ? ja.ToArray() : null, zh.Count > 0 ? zh.ToArray() : null);
+        }
+
         private void RequireLplusConversation(LovePlusLplusHomeSession session)
         {
             if (!ReferenceEquals(lplusHomeSession, session) || activePlayMode != DemoPlayMode.LplusHome)

@@ -279,6 +279,13 @@ namespace LovePlus.Demo
                         return;
                     }
                 }
+                else if (HasMeaningfulUnmatchedSpeech(transcript) &&
+                         session.SubmitUnrecognizedVoiceKeyword(revision, showingAnswers))
+                {
+                    Debug.Log($"LOVEPLUS_LPLUS_VOICE_UNRECOGNIZED_FALLBACK: answer={showingAnswers}, ja='{transcript.JapaneseText}', zh='{transcript.ChineseText}'");
+                    ReleaseLplusVoiceLease();
+                    return;
+                }
             }
         }
 
@@ -337,6 +344,11 @@ namespace LovePlus.Demo
                         if (LovePlusBilingualSpeechMatcher.TryMatchBilingual(transcript, candidates, out var match, minScore: 0.68f) &&
                             outcomeMap.TryGetValue(match.CandidateId, out var outcome))
                         {
+                            if (!LovePlusScriptRecognitionVoiceSession.IsLoudEnoughForMode(dictMode, transcript))
+                            {
+                                Debug.Log($"LOVEPLUS_STORY_RECOVERY_VOICE_TOO_QUIET: mode={dictMode}, nativeVol={transcript.NativePeakVolume}, peak={transcript.PeakAmplitude:F3}");
+                                continue;
+                            }
                             storyRecoveryVoiceCoroutine = null;
                             dialoguePresenter.HideScenarioContent();
                             finish(outcome.RecVoiceIndex);
@@ -504,16 +516,55 @@ namespace LovePlus.Demo
                     driver.ResumePending(1u);
             }
 
-            void ShowFallbackTouchChoices()
+            void ShowFallbackTouchChoices(int pageIndex = 0)
             {
-                if (fallbackChoicesShown || dialoguePresenter == null || touchOptions.Count == 0)
+                if (dialoguePresenter == null || touchOptions.Count == 0)
                     return;
                 fallbackChoicesShown = true;
-                var shownOptions = touchOptions.Take(5).ToList();
-                var labels = shownOptions.Select(o => o.Label).Concat(new[] { "保持沉默" }).ToArray();
+                RenderFallbackTouchChoicesPage(pageIndex);
+            }
+
+            void RenderFallbackTouchChoicesPage(int pageIndex)
+            {
+                if (resolved || dialoguePresenter == null || touchOptions.Count == 0)
+                    return;
+
+                // Show up to 6 touch options directly; paginate 5-per-page when larger (e.g. Mode 2's 9 calling names)
+                // so all 9 entries are reachable without overflowing the dialogue viewport.
+                const int pageSize = 5;
+                var paginated = touchOptions.Count > 6;
+                var pageCount = paginated ? (touchOptions.Count + pageSize - 1) / pageSize : 1;
+                var clampedPage = Math.Clamp(pageIndex, 0, pageCount - 1);
+                var slice = paginated
+                    ? touchOptions.Skip(clampedPage * pageSize).Take(pageSize).ToList()
+                    : touchOptions.ToList();
+
+                var labelList = slice.Select(o => o.Label).ToList();
+                var nextPageChoiceIndex = -1;
+                if (paginated && pageCount > 1)
+                {
+                    nextPageChoiceIndex = labelList.Count;
+                    var nextPage = (clampedPage + 1) % pageCount;
+                    labelList.Add(nextPage == 0 ? "◀ 上一页" : $"更多称呼 ({nextPage + 1}/{pageCount}) ▶");
+                }
+                labelList.Add("保持沉默");
+
                 dialoguePresenter.ShowTextChoices(
-                    labels,
-                    idx => CompleteWith(idx >= 0 && idx < shownOptions.Count ? shownOptions[idx].Outcome : (LovePlusScriptRecognitionVoiceSession.MatchOutcome?)null),
+                    labelList.ToArray(),
+                    idx =>
+                    {
+                        if (idx >= 0 && idx < slice.Count)
+                        {
+                            CompleteWith(slice[idx].Outcome);
+                            return;
+                        }
+                        if (nextPageChoiceIndex >= 0 && idx == nextPageChoiceIndex)
+                        {
+                            RenderFallbackTouchChoicesPage((clampedPage + 1) % pageCount);
+                            return;
+                        }
+                        CompleteWith(null);
+                    },
                     keepDialogueVisible: true);
             }
 
@@ -557,10 +608,20 @@ namespace LovePlus.Demo
 
                         while (mic.Asr.TryDequeueTranscript(out var transcript))
                         {
-                            if (LovePlusBilingualSpeechMatcher.TryMatchBilingual(transcript, candidates, out var match, minScore: 0.68f) &&
+                            if (LovePlusBilingualSpeechMatcher.TryMatchBilingual(
+                                    transcript,
+                                    candidates,
+                                    out var match,
+                                    minScore: recSession.EffectiveMatchThreshold) &&
                                 outcomeMap.TryGetValue(match.CandidateId, out var matchedOutcome))
                             {
-                                Debug.Log($"LOVEPLUS_SCRIPT_VOICE_RECOGNIZED: mode={recSession.ActiveMode}, idx={matchedOutcome.RecVoiceIndex}, word={matchedOutcome.RecVoiceWordIndex}");
+                                if (!recSession.IsLoudEnough(transcript))
+                                {
+                                    Debug.Log($"LOVEPLUS_SCRIPT_VOICE_TOO_QUIET: mode={recSession.ActiveMode}, nativeVol={transcript.NativePeakVolume}, peak={transcript.PeakAmplitude:F3}");
+                                    CompleteWith(null, unrecognizedSpeech: true);
+                                    yield break;
+                                }
+                                Debug.Log($"LOVEPLUS_SCRIPT_VOICE_RECOGNIZED: mode={recSession.ActiveMode}, idx={matchedOutcome.RecVoiceIndex}, word={matchedOutcome.RecVoiceWordIndex}, minScore={recSession.MinScore}");
                                 CompleteWith(matchedOutcome);
                                 yield break;
                             }

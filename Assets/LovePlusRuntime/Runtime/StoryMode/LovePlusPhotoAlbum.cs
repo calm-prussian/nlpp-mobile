@@ -54,6 +54,11 @@ namespace LovePlus.Scenario
 
     public sealed class LovePlusPhotoAlbum
     {
+        public const int MaxCameraPhotographs = 200;
+        public const int MaxPhotoMailEntries = 120;
+
+        public static bool IsPhotoMailSource(string source) =>
+            source == "3ds-photo-mail" || source == "photo-mail";
         private readonly struct CachedPhotoEntry
         {
             public readonly long JsonWriteTicks;
@@ -67,8 +72,8 @@ namespace LovePlus.Scenario
         private static readonly List<Task> PendingSaves = new List<Task>();
         private static readonly Dictionary<string, CachedPhotoEntry> MetadataCache =
             new Dictionary<string, CachedPhotoEntry>(StringComparer.Ordinal);
-        private static readonly Dictionary<string, (long Stamp, int Count)> CountCache =
-            new Dictionary<string, (long Stamp, int Count)>(StringComparer.Ordinal);
+        private static readonly Dictionary<string, (long Stamp, int TotalCount, int CameraCount, int PhotoMailCount)> CountCache =
+            new Dictionary<string, (long Stamp, int TotalCount, int CameraCount, int PhotoMailCount)>(StringComparer.Ordinal);
 
         private readonly string root;
         private readonly string[] roots;
@@ -223,13 +228,26 @@ namespace LovePlus.Scenario
         /// <summary>A successful user open observes this photo; legacy missing flags stay unknown until then.</summary>
         public void MarkViewed(string id) => PatchMetadata(id, document => document["is_new"] = false);
 
-        /// <summary>Marks a local album photograph as a Photo Mail entry (reversible).</summary>
-        public void SetPhotoMail(string id, bool enabled) => PatchMetadata(id, document =>
+        /// <summary>Marks a local album photograph as a Photo Mail entry (reversible, capped at original 120 photo-mail capacity).</summary>
+        public void SetPhotoMail(string id, bool enabled)
         {
-            var current = (string)document["source"];
-            if (current == "3ds-photo-mail") return;
-            document["source"] = enabled ? "photo-mail" : "camera";
-        });
+            if (enabled && CountPhotoMailEntries() >= MaxPhotoMailEntries)
+            {
+                var existing = Read().FirstOrDefault(e => e.Record?.id == id);
+                if (existing == null || !IsPhotoMailSource(existing.Record?.source))
+                    throw new InvalidOperationException($"照片邮件已达 {MaxPhotoMailEntries} 张上限。");
+            }
+            PatchMetadata(id, document =>
+            {
+                var current = (string)document["source"];
+                if (current == "3ds-photo-mail") return;
+                document["source"] = enabled ? "photo-mail" : "camera";
+            });
+            lock (CacheSync)
+            {
+                CountCache.Clear();
+            }
+        }
 
         private void PatchMetadata(string id, Action<Newtonsoft.Json.Linq.JObject> change)
         {
@@ -353,21 +371,36 @@ namespace LovePlus.Scenario
             return stamp;
         }
 
-        public int CountEntries()
+        public int CountEntries() => ReadCachedCounts().TotalCount;
+
+        /// <summary>
+        /// Counts photographs occupying the original 200-slot camera album (LP_PHOTO),
+        /// excluding photo-mail attachments (LP_MAIL, separately capped at 120).
+        /// </summary>
+        public int CountCameraPhotographs() => ReadCachedCounts().CameraCount;
+
+        /// <summary>
+        /// Counts photo-mail attachments (imported 3ds-photo-mail and user-marked photo-mail),
+        /// corresponding to the separate 120-entry original photo-mail bank.
+        /// </summary>
+        public int CountPhotoMailEntries() => ReadCachedCounts().PhotoMailCount;
+
+        private (int TotalCount, int CameraCount, int PhotoMailCount) ReadCachedCounts()
         {
             WaitPendingSaves();
             var stamp = ComputeDirectoryStamp(out var key);
             lock (CacheSync)
             {
                 if (CountCache.TryGetValue(key, out var cached) && cached.Stamp == stamp)
-                    return cached.Count;
+                    return (cached.TotalCount, cached.CameraCount, cached.PhotoMailCount);
             }
-            var count = Read().Count;
+            _ = Read();
             lock (CacheSync)
             {
-                CountCache[key] = (stamp, count);
+                if (CountCache.TryGetValue(key, out var refreshed))
+                    return (refreshed.TotalCount, refreshed.CameraCount, refreshed.PhotoMailCount);
             }
-            return count;
+            return (0, 0, 0);
         }
 
         public IReadOnlyList<LovePlusPhotoAlbumEntry> Read()
@@ -398,10 +431,12 @@ namespace LovePlus.Scenario
                 }
             }
             var ordered = entries.OrderByDescending(entry => entry.Record?.taken_at ?? "", StringComparer.Ordinal).ToArray();
+            var photoMailCount = ordered.Count(entry => IsPhotoMailSource(entry.Record?.source));
+            var cameraCount = ordered.Length - photoMailCount;
             var stamp = ComputeDirectoryStamp(out var cacheKey);
             lock (CacheSync)
             {
-                CountCache[cacheKey] = (stamp, ordered.Length);
+                CountCache[cacheKey] = (stamp, ordered.Length, cameraCount, photoMailCount);
             }
             return ordered;
         }

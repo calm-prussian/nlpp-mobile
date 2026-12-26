@@ -711,12 +711,16 @@ namespace LovePlus.Demo.Editor
                         Advance(0.1);
                         return;
                     case 8:
-                        Require(ActiveObjectsNamed("Script Bank Select") == 1,
-                            "Free Mode did not open the existing SBIN selector.");
+                        Require(ActiveObjectsNamed("Title Unavailable Process Modal") == 1,
+                            "Dokodemo Date (0x89) did not display the unavailable process modal.");
                         Require(!UnityEngine.Object.FindObjectOfType<
                                 LovePlusInstructionDebugPage>(true).IsVisible,
-                            "Free Mode left the instruction debug page visible.");
-                        VerifyScriptBankBrowser();
+                            "Dokodemo Date left the instruction debug page visible.");
+                        var unavailableModal = UnityEngine.Object.FindObjectsOfType<Transform>(true)
+                            .Single(value => value.name == "Title Unavailable Process Modal" && value.gameObject.activeInHierarchy);
+                        unavailableModal.GetComponentInChildren<Button>().onClick.Invoke();
+                        Require(ActiveObjectsNamed("Title Unavailable Process Modal") == 0,
+                            "Unavailable process modal did not close on acknowledgement.");
                         DispatchTitleSelection(1, 0x30, false);
                         Advance(0.2);
                         return;

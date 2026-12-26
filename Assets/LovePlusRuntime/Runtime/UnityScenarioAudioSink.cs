@@ -56,6 +56,10 @@ namespace LovePlus.Scenario
                 PendingLoads == 0 && !HasLoop && dspTime >= ScheduledEndDsp;
         }
 
+        private const double ChainedScheduleLookaheadSeconds = 0.015;
+        private readonly Dictionary<string, (LovePlusSoundFontPcm Pcm, Dictionary<(int, int, int), LovePlusRandomSampleBindingData> Bindings)> cachedSoundFonts =
+            new Dictionary<string, (LovePlusSoundFontPcm, Dictionary<(int, int, int), LovePlusRandomSampleBindingData>)>(StringComparer.Ordinal);
+
         private sealed class WaitRecord
         {
             public ScenarioAudioWaitKind Kind;
@@ -742,35 +746,39 @@ namespace LovePlus.Scenario
                 yield break;
             }
 
-            var soundfontUri = ResolveRandomRuntimeUri(soundfont.source, soundfont.runtime_path);
-            byte[] soundfontBytes;
-            if (TryGetLocalFilePath(soundfontUri, out var soundfontPath))
+            var soundfontCacheKey = $"{soundfont.source}:{soundfont.runtime_path}:{soundfont.sha256}:{soundfont.sample_pcm_sha256}";
+            byte[] soundfontBytes = null;
+            if (!cachedSoundFonts.TryGetValue(soundfontCacheKey, out var cachedSoundFont))
             {
-                var readTask = System.Threading.Tasks.Task.Run(() => File.ReadAllBytes(soundfontPath));
-                while (!readTask.IsCompleted) yield return null;
-                if (group.Stopped) yield break;
-                if (readTask.IsFaulted)
+                var soundfontUri = ResolveRandomRuntimeUri(soundfont.source, soundfont.runtime_path);
+                if (TryGetLocalFilePath(soundfontUri, out var soundfontPath))
                 {
-                    FailPortableRandom(
-                        group,
-                        $"soundfont_load_failed:{soundfont.runtime_path}:{readTask.Exception?.GetBaseException().Message}");
-                    yield break;
-                }
-                soundfontBytes = readTask.Result;
-            }
-            else
-            {
-                using (var request = UnityWebRequest.Get(soundfontUri))
-                {
-                    yield return request.SendWebRequest();
+                    var readTask = System.Threading.Tasks.Task.Run(() => File.ReadAllBytes(soundfontPath));
+                    while (!readTask.IsCompleted) yield return null;
                     if (group.Stopped) yield break;
-                    if (request.result != UnityWebRequest.Result.Success)
+                    if (readTask.IsFaulted)
                     {
                         FailPortableRandom(
-                            group, $"soundfont_load_failed:{soundfont.runtime_path}:{request.error}");
+                            group,
+                            $"soundfont_load_failed:{soundfont.runtime_path}:{readTask.Exception?.GetBaseException().Message}");
                         yield break;
                     }
-                    soundfontBytes = request.downloadHandler.data;
+                    soundfontBytes = readTask.Result;
+                }
+                else
+                {
+                    using (var request = UnityWebRequest.Get(soundfontUri))
+                    {
+                        yield return request.SendWebRequest();
+                        if (group.Stopped) yield break;
+                        if (request.result != UnityWebRequest.Result.Success)
+                        {
+                            FailPortableRandom(
+                                group, $"soundfont_load_failed:{soundfont.runtime_path}:{request.error}");
+                            yield break;
+                        }
+                        soundfontBytes = request.downloadHandler.data;
+                    }
                 }
             }
             {
@@ -781,16 +789,25 @@ namespace LovePlus.Scenario
                 }
                 try
                 {
-                    var pcm = new LovePlusSoundFontPcm(
-                        soundfont, soundfontBytes);
-                    group.Disposables.Add(pcm);
+                    LovePlusSoundFontPcm pcm;
+                    Dictionary<(int, int, int), LovePlusRandomSampleBindingData> noteBindings;
+                    if (cachedSoundFont.Pcm != null && cachedSoundFont.Bindings != null)
+                    {
+                        pcm = cachedSoundFont.Pcm;
+                        noteBindings = cachedSoundFont.Bindings;
+                    }
+                    else
+                    {
+                        pcm = new LovePlusSoundFontPcm(soundfont, soundfontBytes);
+                        noteBindings = soundfont.bindings.ToDictionary(
+                            binding => (
+                                binding.encoded_program,
+                                binding.key,
+                                binding.velocity));
+                        cachedSoundFonts[soundfontCacheKey] = (pcm, noteBindings);
+                    }
                     var seed = ((ulong)entry.selector << 32) |
                         unchecked(++portableRandomPlaybackCounter);
-                    var noteBindings = soundfont.bindings.ToDictionary(
-                        binding => (
-                            binding.encoded_program,
-                            binding.key,
-                            binding.velocity));
                     LovePlusBcseqNaturalNoteWait ResolveNaturalNoteWait(
                         int program, int key, int velocity)
                     {
@@ -816,7 +833,7 @@ namespace LovePlus.Scenario
                         ResolveNaturalNoteWait,
                         row.initial_soundfont_encoded_program);
                     group.PendingLoads = 0;
-                    var startDsp = AudioSettings.dspTime + (group.FrameSynchronized ? 0.0 : 0.1);
+                    var startDsp = AudioSettings.dspTime + (group.FrameSynchronized ? 0.0 : ChainedScheduleLookaheadSeconds);
                     BeginNativeStartEnvelope(group, startDsp);
                     var playback = new PortablePlaybackState
                     {
@@ -1261,7 +1278,10 @@ namespace LovePlus.Scenario
                 }
             }
 
-            var startDsp = AudioSettings.dspTime + (group.FrameSynchronized ? 0.0 : 0.1);
+            var requiresChainedDsp = playbackLayers.Length > 1 ||
+                loaded.Any(value => value.asset.role == "loop" || value.asset.role == "intro");
+            var startDsp = AudioSettings.dspTime +
+                (group.FrameSynchronized || !requiresChainedDsp ? 0.0 : ChainedScheduleLookaheadSeconds);
             BeginNativeStartEnvelope(group, startDsp);
             var maximumEnd = startDsp;
             foreach (var layer in playbackLayers)
@@ -1272,7 +1292,10 @@ namespace LovePlus.Scenario
                 {
                     var source = CreateSource(group, oneShot.clip, false, oneShot.prebaked);
                     group.Sources.Add(source);
-                    source.PlayScheduled(startDsp);
+                    if (!requiresChainedDsp)
+                        source.Play();
+                    else
+                        source.PlayScheduled(startDsp);
                     maximumEnd = Math.Max(maximumEnd, startDsp + oneShot.clip.length);
                     continue;
                 }
@@ -1403,7 +1426,12 @@ namespace LovePlus.Scenario
                 }
             }
 
-            var startDsp = AudioSettings.dspTime + (group.FrameSynchronized ? 0.0 : 0.1);
+            var selectedAssets = loaded.Where(value => value.VariantIndex == selected.variant_index).ToArray();
+            var requiresBoundedChainedDsp = selected.layers.Length > 1 ||
+                selected.layers.Any(layer => entry.CanResampleControlFlowLayer(layer.layer_index)) ||
+                selectedAssets.Any(value => value.Asset.role == "loop" || value.Asset.role == "intro");
+            var startDsp = AudioSettings.dspTime +
+                (group.FrameSynchronized || !requiresBoundedChainedDsp ? 0.0 : ChainedScheduleLookaheadSeconds);
             BeginNativeStartEnvelope(group, startDsp);
             var maximumEnd = startDsp;
             foreach (var layer in selected.layers)
@@ -1853,6 +1881,11 @@ namespace LovePlus.Scenario
                     group.Disposables.Clear();
                 }
             }
+            foreach (var cachedFont in cachedSoundFonts.Values)
+            {
+                cachedFont.Pcm?.Dispose();
+            }
+            cachedSoundFonts.Clear();
             foreach (var clip in cachedUiClips.Values)
             {
                 if (clip != null) Destroy(clip);
@@ -1904,10 +1937,11 @@ namespace LovePlus.Scenario
 
         private void ScheduleImmediateUiClips(PlaybackGroup group, LovePlusAudioEntryData entry, AudioClip[] clips)
         {
-            var startDsp = AudioSettings.dspTime + (group.FrameSynchronized ? 0.0 : 0.1);
+            var startDsp = AudioSettings.dspTime +
+                (group.FrameSynchronized || clips.Length <= 1 ? 0.0 : ChainedScheduleLookaheadSeconds);
             BeginNativeStartEnvelope(group, startDsp);
             var maximumEnd = startDsp;
-            var immediatePlay = group.TransientUiEffect && group.FrameSynchronized;
+            var immediatePlay = (group.TransientUiEffect && group.FrameSynchronized) || clips.Length == 1;
             if (immediatePlay)
             {
                 // Avoid stacking overlapping copies of the same UI click when a weak phone

@@ -26,6 +26,8 @@ namespace LovePlus.Demo
         private LovePlusTexturedButton confirm;
         private GameObject confirmationRoot;
         private LovePlusInformationDialog confirmationDialog;
+        private GameObject galleryConfirmationRoot;
+        private LovePlusInformationDialog galleryConfirmationDialog;
         private GameObject slotsProgressRoot;
         private Task<LovePlusFileSelectSlotSummary[]> preloadingSummariesTask;
         private bool preparedSlotsReady;
@@ -35,9 +37,11 @@ namespace LovePlus.Demo
         private bool slotList;
         public Func<Action, bool> TryTitlePageTransition { get; set; }
         internal Func<int, Task> DeleteSlotAsync { get; set; }
+        internal Action DeleteGalleryData { get; set; }
         public RectTransform[] TitleMotionTargets => motion != null ? new[] { motion } : Array.Empty<RectTransform>();
         public int SelectedSlot { get; private set; } = -1;
         public bool ConfirmationVisible { get; private set; }
+        public bool GalleryConfirmationVisible { get; private set; }
         public string LastError { get; private set; }
         public bool IsVisible => gameObject.activeSelf;
 
@@ -63,7 +67,7 @@ namespace LovePlus.Demo
             preparedSlotsReady = false;
             preloadingSummariesTask = null;
             gameObject.SetActive(true);
-            slotList = ConfirmationVisible = false;
+            slotList = ConfirmationVisible = GalleryConfirmationVisible = false;
             ResetImport();
             ResetLocalTransfer();
             ResetResourcePatch();
@@ -276,6 +280,12 @@ namespace LovePlus.Demo
                 BackFromLocalTransfer();
                 return;
             }
+            if (GalleryConfirmationVisible)
+            {
+                GalleryConfirmationVisible = false;
+                if (galleryConfirmationRoot != null) galleryConfirmationRoot.SetActive(false);
+                return;
+            }
             if (ConfirmationVisible)
             {
                 ConfirmationVisible = false;
@@ -365,6 +375,8 @@ namespace LovePlus.Demo
             localDialogRoot = null;
             patchDialogRoot = null;
             confirmationDialog = null;
+            galleryConfirmationRoot = null;
+            galleryConfirmationDialog = null;
             slotsProgressRoot = null;
             lastFittedBodySize = new Vector2(-1, -1);
             lastFittedLayoutHeight = -1;
@@ -408,13 +420,79 @@ namespace LovePlus.Demo
             FitBody();
         }
 
-        private const float HomeMenuHeight = 280;
+        private const float HomeMenuHeight = 352;
+
+        private bool CanDeleteCommonGalleryData()
+        {
+            if (importStore != null)
+                return !importStore.HasAnyStorySlotData();
+            if (read == null)
+                return false;
+            for (var i = 0; i < LovePlusJsonSaveStore.StorySlotCount; i++)
+                if (read(i) != null)
+                    return false;
+            return true;
+        }
+
+        public void AskGalleryDelete()
+        {
+            if (slotsBusy || importBusy || localBusy || patchBusy || slotList || GalleryConfirmationVisible) return;
+            if (!CanDeleteCommonGalleryData()) return;
+            PlaySoundEffect?.Invoke(0x0100031au);
+            GalleryConfirmationVisible = true;
+            if (galleryConfirmationRoot != null)
+            {
+                galleryConfirmationRoot.SetActive(true);
+                galleryConfirmationRoot.transform.SetAsLastSibling();
+            }
+        }
+
+        public void ConfirmGalleryDelete()
+        {
+            if (slotsBusy || !GalleryConfirmationVisible) return;
+            PlaySoundEffect?.Invoke(0x0100031au);
+            GalleryConfirmationVisible = false;
+            if (galleryConfirmationRoot != null) galleryConfirmationRoot.SetActive(false);
+            try
+            {
+                if (DeleteGalleryData != null)
+                    DeleteGalleryData();
+                else
+                    importStore?.DeleteCommonGalleryData();
+                LastError = null;
+            }
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException || exception is InvalidOperationException)
+            {
+                LastError = "画廊数据删除失败，请重试。";
+                Debug.LogWarning("LOVEPLUS_GALLERY_DATA_DELETE_FAILED: " + exception.Message);
+            }
+            Render();
+        }
+
+        private void BuildGalleryConfirmation()
+        {
+            galleryConfirmationRoot = FullScreen("Gallery Delete Confirmation", page).gameObject;
+            galleryConfirmationRoot.AddComponent<Image>().color = new Color(0, 0, 0, .12f);
+            var area = FullScreen("Gallery Delete Confirmation Safe Area", galleryConfirmationRoot.transform);
+            area.gameObject.AddComponent<LovePlusSafeArea>();
+            galleryConfirmationDialog = LovePlusInformationDialog.Create(area, font, "Gallery Delete Information Dialog", Vector2.zero, "W A R N I N G");
+            galleryConfirmationDialog.ConfigureSysPopupSounds(PlaySoundEffect);
+            galleryConfirmationDialog.ShowConfirmation("将删除公共画廊数据。\n删除的数据无法恢复。\n确定要删除吗？", ConfirmGalleryDelete, () =>
+            {
+                if (!GalleryConfirmationVisible || slotsBusy) return;
+                PlaySoundEffect?.Invoke(0x0100031au);
+                Back();
+            });
+            foreach (var button in galleryConfirmationDialog.GetComponentsInChildren<LovePlusStandardButton>())
+                button.name = button.Label.text;
+            galleryConfirmationRoot.SetActive(false);
+        }
 
         private void RenderHome()
         {
             const float cardHeight = 60f;
             const float rowStep = 72f;
-            const float firstY = 108f;
+            const float firstY = 144f;
             const float iconX = -58f;
             const float labelX = 40f;
             const float labelW = 120f;
@@ -429,7 +507,20 @@ namespace LovePlus.Demo
                 if (!slotsBusy && !importBusy && !localBusy && !patchBusy) PlaySoundEffect?.Invoke(0x01000319u);
             });
 
-            var import = Card("3DS Save Import", layout, new Vector2(0, firstY - rowStep), new Vector2(218, cardHeight), importStore != null);
+            var canDeleteGallery = CanDeleteCommonGalleryData();
+            var gallery = Card("Gallery Data Delete", layout, new Vector2(0, firstY - rowStep), new Vector2(218, cardHeight), canDeleteGallery);
+            Icon(gallery, LovePlusDataManagementIcon.Kind.GalleryDelete, new Vector2(iconX, 0), new Vector2(48, 36), disabled: !canDeleteGallery);
+            var galleryLabel = Label(gallery, "Label", "画廊数据删除", new Vector2(labelX, 0), new Vector2(labelW, 26), 14, TextAnchor.MiddleLeft);
+            if (!canDeleteGallery) galleryLabel.color = new Color32(154, 162, 164, 255);
+            var galleryButton = gallery.gameObject.AddComponent<Button>();
+            galleryButton.interactable = canDeleteGallery;
+            galleryButton.onClick.AddListener(AskGalleryDelete);
+            LovePlusButtonPressSound.Bind(galleryButton, () =>
+            {
+                if (canDeleteGallery && !slotsBusy && !importBusy && !localBusy && !patchBusy) PlaySoundEffect?.Invoke(0x01000319u);
+            });
+
+            var import = Card("3DS Save Import", layout, new Vector2(0, firstY - rowStep * 2f), new Vector2(218, cardHeight), importStore != null);
             Icon(import, LovePlusDataManagementIcon.Kind.Import3ds, new Vector2(iconX, 0), new Vector2(60, 36));
             Label(import, "Label", "3DS 存档导入", new Vector2(labelX, 0), new Vector2(labelW, 26), 14, TextAnchor.MiddleLeft);
             var button = import.gameObject.AddComponent<Button>();
@@ -445,7 +536,7 @@ namespace LovePlus.Demo
                 if (!slotsBusy && !importBusy && !localBusy && !patchBusy) PlaySoundEffect?.Invoke(0x01000319u);
             });
 
-            var local = Card("Local Save Transfer", layout, new Vector2(0, firstY - rowStep * 2f), new Vector2(218, cardHeight), importStore != null);
+            var local = Card("Local Save Transfer", layout, new Vector2(0, firstY - rowStep * 3f), new Vector2(218, cardHeight), importStore != null);
             Icon(local, LovePlusDataManagementIcon.Kind.LocalTransfer, new Vector2(iconX, 0), new Vector2(60, 36));
             Label(local, "Label", "存档导入 / 导出", new Vector2(labelX, 0), new Vector2(labelW, 26), 14, TextAnchor.MiddleLeft);
             var localButton = local.gameObject.AddComponent<Button>();
@@ -461,7 +552,7 @@ namespace LovePlus.Demo
                 if (!slotsBusy && !importBusy && !localBusy && !patchBusy) PlaySoundEffect?.Invoke(0x01000319u);
             });
 
-            var resPatch = Card("Resource Patch Import", layout, new Vector2(0, firstY - rowStep * 3f), new Vector2(218, cardHeight), true);
+            var resPatch = Card("Resource Patch Import", layout, new Vector2(0, firstY - rowStep * 4f), new Vector2(218, cardHeight), true);
             Icon(resPatch, LovePlusDataManagementIcon.Kind.ResourcePatch, new Vector2(iconX, 0), new Vector2(60, 36));
             Label(resPatch, "Label", "资源更新", new Vector2(labelX, 0), new Vector2(labelW, 26), 14, TextAnchor.MiddleLeft);
             var resPatchButton = resPatch.gameObject.AddComponent<Button>();
@@ -475,6 +566,8 @@ namespace LovePlus.Demo
             {
                 if (!slotsBusy && !importBusy && !localBusy && !patchBusy) PlaySoundEffect?.Invoke(0x01000319u);
             });
+
+            BuildGalleryConfirmation();
         }
 
         private void RenderSlots()
