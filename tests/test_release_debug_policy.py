@@ -34,7 +34,7 @@ class ReleaseDebugPolicyTests(unittest.TestCase):
         self.assertNotIn('ShowInstructionDebug', gallery)
         communication = body.split('case 4:')[1].split('case 5:')[0]
         self.assertIn('ShouldOpenTitleInstructionDebug(dispatch.Selection, Application.isEditor, Debug.isDebugBuild)', communication)
-        self.assertIn('else\n                        ShowTitleUnavailableProcess("通信", dispatch.ProcessId);', communication)
+        self.assertIn('ShowTitleMenu();', communication)
 
     def test_direct_debug_entry_checks_build_before_mutating_session(self):
         body = method(self.bootstrap, 'private void ShowInstructionDebug()').strip()

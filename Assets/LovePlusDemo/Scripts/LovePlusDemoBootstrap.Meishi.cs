@@ -14,27 +14,11 @@ namespace LovePlus.Demo
 
         internal void ShowCommunicationHome(string statusMessage = null)
         {
-            StopOriginalScenario();
+            // Meishi sticker editor, 200-card binder, and 47-prefecture collection are temporarily masked:
+            // return cleanly to the Title Main Menu without errors or entering any subpage.
+            meishiUi?.Hide();
             instructionDebugPage?.Hide();
-            titlePresentation?.Hide();
-            characterRoot.SetActive(false);
-            backgroundPresentation?.SetBackgroundVisible(false);
-            fullBleedBackdrop.SetActive(true);
-
-            var store = EnsureMeishiStore();
-            SyncMeishiAchievementsAcrossSaves();
-            if (meishiUi == null)
-            {
-                meishiUi = LovePlusMeishiUi.Create(
-                    safeAreaRoot,
-                    uiFont,
-                    store,
-                    saveStore ?? new LovePlusJsonSaveStore(Path.Combine(Application.persistentDataPath, "saves")),
-                    ResolvePhotoAlbumForSlot,
-                    SyncMeishiAchievementsAcrossSaves,
-                    ShowTitle);
-            }
-            meishiUi.ShowHub(statusMessage);
+            ShowTitleMenu();
         }
 
         private LovePlusPhotoAlbum ResolvePhotoAlbumForSlot(string slotId)

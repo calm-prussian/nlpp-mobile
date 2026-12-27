@@ -4105,47 +4105,38 @@ namespace LovePlus.Demo
                 $"LOVEPLUS_TITLE_NATIVE_DISPATCH: selection={dispatch.Selection}, " +
                 $"process=0x{dispatch.ProcessId:x2}, " +
                 $"conditionalBridge={dispatch.IsConditionalBridge}");
-            if (dispatch.Selection == 0)
-            {
-                ShowTitleOptions();
-                return;
-            }
-            if (dispatch.Selection == 1)
-            {
-                // GameMode/FileSelect is content on the live Title host.
-                StartNewGame();
-                return;
-            }
-            if (dispatch.Selection == 2)
-            {
-                ShowEventGallery();
-                return;
-            }
-            if (dispatch.Selection == 3)
-            {
-                ShowDataManagement();
-                return;
-            }
-            if (dispatch.Selection == 5)
-            {
-                ShowDokodemoDateHome();
-                return;
-            }
-            if (dispatch.Selection == 4 &&
-                !ShouldOpenTitleInstructionDebug(dispatch.Selection, Application.isEditor, Debug.isDebugBuild))
-            {
-                ShowCommunicationHome();
-                return;
-            }
-            titlePresentation.Hide();
-            characterRoot.SetActive(false);
-            backgroundPresentation?.SetBackgroundVisible(true);
-            fullBleedBackdrop.SetActive(true);
             switch (dispatch.Selection)
             {
-                case 4: // CommunicationHome (0x09) — developer command console in Editor / Debug builds
-                    ShowInstructionDebug();
-                    break;
+                case 0:
+                    ShowTitleOptions();
+                    return;
+                case 1:
+                    // GameMode/FileSelect is content on the live Title host.
+                    StartNewGame();
+                    return;
+                case 2:
+                    ShowEventGallery();
+                    return;
+                case 3:
+                    ShowDataManagement();
+                    return;
+                case 4: // CommunicationHome (0x09) — Meishi temporarily masked; return to Main Menu on Release
+                    if (ShouldOpenTitleInstructionDebug(dispatch.Selection, Application.isEditor, Debug.isDebugBuild))
+                    {
+                        titlePresentation.Hide();
+                        characterRoot.SetActive(false);
+                        backgroundPresentation?.SetBackgroundVisible(true);
+                        fullBleedBackdrop.SetActive(true);
+                        ShowInstructionDebug();
+                    }
+                    else
+                    {
+                        ShowTitleMenu();
+                    }
+                    return;
+                case 5:
+                    ShowDokodemoDateHome();
+                    return;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(dispatch));
             }
@@ -11059,7 +11050,6 @@ namespace LovePlus.Demo
                 characterRoot,
                 ResetInstructionDebugFashionSession,
                 ShowTitle);
-            instructionDebugPage.BindOpenCommunicationHome(() => ShowCommunicationHome());
         }
 
         private void ResetInstructionDebugFashionSession()
