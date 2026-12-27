@@ -13,6 +13,7 @@ using UnityEngine.UI;
 using Context = LovePlus.Scenario.LovePlusCompanionContext;
 using Api = LovePlus.Scenario.LovePlusCompanionChat;
 using Journal = LovePlus.Scenario.LovePlusCompanionJournal;
+using Persona = LovePlus.Scenario.LovePlusCompanionPersona;
 
 namespace LovePlus.Demo.Editor
 {
@@ -130,9 +131,46 @@ namespace LovePlus.Demo.Editor
             Pref("SetProfile", Profile("save01/0", true));
             Require(Online() && (int)type.GetField("ReplyPace").GetValue(prefs) == 2, "active profile resumes");
             Debug.Log("COMPANION_PROFILES_OK");
+
+            const string extra = "自定义第一行\n第二行";
+            var profileType = source.GetType();
+            string Compose(string sender, bool recall = false)
+            {
+                var messages = new JArray(new JObject { ["role"] = "system", ["content"] = "内置" },
+                    new JObject { ["role"] = "user", ["content"] = "你好" });
+                var trace = new LovePlusContextTrace();
+                if (recall)
+                    typeof(LovePlusContextTrace).GetField("prepare", Flags).SetValue(trace,
+                        (Func<CancellationToken, Task>)(_ => {
+                            Require((string)messages[0]["content"] == "内置", "recall uses undecorated prompt");
+                            messages[0]["content"] = "内置及记忆";
+                            return Task.CompletedTask;
+                        }));
+                profileType.GetMethod("ApplyPrompt", Flags).Invoke(Pref("ProfileFor", sender), new object[] { messages, trace });
+                ((Task)typeof(LovePlusContextTrace).GetMethod("Prepare", Flags).Invoke(trace,
+                    new object[] { CancellationToken.None })).GetAwaiter().GetResult();
+                Require(messages.Count == 2 && (string)messages[1]["content"] == "你好", "prompt is not chat history");
+                return (string)messages[0]["content"];
+            }
+            var edited = Profile("save01/0", true);
+            void SavePrompt(string text, bool first)
+            {
+                profileType.GetField("promptText").SetValue(edited, text);
+                profileType.GetField("promptFirst").SetValue(edited, first);
+                Pref("SetProfile", JsonUtility.FromJson(JsonUtility.ToJson(edited), profileType));
+            }
+            SavePrompt(extra, false);
+            Require(Compose("save01/0") == "内置\n\n" + extra &&
+                Compose("save01/0", true) == "内置及记忆\n\n" + extra, "multiline prompt follows recall");
+            Require(Compose("save02/0") == "内置" && Compose("save01/1") == "内置", "no prompt across slots or partners");
+            SavePrompt(extra, true);
+            Require(Compose("save01/0", true) == extra + "\n\n内置及记忆", "multiline prompt precedes recall");
+            SavePrompt(" \n ", true);
+            Require(Compose("save01/0") == "内置", "blank prompt has no effect");
+            Debug.Log("COMPANION_PROMPT_OK");
         }
 
-        static void Personas()
+        static void Personas(string root)
         {
             var names = new[] { "高岭爱花（高嶺 愛花）", "小早川凛子（小早川 凛子）", "姐崎宁宁（姉ヶ崎 寧々）" };
             var places = new[] { "网球部", "图书委员", "家庭餐厅" };
@@ -167,6 +205,252 @@ namespace LovePlus.Demo.Editor
                 }
             }
             Debug.Log("COMPANION_PERSONAS_OK variants=" + variants.Count);
+            PersonaChannels();
+            PersonaContact();
+            PersonaMood(root);
+            ImpressionProtocol();
+        }
+
+        static void PersonaChannels()
+        {
+            var at = new DateTime(2026, 12, 21, 18, 0, 0);
+            var cards = new System.Collections.Generic.List<string>();
+            int checkedTypes = 0;
+            for (int girl = 0; girl < 3; ++girl)
+            {
+                var state = new AI.LovePlusAiTurnState { Interaction = "单向视频", PhoneContext = new[] { "答应明晚才给照片" } };
+                var call = new AI.LovePlusAiContext(girl, 0, "恋人", null, stateProvider: () => state);
+                var types = Enumerable.Range(0, 4).Where(t => t != girl + 1).ToArray();
+                foreach (var type in types)
+                {
+                    var close = new Persona.Bond(girl, type, 255, 100000);
+                    var distant = new Persona.Bond(girl, type, 0, 0);
+                    var core = Persona.Portrait(girl, type);
+                    var sms = Persona.Prompt(girl, type);
+                    var alp = Persona.Spoken(girl, close.Type, close.Tone, true);
+                    state.Bond = close;
+                    state.Interaction = "单向视频";
+                    state.VoiceOnly = false;
+                    var video = call.Prompt(at);
+                    state.VoiceOnly = true;
+                    state.Interaction = "语音电话";
+                    var voice = call.Prompt(at);
+                    state.VoiceOnly = false;
+                    state.Interaction = "约会途中";
+                    state.Bond = distant;
+                    var date = call.Prompt(at);
+                    foreach (var prompt in new[] { sms, video, voice, date, alp })
+                    {
+                        Require(prompt.StartsWith(core, StringComparison.Ordinal) &&
+                            prompt.IndexOf(core, StringComparison.Ordinal) == prompt.LastIndexOf(core, StringComparison.Ordinal) &&
+                            types.Count(t => prompt.Contains(Persona.Style(girl, t))) == 1, "one active personality per channel");
+                        Require(!prompt.Contains("打卤面") && !prompt.Contains("native_personality"), "no sample event or raw score");
+                    }
+                    Require(video.StartsWith(alp, StringComparison.Ordinal) && video.Contains("单向视频") && video.Contains("答应明晚才给照片") &&
+                        !voice.StartsWith(alp, StringComparison.Ordinal) && voice.Contains("语音电话") && !voice.Contains("【称呼】") &&
+                        date.Contains("约会途中") && date.Contains(distant.Tone) && !date.Contains(close.Tone) &&
+                        close.Feeling == 4 && distant.Feeling == 0 && close.Familiarity > distant.Familiarity,
+                        "same character across channels with distinct presence and relationship state");
+                    checkedTypes++;
+                }
+                state.Bond = new Persona.Bond(girl, girl + 1, 255, null);
+                Require(state.Bond.Value.Tone == null && !call.Prompt(at).Contains("现在的表达倾向"),
+                    "missing live personality never reuses a previous one");
+                var title = new AI.LovePlusAiContext(girl, null, "独立房间", null).Prompt(at);
+                Require(title.Contains(Persona.Portrait(girl, null)) && !title.Contains("答应明晚才给照片") &&
+                    !title.Contains("相处分寸") && !title.Contains("【称呼】"), "title keeps independent context");
+                cards.Add("## " + Persona.Identity(girl) + "\n\n" + Persona.Prompt(girl, null).Replace("\n", "\n\n") +
+                    "\n\n### 存档性格（每次最多使用一项）\n\n" +
+                    string.Join("\n\n", types.Select(t => "- " + Persona.Style(girl, t))));
+            }
+            if (Environment.GetCommandLineArgs().Contains("-personaPreview"))
+                File.WriteAllText("Builds/tmp/companion-personas.md", "# AI 陪伴 2.0 · 人格重构\n\n" +
+                    "以下是 L TALK 实际使用的基础提示词和各自可用的性格段。角色状态、经历、个人补充和场景规则按每次请求另行组装。\n\n" +
+                    string.Join("\n\n", cards));
+            Debug.Log("COMPANION_PERSONA_CHANNELS_OK variants=" + checkedTypes + " channels=5");
+        }
+
+        static void PersonaContact()
+        {
+            var greetings = new System.Collections.Generic.HashSet<string>();
+            var concerns = new System.Collections.Generic.HashSet<string>();
+            for (int girl = 0; girl < 3; ++girl)
+            {
+                var w = new LovePlusCompanionWorld { girl = girl, now = new DateTime(2026,12,21,15,0,0), weather = "雪", intimacy = 15 };
+                var h = new Journal.History();
+                w.Daily(h.life, true);
+                var first = h.life.greeting;
+                w.weather = "雨";
+                w.Daily(h.life, true);
+                Require(greetings.Add(first) && h.life.greeting == first && first.Contains("雪"), "one distinct daily greeting");
+                h = new Journal.History();
+                var turn = new Journal.Turn { id = "tired", expanded = true, world = true, personal = true,
+                    sent = "我今天好累", received = "嗯", repliedAt = "2026-12-21 13:00:00.000" };
+                h.turns.Add(turn);
+                var pending = new Journal.Pending();
+                string ContextFor(bool share) => new LovePlusCompanionTools(w, h, pending, "你好", true, share, 40, true).Context(true);
+                var reaction = ContextFor(true).Split('\n').Single(s => s.StartsWith("最近相处留下的感受"));
+                Require(concerns.Add(reaction) && !ContextFor(false).Contains(reaction), "subjective reaction with separate consent");
+                turn.sent = "昨天没去，对不起";
+                Require(new LovePlusCompanionMind(w, h, 40, true).joy == 0, "an apology alone does not imply joy");
+                bool Visit() => new LovePlusCompanionMind(w, h, 40, true).Visit(_ => 31, false);
+                turn.sent = "我今天想一个人待一会儿";
+                Require(!Visit() && h.life.letters.Count == 0, "space suppresses proactive contact");
+                turn.sent = new[] { "我今天不想一个人待着", "别让我一个人待着", "我不想独处" }[girl];
+                Require(Visit() && !Visit() && h.life.letters.Count == 1 && h.life.Valid(), "negation and contact cooldown");
+            }
+            Debug.Log("COMPANION_PERSONA_CONTACT_OK");
+        }
+
+        static void PersonaMood(string root)
+        {
+            var at = new DateTime(2026, 12, 21, 15, 0, 0);
+            var world = new LovePlusCompanionWorld { now = at, intimacy = 15 };
+            var history = new Journal.History();
+            history.life.autonomy = true;
+            var room = new LovePlus.AI.LovePlusAiHeroineMemory();
+            LovePlusCompanionMind Think(int limit = 40) => new LovePlusCompanionMind(world, history, limit, true, room);
+            Journal.Turn Message(string id, string sent, DateTime time, string impression = null) =>
+                new Journal.Turn { id = id, sent = sent, received = "嗯",
+                    personal = true, expanded = true, world = true, impression = impression,
+                    repliedAt = time.ToString("yyyy-MM-dd HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture) };
+
+            var baseline = Think();
+            history.turns.Add(Message("illness", "我妈发烧了，不过我没事", at));
+            var family = Think();
+            Require(family.familyConcern > baseline.familyConcern && family.concern == baseline.concern &&
+                family.joy == baseline.joy && family.energy == baseline.energy && family.confidence == baseline.confidence &&
+                family.anticipation == baseline.anticipation && family.shy == baseline.shy && family.missing == baseline.missing,
+                "legacy family illness affects family concern only");
+            foreach (var sent in new[] { "我没有发烧", "要是我发烧了怎么办" })
+            {
+                history.turns[0].sent = sent;
+                var mind = Think();
+                Require(mind.concern == baseline.concern && mind.familyConcern == baseline.familyConcern,
+                    "negated or hypothetical illness leaves concern unchanged");
+            }
+            history.turns[0].sent = "我发烧了";
+            var illness = Think();
+            Require(illness.concern > baseline.concern && illness.familyConcern == baseline.familyConcern,
+                "legacy player illness affects player concern");
+            history.turns.Clear();
+
+            var journal = new Journal(Path.Combine(root, "PersonaMood"));
+            const string slot = "save01";
+            var before = Journal.Fingerprint("before missed message");
+            var after = Journal.Fingerprint("after missed message");
+            Require(journal.AddTurn(slot, 0, before, Message("earlier", "你好", at.AddMinutes(-1), "none")),
+                "seed the earlier save snapshot");
+            var sms = Message("missed-sms", "有件事想说", at, "missed");
+            var pending = new Journal.Pending();
+            pending.Stage(sms);
+            journal.Advance(slot, 0, before, after, pending);
+            history = journal.Read(slot, 0, after);
+            var smsOnly = Think();
+            Require(smsOnly.confidence < baseline.confidence, "saved SMS impression lowers confidence");
+            world.girl = 1;
+            Require(Think().confidence != smsOnly.confidence, "same missed promise has distinct heroine reactions");
+            world.girl = 0;
+
+            var call = new LovePlus.AI.LovePlusAiFloor { id = "missed-call", channel = "视频", atTicks = at.Ticks,
+                sent = "还有一件事", received = "嗯", impression = "missed" };
+            room.floors.Add(call);
+            Require(Think().confidence < smsOnly.confidence && Think(0).confidence == baseline.confidence,
+                "video and SMS contribute separately and zero history disables both");
+            call.channel = "通信";
+            Require(Think().confidence == smsOnly.confidence, "title communication leaves save mood unchanged");
+            call.channel = "视频";
+
+            world.now = at.AddDays(1);
+            var nextDay = Think();
+            var sorry = Message("apology", "昨天那件事我想说清楚", world.now, "sorry");
+            history.turns.Add(sorry);
+            var repaired = Think();
+            Require(nextDay.confidence < baseline.confidence && repaired.confidence > nextDay.confidence &&
+                repaired.confidence < baseline.confidence, "next-day apology softens both missed promises");
+            history.turns.Remove(sorry);
+            history.life.ResetMind(world.now);
+            Require(Think().confidence == baseline.confidence, "reset clears both scene impressions");
+
+            world.now = at.AddDays(8);
+            history = journal.Read(slot, 0, after);
+            history.turns.Add(sorry);
+            Require(Think().confidence == baseline.confidence, "missed promises and apology expire");
+            world.now = at.AddDays(1);
+            history.turns.Remove(sorry);
+            room.floors.Remove(call);
+            var remaining = Think();
+            Require(remaining.confidence > nextDay.confidence && remaining.confidence < baseline.confidence,
+                "deleting video removes its impression and preserves the SMS impression");
+            history = journal.Read(slot, 0, before);
+            Require(Think().confidence == baseline.confidence, "rollback excludes the newer SMS impression");
+            journal.ForgetTurn(slot, 0, after, sms.id);
+            history = journal.Read(slot, 0, after);
+            Require(Think().confidence == baseline.confidence, "deleting SMS clears the remaining impression");
+            Debug.Log("COMPANION_PERSONA_MOOD_OK");
+        }
+
+        static void ImpressionProtocol()
+        {
+            var sms = new JObject { ["sms"] = "慢慢说\n我在听", ["impression"] = "family, family" };
+            Require(LovePlusCompanionImpression.TrySms(sms.ToString(), out var body, out var tags) &&
+                body == "慢慢说\n我在听" && tags == "family", "only speech enters a bubble");
+            sms["impression"] = "warm,change_save";
+            Require(LovePlusCompanionImpression.TrySms(sms.ToString(), out body, out tags) &&
+                tags == null && !body.Contains("change_save"), "untrusted event rejected");
+            Require(!LovePlusCompanionImpression.TrySms("{\"sms\":\"嗯\",\"impression\":", out _, out _) &&
+                !LovePlusCompanionImpression.TrySms("你好\nimpression: warm", out _, out _) &&
+                LovePlusCompanionImpression.TrySms("早点休息呀", out body, out tags) && tags == null, "malformed envelope and plain text");
+            Require(LovePlusCompanionImpression.Resolve("我妈发烧了，不过我没事", "worry") == "family" &&
+                LovePlusCompanionImpression.Resolve("我没有发烧", "worry") == "none" &&
+                LovePlusCompanionImpression.Resolve("我发烧了", "none") == "none", "subject and explicit none");
+            Require(LovePlusCompanionImpression.Resolve("对不起，这两次我都没去。下回你还愿意跟我见面吗？", null) == "sorry" &&
+                LovePlusCompanionImpression.Resolve("你有空吗? 我妈发烧了，我没事。", null) == "family" &&
+                LovePlusCompanionImpression.Resolve("我发烧了？", null) == "none" &&
+                LovePlusCompanionImpression.Resolve("如果我放了你鸽子，你会生气吗？", null) == "none" &&
+                LovePlusCompanionImpression.Resolve("我说过「对不起」吗？", null) == "none", "plain replies preserve statements before and after questions");
+            var sample = typeof(LovePlusCompanionPanel).GetMethod("SampleRequest", BindingFlags.Static | BindingFlags.NonPublic);
+            for (int i = 0; i < 3; i++)
+                for (int j = 0; j < 3; j++)
+                {
+                    var wire = (JArray)sample.Invoke(null, new object[] { i, j });
+                    var header = LovePlusCompanionImpression.SmsHeader;
+                    Require(((string)wire.Last["content"]).StartsWith(header, StringComparison.Ordinal) == (j == 2) &&
+                        !wire.Take(wire.Count - 1).Any(m => ((string)m["content"]).Contains(header)) &&
+                        (j != 2 || (string)wire.Last["content"] == header + "对不起，这两次我都没去。下回你还愿意跟我见面吗？"),
+                        "only the live SMS with plain history receives a format reminder");
+                    Require(Context.Turns(wire) == (j == 2 ? 2 : 0) &&
+                        ((string)wire[0]["content"]).Contains(LovePlusCompanionImpression.SmsRule.Trim()) &&
+                        (j != 2 || ((string)wire[0]["content"]).Contains("反复落空")), "isolated synthetic request");
+                }
+            var at = new DateTime(2026, 12, 21, 16, 0, 0);
+            var w = new LovePlusCompanionWorld { now = at, girl = 1, intimacy = 15 };
+            var h = new Journal.History();
+            void Add(string signal, int hours) => h.Append(new Journal.Turn { sent = "和你说一件事", received = "嗯",
+                id = Guid.NewGuid().ToString("N"), impression = signal, expanded = true, world = true,
+                repliedAt = at.AddHours(hours).ToString("yyyy-MM-dd HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture) });
+            LovePlusCompanionMind Think() => new LovePlusCompanionMind(w,h,200,true);
+            Add("missed",-48); Add("missed",-24); Add("sorry",-4);
+            var noWorld = Api.Compose(1, "", "还好吗", h, true, false, true, structuredSms: true);
+            var noPermission = Api.Compose(1, "", "还好吗", h, true, true, true);
+            Require((string)noWorld.Last["content"] == "还好吗" && (string)noPermission.Last["content"] == "还好吗",
+                "unstructured and unshared messages carry no channel reminder");
+            var before = Think();
+            Add("sorry",-2);
+            Require(Think().confidence == before.confidence && before.ApologyHeard && before.Repeated &&
+                before.ReplyTempo > 1 && !before.Visit(_ => 31, false), "repeated apology is not follow-through");
+            h.events.Add("2026-12-21 15:00 和你完成了一次约会");
+            Require(Think().confidence > before.confidence && !Think().Hesitant, "actual later date helps repair");
+            h = new Journal.History();
+            Add("family",-3);
+            Require(Think().PerformanceHint("后来呢", "none") == LovePlus.AI.LovePlusAiMoodState.Worried &&
+                Think().ReplyTempo < 1 && Think().Visit(_ => 31,false) && h.life.reason == "牵挂他的亲友", "correct family follow-up");
+            Add("family_ok",-2);
+            Require(Think().familyConcern == 0, "concern resolves for the right person");
+            h.life.autonomy = false;
+            Require(Think().turns.Count == 0 && !new LovePlusCompanionTools(w,h,new Journal.Pending(),"你好",true,true,40)
+                .Context(false).Contains("impression"), "no classifier after opt-out");
+            Debug.Log("COMPANION_IMPRESSION_OK");
         }
 
         static void Transport()
@@ -334,12 +618,12 @@ namespace LovePlus.Demo.Editor
             const string query = "还记得打卤面吗";
             var trace = new LovePlusContextTrace();
             var recalled = Api.Compose(0, "", query, h, true, false, true, trace: trace);
-            Require(trace.ordered.Count == 200 && LovePlusContextTrace.Label(trace, "0") == "只传摘录" &&
+            Require(trace.ordered.Count == 200 && LovePlusContextTrace.Label(trace, "0") == "原文已传" &&
                 LovePlusContextTrace.Label(trace, "1") == "未进入上下文" &&
                 LovePlusContextTrace.Label(trace, "259") == "原文已传", "floor trace of actual recall");
-            Require(Context.Turns(recalled) == 200 && ((string)recalled[1]["content"]).Contains("早前对话摘录") &&
-                !recalled.ToString().Contains("地图信息") && !Api.Compose(0, "", query, h, true, false, false).ToString().Contains("早前对话摘录") &&
-                !Api.Compose(0, "", query, h, true, true, true, recall: false).ToString().Contains("早前对话摘录"), "recall permissions");
+            Require(Context.Turns(recalled) == 200 && ((string)recalled[1]["content"]).Contains("早前对话") &&
+                !recalled.ToString().Contains("地图信息") && !Api.Compose(0, "", query, h, true, false, false).ToString().Contains("早前对话") &&
+                !Api.Compose(0, "", query, h, true, true, true, recall: false).ToString().Contains("早前对话"), "recall permissions");
             var longText = new string('面', 1100);
             foreach (var turn in h.turns) turn.received = longText;
             trace = new LovePlusContextTrace();
@@ -421,16 +705,19 @@ namespace LovePlus.Demo.Editor
             const BindingFlags methods = BindingFlags.Static | BindingFlags.NonPublic;
             object Open(int girl = 1, string file = slot) => link.GetMethod("Open", methods).Invoke(null,
                 new object[] { options, journal, file, key, 1, girl, null });
-            string Sms() => (string)link.GetMethod("ForPhone", methods).Invoke(null,
-                new object[] { options, journal, slot, 1, journal.Read(slot, 1, key), null });
+            LovePlus.AI.LovePlusAiHeroineMemory Calls() =>
+                (LovePlus.AI.LovePlusAiHeroineMemory)link.GetMethod("ForPhone", methods).Invoke(null,
+                    new object[] { options, journal, slot, 1, journal.Read(slot, 1, key) });
+            JArray Call(object instance, LovePlusContextTrace trace) => (JArray)link.GetMethod("Messages", Flags)
+                .Invoke(instance, new object[] { "提示", "然后呢", DateTime.Now, trace });
             var id = journal.EnsureRoomId(slot, 1, key);
-            Require(Open() == null && Sms() == "", "link requires separate permission");
+            Require(Open() == null && Calls() == null, "link requires separate permission");
             var modelGrants = (System.Collections.Generic.HashSet<string>)type.GetField("RoomModels", Flags).GetValue(options);
             object Title(int girl = 1) => link.GetMethod("TitleModel", methods).Invoke(null,
                 new object[] { options, journal, slot, key, 1, girl });
             Require(Title() == null, "standalone defaults to offline");
             modelGrants.Add(id);
-            Require(Title() is LovePlusAiSettings && Title(0) == null && Open() == null && Sms() == "",
+            Require(Title() is LovePlusAiSettings && Title(0) == null && Open() == null && Calls() == null,
                 "model only, no shared history or other heroine");
             modelGrants.Clear();
             grants.Add(id);
@@ -466,19 +753,27 @@ namespace LovePlus.Demo.Editor
             Require(settings.mode == "live" && settings.chat.base_url == Endpoint && settings.chat.model == "demo" &&
                 settings.chat.api_key == "fixture" && !settings.speech.enabled, "room endpoint and speech isolation");
             RoomServiceBinding(root, room, settings);
-            var facts = string.Join("", Get<string[]>("PhoneContext"));
+            var facts = Call(room, new LovePlusContextTrace()).ToString();
             Require(facts.Contains("双马尾") && !facts.Contains("private-world"), "granted SMS only");
+            var profile = Get<object>("Profile");
+            var prompt = profile.GetType().GetField("promptText");
+            prompt.SetValue(profile, "通话补充");
+            Require(((string)Call(room, new LovePlusContextTrace())[0]["content"]).EndsWith("\n\n通话补充"),
+                "room link decorates the final system message");
+            prompt.SetValue(profile, null);
             var memory = Get<LovePlus.AI.LovePlusAiMemoryStore>("Memory");
             Require(Path.GetFileName(memory.FilePath).StartsWith("calls-"), "do not adopt old linked title history");
-            memory.RecordTurn(1, "好看", "谢谢", null, "happy");
+            memory.RecordTurn(1, "好看", "谢谢", null, "happy", channel: "视频");
             memory.UpdateAppearanceMemory(1, (1, 1), null, "便服", "便服 / 双马尾");
-            Require(Sms().Contains("好看") && !Sms().Contains("双马尾") && Sms().Contains("happy") &&
+            var sms = Api.Compose(1, "", "嗯", journal.Read(slot, 1, key), true, room: Calls());
+            Require(sms.ToString().Contains("好看") && !sms[0].ToString().Contains("双马尾") && sms[0].ToString().Contains("happy") &&
                 !File.ReadAllText(memory.FilePath).Contains("fixture"), "room to phone without credential");
             Set("Turns", 0);
             room = Open();
-            Require(Get<string[]>("PhoneContext").Length == 0 && !Sms().Contains("好看"), "no conversation history");
+            Require(Context.Turns(Call(room, new LovePlusContextTrace())) == 0 && Calls() == null, "no conversation history");
+            Set("Turns", 200);
             Set("Share", false);
-            Require(Open() == null && Sms() == "", "revoke sharing");
+            Require(Open() == null && Calls() == null, "revoke sharing");
             Set("Share", true);
             journal.BackupSlot(slot, 1, key);
             Require(journal.HasBackup(slot, 1, key) && !journal.HasBackup("save03", 1, key) &&
@@ -490,8 +785,122 @@ namespace LovePlus.Demo.Editor
                 File.Exists(journal.RoomFile(slot, 1, copy.roomId)), "restored data requires new grant");
             journal.Detach(slot);
             Require(!journal.HasBackup(slot, 1, key), "import detaches manual backup");
-            Require(Open() == null && Sms() == "" && !File.Exists(memory.FilePath), "replacement detaches linked room");
+            Require(Open() == null && Calls() == null && !File.Exists(memory.FilePath), "replacement detaches linked room");
             Debug.Log("COMPANION_ROOM_LINK_OK");
+
+            key = Journal.Fingerprint("full-history");
+            grants.Add(journal.EnsureRoomId(slot, 1, key));
+            var batch = new Journal.Pending();
+            var at = new DateTime(2026,12,21,18,10,0);
+            string Stamp(DateTime d) => d.ToString("yyyy-MM-dd HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture);
+            for (int i = 0; i < 135; i++)
+                batch.Stage(new Journal.Turn { id = "msg"+i, sent = "短信正文"+i, received = new string('雪', 156)+"末尾"+i,
+                    sentAt = new[] { Stamp(at.AddMinutes(i-133)) } });
+            journal.Advance(slot, 1, key, key, batch);
+            Set("BudgetK",128);
+            room = Open();
+            memory = Get<LovePlus.AI.LovePlusAiMemoryStore>("Memory");
+            var channels = new[] { "视频", "语音", "约会", "爱相随" };
+            string answer = new string('好', 125) + "我现在就去吃饭，今天吃打卤面。";
+            for (int i = 0; i < 20; ++i)
+                memory.RecordTurn(1, new string('啊',65)+"催吃饭"+i, i == 0 ? "（点头）" + answer : "答复"+i,
+                    null, "happy", channel: channels[i % 4], at: at.AddSeconds(10 + i * 10));
+            room = Open(); // Simulate hanging up and redialling from disk.
+            var receipt = new LovePlusContextTrace();
+            var body = Call(room, receipt);
+            var first = Calls().floors[0];
+            var back = Api.Compose(1, "", "然后呢", journal.Read(slot, 1, key), true, budgetK:128, room: Calls());
+            Require(Context.Turns(body) == 155 && Context.Estimate(body, null) < 115200 &&
+                body.Skip(1).Select(x => (string)x["content"]).SequenceEqual(back.Skip(1).Select(x => (string)x["content"])) &&
+                body.Any(m => (string)m["content"] == answer) && body.ToString().Contains("末尾0") &&
+                ((string)body[269]["content"]).Contains("18:10 视频") && ((string)body[279]["content"]).Contains("18:11 短信") &&
+                receipt.ordered.Count == 155 && receipt.ordered.Distinct().Count() == 155 &&
+                LovePlusContextTrace.Label(receipt, first.id) == "原文已传", "full shared history, order, old SMS page and long reply");
+            var toolReceipt = new LovePlusContextTrace();
+            var snapshot = journal.Read(slot, 1, key);
+            var savedCalls = Calls();
+            var world = new LovePlusCompanionWorld { girl = 1, now = at.AddMinutes(5) };
+            var lookup = new LovePlusCompanionTools(world, snapshot, new Journal.Pending(),
+                "打卤面", true, true, 200, true, toolReceipt, savedCalls);
+            Require(savedCalls.recent_topics.Count == 0 && lookup.TryFollowUp(new JArray(),
+                LovePlusCompanionSmoke.Calls(Function("q","search_memory","{\"keyword\":\"打卤面\"}")), out var answerBody) &&
+                answerBody.ToString().Contains(answer) && LovePlusContextTrace.Label(toolReceipt, first.id).Contains("原文已传"),
+                "search tool can return a full uncut video floor");
+            Set("BudgetK",16);
+            var tight = Call(room, new LovePlusContextTrace());
+            Require(Context.Turns(tight) < 155 && Context.Estimate(tight, null) <= 13952 &&
+                tight.Any(m => (string)m["content"] == "答复19") && ((string)tight.Last["content"]) == "然后呢",
+                "budget trims old pairs before current input");
+            Set("Turns",3);
+            Require(Context.Turns(Call(room, new LovePlusContextTrace())) == 3, "one combined count");
+            Set("Turns",200); Set("BudgetK",128);
+            Require(Get<LovePlus.AI.LovePlusAiMemoryStore>("Memory").DeleteFloor(1, first.id) &&
+                !Call(room, new LovePlusContextTrace()).ToString().Contains(answer) && Calls().floors.Count == 19, "forgotten across channels");
+            Debug.Log("COMPANION_SHARED_HISTORY_OK floors=155 channels=5");
+
+            const string summaryFact = "一起在图书馆查过星图";
+            var summaryMode = type.GetNestedType("MemoryModelMode", BindingFlags.NonPublic);
+            var conversationModel = Convert.ToInt32(Enum.Parse(summaryMode, "ConversationModel"));
+            var summaryPref = (string)type.GetMethod("MemoryModelPref", methods).Invoke(null, new object[] { 0 });
+            Func<string, int> mode = pref => pref == summaryPref + "mode" ? conversationModel : 0;
+            Func<string, string> preference = _ => "";
+            Set("memoryModelCredentials", type.GetMethod("DecodeMemoryCredentials", Flags)
+                .Invoke(options, new object[] { null, mode, preference }));
+            Set("Personal", true);
+            Set("Turns", 1);
+            var access = type.Assembly.GetType("LovePlus.Demo.LovePlusMemoryAccess", true);
+            var endpoints = (LovePlusMemoryEndpoint[])access.GetMethod("Endpoints", methods)
+                .Invoke(null, new[] { options });
+            Require(endpoints[0]?.Ready == true, "room summary fixture endpoint");
+            endpoints[0].TestTransport = (path, _, token) => {
+                token.ThrowIfCancellationRequested();
+                Require(path == "/chat/completions", "room summary fixture path");
+                return Task.FromResult(new JObject {
+                    ["choices"] = new JArray(new JObject { ["message"] = new JObject {
+                        ["content"] = new JObject { ["facts"] = summaryFact, ["feeling"] = "开心",
+                            ["plans"] = "回去画星座", ["emotion"] = 66 }.ToString()
+                    } })
+                });
+            };
+            var index = new LovePlusLongMemory(memory.FilePath + ".memory", endpoints);
+            index.Config.Enabled = true;
+            index.Config.Interval = 2;
+            index.Config.Permission = LovePlusLongMemory.Grant(endpoints);
+            index.SaveSettings();
+            snapshot = journal.Read(slot, 1, key);
+            var view = (LovePlusLongMemory.View)access.GetMethod("Inspect", methods)
+                .Invoke(null, new object[] { index, snapshot, Calls(), false, true });
+            Require(index.Step(view, 1, at.AddHours(1), () => true, CancellationToken.None)
+                .GetAwaiter().GetResult(), "room summary saved");
+
+            var roomId = snapshot.roomId;
+            var voice = (System.Collections.Generic.HashSet<string>)type.GetField("VoiceCalls", Flags).GetValue(options);
+            var channelGrants = new[] { grants, voice, lovePlus, dates };
+            foreach (var grant in channelGrants)
+            {
+                foreach (var other in channelGrants) other.Remove(roomId);
+                grant.Add(roomId);
+                room = Open();
+                Require(room != null, "room opens for granted channel");
+                var summaryTrace = new LovePlusContextTrace();
+                var messages = Call(room, summaryTrace);
+                Require((string)messages[0]["role"] == "system" &&
+                    ((string)messages[0]["content"]).Contains(summaryFact) &&
+                    summaryTrace.summaries.Count == 2, "shared summary reaches room system message");
+            }
+            Set("Personal", false);
+            Require(!Call(room, new LovePlusContextTrace()).ToString().Contains(summaryFact),
+                "room system message excludes summary without personal context");
+            Set("Personal", true);
+            Set("Share", false);
+            Require(Open() == null && Calls() == null, "room summary blocked after revoking sharing");
+            try
+            {
+                Call(room, new LovePlusContextTrace());
+                throw new Exception("Revoked room retained access to shared summary");
+            }
+            catch (TargetInvocationException e) when (e.InnerException is InvalidOperationException) { }
+            Debug.Log("COMPANION_ROOM_SUMMARY_OK");
         }
 
         static void RoomServiceBinding(string root, object room, LovePlusAiSettings callSettings)
@@ -1135,6 +1544,241 @@ namespace LovePlus.Demo.Editor
             Debug.Log("COMPANION_KEYBOARD_OK");
         }
 
+        // Exercise the settings page against persisted, incomplete data and inspect the serialized HTTP body.
+        static void RecallPanel(string root)
+        {
+            const string slot = "save05";
+            var journal = new Journal(Path.Combine(root,"recall-panel"));
+            var key = Journal.Fingerprint("recall");
+            var id = journal.EnsureRoomId(slot,0,key);
+            var pt = typeof(LovePlusCompanionPanel);
+            var type = pt.Assembly.GetType("LovePlus.Demo.LovePlusCompanionOptions", true);
+            var config = Activator.CreateInstance(type);
+            void Set(string field, object value) => type.GetField(field, Flags).SetValue(config,value);
+            Set("Record",true); Set("Share",true); Set("Personal",true); Set("Online",true);
+            Set("Url",Endpoint); Set("Key","fixture"); Set("Model","demo"); Set("Turns",2);
+            Func<string,int> mode = _ => 2; // Share the conversation connection.
+            Func<string,string> model = _ => "demo";
+            Set("memoryModelCredentials",type.GetMethod("DecodeMemoryCredentials",Flags)
+                .Invoke(config,new object[] { null,mode,model }));
+            var endpoints = Enumerable.Range(0,4).Select(i => (LovePlusMemoryEndpoint)type.GetMethod("MemoryEndpoint",Flags)
+                .Invoke(config,new object[] { i })).ToArray();
+            string fact = "和他去过图书馆";
+            for (int i=0;i<4;i++)
+            {
+                int purpose=i;
+                endpoints[i].TestTransport = (_,body,token) => Task.FromResult(purpose switch
+                {
+                    2 => JObject.Parse(@"{""data"":[{""embedding"":[1,2]}]}"),
+                    3 => JObject.Parse(@"{""results"":[{""index"":1},{""index"":0}]}"),
+                    _ => new JObject { ["choices"]=new JArray(new JObject { ["message"]=new JObject {
+                        ["content"] = (purpose==0 ? new JObject { ["facts"]=fact,["feeling"]="不显示的私人感受",
+                            ["plans"]="还想去看书" } : new JObject { ["tags"]=new JArray("图书馆") }).ToString() } }) }
+                });
+            }
+            var index = new LovePlusLongMemory(LovePlusLongMemory.Location(journal,slot,0,id),endpoints);
+            index.Config.Enabled=true; index.Config.Interval=2; index.Config.Permission=LovePlusLongMemory.Grant(endpoints);
+            index.SaveSettings();
+            var now = new DateTime(2026,12,22,10,0,0);
+            for (int i=0;i<14;i++)
+                journal.AddTurn(slot,0,key,new Journal.Turn {id="t"+i,sent="去图书馆吗",received="好呀",
+                    sentAt=new[]{now.AddMinutes(i-20).ToString("yyyy-MM-dd HH:mm:ss.fff")}});
+            var h = journal.Read(slot,0,key);
+            void Fill(LovePlusLongMemory.Repair stage, int count)
+            {
+                for (int i=0;i<count;i++)
+                    Require(index.Step(index.Inspect(h.turns,h.events),0,now,()=>true,CancellationToken.None,
+                        mode:stage).GetAwaiter().GetResult(),"partial index");
+            }
+            Fill(LovePlusLongMemory.Repair.Summaries,6);
+            Fill(LovePlusLongMemory.Repair.Anchors,5);
+            Fill(LovePlusLongMemory.Repair.Vectors,4);
+            typeof(Journal.History).GetField("memory",Flags).SetValue(h,index);
+            var trace = new LovePlusContextTrace();
+            var body = Api.Compose(0,"","图书馆",h,true,true,true,turns:2,budgetK:128,recall:true,gameTime:now,trace:trace);
+            ((Task)typeof(LovePlusContextTrace).GetMethod("Prepare",Flags).Invoke(trace,new object[]{CancellationToken.None}))
+                .GetAwaiter().GetResult();
+            var stub = new Stub();
+            var response = Api.SendAsync(Endpoint,"demo","fixture",body,CancellationToken.None,stub).GetAwaiter().GetResult();
+            var wire = stub.Posted["messages"][0];
+            Require(stub.Valid && stub.Calls==1 && response.Text=="收到" && (string)wire["role"]=="system" &&
+                ((string)wire["content"]).Contains(fact) && trace.memoryRoute.Contains("已重排") &&
+                trace.memoryCandidates==4 && trace.injected.Length==4 && trace.memoryRecent==2 &&
+                trace.memoryQuotes==2, "wire memory after vector and rerank");
+            journal.AddTurn(slot,0,key,new Journal.Turn {id="latest",sent="图书馆",received=response.Text,trace=trace});
+            var room = new GameObject("Recall test",typeof(RectTransform),typeof(Canvas));
+            try
+            {
+                ((RectTransform)room.transform).sizeDelta=new Vector2(240,460);
+                var panel = (LovePlusCompanionPanel)pt.GetMethod("Create",BindingFlags.Static|BindingFlags.NonPublic)
+                    .Invoke(null,new object[]{room.transform,Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"),config,null});
+                pt.GetMethod("GameSettings",Flags).Invoke(panel,new object[]{"测试",(Func<bool>)(()=>true),journal,
+                    slot,0,key,new Journal.Pending(),false,null,null,null});
+                void Click(string name) => panel.GetComponentsInChildren<Button>().Single(b=>b.name==name).onClick.Invoke();
+                bool Visible(string text) => panel.GetComponentsInChildren<Text>().Any(t=>t.text.Contains(text));
+                Click("记忆与经历"); Click("向量召回");
+                Require(Visible("12 / 15") && Visible("5 / 6") && Visible("4 / 6") && Visible("补齐全部缺漏") &&
+                    Visible("已发送 4 份摘要") && Visible("已重排") && !Visible("不显示的私人感受"), "recall panel and receipt");
+                RenderPhone(room,"memory-progress");
+                Canvas.ForceUpdateCanvases();
+                panel.GetComponentInChildren<ScrollRect>().verticalNormalizedPosition=0;
+                RenderPhone(room,"memory-injection");
+                Click("后台自动整理");
+                Require(Visible("自动补齐范围") && Visible("仅 Wi-Fi 自动整理") &&
+                    Visible("切出后完成当前请求") && !Visible("不显示的私人感受"),"automatic options");
+                Click("后台自动整理");
+                Require(new LovePlusLongMemory(index.Path,endpoints).Config.ManualOnly &&
+                    !Visible("次日再整理"),"pause auto separately");
+                Click("后台自动整理"); Click("仅 Wi-Fi 自动整理");
+                var policy=new LovePlusLongMemory(index.Path,endpoints);
+                Require(policy.Automatic && policy.Config.WifiOnly && !policy.Config.FinishOnPause,
+                    "automatic switches and background default");
+                Click("仅 Wi-Fi 自动整理");
+                RenderPhone(room,"memory-automatic");
+                panel.Back();
+                Require(Visible("补齐全部缺漏"),"back to recall");
+                Click("重建全部向量"); Require(Visible("确认重建"),"rebuild confirmation"); Click("取消");
+                var reopened = new LovePlusLongMemory(index.Path,endpoints);
+                Require(reopened.Inspect(h.turns,h.events).Cards.Count(reopened.HasVector)==4,"cancelled rebuild intact");
+                Debug.Log("LONG_MEMORY_RECALL_PANEL_OK http=system recent=2 recalled=2 original=2 vectors=4/6");
+            }
+            finally { UnityEngine.Object.DestroyImmediate(room); }
+        }
+
+        static void MemoryProviders(LovePlusCompanionPanel panel, GameObject room, object config)
+        {
+            var type = config.GetType();
+            object Call(string method, params object[] args) => type.GetMethod(method, Flags).Invoke(config, args);
+            LovePlusMemoryEndpoint EndpointFor(int i) => (LovePlusMemoryEndpoint)Call("MemoryEndpoint", i);
+            void Click(string name) => panel.GetComponentsInChildren<Button>().Single(b => b.name == name).onClick.Invoke();
+            void Open(string title) => panel.GetComponentsInChildren<Button>().Single(b =>
+                b.name.StartsWith(title + " · ")).onClick.Invoke();
+            InputField Field(string name) => panel.GetComponentsInChildren<InputField>().Single(x => x.name == name);
+            InputField Key() => panel.GetComponentsInChildren<InputField>().Single(x => x.contentType == InputField.ContentType.Password);
+            const string memory = "https://memory.invalid/v1";
+            const string url = "接口地址 · HTTPS";
+            var cache = type.GetField("memoryModelCredentials", Flags);
+            var original = cache.GetValue(config);
+            try
+            {
+                const string old = @"{""Entries"":[{},{""Url"":""https://memory.invalid/v1"",""Key"":""old-fixture""},{},{}]}";
+                Func<string, int> oldMode = k => k.EndsWith(".1.mode") ? 1 : 0;
+                Func<string, string> oldText = k => k.EndsWith(".1.url") ? memory : "old-model";
+                cache.SetValue(config, Call("DecodeMemoryCredentials", old, oldMode, oldText));
+                Require(EndpointFor(1)?.Key == "old-fixture" && EndpointFor(1).Model == "old-model",
+                    "load legacy independent connection without a providers array");
+                Func<string, string> changed = k => k.EndsWith(".1.url") ? Endpoint : "old-model";
+                cache.SetValue(config, Call("DecodeMemoryCredentials", old, oldMode, changed));
+                Require(EndpointFor(1) == null, "do not reuse old credentials for a replaced address");
+                cache.SetValue(config, null);
+                Click("记忆模型与服务商");
+                Click("服务商管理"); Click("添加服务商");
+                Field("服务商名称").text = "记忆服务";
+                Field(url).text = memory;
+                Key().text = "memory-fixture";
+                Click("确定"); panel.Back();
+                Open("剧情总结"); Click("○ 与正文连接和模型完全相同");
+                Require(panel.GetComponentsInChildren<Button>().Any(b => b.name == "测试模型"),
+                    "summary can test even when inheriting the exact conversation model");
+                Click("确定");
+                var models = new[] { "demo", "anchor-model", "vector-model", "rank-model" };
+                int i = 0;
+                foreach (var purpose in new[] { "锚点提取", "向量", "重排" })
+                {
+                    i++;
+                    Open(purpose); Click("○ 复用 · 记忆服务");
+                    Click("测试模型");
+                    Require(panel.GetComponentsInChildren<Text>().Any(t => t.text.Contains("请先拉取或填写模型")),
+                        "empty model stays offline");
+                    var chosen = (LovePlusMemoryEndpoint)panel.GetType().GetMethod("SelectedMemoryConnection", Flags)
+                        .Invoke(panel, null);
+                    Require(chosen.Url == memory && chosen.Key == "memory-fixture" &&
+                        panel.GetComponentsInChildren<InputField>().Length == 1, "provider list uses selected credentials");
+                    panel.GetType().GetMethod("FinishMemoryModelListing", Flags).Invoke(panel,
+                        new object[] { new Api.Result { Models = new[] { models[i] } } });
+                    Click("Model");
+                    if (i == 2) RenderPhone(room, "memory-reuse");
+                    Click("确定");
+                    Require(EndpointFor(i)?.Model == models[i] && EndpointFor(i).Key == "memory-fixture",
+                        "independent model for " + purpose);
+                }
+                // Run the real button and completion handler with a synthetic response. Never touch a live gateway.
+                Open("向量"); Click("○ 独立连接"); Field(url).text = memory; Key().text = "memory-fixture";
+                var pt = panel.GetType();
+                var draft = (LovePlusMemoryEndpoint)pt.GetField("memoryModelDraft", Flags).GetValue(panel);
+                string Feedback() => ((Text)pt.GetField("status", Flags).GetValue(panel)).text;
+                void Tick() => pt.GetMethod("Update", Flags).Invoke(panel, null);
+                var reply = new JObject { ["data"] = new JArray(new JObject { ["embedding"] = new JArray(1, 2, 3) }) };
+                var delayed = new TaskCompletionSource<JObject>();
+                int calls = 0;
+                draft.TestTransport = (_, _, _) => { calls++; return delayed.Task; };
+                Click("测试模型"); Click("测试模型");
+                Require(calls == 1 && !Field("模型").interactable, "model probe prevents concurrent requests");
+                panel.Back(); delayed.SetResult(reply); Tick();
+                Require(Field("模型").interactable && Feedback().Contains("取消"), "ignore late result after cancel");
+                draft.TestTransport = (_, _, _) => Task.FromResult(reply);
+                Click("测试模型"); Tick();
+                Require(Feedback().Contains("测试通过") && Feedback().Contains("3 维") &&
+                    (string)Call("MemoryProviderId", 2) != null, "probe reads draft without rebinding");
+                Field("模型").text = "other";
+                Require(!Feedback().Contains("测试通过"), "editing invalidates visible feedback");
+                panel.Back();
+                Require(panel.GetComponentsInChildren<Button>().Any(b => b.name == "向量 · 测试通过"),
+                    "verified connection shown for the exact configuration");
+                RenderPhone(room, "memory-models");
+                Debug.Log("LONG_MEMORY_TEST_PANEL_OK");
+                var id = (string)Call("MemoryProviderId", 1);
+                Require(id != null && id == (string)Call("MemoryProviderId", 3) &&
+                    !(bool)Call("DeleteMemoryProvider", id), "refuse in-use provider deletion");
+                var encryptedPayload = JsonUtility.ToJson(cache.GetValue(config));
+                Require(encryptedPayload.Split(new[] { "memory-fixture" }, StringSplitOptions.None).Length == 2 &&
+                    !encryptedPayload.Contains("example.invalid"), "shared credential stored once, separate from body");
+                Func<string, int> savedMode = k => k.EndsWith(".0.mode") ? 3 : 4;
+                Func<string, string> savedText = k => k.EndsWith(".model") ? models[int.Parse(k.Split('.')[3])] : "";
+                cache.SetValue(config, Call("DecodeMemoryCredentials", encryptedPayload, savedMode, savedText));
+                Require(EndpointFor(2)?.Model == models[2] && EndpointFor(2).Key == "memory-fixture" &&
+                    (string)Call("MemoryProviderId", 2) == id, "reload provider bindings");
+                Click("服务商管理"); Click("记忆服务");
+                Field(url).text = "https://other.invalid/v1";
+                Require(Key().text == "", "new host clears shared key");
+                Click("确定"); panel.Back();
+                Require(EndpointFor(2).Url == memory && EndpointFor(2).Key == "memory-fixture", "cancel does not change shared key");
+                Click("记忆服务"); Field("服务商名称").text = "新名称"; Key().text = "rotation-fixture"; Click("确定");
+                panel.Back();
+                Require(!panel.GetComponentsInChildren<Button>().Any(b => b.name.EndsWith("测试通过")),
+                    "rotating shared credentials invalidates prior test results");
+                for (i = 1; i <= 3; i++) Require(EndpointFor(i)?.Key == "rotation-fixture" &&
+                    EndpointFor(i).Model == models[i], "key rotates across all bindings without changing models");
+                Require(EndpointFor(0)?.Url == Endpoint && EndpointFor(0).Key == "fixture" &&
+                    EndpointFor(0).Model == "demo", "conversation and summary isolated");
+
+                Open("锚点提取"); Click("○ 独立连接");
+                Field(url).text = "https://separate.invalid/v1";
+                Key().text = "separate-fixture"; Click("确定");
+                Open("向量"); Click("○ 复用锚点提取的连接"); panel.Back();
+                Require(EndpointFor(2).Key == "rotation-fixture", "cancel independent reuse");
+                Open("向量"); Click("○ 复用锚点提取的连接"); Click("确定");
+                Require(EndpointFor(1).Key == "separate-fixture" && EndpointFor(2).Key == "separate-fixture" &&
+                    EndpointFor(2).Model == models[2] && EndpointFor(3).Key == "rotation-fixture", "promote independent");
+                Open("锚点提取"); Click("○ 不使用"); Click("确定");
+                Require(EndpointFor(1) == null && EndpointFor(2).Key == "separate-fixture", "no dependency on source role");
+                Open("重排"); Click("○ 不使用"); Click("确定");
+                Click("服务商管理"); Click("新名称"); Click("删除服务商"); Click("确定");
+                Require(Call("FindMemoryProvider", id) == null && EndpointFor(2).Key == "separate-fixture",
+                    "remove only unused provider");
+                panel.Back();
+                Open("重排"); Click("添加服务商"); panel.Back();
+                Click("添加服务商"); Field("服务商名称").text = "其他服务"; Field(url).text = "https://rank.invalid/v1";
+                Key().text = "other-fixture"; Click("确定");
+                Field("模型").text = "other-rank"; Click("确定");
+                Require(EndpointFor(3)?.Key == "other-fixture" && EndpointFor(2).Key == "separate-fixture",
+                    "inline add keeps form and selects the new connection only for this role");
+                panel.Back();
+                Debug.Log("LONG_MEMORY_PROVIDERS_OK");
+            }
+            finally { cache.SetValue(config, original); }
+        }
+
         static void Phone(LovePlusDemoBootstrap host, object config, LovePlusPersistentSession owner,
             Journal journal, Func<string> key, Action<DateTime> clock, string root)
         {
@@ -1272,6 +1916,29 @@ namespace LovePlus.Demo.Editor
                 Require(!Panel().GetComponentsInChildren<Button>().Any(b => b.name.Contains("相处习惯") ||
                     b.name.Contains("重置私人计划")) && !Visible("悄悄记下的事"), "no private settings in phone");
                 RenderPhone(room, "settings");
+                Click("补充提示词"); Page("Preferences");
+                InputField PromptField() => Panel().GetComponentsInChildren<InputField>().Single();
+                var editor = PromptField();
+                Require(editor.lineType == InputField.LineType.MultiLineNewline && editor.characterLimit >= 2000,
+                    "one multiline prompt editor");
+                editor.text = "多用短句。\n聊天时偶尔说说你今天的感受。";
+                var dismissed = typeof(InputField).GetField("m_WasCanceled", Flags);
+                dismissed.SetValue(editor, true);
+                editor.text = "";
+                editor.onEndEdit.Invoke("");
+                dismissed.SetValue(editor, false);
+                Require(editor.text.Contains("\n聊天"), "IME Back keeps the multiline prompt");
+                Click("插入位置 0");
+                Require(PromptField() == editor && editor.text.Contains("\n聊天"), "switching placement keeps the draft");
+                RenderPhone(room, "prompt");
+                Panel().Back(); Page("Options");
+                Require(Visible("提示词前"), "menu shows placement");
+                Click("补充提示词");
+                Require(PromptField().text.Contains("\n聊天"), "draft survives navigating back");
+                Click("插入位置 1");
+                PromptField().text = "";
+                Panel().Back();
+                Require(Visible("未填写"), "empty prompt disabled");
                 Click("体验预设");
                 Click("沉浸陪伴");
                 RenderPhone(room, "immersive");
@@ -1317,7 +1984,22 @@ namespace LovePlus.Demo.Editor
                 Panel().Back();
                 Debug.Log("COMPANION_SPEECH_FORM_OK");
                 Click("语音与视频通话"); RenderPhone(room, "callsettings"); Panel().Back();
-                Click("记忆与经历"); RenderPhone(room, "memorysettings"); Panel().Back();
+                Click("记忆与经历"); RenderPhone(room, "memorysettings");
+                Click("向量召回"); Page("MemoryRecall"); RenderPhone(room, "memory-recall");
+                Panel().Back(); Page("Preferences");
+                Click("长期记忆"); Page("LongMemory");
+                Click("向量召回"); Page("MemoryRecall"); Panel().Back(); Page("LongMemory");
+                Require(!Panel().GetComponentsInChildren<Button>().Any(b => b.name == "记忆管理"), "no private editor in settings");
+                Click("记忆模型连接"); Page("MemoryModels");
+                foreach (string model in new[] { "剧情总结", "锚点提取", "向量", "重排" })
+                {
+                    Panel().GetComponentsInChildren<Button>().Single(b => b.name.StartsWith(model + " · ")).onClick.Invoke();
+                    Page("MemoryModelConnection"); Panel().Back(); Page("MemoryModels");
+                }
+                Panel().Back(); Click("总结与召回参数"); Page("MemoryParams");
+                Panel().Back(); Panel().Back(); Panel().Back(); Page("Options");
+                MemoryProviders(Panel(), room, config); Page("Options");
+                Debug.Log("LONG_MEMORY_PANEL_OK");
                 Click("世界与日常生活"); RenderPhone(room, "worldsettings"); Panel().Back();
                 Click("LOVE PLUS"); Page("Preferences");
                 Click("AI LOVE PLUS");
@@ -1342,9 +2024,9 @@ namespace LovePlus.Demo.Editor
                 Click("回复节奏 1");
                 pt.GetMethod("ContextSettings", Flags).Invoke(Panel(), null);
                 var initialTurns = (int)pt.GetField("editTurns", Flags).GetValue(Panel());
-                Click("历史楼数 0");
+                Click("历史轮数 0");
                 Require((int)pt.GetField("editTurns", Flags).GetValue(Panel()) == 0, "choose history limit");
-                Click("历史楼数 " + Array.IndexOf(LovePlusCompanionContext.TurnChoices, initialTurns));
+                Click("历史轮数 " + Array.IndexOf(LovePlusCompanionContext.TurnChoices, initialTurns));
                 RenderPhone(room, "context");
                 Panel().Back(); Page("Preferences"); Panel().Back(); Click("世界与日常生活");
                 Click("查询方式 0");
@@ -1382,6 +2064,7 @@ namespace LovePlus.Demo.Editor
                 Require(Panel() == null, "settings back closes overlay without phone");
                 Debug.Log("COMPANION_SPOILER_GUARD_OK");
                 Call("OpenCompanionMindDebug"); Page("Mind");
+                Click("记忆管理"); Page("MemoryDebug"); Panel().Back(); Page("Mind");
                 Click("私人计划与相处习惯"); Panel().Back();
                 Require(!journal.Read(owner.SlotName, 0, key()).life.autonomy, "debug switch persisted");
                 Debug.Log("COMPANION_MIND_DEBUG_OK");
@@ -1390,9 +2073,9 @@ namespace LovePlus.Demo.Editor
                 Click("共同回忆"); Page("Memories"); Panel().Back();
                 Click("Fold");
                 Call("OpenCompanionSettings"); Page("Options");
-                Click("短信聊天"); Click("短信上下文"); Page("ContextSettings");
-                Click("历史楼数 5"); Click("上下文预算 3"); Panel().Back(); Page("Preferences");
-                Click("短信上下文"); Click("恢复默认值"); Panel().Back();
+                Click("短信聊天"); Click("共享上下文"); Page("ContextSettings");
+                Click("历史轮数 5"); Click("上下文预算 3"); Panel().Back(); Page("Preferences");
+                Click("共享上下文"); Click("恢复默认值"); Panel().Back();
                 Panel().Back(); Panel().Back();
                 Call("OpenPhone", false);
                 Click("L TALK"); Page("Talk");
@@ -1459,9 +2142,17 @@ namespace LovePlus.Demo.Editor
                 Click("Fold");
                 Tick(0);
                 Require(calls == 0 && Get<bool>("Waiting") && Get<int>("ReadCount") == 3, "class ack without network");
+                var smsProfile = config.GetType().GetMethod("ProfileFor", Flags).Invoke(config, new object[] { sender });
+                smsProfile = JsonUtility.FromJson(JsonUtility.ToJson(smsProfile), smsProfile.GetType());
+                smsProfile.GetType().GetField("sender").SetValue(smsProfile, sender);
+                smsProfile.GetType().GetField("promptText").SetValue(smsProfile, "短信前置\n补充");
+                smsProfile.GetType().GetField("promptFirst").SetValue(smsProfile, true);
+                config.GetType().GetMethod("SetProfile", Flags).Invoke(config, new[] { smsProfile });
                 owner.Progression.LoverMode.SetDebugCharacterType(2);
                 Tick(1);
                 Require(calls == 1 && (string)sent.Last["content"] == "那本书到货了\n放学去看吗\n还是周末？", "one merged request at recess");
+                Require(((string)sent[0]["content"]).StartsWith("短信前置\n补充\n\n" + LovePlusCompanionPersona.Prompt(0, 2)),
+                    "L TALK applies the selected profile at dispatch");
                 Require(((string)sent[0]["content"]).Contains(LovePlusCompanionPersona.Prompt(0, 2)) &&
                     !sent.ToString().Contains(LovePlusCompanionPersona.Style(0, 3)), "live personality at dispatch");
                 Call("OpenPhone", false);
@@ -1515,10 +2206,10 @@ namespace LovePlus.Demo.Editor
                     .Where(t => t == "好呀" || t == "第五条" || t == "周末吧").ToArray();
                 Require(sequence.SequenceEqual(new[] { "好呀", "第五条", "周末吧" }), "chronological replies on reopen");
                 Click("查看聊天记录"); Page("History");
-                Require(Visible("本楼提问已传") && journal.Read(owner.SlotName, 0, key()).context?.current == saved.id,
+                Require(Visible("本轮提问已传") && journal.Read(owner.SlotName, 0, key()).context?.current == saved.id,
                     "failed follow-up replaced latest successful floor");
                 RenderPhone(room, "history");
-                Panel().GetComponentsInChildren<Button>().First(b => b.name == "从这楼记约定").onClick.Invoke();
+                Panel().GetComponentsInChildren<Button>().First(b => b.name == "从这轮记约定").onClick.Invoke();
                 Page("EditNote");
                 Require((bool)pt.GetField("tentative",Flags).GetValue(Panel()), "old chat starts tentative");
                 Panel().Back(); Page("Notebook"); Panel().Back(); Page("Desktop"); Click("L TALK");
@@ -1623,6 +2314,7 @@ namespace LovePlus.Demo.Editor
                 void Call(string method, params object[] args) => type.GetMethod(method, Flags).Invoke(panel, args);
                 void Set(string field, object value) => type.GetField(field, Flags).SetValue(panel, value);
                 T Get<T>(string field) => (T)type.GetField(field, Flags).GetValue(panel);
+                Button FindButton(string name) => panel.GetComponentsInChildren<Button>().Single(b => b.name == name);
                 Call("Settings", (Action)(() => { }), (Action)(() => { }), false);
                 Call("Connection");
                 Require(Get<InputField>("secret").contentType == InputField.ContentType.Password, "masked");
@@ -1640,7 +2332,6 @@ namespace LovePlus.Demo.Editor
                 Require(Get<InputField>("url").transform.GetSiblingIndex() < Get<InputField>("secret").transform.GetSiblingIndex()
                     && Get<InputField>("secret").transform.GetSiblingIndex() < Get<InputField>("model").transform.GetSiblingIndex(),
                     "address, key, model order");
-                Button FindButton(string name) => panel.GetComponentsInChildren<Button>().Single(b => b.name == name);
                 void ModelResponse()
                 {
                     Set("cancellation", new CancellationTokenSource());
@@ -1793,7 +2484,7 @@ namespace LovePlus.Demo.Editor
                 FindButton("查看聊天记录").onClick.Invoke();
                 FindButton("下一页").onClick.Invoke();
                 FindButton("下一页").onClick.Invoke();
-                FindButton("删除这楼").onClick.Invoke();
+                FindButton("删除这轮").onClick.Invoke();
                 Call("Submit");
                 Require(Get<Journal.History>("history").turns.Count == 30 &&
                     Get<int>("historyPage") == 1, "clamp after deleting oldest page");
@@ -1870,7 +2561,7 @@ namespace LovePlus.Demo.Editor
             try
             {
                 Credentials();
-                Personas();
+                Personas(root);
                 OutingConversation();
                 PlanQueue(root);
                 MindAndMemory(root);
@@ -1881,6 +2572,8 @@ namespace LovePlus.Demo.Editor
                 Tools(root);
                 Storage(root);
                 RoomLink(root);
+                LovePlusLongMemorySmoke.Run(root);
+                RecallPanel(root);
                 Home(root);
                 Panel(root);
                 LovePlusLocalBackupSmoke.Run();

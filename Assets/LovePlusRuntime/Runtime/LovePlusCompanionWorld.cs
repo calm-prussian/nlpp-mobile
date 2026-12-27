@@ -60,6 +60,41 @@ namespace LovePlus.Scenario
         public string Date => now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         public string Time => now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
 
+        internal string PlanMessage(string day)
+        {
+            bool outgoing = LovePlusCompanionPersona.ActiveType(girl, characterType) == 0;
+            return girl switch
+            {
+                0 => day + (outgoing ? "一起出门的时间，我们现在就挑一个吧！" : "一起出门的事……你几点方便呀？"),
+                1 => day + (outgoing ? "要见面呢。快说，几点碰头？" : "见面的时间还没定吧？几点碰头？"),
+                _ => day + (outgoing ? "要见面，我已经在期待了。想几点见呀？" : "见面的事，你几点最方便？")
+            };
+        }
+
+        internal string AppointmentMessage() => girl switch
+        {
+            0 => "想到今天的安排，就有点坐不住了。",
+            1 => "今天的安排，我比自己想的还期待呢。",
+            _ => "想到今天的安排就开心。你也在期待吗？"
+        };
+
+        internal string WeatherMessage() => (girl, weather) switch
+        {
+            (0, "雨") => "下雨了。我还挺喜欢听雨的。你那里呢？",
+            (1, "雨") => "外面在下雨。你带伞了没？",
+            (_, "雨") => "外面在下雨。要出门的话，记得带伞呀。",
+            (0, "雪") => "下雪了。要是能和你一起看就好了。",
+            (1, "雪") => "下雪了。你那边也看得到吗？",
+            _ => "外面下雪了。要出去看的话，多穿一件哦。"
+        };
+
+        internal string ArticleMessage(string title) => girl switch
+        {
+            0 => "在 TOWANO.NET 看到「" + title + "」，想听听你怎么看。",
+            1 => "TOWANO.NET 上有条「" + title + "」。光看标题，你会点进去吗？",
+            _ => "我刚才还在想，要是两个人一起看「" + title + "」就好了。你看过这条新闻吗？"
+        };
+
         public void Daily(LovePlusCompanionLife life, bool greet, IEnumerable<string> events = null)
         {
             var article = life.Browse(girl, Date, news);
@@ -71,13 +106,11 @@ namespace LovePlus.Scenario
                 next.note.reminded = true;
                 var when = next.choices[0].when;
                 var day = when.Date == now.Date ? "今天" : when.Date == now.Date.AddDays(1) ? "明天" : $"{when.Month}月{when.Day}日";
-                topic = girl == 1 ? day + "要见面的事，还记得吧？几点碰头呀？" :
-                    girl == 2 ? day + "见面的事，我们来定个时间吧？" : day + "一起出门的事……你几点方便呀？";
+                topic = PlanMessage(day);
             }
-            else if (!string.IsNullOrEmpty(days.FirstOrDefault()?.appointment)) topic = "还记得我们今天的安排吧？有点期待呢。";
-            else if (weather == "雨") topic = "外面在下雨，出门记得带伞哦。";
-            else if (weather == "雪") topic = "下雪了！你那边也看得到吗？";
-            else if (article != null) topic = "刚在 TOWANO.NET 看到「" + article.Substring(11) + "」，你感兴趣吗？";
+            else if (!string.IsNullOrEmpty(days.FirstOrDefault()?.appointment)) topic = AppointmentMessage();
+            else if (weather == "雨" || weather == "雪") topic = WeatherMessage();
+            else if (article != null) topic = ArticleMessage(article.Substring(11));
             else if (life.notes.Any(n => n.kind == LovePlusCompanionLife.Promise && !n.Dated && !n.done && !n.tentative))
                 topic = "我们之前说好的事，什么时候一起去做呀？";
             life.Greet(girl, Date, topic);

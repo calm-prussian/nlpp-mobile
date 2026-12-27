@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Newtonsoft.Json.Linq;
 using UnityEngine;
 using Context = LovePlus.Scenario.LovePlusCompanionContext;
 
@@ -15,6 +16,29 @@ namespace LovePlus.Demo
             public string sender;
             public bool enabled, record, online, share, world, personal, greet, tools, recall, ignoreSchedule;
             public int pace, turns, budget;
+            public string promptText;
+            public bool promptFirst;
+
+            // Only decorate the conversation's system message. No new chat turn or memory source.
+            internal void ApplyPrompt(JArray messages, LovePlus.Scenario.LovePlusContextTrace trace = null)
+            {
+                if (string.IsNullOrWhiteSpace(promptText)) return;
+                var system = messages[0];
+                var original = (string)system["content"];
+                string Wrap(string text) => promptFirst ? promptText + "\n\n" + text : text + "\n\n" + promptText;
+                system["content"] = Wrap(original);
+
+                // Reranking can rebuild the system message from the undecorated local result.
+                // Run it against that result, then apply once, before the final budget check.
+                var prepare = trace?.prepare;
+                if (prepare == null) return;
+                trace.prepare = async token =>
+                {
+                    system["content"] = original;
+                    await prepare(token);
+                    system["content"] = Wrap((string)system["content"]);
+                };
+            }
         }
 
         internal readonly HashSet<string> VoiceCalls = new();

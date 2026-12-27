@@ -137,7 +137,7 @@ namespace LovePlus.Scenario
                     foreach (var turn in day) trace.Digest(turn.id, label);
                 }
                 yield return day.Key.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + " · " +
-                    string.Join("、", topics) + " · " + day.Count() + " 楼\n对方「" +
+                    string.Join("、", topics) + " · " + day.Count() + " 轮\n对方「" +
                     Clip(last.sent, 55) + "」\n你「" + Clip(last.Reply, 55) + "」";
             }
         }

@@ -1462,6 +1462,7 @@ namespace LovePlus.Demo
                 var placement = new Vector3(side, height, 0f);
                 if (scenarioActorRoot.localPosition != placement) scenarioActorRoot.localPosition = placement;
             }
+            TickMemory();
             if (TickMeeting() || TickVideoInvite()) return;
             if (aiRoomLink == null) TickPhone();
             if (companionPanel != null && companionPanel.isActiveAndEnabled)
@@ -15644,6 +15645,7 @@ namespace LovePlus.Demo
 
         private void OnDestroy()
         {
+            StopMemoryWork();
             phone?.Interrupt("已经退出。");
             EndMeeting();
             DismissVideoInvite();
@@ -15701,6 +15703,13 @@ namespace LovePlus.Demo
 
         private void OnApplicationPause(bool paused)
         {
+            // Opt-in only: leave the single posted request to the Android transport. No new
+            // requests are started while paused. A suspended Unity loop collects the result on resume.
+            if (paused && runningPolicy?.FinishOnPause != true) StopMemoryWork();
+            if (!paused)
+            {
+                nextMemoryCheck = 0;
+            }
             applicationPaused = paused;
             if (paused)
             {

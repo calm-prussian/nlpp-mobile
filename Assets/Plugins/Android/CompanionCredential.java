@@ -19,6 +19,7 @@ import javax.crypto.spec.GCMParameterSpec;
 public final class CompanionCredential {
     private static final String ALIAS = "ltalk.connection.v1";
     private static final String SPEECH = "ltalk.speech.v1";
+    private static final String MEMORY_MODELS = "ltalk.memory-models.v1";
     private static final String STORE = "AndroidKeyStore";
     private static final int IV_BYTES = 12;
     private static final int TAG_BITS = 128;
@@ -54,6 +55,19 @@ public final class CompanionCredential {
     public static synchronized String readSpeech(Context context) throws Exception {
         if (!file(context, SPEECH).getBaseFile().exists()) return "";
         return readSlot(context, SPEECH, SPEECH);
+    }
+
+    public static synchronized String readMemoryModels(Context context) throws Exception {
+        if (!file(context, MEMORY_MODELS).getBaseFile().exists()) return "";
+        return readSlot(context, MEMORY_MODELS, MEMORY_MODELS);
+    }
+
+    public static synchronized void writeMemoryModels(Context context, String profile) throws Exception {
+        writeSlot(context, MEMORY_MODELS, MEMORY_MODELS, profile);
+    }
+
+    public static synchronized void clearMemoryModels(Context context) throws Exception {
+        clearSlot(context, MEMORY_MODELS);
     }
 
     private static String readSlot(Context context, String alias, String endpoint) throws Exception {

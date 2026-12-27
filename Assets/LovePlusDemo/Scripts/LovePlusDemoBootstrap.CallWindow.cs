@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using LovePlus.Content;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.UI;
@@ -10,6 +11,7 @@ namespace LovePlus.Demo
     {
         GameObject callWindow;
         RenderTexture callPreview;
+        Material callPreviewMaterial;
         CommandBuffer callBlit;
         RawImage callImage;
 
@@ -40,6 +42,14 @@ namespace LovePlus.Demo
                 var plans = history.life.notes.Where(n => n.Dated && !n.done).Select(n => n.Display).Take(12).ToArray();
                 var messages = history.turns.Where(t => t.Reply.Length > 0).Reverse().Take(6).Reverse()
                     .Select(t => "你　" + t.sent + "\n" + CompanionName(aiGirl) + "　" + t.Reply).ToArray();
+                var displayShader = LovePlusResources.Load<Shader>("LovePlusDemo/Shaders/LiveLabDisplay");
+                if (displayShader == null || !displayShader.isSupported)
+                {
+                    aiPanel.SetStatus("暂时无法打开小窗");
+                    return;
+                }
+                // The camera's alpha carries native material data, so display only its RGB.
+                callPreviewMaterial = new Material(displayShader);
                 callPreview = new RenderTexture(256, Mathf.RoundToInt(256f * Screen.height / Mathf.Max(1, Screen.width)), 0);
                 if (!callPreview.Create()) { CloseCallWindow(); return; }
                 callBlit = new CommandBuffer { name = "Video call preview" };
@@ -54,6 +64,7 @@ namespace LovePlus.Demo
                 LovePlusUiOverlayLayer.Apply(callWindow);
                 var preview = new GameObject("Video", typeof(RectTransform), typeof(RawImage), typeof(Button)).GetComponent<RawImage>();
                 preview.texture = callPreview;
+                preview.material = callPreviewMaterial;
                 var rect = preview.rectTransform;
                 rect.SetParent(root, false);
                 rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.one;
@@ -118,6 +129,7 @@ namespace LovePlus.Demo
                 callBlit.Release(); callBlit = null;
             }
             if (callPreview != null) { callPreview.Release(); Destroy(callPreview); callPreview = null; }
+            if (callPreviewMaterial != null) { Destroy(callPreviewMaterial); callPreviewMaterial = null; }
         }
     }
 }

@@ -13,6 +13,10 @@ namespace LovePlus.AI
     public sealed class LovePlusAiFloor
     {
         public string id, channel, at, sent, received;
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public string impression;
+        // Keep the minute label for the archive, plus the game clock for merging with SMS.
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)] public long atTicks;
+        [JsonIgnore] public string Dialogue => channel == "视频" ? LovePlusCallText.Spoken(received) : received;
         public int number;
     }
 
@@ -45,7 +49,7 @@ namespace LovePlus.AI
                     if (noteSources.TryGetValue(note, out var source))
                     {
                         var floor = floors.FindLast(f => f.id == source);
-                        if (floor != null) trace.Digest(source, $"第 {floor.number} 楼记忆笔记");
+                        if (floor != null) trace.Digest(source, $"第 {floor.number} 轮记忆笔记");
                     }
         }
     }
@@ -125,15 +129,18 @@ namespace LovePlus.AI
         }
 
         public void RecordTurn(int girl, string userInput, string replyText, string memoryNote, string mood,
-            LovePlusContextTrace trace = null, string channel = "通信", string displayed = null, DateTime? at = null)
+            LovePlusContextTrace trace = null, string channel = "通信", string displayed = null, DateTime? at = null,
+            string impression = null)
         {
             var mem = ForGirl(girl);
             var id = trace?.current ?? Guid.NewGuid().ToString("N");
             trace?.Complete(id, mem.context);
             mem.context = trace;
+            var when = at ?? DateTime.Now;
             mem.floors.Add(new LovePlusAiFloor {
                 id = id, number = ++mem.lastFloor, channel = channel,
-                at = (at ?? DateTime.Now).ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture), sent = displayed ?? userInput, received = replyText
+                impression = channel == "通信" ? null : impression == "off" ? "off" : LovePlusCompanionImpression.Validate(impression),
+                atTicks = when.Ticks, at = when.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture), sent = displayed ?? userInput, received = replyText
             });
             mem.last_visit_utc = DateTime.UtcNow.ToString("O");
             if (!string.IsNullOrEmpty(mood))
@@ -146,7 +153,15 @@ namespace LovePlus.AI
                 mem.noteSources[candidateNote] = id;
             }
 
-            var cleanUser = TrimCompact(channel == "通信" ? userInput : "【" + channel + "】" + userInput, 36);
+            // Only the standalone title room uses compact topics. Linked conversations
+            // always retrieve original floors, including ones written by older versions.
+            if (channel == "通信") RememberTopic(mem, id, userInput, replyText);
+            Save();
+        }
+
+        static void RememberTopic(LovePlusAiHeroineMemory mem, string id, string userInput, string replyText)
+        {
+            var cleanUser = TrimCompact(userInput, 36);
             var cleanReply = TrimCompact(replyText, 42);
             if (!string.IsNullOrWhiteSpace(userInput) && !string.IsNullOrEmpty(cleanUser) &&
                 !userInput.StartsWith("（动作互动：", StringComparison.Ordinal) &&
@@ -162,15 +177,16 @@ namespace LovePlus.AI
                     mem.recent_topics.RemoveAt(0);
                 }
             }
-
-            Save();
         }
 
         public bool DeleteFloor(int girl, string id)
         {
             if (unreadable || string.IsNullOrEmpty(id)) return false;
             var mem = ForGirl(girl);
+            bool removedLatest = mem.floors.LastOrDefault()?.id == id;
             if (mem.floors.RemoveAll(f => f.id == id) == 0) return false;
+            if (removedLatest) mem.last_mood = LovePlusAiMoodState.Calm;
+            LovePlus.Scenario.LovePlusLongMemory.ForgetSource(FilePath + ".memory","t." + id);
             mem.context?.Forget(id);
             void RemoveSource(List<string> values, Dictionary<string, string> sources)
             {

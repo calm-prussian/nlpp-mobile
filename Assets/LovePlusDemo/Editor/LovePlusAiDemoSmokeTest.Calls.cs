@@ -4,6 +4,9 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using LovePlus.AI;
+using Newtonsoft.Json.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using LovePlus.Scenario;
 using UnityEditor;
 using UnityEngine;
@@ -13,6 +16,9 @@ namespace LovePlus.Demo.Editor
 {
     public static partial class LovePlusAiDemoSmokeTest
     {
+        static ControlledChat videoChat;
+        static JObject alpRequest;
+
         static void CheckSubtitles(LovePlusAiPanel panel, string label)
         {
             var bar = panel.Root.GetComponentsInChildren<Button>().Single(b => b.name == "AI Subtitle Bar");
@@ -126,7 +132,7 @@ namespace LovePlus.Demo.Editor
                 var options = Activator.CreateInstance(type.GetField("companionOptions", Private).FieldType);
                 Field("companionOptions", options);
                 void Set(string name, object value) => options.GetType().GetField(name).SetValue(options, value);
-                Set("Record", true); Set("Online", true); Set("Share", true); Set("Model", "fixture");
+                Set("Record", true); Set("Online", true); Set("Share", true); Set("World", true); Set("Personal", true); Set("Model", "fixture");
                 Set("Url", "https://example.invalid/v1"); Set("Key", "fixture");
                 Invoke("BindCompanion");
                 session.Save();
@@ -134,8 +140,8 @@ namespace LovePlus.Demo.Editor
                 var id = journal.EnsureRoomId(session.SlotName, 0, key);
                 journal.AddTurn(session.SlotName, 0, key, new LovePlusCompanionJournal.Turn
                     { id = "1", sent = "今天学会做面了", received = "真想尝尝呢" });
-                foreach (var name in new[] { "RoomLinks", "AiLplus", "IncomingCalls" })
-                    ((HashSet<string>)options.GetType().GetField(name).GetValue(options)).Add(id);
+                foreach (var name in new[] { "RoomLinks", "AiLplus", "IncomingCalls", "DateChats" })
+                    ((HashSet<string>)options.GetType().GetField(name, Private | BindingFlags.Public).GetValue(options)).Add(id);
                 Get<LovePlusTitlePresentationController>("titlePresentation").OnMenuButton(0);
                 nextStage = EditorApplication.timeSinceStartup + 15;
                 uiStage++; return;
@@ -161,11 +167,11 @@ namespace LovePlus.Demo.Editor
                 Need(Get<object>("phone") == null, "settings started phone");
                 Capture("ai-settings", 720, 1600);
                 void Tap(string id) => phone.GetComponentsInChildren<Button>().Single(b => b.name == id).onClick.Invoke();
-                Tap("爱相随模式 0");
+                Tap("LOVE PLUS"); Tap("原版 LOVE PLUS");
                 Need(!(bool)phone.GetType().GetField("aiLplus", Private).GetValue(phone), "original choice");
-                Tap("爱相随模式 1");
+                Tap("AI LOVE PLUS");
                 Need((bool)phone.GetType().GetField("aiLplus", Private).GetValue(phone), "AI choice");
-                phone.Back();
+                phone.Back(); phone.Back();
                 Need(Get<GameObject>("titleOptionsMenu").activeInHierarchy, "title options not restored");
                 Debug.Log("LOVEPLUS_FORMAL_TITLE_SETTINGS_OK");
                 Invoke("ShowLoverHomeCore", true);
@@ -188,7 +194,15 @@ namespace LovePlus.Demo.Editor
                 if (panel == null || !Get<bool>("aiReady") || Get<LovePlusScreenTransition>("aiTransition").IsRunning) return;
                 Need(Get<string>("aiSceneId") == "classroom", "lunch call scene");
                 Need(!panel.Root.GetComponentsInChildren<Button>().Any(b => b.name == "AI Settings"), "title controls in call");
-                Need(Get<LovePlusAiConversation>("aiConversation").Context.Prompt(DateTime.Now).Contains("做面"), "SMS missing");
+                var live = Get<LovePlusAiConversation>("aiConversation");
+                videoChat = new ControlledChat();
+                videoChat.Replies.Enqueue(Task.FromResult(new LovePlusAiReply {
+                    text = "（微微点头）我这就去吃饭，明天（周五）见！", text_ja = "またね。", expression = "smile", motion = "idle" }));
+                var fixture = new LovePlusAiConversation(live.Context, videoChat);
+                var shared = live.GetType().GetProperty("SharedMessages", Private);
+                shared.SetValue(fixture, shared.GetValue(live));
+                Field("aiConversation", fixture);
+                live.Dispose();
                 Capture("video", 720, 1600);
                 CheckSubtitles(panel, "video");
                 panel.Input.text = "我很喜欢你";
@@ -197,10 +211,12 @@ namespace LovePlus.Demo.Editor
             if (uiStage == 103)
             {
                 if (panel.Busy) return;
-                Need(Get<LovePlusAiMemoryStore>("aiMemory").ForGirl(0).recent_topics.Any(t => t.Contains("喜欢")), "call memory");
+                Need(videoChat.Last.Any(m => m.role == "user" && m.content.Contains("今天学会做面了")), "SMS missing in video");
+                Need(panel.Transcript.Contains("明天（周五）见") && !panel.Transcript.Contains("微微点头"), "stage direction in transcript");
+                Need(Get<LovePlusAiMemoryStore>("aiMemory").ForGirl(0).floors.Any(t => t.sent.Contains("喜欢")), "call memory");
                 Click(panel, "AI History Toggle");
                 var archive = panel.Root.GetComponentsInChildren<Text>().Single(t => t.name == "AI Log Details").text;
-                Need(archive.Contains("第 1 楼") && archive.Contains("11-12 12:20") && archive.Contains("我很喜欢你") && archive.Contains("离线演示"), "video history");
+                Need(archive.Contains("第 1 轮") && archive.Contains("11-12 12:20") && archive.Contains("我很喜欢你") && archive.Contains("明天（周五）见") && !archive.Contains("微微点头"), "video history");
                 Capture("video-history", 720, 1600);
                 Click(panel, "Manage Floors");
                 Click(panel, "AI Modal Close");
@@ -215,6 +231,9 @@ namespace LovePlus.Demo.Editor
             if (uiStage == 104)
             {
                 if (EditorApplication.timeSinceStartup < nextStage) return;
+                var image = Get<RawImage>("callImage");
+                Need(image.material.shader.name == "LovePlus/LiveLabDisplay" && image.material.GetFloat("_Heat") == 0,
+                    "call preview must ignore camera material alpha");
                 Capture("mini-call", 720, 1600);
                 Invoke("ToggleCallWindow");
                 Need(SourceState() == baseline, "video mutated relationship");
@@ -234,7 +253,7 @@ namespace LovePlus.Demo.Editor
                 }
                 if (LovePlusScreenTransition.ForCanvas(Get<Canvas>("canvas")).IsRunning) return;
                 Need(panel == null && Get<GameObject>("loverHomeRoot").activeInHierarchy, "hangup did not restore home");
-                Need(Get<RenderTexture>("callPreview") == null && Get<object>("aiRoomLink") == null, "call leak");
+                Need(Get<RenderTexture>("callPreview") == null && Get<Material>("callPreviewMaterial") == null && Get<object>("aiRoomLink") == null, "call leak");
                 Debug.Log("LOVEPLUS_FORMAL_CALL_OK");
                 CheckDateMeeting();
                 var now = Get<Func<DateTime>>("loverEditorClock")();
@@ -276,10 +295,18 @@ namespace LovePlus.Demo.Editor
                 Capture("together", 720, 1600);
                 var meeting = Get<LovePlusAiPanel>("meetingPanel");
                 Need(meeting != null, "idle chat lost");
-                Need(Get<LovePlusAiConversation>("meetingConversation").Context.Prompt(DateTime.Now).Contains("喜欢"), "missing call topic");
-                var dialogue = Get<LovePlusAiConversation>("meetingConversation");
-                Field("meetingConversation", new LovePlusAiConversation(dialogue.Context, new LovePlusAiOfflineChat()));
-                dialogue.Dispose();
+                var session = Get<object>("alp");
+                var director = session.GetType().GetField("Director", Private);
+                alpRequest = null;
+                Func<JObject,CancellationToken,Task<JObject>> respond = (body, token) =>
+                {
+                    alpRequest = body;
+                    var reply = new JObject { ["text_zh"]="好呀。", ["text_ja"]="うん。" };
+                    return Task.FromResult(new JObject { ["choices"] = new JArray(
+                        new JObject { ["message"]= new JObject { ["content"] = reply.ToString() } }) });
+                };
+                director.SetValue(session, Activator.CreateInstance(director.FieldType, Private, null,
+                    new object[] { new LovePlusAiChatSettings { model="fixture" }, false, respond }, null));
                 meeting.Input.text = "一起吃午饭吧";
                 Click(meeting, "AI Send");
                 uiStage++; return;
@@ -288,10 +315,14 @@ namespace LovePlus.Demo.Editor
             {
                 var meeting = Get<LovePlusAiPanel>("meetingPanel");
                 if (meeting.Busy) return;
-                Need(Get<LovePlusAiConversation>("meetingConversation").HistoryCount == 2, "in-person turn");
+                var messages = alpRequest?["messages"] as JArray;
+                Need(messages != null && messages.Any(m => (string)m["content"] == "我这就去吃饭，明天（周五）见！") &&
+                    messages.Any(m => ((string)m["content"]).Contains("今天学会做面了")), "SMS and call missing in AI LOVE PLUS");
+                Need(meeting.Transcript.Contains("好呀。"), "ALP reply not shown, focused=" + Application.isFocused +
+                    ", input restored=" + (meeting.Input.text.Length > 0));
                 Click(meeting, "AI History Toggle");
                 var text = meeting.Root.GetComponentsInChildren<Text>().Single(t => t.name == "AI Log Details").text;
-                Need(text.Contains("第 1 楼 · 视频") && text.Contains("第 2 楼 · 爱相随") &&
+                Need(text.Contains("第 1 轮 · 视频") && text.Contains("第 2 轮 · 爱相随") &&
                     text.Contains("一起吃午饭吧"), "shared video and meeting archive");
                 Click(meeting, "AI Modal Close");
                 Capture("reply", 720, 1600);

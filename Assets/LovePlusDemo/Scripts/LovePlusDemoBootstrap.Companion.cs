@@ -40,6 +40,7 @@ namespace LovePlus.Demo
 
         void BindCompanion()
         {
+            StopMemoryWork();
             ActivateCompanion(persistentSession);
             phone?.Revoke();
             waitingCall = null;
@@ -361,6 +362,7 @@ namespace LovePlus.Demo
 
         void ClearCompanionData()
         {
+            StopMemoryWork();
             companionJournal.ClearAll();
             companionOptions.ClearRoomGrants();
             companionOptions.Senders.Clear();
@@ -393,8 +395,8 @@ namespace LovePlus.Demo
             var pending = PendingFor(owner, girl);
             phone ??= new LovePlusPhoneConversation(companionOptions, () => ReadCompanionWorld(true),
                 PhoneActivity, CommitPhoneTurn);
-            phone.RoomContext = trace => LovePlusAiRoomLink.ForPhone(companionOptions, companionJournal,
-                owner.SlotName, girl, phone.History, trace);
+            phone.RoomContext = () => LovePlusAiRoomLink.ForPhone(companionOptions, companionJournal,
+                owner.SlotName, girl, phone.History);
             bool Current() => ReferenceEquals(pending, pendingMemory) && CanUseCompanion(owner) &&
                 owner.LocalContentId == key && ReferenceEquals(owner.Progression.LoverMode, lover) && lover.GirlId == girl &&
                 (!fromMail || (loverNativeMailRoot != null && loverNativeMailRoot.activeInHierarchy));

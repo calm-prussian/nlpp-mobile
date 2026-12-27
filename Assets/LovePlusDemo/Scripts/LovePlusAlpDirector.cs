@@ -5,6 +5,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using LovePlus.AI;
+using LovePlus.Scenario;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -82,7 +83,7 @@ namespace LovePlus.Demo
                     ["required"] = new JArray(required), ["additionalProperties"] = false }
             } };
 
-        static JArray Schema(string[] actions, bool world)
+        static JArray Schema(string[] actions, bool world, bool impressions)
         {
             var schema = new JArray {
                 Tool("get_current_state", "查看当前活动、心情和相处状态", new JObject()),
@@ -101,6 +102,8 @@ namespace LovePlus.Demo
                     ["plan"] = Text("接下来想做的一件事，不超过60字")
                 }, "steps", "text_zh")
             };
+            if (impressions)
+                schema.Last["function"]["parameters"]["properties"]["impression"] = Text("他本轮新说的事，按约定标签填写");
             if (world) schema.Add(Tool("check_world", "查游戏里获准查看的天气、新闻、日程与场所", new JObject()));
             return schema;
         }
@@ -155,17 +158,49 @@ namespace LovePlus.Demo
             }
             return new Turn { Steps = beats.ToArray(), Reply = new LovePlusAiReply {
                 text = zh, text_ja = ja, expression = beats.FirstOrDefault()?.Face ?? "neutral",
-                mood = LovePlusAiMoodState.NormalizeMood(Clean(data, "mood", "calm", 32)),
+                mood = LovePlusAiMoodState.NormalizeMood(Clean(data, "mood", null, 32)),
+                impression = spontaneous ? null : LovePlusCompanionImpression.Read(data["impression"]),
                 mood_intensity = Number(data, "mood_intensity", .55f, .1f, 1),
                 memory_note = spontaneous ? null : Clean(data, "memory_note", null, 80)
             }, Plan = Clean(data, "plan", "", 80), Next = (int)Number(data, "next_seconds", 105, 30, 1800) };
         }
         internal static JObject Message(string role, string text) => new() { ["role"]=role, ["content"]=text };
 
+        internal int BudgetK = LovePlusCompanionContext.DefaultK;
+        internal bool Impressions;
+
+        internal static void FillPause(Turn turn, string tone, string[] actions)
+        {
+            if (tone == null || turn.Steps.Length != 1) return;
+            var beat = turn.Steps[0];
+            if (beat.Action != "hold" || beat.Face != null || beat.Gaze != "keep") return;
+            switch (tone)
+            {
+                case LovePlusAiMoodState.Worried:
+                    beat.Face = "gentle"; beat.Gaze = "player";
+                    if (actions.Contains("tilt")) beat.Action = "tilt";
+                    break;
+                case LovePlusAiMoodState.Shy: beat.Face = "shy"; beat.Gaze = "activity"; break;
+                case LovePlusAiMoodState.Sulky: beat.Face = "sulky"; beat.Gaze = "activity"; break;
+                case LovePlusAiMoodState.Affectionate:
+                case LovePlusAiMoodState.Happy:
+                    beat.Face = "smile"; beat.Gaze = "player";
+                    if (actions.Contains("nod")) beat.Action = "nod";
+                    break;
+            }
+            if (beat.Face != null)
+            {
+                turn.Reply.expression = beat.Face;
+                beat.Seconds = Math.Max(1.25f, beat.Seconds);
+            }
+        }
+        internal LovePlusContextTrace Trace;
+        internal LovePlusCompanionOptions.Profile Profile;
+
         internal async Task<Turn> Run(JArray messages, JObject state, string[] actions, bool spontaneous,
             Func<JObject> world, CancellationToken token)
         {
-            var schema = Schema(actions, world != null);
+            var schema = Schema(actions, world != null, Impressions && !spontaneous);
             var source = (JArray)messages.DeepClone();
             var exchange = (JArray)source.DeepClone();
             var available = string.Join("、", actions);
@@ -177,6 +212,7 @@ namespace LovePlus.Demo
             var json = "只输出一个json对象，含text_zh、text_ja、mood、mood_intensity、steps、next_seconds、plan。" +
                 "steps是至多8步的数组，每步仅含action、gaze、expression、seconds。plan为接下来一件小事，60字内。" +
                 "next_seconds是过多久再留意他（30到1800秒）。";
+            if (Impressions && !spontaneous) rules += "\n" + LovePlusCompanionImpression.Rule;
             int calls = 0, total = 0;
             bool forceJson = JsonOnly, checkedWorld = false;
             JObject facts = null;
@@ -193,6 +229,17 @@ namespace LovePlus.Demo
                 }
                 input[0]["content"] = (string)input[0]["content"] + "\n" + rules + (tools ?
                     "必要时先查询，最终必须单独调用一次play_sequence提交动作和台词。不要用正文模拟调用。" : json);
+                Profile?.ApplyPrompt(input);
+                // Account for the actual system rules, tool schema and results on every request.
+                int originalSize = input.Count;
+                if (!LovePlusCompanionContext.Fit(input, tools ? schema : null, BudgetK, false, Trace, 4096))
+                    throw new InvalidOperationException(LovePlusCompanionContext.TooLarge);
+                // A retry may change the schema but must not reintroduce omitted pairs.
+                for (int i = input.Count; i < originalSize; ++i)
+                {
+                    source.RemoveAt(1);
+                    exchange.RemoveAt(1);
+                }
                 var body = new JObject { ["model"]=chat.model, ["stream"]=false, ["messages"]=input, ["max_tokens"]=4096 };
                 if (tools) { body["tools"]=schema; body["tool_choice"]="auto"; }
                 else if (chat.json_output) body["response_format"]=new JObject { ["type"]="json_object" };

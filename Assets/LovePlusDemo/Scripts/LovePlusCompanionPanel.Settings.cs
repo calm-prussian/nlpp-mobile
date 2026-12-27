@@ -8,8 +8,11 @@ namespace LovePlus.Demo
 {
     public sealed partial class LovePlusCompanionPanel
     {
-        enum Section { Presets, Messages, Calls, LovePlus, Date, Memory, World, Data, Title }
+        enum Section { Presets, Messages, Calls, LovePlus, Date, Memory, World, Data, Title, Prompt }
         Section section;
+        string editPrompt;
+        bool editPromptFirst;
+        InputField promptEditor;
         enum DataAction { Backup, Restore, ClearSlot }
         DataAction dataAction;
         bool HasConnection => !string.IsNullOrWhiteSpace(editKey) && !string.IsNullOrWhiteSpace(editModel) &&
@@ -28,7 +31,7 @@ namespace LovePlus.Demo
         }
 
         // Each line is one touch target. Status chips report the current selection.
-        void MenuItem(string title, string value, Action action, bool active = false, bool danger = false)
+        void MenuItem(string title, string value, Action action, bool active = false, bool danger = false, string detail = null)
         {
             var row = Round(body, title, 0, y, Inner, 28, Color.white, 7, action);
             var color = danger ? Rose : active ? Accent : Muted;
@@ -45,7 +48,18 @@ namespace LovePlus.Demo
                 line.pivot = new Vector2(.5f, .5f);
                 line.localRotation = Quaternion.Euler(0, 0, sign * 45);
             }
-            y += 31;
+            if (detail != null)
+            {
+                row.name = title + " · " + value;
+                if (detail.Length > 0)
+                {
+                    var line = Box(row, "Detail", 9, 26, Inner - 18, 16, Color.clear);
+                    var text = Label(line, detail, 9, Muted, TextAnchor.UpperLeft);
+                    line.sizeDelta = new Vector2(Inner - 18, Mathf.Ceil(text.preferredHeight) + 1);
+                    row.sizeDelta = new Vector2(Inner, line.sizeDelta.y + 33);
+                }
+            }
+            y += row.sizeDelta.y + 3;
             body.sizeDelta = new Vector2(Inner, y);
         }
 
@@ -69,6 +83,9 @@ namespace LovePlus.Demo
             if (options.UnlockFailed && string.IsNullOrEmpty(editKey)) Row("无法读取已保存的密钥，请点上方重新填写。", Rose);
             if (CanEditSlot) Switch("本档 AI 陪伴", enabledForSlot, () => { enabledForSlot = !enabledForSlot; Options(); });
             MenuItem("体验预设", CanEditSlot ? PresetName : "需恋人档", () => Preferences(Section.Presets), enabledForSlot);
+            bool hasPrompt = !string.IsNullOrWhiteSpace(editPrompt);
+            MenuItem("补充提示词", !CanEditSlot ? "需恋人档" : !hasPrompt ? "未填写" :
+                editPromptFirst ? "提示词前" : "提示词后", () => Preferences(Section.Prompt), hasPrompt && CanEditSlot);
             GroupTitle("和她相处");
             string sms = !CanEditSlot ? "需恋人档" : !online ? "已关闭" : !enabledForSlot ? "已暂停" :
                 !HasConnection ? "缺少模型" : directSend ? "已开启" : "待授权";
@@ -80,6 +97,7 @@ namespace LovePlus.Demo
             GroupTitle("她的世界");
             MenuItem("记忆与经历", !CanEditSlot ? "需恋人档" : !record ? "已关闭" : !enabledForSlot ? "已暂停" :
                 share ? "允许分享" : "仅本机", () => Preferences(Section.Memory), enabledForSlot && record);
+            MenuItem("记忆模型与服务商", "本机共用", () => OpenMemoryModels(true));
             MenuItem("世界与日常生活", !CanEditSlot ? "需恋人档" : !shareWorld ? "未分享" : !enabledForSlot ? "已暂停" :
                 "允许分享", () => Preferences(Section.World), shareWorld && enabledForSlot);
             GroupTitle("系统设置");
@@ -87,6 +105,7 @@ namespace LovePlus.Demo
             MenuItem("语音服务", "未测试", OpenSpeech);
             MenuItem("标题通信", roomModel && enabledForSlot ? "共用模型" : "独立", () => Preferences(Section.Title));
             MenuItem("数据管理", "", () => Preferences(Section.Data));
+            if (DebugVisible) MenuItem("人格试读", "调试", PersonaTestMenu);
         }
 
         string PresetName
@@ -146,6 +165,55 @@ namespace LovePlus.Demo
                 selected, index => { change(index); LovePlusSettingRow.Select(rows, index); status.text = page == Page.Speech ? "本页单独保存。返回将放弃本页修改。" : DraftHint; });
         }
 
+        void PromptSettings()
+        {
+            const int limit = 8192;
+            var box = Box(body, "补充提示词", 0, y, Inner, 160, Color.white);
+            var editor = promptEditor = Field(box, "输入多行文字，留空使用原提示词", "", limit);
+            editor.lineType = InputField.LineType.MultiLineNewline;
+            editor.shouldHideMobileInput = true;
+            editor.textComponent.alignment = TextAnchor.UpperLeft;
+            ((Text)editor.placeholder).alignment = TextAnchor.UpperLeft;
+            foreach (var label in new[] { editor.textComponent, editor.placeholder })
+            {
+                label.rectTransform.offsetMax = new Vector2(-7, -6);
+                label.rectTransform.offsetMin = new Vector2(7, 6);
+            }
+            editor.SetTextWithoutNotify(editPrompt);
+            y += box.sizeDelta.y + 4;
+            var count = Label(Box(body, "Length", 0, y, Inner, 15, Color.clear), "", 9, Muted, TextAnchor.MiddleRight);
+            void Changed(string value)
+            {
+                if (RevertingDraft(editor)) return;
+                editPrompt = value;
+                count.text = value.Length + " / " + limit;
+                status.text = DraftHint;
+            }
+            editor.onValueChanged.AddListener(Changed);
+            editor.onEndEdit.AddListener(_ => {
+                if (editor.text != editPrompt) editor.SetTextWithoutNotify(editPrompt);
+            });
+            Changed(editPrompt);
+            y += 15;
+            Selector("插入位置", new[] { "提示词前", "提示词后" }, editPromptFirst ? 0 : 1,
+                index => editPromptFirst = index == 0);
+            Row("仅用于本档与" + person + "的 AI 对话，随请求发给所选模型。请勿填写密钥。", Muted);
+            Fit();
+        }
+
+        void FitPromptEditor(float height)
+        {
+            // Leave room for the position selector and footer. On short screens the page can scroll.
+            var box = (RectTransform)promptEditor.transform;
+            float delta = Mathf.Max(64, Mathf.Floor(height - 123 - (y - box.sizeDelta.y))) - box.sizeDelta.y;
+            if (Mathf.Abs(delta) < .5f) return;
+            box.sizeDelta += Vector2.up * delta;
+            for (int i = box.GetSiblingIndex() + 1; i < body.childCount; ++i)
+                ((RectTransform)body.GetChild(i)).anchoredPosition += Vector2.down * delta;
+            y += delta;
+            body.sizeDelta = new Vector2(Inner, y);
+        }
+
         void Preferences(Section next)
         {
             section = next;
@@ -153,7 +221,7 @@ namespace LovePlus.Demo
             {
                 Section.Presets => "体验预设", Section.Messages => "短信聊天", Section.Calls => "语音与视频通话",
                 Section.LovePlus => "LOVE PLUS", Section.Date => "约会互动", Section.Memory => "记忆与经历",
-                Section.World => "世界与日常生活", Section.Title => "标题通信", _ => "数据管理"
+                Section.World => "世界与日常生活", Section.Title => "标题通信", Section.Prompt => "补充提示词", _ => "数据管理"
             };
             Begin(Page.Preferences, title, null, DraftHint);
             void Refresh() => Preferences(next);
@@ -164,6 +232,7 @@ namespace LovePlus.Demo
                 MenuItem("模型与连接", "本机共用", Connection);
                 return;
             }
+            if (next == Section.Prompt) { PromptSettings(); return; }
             if (!enabledForSlot && next != Section.Presets)
                 MenuItem("本档陪伴已暂停", "点此恢复", () => { enabledForSlot = true; Refresh(); });
             if (!HasConnection && next != Section.Memory)
@@ -188,7 +257,7 @@ namespace LovePlus.Demo
                     Switch("她的主动短信", greet, () => { greet = !greet; Refresh(); });
                     Switch("遵循作息", !ignoreSchedule, () => { ignoreSchedule = !ignoreSchedule; Refresh(); });
                     Selector("回复节奏", new[] { "即时", "自然", "慢聊" }, editPace, value => editPace = value);
-                    MenuItem("短信上下文", Context.TurnLabel(editTurns) + " / " + Context.BudgetLabel(editBudget), ContextSettings);
+                    MenuItem("共享上下文", Context.TurnLabel(editTurns) + " / " + Context.BudgetLabel(editBudget), ContextSettings);
                     Help("她什么时候回信？", "开启作息后，上课时她可能先回一句，下课再认真聊。即时省去模拟打字的等待，自然会考虑忙闲和消息长度，慢聊会多等一会儿。主动来信需要本地经历记录，在实时模式下由本机生成。");
                     if (greet && !record) MenuItem("主动来信需记录经历", "去设置", () => Preferences(Section.Memory));
                     break;
@@ -229,10 +298,13 @@ namespace LovePlus.Demo
                     Row("爱相随和约会可分别设置。聊天使用你选的模型，会发送近期短信与共同经历。", Muted);
                     break;
                 case Section.Memory:
+                    MenuItem("长期记忆", "总结与召回", LongMemorySettings);
+                    if (CanEditSlot) MenuItem("向量召回", "进度与补齐", () => OpenRecall(false));
+                    MenuItem("共享上下文", Context.TurnLabel(editTurns) + " / " + Context.BudgetLabel(editBudget), ContextSettings);
                     Switch("本地经历记录", record, () => { record = !record; Refresh(); });
                     Row("在本机记下约会和见面。游戏保存前的临时经历，重新读档会丢失。", Muted);
                     Switch("发送角色状态与经历", share, () => { share = !share; Refresh(); });
-                    Row("允许发送性格、心情、作息和相关经历。开启通话或见面时，近期话题也会在这些场景与短信之间共享。", Muted);
+                    Row("允许发送性格、心情、作息和相关经历。开启通话或见面后，短信和这些场景会按轮数和上下文预算共享对话原文。标题画面的通信独立。", Muted);
                     Switch("分享日程与记事本", personal, () => { personal = !personal; Refresh(); });
                     Row("包括约会、偏好、口头约定和游玩摘要。另开启游戏世界后，可参考获准的相处习惯、造型和礼物。", Muted);
                     if (!record && share) Row("经历记录已关，分享已暂停。", Rose);
@@ -259,8 +331,8 @@ namespace LovePlus.Demo
             if (CanEditSlot)
             {
                 GroupTitle("存档 " + slot.Substring(4) + " · " + person);
-                Row("聊天 " + history.turns.Count + " 楼     共同经历 " + history.events.Count + " 条", Ink, 11, Tint);
-                Row("在小手机的「L TALK → 记录」里可以逐楼删除短信。「共同回忆」里可以管理经历。", Muted);
+                Row("聊天 " + history.turns.Count + " 轮     共同经历 " + history.events.Count + " 条", Ink, 11, Tint);
+                Row("在小手机的「L TALK → 记录」里可以逐轮删除短信。「共同回忆」里可以管理经历。", Muted);
                 MenuItem("备份本档 AI 记录", "仅本机", () => ConfirmData(DataAction.Backup));
                 bool found = journal.HasBackup(slot, girl, key);
                 MenuItem("恢复本档 AI 记录", found ? "有备份" : "无备份", () =>
@@ -364,6 +436,7 @@ namespace LovePlus.Demo
                 {
                     sender = settingsSender, enabled = enabledForSlot, online = online, record = record, share = share,
                     personal = personal, world = shareWorld, tools = useTools, greet = greet, ignoreSchedule = ignoreSchedule,
+                    promptText = string.IsNullOrWhiteSpace(editPrompt) ? "" : editPrompt, promptFirst = editPromptFirst,
                     turns = editTurns, budget = editBudget, recall = editRecall, pace = editPace
                 });
             }

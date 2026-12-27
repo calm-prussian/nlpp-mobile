@@ -170,7 +170,7 @@ namespace LovePlus.Demo.Editor
                     {
                         Click(panel, "AI History Toggle");
                         var archive = panel.Root.GetComponentsInChildren<Text>().Single(t => t.name == "AI Log Details").text;
-                        Need(archive.Contains("第 1 楼 · 通信") && archive.Contains("离线演示") &&
+                        Need(archive.Contains("第 1 轮 · 通信") && archive.Contains("离线演示") &&
                             archive.Contains("我很喜欢你"), "isolated title archive");
                         Click(panel, "AI Modal Close");
                         var cleanSub = panel.Root.GetComponentsInChildren<Text>().Single(t => t.name == "AI Subtitle Text").text;

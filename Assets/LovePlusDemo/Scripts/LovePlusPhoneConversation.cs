@@ -25,7 +25,7 @@ namespace LovePlus.Demo
         readonly Action<Journal.Turn> save;
         internal readonly List<Line> Outbox = new List<Line>();
         internal Journal.History History;
-        internal Func<LovePlusContextTrace, string> RoomContext;
+        internal Func<LovePlus.AI.LovePlusAiHeroineMemory> RoomContext;
         internal Journal.Pending Pending;
         internal string Draft, Error, Diagnostic, LastRequest;
         internal string Sender;
@@ -42,6 +42,7 @@ namespace LovePlus.Demo
         internal readonly List<Line> Incoming = new List<Line>();
         internal bool Typing;
         string[] reply;
+        string impression;
         float due, first, started, readStarted, bubbleDue, typingAt;
         float lastDelivery = float.NegativeInfinity;
         float glanceAt;
@@ -74,7 +75,7 @@ namespace LovePlus.Demo
                 firstDelay = index == 0 ? 0 : Math.Min(1.4f, Math.Max(.55f, .42f + text.Length * .025f));
             else
             {
-                float factor = pace == 2 ? 1.8f : 1f;
+                float factor = (pace == 2 ? 1.8f : 1f) * (plan?.Mind?.ReplyTempo ?? 1f);
                 if (index == 0)
                 {
                     int length = Outbox.Take(count).Sum(line => line.Text.Length);
@@ -282,19 +283,17 @@ namespace LovePlus.Demo
                 var data = options.World || share ? snapshot() : new World { now = now, girl = Girl };
                 Pending.MergeInto(History);
                 contextTrace = new LovePlusContextTrace();
-                plan = new LovePlusCompanionTools(data, History, Pending, text, options.World, personal, options.Turns, options.Recall, contextTrace);
+                LovePlus.AI.LovePlusAiHeroineMemory room = null;
+                if (share && !StorageError && RoomContext != null)
+                {
+                    try { room = RoomContext(); }
+                    catch (Exception) { /* An unavailable room must not block SMS delivery. */ }
+                }
+                plan = new LovePlusCompanionTools(data, History, Pending, text, options.World, personal, options.Turns, options.Recall, contextTrace, room);
                 tools = options.Tools && (options.World || personal) ? plan.Schema() : null;
                 var prompt = plan.Context(tools != null);
                 if (share)
                 {
-                    if (!StorageError && RoomContext != null)
-                    {
-                        try
-                        {
-                            prompt += RoomContext(contextTrace);
-                        }
-                        catch (Exception) { /* An unavailable room must not block SMS delivery. */ }
-                    }
                     prompt += "\n这轮消息的发送时间：" + string.Join("、", Outbox.Take(count).Select(l => l.Time.Substring(0, 16)));
                     if (Activity(label) != "") prompt += "\n此刻的作息：" + Activity(label);
                     if (initialActivity != label && Activity(initialActivity) != "")
@@ -302,7 +301,9 @@ namespace LovePlus.Demo
                     if (Acknowledgement != null) prompt += "\n你在" + AckAt.Substring(0, 16) + "已回过「" + Acknowledgement + "」，现在接着聊。";
                 }
                 messages = Api.Compose(Girl, data.Time + " " + data.mood, text, History, share, options.World, personal,
-                    data.characterType, plan.Topic, options.Turns, options.BudgetK, options.Recall, prompt, tools, data.now, contextTrace);
+                    data.characterType, plan.Topic, options.Turns, options.BudgetK, options.Recall, prompt, tools, data.now, contextTrace, room,
+                    structuredSms: plan.ReadImpressions);
+                options.ProfileFor(Sender).ApplyPrompt(messages, contextTrace);
                 usage = "";
                 firstTotal = null;
                 LastRequest = null;
@@ -319,12 +320,23 @@ namespace LovePlus.Demo
             { Fail(LovePlusCompanionContext.TooLarge); return; }
             started = time;
             cancel = new CancellationTokenSource();
-            var body = Api.Payload(options.Url, options.Model, messages, follow ? null : tools, options.Effort);
+            request = Dispatch(schema, cancel.Token);
+            Version++;
+        }
+
+        async Task<Api.Result> Dispatch(JArray schema, CancellationToken token)
+        {
+            if (!follow && contextTrace.prepare != null)
+            {
+                await contextTrace.Prepare(token);
+                if (!LovePlusCompanionContext.Fit(messages, schema, options.BudgetK, Api.DeepSeek(options.Url), contextTrace))
+                    return new Api.Result { Error = LovePlusCompanionContext.TooLarge };
+            }
+            var body = Api.Payload(options.Url, options.Model, messages, schema, options.Effort);
             LastRequest += body.ToString() + "\n";
             usage += (follow ? "\n查询后 " : "首次 ") + LovePlusCompanionContext.Stats(messages, schema);
             Diagnostic = usage + "\n正在等待回复";
-            request = Transport(messages, follow ? null : tools, cancel.Token);
-            Version++;
+            return await Transport(messages, schema, token);
         }
 
         void Complete(DateTime now, float time)
@@ -347,8 +359,10 @@ namespace LovePlus.Demo
                 Start(time);
                 return;
             }
-            if (string.IsNullOrWhiteSpace(result.Text)) { Fail("没有收到回复。"); return; }
-            reply = result.Text.Split(new[] { '\n' }, 3, StringSplitOptions.RemoveEmptyEntries)
+            if (!LovePlusCompanionImpression.TrySms(result.Text, out var body, out var signal))
+            { Fail("没有收到可读的短信。"); return; }
+            impression = plan.ReadImpressions ? signal : "off";
+            reply = body.Split(new[] { '\n' }, 3, StringSplitOptions.RemoveEmptyEntries)
                 .Select(part => part.Trim()).Where(part => part.Length > 0).ToArray();
             Diagnostic = usage + "\n已收到回复";
             ScheduleBubble(time);
@@ -367,12 +381,13 @@ namespace LovePlus.Demo
                 activity = Activity(initialActivity), acknowledgement = Acknowledgement, ackAt = AckAt,
                 personal = options.Record && options.Share, world = options.World,
                 insight = plan.Insight, expanded = options.Record && options.Share && options.Personal,
+                impression = impression,
                 trace = contextTrace
             };
             try { save(turn); }
             catch (Exception) { Pending.Stage(turn); StorageError = true; }
             History.Append(turn);
-            Diagnostic = "本地 " + History.turns.Count + " 楼 · 预算 " + LovePlusCompanionContext.BudgetLabel(options.BudgetK) + "\n" + usage;
+            Diagnostic = "本地 " + History.turns.Count + " 轮 · 预算 " + LovePlusCompanionContext.BudgetLabel(options.BudgetK) + "\n" + usage;
             if (plan.Trace.Count > 0) Diagnostic += "\n" + string.Join("\n", plan.Trace);
             Suggestion = plan.Suggestion != null || plan.PromiseDraft != null ? plan : null;
             OfferedText = turn.sent;

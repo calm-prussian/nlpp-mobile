@@ -92,7 +92,7 @@ namespace LovePlus.Demo
                 var context = new LovePlusAiContext(meetingGirl, lover.CharacterType, "恋人",
                     owner.StoryMode.Profile?.GivenName, stateProvider: CaptureMeetingState);
                 meetingConversation = new LovePlusAiConversation(context, meetingServices);
-                meetingConversation.TraceSources = trace => link.TraceSources(meetingGirl, trace);
+                meetingConversation.SharedMessages = link.Messages;
                 meetingPanel = new LovePlusAiPanel((RectTransform)safeAreaRoot, canvas.transform, uiFont,
                     () => _ = TalkInPerson(false), CancelMeetingTurn, EndMeeting, null, HoldCallMic, ReleaseCallMic);
                 var root = meetingPanel.Root;
@@ -169,14 +169,15 @@ namespace LovePlus.Demo
                     ?.Resolve(0x4000, voice ? PhoneActivity(LoverLocalNow) : lplusHomeSession.Current.ActivityLabel));
             return new LovePlusAiTurnState
             {
+                Bond = CurrentBond(meetingGirl),
+                VoiceOnly = voice,
                 Interaction = voice ? "你正在和男朋友打语音电话，双方都看不到对方。" :
-                    date ? "你和男朋友正在约会，在空闲时面对面聊天。不要替他决定下一站。" :
+                    date ? "你和男朋友正在约会，在空闲时面对面聊天。刚去过的地方可以聊，没去的地方只作提议。不要替他决定下一站。" :
                     "你和男朋友正待在一起，面对面说话。留意你手头正在做的事。",
                 Mood = mem.last_mood,
                 CurrentLocation = voice ? "语音通话" : date ? "约会途中" : "两人独处",
                 CurrentOutfit = null, CurrentHairstyle = null, CurrentHairColor = null,
                 DailyActivity = activity,
-                RecentTopics = meetingLink.Topics(meetingGirl),
                 PhoneContext = meetingLink.PhoneContext
             };
         }
@@ -225,10 +226,11 @@ namespace LovePlus.Demo
                 panel.SetStatus("……");
                 var reply = await meetingConversation.SendAsync(line, LoverLocalNow);
                 if (!Current()) return;
+                if (meetingChannel == "约会") meetingLink.Soften(reply, line);
                 panel.Append(CompanionName(meetingGirl), reply.text);
                 published = true;
                 meetingLink.Memory.RecordTurn(meetingGirl, line, reply.text, reply.memory_note, reply.mood,
-                    meetingConversation.LastTrace, meetingChannel, at: LoverLocalNow);
+                    meetingConversation.LastTrace, meetingChannel, at: LoverLocalNow, impression: meetingLink.Impression(reply));
                 if (priorFace.HasValue && LovePlusAiPerformanceCatalog.TryFace(reply.expression, out var face) &&
                     scenarioFashionSession.CanApplyFace(face, meetingGirl))
                     scenarioFashionSession.ApplyFaceWithBlend(face, .72f, 400f);

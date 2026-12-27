@@ -209,12 +209,12 @@ namespace LovePlus.Demo
             for (int i = count - 1 - page * size; i >= Math.Max(0, count - (page + 1) * size); i--)
             {
                 var floor = mem.floors[i];
-                text.AppendLine().AppendLine($"第 {floor.number} 楼 · {floor.channel} · {floor.at}")
+                text.AppendLine().AppendLine($"第 {floor.number} 轮 · {floor.channel} · {floor.at}")
                     .AppendLine(LovePlusContextTrace.Label(mem.context, floor.id));
-                if (smsContext?.quotes.Contains(floor.id) == true)
-                    text.AppendLine("最近的短信也带了这楼的摘录");
+                var reference = LovePlusContextTrace.OtherChannel(smsContext, floor.id, "短信");
+                if (reference != null) text.AppendLine(reference);
                 text.AppendLine("我　" + floor.sent)
-                    .AppendLine(LovePlusAiContext.Names[archiveGirl] + "　" + floor.received);
+                    .AppendLine(LovePlusAiContext.Names[archiveGirl] + "　" + floor.Dialogue);
             }
             var frame = ScrollDialog($"{caption}  {page + 1}/{pages}", text.ToString());
             logText.fontSize = 10;
@@ -238,8 +238,8 @@ namespace LovePlus.Demo
             for (int i = floors.Count - 1 - page * size; i >= Math.Max(0, floors.Count - (page + 1) * size); i--)
             {
                 var floor = floors[i];
-                choices.Add(($"删除第 {floor.number} 楼 · {floor.at}", () =>
-                    ShowOptions($"删除第 {floor.number} 楼及关联笔记？", new (string, Action)[]
+                choices.Add(($"删除第 {floor.number} 轮 · {floor.at}", () =>
+                    ShowOptions($"删除第 {floor.number} 轮及关联笔记？", new (string, Action)[]
                     {
                         ("取消", () => ShowArchive(page)),
                         ("确认删除，无法恢复", () =>
@@ -280,7 +280,7 @@ namespace LovePlus.Demo
             if (!canSpeak) ((RectTransform)Input.transform).offsetMin = Vector2.zero;
         }
 
-        public void SetStatus(string value) { if (!disposed) status.text = value; }
+        public void SetStatus(string value) { if (!disposed && status != null) status.text = value; }
         internal void SetCompanionControl(string label, Action action)
         {
             immersionBtn.gameObject.SetActive(true);

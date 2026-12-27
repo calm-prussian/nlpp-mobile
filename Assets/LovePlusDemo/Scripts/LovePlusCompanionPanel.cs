@@ -170,7 +170,7 @@ namespace LovePlus.Demo
         string message, requestId, forgetting;
         Task<ChatApi.Result> task;
         CancellationTokenSource cancellation;
-        enum Page { Speech, ClearSpeech, Preferences, Help, ConfirmData, SettingsSlot, Mind, ResetMind, ConfirmDetails, PrivateDetails, RequestDetails, ContextSettings, History, CallHistory, ForgetTurn, Desktop, Talk, Diagnostics, AddNote, Failure, Options, Connection, Models, Clear, Conversation, Preview, Memories, Forget, Notebook, EditNote, RemoveNote, Sources, Invitation, Call }
+        enum Page { AutomaticMemory, LongMemory, MemoryRecall, MemoryParams, MemoryDebug, MemoryDetail, MemoryModels, MemoryModelConnection, MemoryProviders, MemoryProviderEdit, MemoryProviderDelete, Speech, ClearSpeech, Preferences, Help, ConfirmData, SettingsSlot, Mind, ResetMind, ConfirmDetails, PrivateDetails, RequestDetails, ContextSettings, History, CallHistory, ForgetTurn, Desktop, Talk, Diagnostics, AddNote, Failure, Options, Connection, Models, Clear, Conversation, Preview, Memories, Forget, Notebook, EditNote, RemoveNote, Sources, Invitation, Call, PersonaTest }
         Page page;
 
         internal static LovePlusCompanionPanel Create(Transform parent, Font font,
@@ -295,8 +295,11 @@ namespace LovePlus.Demo
                 FitTalk(scale, keyboard);
                 return;
             }
+            bool editingPrompt = page == Page.Preferences && section == Section.Prompt && promptEditor != null;
+            if (editingPrompt) keyboard = KeyboardTop(keyboard, promptEditor);
             if (keyboard > 0 && Screen.height > 0)
                 height = Mathf.Max(170, height * (1 - keyboard / Screen.height));
+            if (editingPrompt) FitPromptEditor(height);
             if (!Mathf.Approximately(frame.localScale.x, scale)) frame.localScale = Vector3.one * scale;
             var size = new Vector2(Width, height);
             if (frame.sizeDelta != size) frame.sizeDelta = size;
@@ -304,6 +307,9 @@ namespace LovePlus.Demo
 
         void Begin(Page next, string title, string button, string info = "")
         {
+            if (page == Page.PersonaTest && next != Page.PersonaTest) StopPersonaTest();
+            if (promptEditor != null) { promptEditor = null; ReleaseKeyboard(); }
+            if (page == Page.AutomaticMemory) autoIndex = null;
             page = next;
             if (phone != null) PhonePage(next);
             header.text = title;
@@ -375,7 +381,8 @@ namespace LovePlus.Demo
         int editPace;
         LovePlusCompanionOptions.Profile original;
         bool enabledForSlot, voiceCall, dateChat, ignoreSchedule, draftRemember;
-        bool SettingsChanged => original != null && (editPace != original.pace || ConnectionOrSharingChanged);
+        bool SettingsChanged => original != null && (editPace != original.pace || ConnectionOrSharingChanged ||
+            editPrompt != (original.promptText ?? "") || editPromptFirst != original.promptFirst);
         bool ConnectionOrSharingChanged =>
             enabledForSlot != original.enabled || ignoreSchedule != original.ignoreSchedule ||
             voiceCall != RoomGranted(options.VoiceCalls) || dateChat != RoomGranted(options.DateChats) ||
@@ -426,6 +433,8 @@ namespace LovePlus.Demo
             this.clear = clear;
             storageError = error;
             original = options.ProfileFor(settingsSender);
+            editPrompt = original.promptText ?? "";
+            editPromptFirst = original.promptFirst;
             enabledForSlot = original.enabled;
             ignoreSchedule = original.ignoreSchedule;
             editPace = original.pace;
@@ -470,7 +479,7 @@ namespace LovePlus.Demo
                     if (page != Page.Speech && !password && !ChatApi.TryEndpoint(text, out _))
                     { status.text = "请复制完整的 HTTPS 接口地址。"; return; }
                     f.text = text;
-                    status.text = page == Page.Speech ? "已粘贴，请核对配置。" : password ? "密钥已粘贴，可拉取模型。" : "地址已粘贴。";
+                    status.text = page == Page.Speech || page == Page.MemoryProviderEdit ? "已粘贴，请核对配置。" : password ? "密钥已粘贴，可拉取模型。" : "地址已粘贴。";
                 });
             y += 35;
             body.sizeDelta = new Vector2(Inner, y);
@@ -498,7 +507,7 @@ namespace LovePlus.Demo
                 {
                     draftRemember = !draftRemember;
                     ConnectionForm(url.text, secret.text, model.text);
-                    status.text = draftRemember ? "密钥加密保存在本机，不随存档导出。" : "保存后移除本机密钥，下次启动需重新输入。";
+                    status.text = draftRemember ? "密钥加密保存在本机。仅在导出时主动勾选，才会加密迁移。" : "保存后移除本机密钥，下次启动需重新输入。";
                 });
             url = SettingField("接口地址 · 通常填到 /v1", "https://example.com/v1", address, paste: true);
             secret = SettingField(options.CanRemember && draftRemember ? "API Key · 保存在本机" : "API Key · 仅本次运行有效",
@@ -624,7 +633,7 @@ namespace LovePlus.Demo
             var query = search.text.Trim();
             var matches = models.Where(id => id.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0).ToArray();
             status.text = usingCachedModels ? $"拉取失败，显示上次列表 · {matches.Length} 个" :
-                $"共 {matches.Length} 个 · 请选择支持文字对话的模型";
+                $"共 {matches.Length} 个 · 请选择{(memoryModelIndex >= 0 ? MemoryModelTitles[memoryModelIndex] + "使用的模型" : "支持文字对话的模型")}";
             if (matches.Length == 0) Row("没找到匹配的模型，换个关键词试试。", Muted);
             else AddMatches(matches, 0);
         }
@@ -771,6 +780,10 @@ namespace LovePlus.Demo
             if (task != null) { Interrupt(); return; }
             switch (page)
             {
+                case Page.History: if (phone != null) OpenAutomatic(); break;
+                case Page.MemoryModelConnection: SaveMemoryModelConnection(); break;
+                case Page.MemoryProviderEdit: SaveMemoryProvider(); break;
+                case Page.MemoryProviderDelete: RemoveMemoryProvider(); break;
                 case Page.Speech: SaveSpeech(); break;
                 case Page.ClearSpeech: ClearSpeech(); break;
                 case Page.ResetMind: ChangeMind(true); break;
@@ -859,14 +872,16 @@ namespace LovePlus.Demo
             WaitStatus();
         }
 
+        int RequestTimeout => listing ? ChatApi.ListTimeoutSeconds :
+            page == Page.MemoryModelConnection ? ChatApi.MemoryTimeoutSeconds : ChatApi.ChatTimeoutSeconds;
+
         void WaitStatus()
         {
             var seconds = (int)(Time.realtimeSinceStartup - requestStarted);
             if (seconds == elapsedSeconds) return;
             elapsedSeconds = seconds;
             var phase = networkPhase ?? (listing ? "正在拉取模型" : "正在等待回复");
-            var limit = listing ? ChatApi.ListTimeoutSeconds : ChatApi.ChatTimeoutSeconds;
-            status.text = $"{phase}… {seconds} / {limit} 秒";
+            status.text = $"{phase}… {seconds} / {RequestTimeout} 秒";
         }
 
         void Update()
@@ -874,6 +889,8 @@ namespace LovePlus.Demo
             Fit();
             if (current != null && !current()) { close = null; Close(); return; }
             if (ShowingDetails && !DebugVisible) LeaveDetails();
+            if (page == Page.PersonaTest && !DebugVisible) Options();
+            if (page == Page.AutomaticMemory) UpdateAutomatic();
             if (phone != null) { PhoneUpdate(); if (closing) return; }
             if (task == null) return;
             if (page == Page.Preview && !Fresh()) { Release(true); Expire(); return; }
@@ -881,11 +898,12 @@ namespace LovePlus.Demo
             {
                 WaitStatus();
                 // Bound the UI wait even if the platform fails to deliver a completion callback.
-                if (elapsedSeconds > (listing ? ChatApi.ListTimeoutSeconds : ChatApi.ChatTimeoutSeconds) + 2)
+                if (elapsedSeconds > RequestTimeout + 2)
                 {
                     var stalledPhase = networkPhase;
                     Release(true);
-                    if (listing) FinishListing(new ChatApi.Result { Error = "模型列表未返回，已停止等待。",
+                    if (MemoryConnectionPage) status.text = listing ? "拉取模型超时，可手动填写模型。" : "测试超时，未自动重发。";
+                    else if (listing) FinishListing(new ChatApi.Result { Error = "模型列表未返回，已停止等待。",
                         ListDiagnostic = $"应用等待超时 · {stalledPhase ?? "模型列表"} · {elapsedSeconds} 秒", Transient = true });
                     else status.text = "应用未收到请求结果，已停止等待。未自动重发。";
                 }
@@ -894,6 +912,12 @@ namespace LovePlus.Demo
             var result = task.Status == TaskStatus.RanToCompletion ? task.Result :
                 new ChatApi.Result { Error = "请求失败，请重试。" };
             Release(false);
+            if (MemoryConnectionPage)
+            {
+                if (listing) FinishMemoryModelListing(result);
+                else FinishMemoryTest(result);
+                return;
+            }
             var usage = result.Usage;
             if (page == Page.Connection)
             {
@@ -904,8 +928,11 @@ namespace LovePlus.Demo
             if (!Fresh()) { Expire(); return; }
             if (result.Error != null) { status.text = result.Error + (schemas != null ? " 可返回改用本机查询。" : ""); return; }
             if (result.Calls != null) { ReviewTools(result.Calls, usage); return; }
-            if (string.IsNullOrWhiteSpace(result.Text)) { status.text = "未收到短信。"; return; }
-            var turn = new Journal.Turn { id = requestId, sent = message, received = result.Text, trace = previewTrace,
+            if (!LovePlusCompanionImpression.TrySms(result.Text, out var sms, out var signal))
+            { status.text = "没有收到可读的短信。"; return; }
+            var turn = new Journal.Turn { id = requestId, sent = message, received = sms, trace = previewTrace,
+                repliedAt = LovePlusPhoneConversation.Stamp(Now),
+                impression = planner?.ReadImpressions == true ? signal : "off",
                 personal = options.Share && options.Record, world = options.World, expanded = Private, insight = planner?.Insight == true };
             string info = following ? "两次请求 · " + firstUsage + " + " + usage : "本次 " + usage;
             offeredNote = null;
@@ -938,16 +965,25 @@ namespace LovePlus.Demo
             networkPhase = null;
             if (cancel)
             {
-                if (listing) options.ListDiagnostic = "已取消拉取模型。";
+                if (listing && !MemoryConnectionPage) options.ListDiagnostic = "已取消拉取模型。";
                 cancellation.Cancel();
             }
             cancellation.Dispose();
             cancellation = null;
-            right.GetComponentInChildren<Text>().text = page == Page.Connection ? "应用连接设置" : "发送给模型";
+            right.GetComponentInChildren<Text>().text = page switch
+            {
+                Page.Connection => "应用连接设置",
+                Page.MemoryModelConnection => "保存连接",
+                Page.MemoryProviderEdit => "保存服务商",
+                _ => "发送给模型"
+            };
+            if (MemoryConnectionPage) LockMemoryModelFields(false);
         }
 
         public void Interrupt()
         {
+            if (page == Page.PersonaTest) { Options(); return; }
+            recallWork?.Cancel();
             sendPressed = false;
             if (ShowingDetails) LeaveDetails();
             if (page == Page.Preview && preview != null) ShowPreview();
@@ -958,8 +994,31 @@ namespace LovePlus.Demo
 
         public void Back()
         {
+            if (page == Page.PersonaTest) { Options(); return; }
             if (task != null) { Interrupt(); return; }
             if (closing) return;
+            if (page == Page.AutomaticMemory)
+            {
+                if (automaticReturn == Page.History) HistoryPage(historyPage);
+                else if (automaticReturn == Page.MemoryRecall) RecallPage();
+                else LongMemorySettings();
+                return;
+            }
+            if (page == Page.MemoryRecall)
+            {
+                StopRecall();
+                if (recallFromMemory) LongMemorySettings(); else Preferences(Section.Memory);
+                return;
+            }
+            if (page == Page.LongMemory) { Preferences(Section.Memory); return; }
+            if (page == Page.MemoryParams) { LongMemorySettings(); return; }
+            if (page == Page.MemoryDebug) { MindPage(); return; }
+            if (page == Page.MemoryDetail) { MemoryDebug(memoryPage); return; }
+            if (page == Page.MemoryModelConnection) { MemoryModels(); return; }
+            if (page == Page.MemoryModels) { if (memoryFromOptions) Options(); else LongMemorySettings(); return; }
+            if (page == Page.MemoryProviders) { MemoryModels(); return; }
+            if (page == Page.MemoryProviderEdit) { LeaveMemoryProvider(); return; }
+            if (page == Page.MemoryProviderDelete) { MemoryProviderForm(options.FindMemoryProvider(editProviderId)); return; }
             if (page == Page.Speech) { LeaveSpeech(); return; }
             if (page == Page.ClearSpeech) { SpeechForm(); return; }
             if (page == Page.Mind) { Close(); return; }
@@ -1004,6 +1063,8 @@ namespace LovePlus.Demo
 
         void OnDisable()
         {
+            StopPersonaTest();
+            StopRecall();
             StopSpeechPreview();
             ReleaseKeyboard();
             Release(true);

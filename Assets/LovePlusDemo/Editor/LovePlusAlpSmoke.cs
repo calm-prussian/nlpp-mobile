@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
@@ -75,11 +76,23 @@ namespace LovePlus.Demo.Editor
                 Calls(Call("valid", "play_sequence", Sequence("嗯", "nod")))
             });
             var requests = new List<JObject>();
-            var result = Turn(Create((body, _) =>
+            var director = Create((body, _) =>
             {
                 requests.Add(body);
                 return Task.FromResult(replies.Dequeue());
-            }));
+            });
+            var field = Director.GetField("Profile", Instance);
+            var profile = Activator.CreateInstance(field.FieldType);
+            field.FieldType.GetField("promptText").SetValue(profile, "额外提示");
+            field.SetValue(director, profile);
+            var result = Turn(director);
+            foreach (var request in requests)
+            {
+                var content = (string)request["messages"][0]["content"];
+                Require(content.EndsWith("\n\n额外提示") &&
+                    content.IndexOf("额外提示", StringComparison.Ordinal) == content.LastIndexOf("额外提示", StringComparison.Ordinal),
+                    "custom text follows action rules exactly once on tool calls and retries");
+            }
             var queryResults = (JArray)requests[1]["messages"];
             Require((string)queryResults[2]["tool_call_id"] == "state" &&
                 (string)JObject.Parse((string)queryResults[2]["content"])["activity"] == "reading" &&
@@ -161,6 +174,36 @@ namespace LovePlus.Demo.Editor
                 Read<float>(beats.GetValue(2), "Seconds") == 4f, "repeat retains order and bounded timing");
         }
 
+        static void Personality()
+        {
+            object ReadPause(string key, string value)
+            {
+                var beat = new JObject { ["action"] = "hold" };
+                if (key != null) beat[key] = value;
+                var data = new JObject { ["text_zh"]="嗯", ["impression"]="warm", ["steps"]=new JArray(beat) };
+                var director = Create((body, _) =>
+                {
+                    var schemas = (JArray)body["tools"];
+                    Require(schemas.Count > 0 && schemas.All(t => t.ToString().Contains("impression") ==
+                        ((string)t["function"]["name"] == "play_sequence")) &&
+                        body["messages"].ToString().Contains("impression"), "authorized sequence protocol");
+                    return Task.FromResult(Calls(Call("reaction", "play_sequence", data)));
+                });
+                Director.GetField("Impressions", Instance).SetValue(director, true);
+                var turn = Turn(director);
+                Require(Read<LovePlusAiReply>(turn, "Reply").impression == "warm", "allowed sequence event");
+                Director.GetMethod("FillPause", BindingFlags.NonPublic | BindingFlags.Static)
+                    .Invoke(null, new object[] { turn, LovePlusAiMoodState.Happy, Actions });
+                return Read<Array>(turn, "Steps").GetValue(0);
+            }
+            var fallback = ReadPause(null, null);
+            Require(Read<string>(fallback, "Action") == "nod" && Read<string>(fallback, "Gaze") == "player" &&
+                Read<string>(fallback, "Face") == "smile", "gentle available fallback");
+            var original = ReadPause("expression", "shy");
+            Require(Read<string>(original, "Action") == "hold" && Read<string>(original, "Face") == "shy" &&
+                Read<string>(ReadPause("gaze", "activity"), "Gaze") == "activity", "no overriding chosen expression or gaze");
+        }
+
         static void Cancellation()
         {
             using var cancel = new CancellationTokenSource();
@@ -189,6 +232,7 @@ namespace LovePlus.Demo.Editor
             Json();
             DeskTimingAndWorld();
             RepeatedGestures();
+            Personality();
             Cancellation();
             UnityEngine.Debug.Log("ALP_SMOKE_OK");
         }

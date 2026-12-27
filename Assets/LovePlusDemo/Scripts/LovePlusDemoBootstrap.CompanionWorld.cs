@@ -26,6 +26,14 @@ namespace LovePlus.Demo
                 ex is System.Collections.Generic.KeyNotFoundException) { }
         }
 
+        LovePlusCompanionPersona.Bond CurrentBond(int girl)
+        {
+            var lover = persistentSession?.Progression.LoverMode;
+            if (companionOptions?.Record != true || !companionOptions.Share ||
+                lover == null || !lover.IsActive || lover.GirlId != girl) return default;
+            return new LovePlusCompanionPersona.Bond(girl, lover.CharacterType, lover.Feeling, lover.Friendship);
+        }
+
         World ReadCompanionWorld(bool full)
         {
             var owner = persistentSession;
@@ -45,18 +53,13 @@ namespace LovePlus.Demo
             if (personal && companionOptions.World)
                 OptionalFact(() => ReadPersonalThings(result, lover, text));
             if (relation)
-                result.characterType = LovePlusCompanionPersona.ActiveType(lover.GirlId, lover.CharacterType);
-            if (result.characterType is int type && lover.Feeling is int feeling)
-                OptionalFact(() =>
-                {
-                    var level = LovePlusGirlFeelingRules.Level(type, feeling);
-                    result.feelingLevel = level;
-                    if (lover.Friendship is int points && points >= 0)
-                        result.intimacy = LovePlusLoverFeelingTick.FriendshipLevel((uint)points);
-                    result.mood = level >= 3 ? "心情很好，愿意主动亲近" : level <= 1 ? "情绪偏低，语气稍微收敛" : "心情平稳";
-                    if (lover.Friendship is int f && f >= 0)
-                        result.mood += LovePlusLoverFeelingTick.FriendshipLevel((uint)f) >= 10 ? "，相处熟悉" : "，还在逐渐熟悉";
-                });
+            {
+                var bond = CurrentBond(lover.GirlId);
+                result.characterType = bond.Type;
+                result.feelingLevel = bond.Feeling ?? result.feelingLevel;
+                result.intimacy = bond.Familiarity ?? result.intimacy;
+                result.mood = bond.Tone;
+            }
             OptionalFact(() =>
             {
                 if (LovePlusLoverWeatherResolver.TryResolve(now, calendar?.ForcedSunny(now.Date), out var current, out _) &&
@@ -257,7 +260,8 @@ namespace LovePlus.Demo
                 var data = new World { girl = girl, now = LoverLocalNow };
                 OptionalFact(() => ReadPersonalThings(data, owner.Progression.LoverMode,
                     LovePlusFriendMailTextCatalog.TryLoadFromResources()));
-                return new LovePlusCompanionMind(data, history, companionOptions.Turns, companionOptions.Recall).look;
+                return new LovePlusCompanionMind(data, history, companionOptions.Turns, companionOptions.Recall,
+                    LovePlusAiRoomLink.ForPhone(companionOptions, companionJournal, owner.SlotName, girl, history)).look;
             }
             catch (Exception) { return null; } // A damaged phone journal cannot block a native date.
         }
@@ -292,7 +296,8 @@ namespace LovePlus.Demo
                 mindActive = MindAllowed && life.autonomy && companionOptions.Greet;
                 var world = ReadCompanionWorld(followPlans || mindActive);
                 world.Daily(life, companionOptions.Greet && !mindActive, history.events);
-                var sent = mindActive && new LovePlusCompanionMind(world, history, companionOptions.Turns, companionOptions.Recall)
+                var sent = mindActive && new LovePlusCompanionMind(world, history, companionOptions.Turns, companionOptions.Recall,
+                    LovePlusAiRoomLink.ForPhone(companionOptions, companionJournal, owner.SlotName, girl, history))
                     .Visit(PhoneActivity, savedPhoneUnread || phone?.Unread == true || phone?.Outbox.Count > 0);
                 if (sent && history.roomId != null && companionOptions.IncomingCalls.Contains(history.roomId))
                 {

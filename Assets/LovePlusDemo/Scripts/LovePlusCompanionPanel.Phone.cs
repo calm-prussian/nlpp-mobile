@@ -93,11 +93,7 @@ namespace LovePlus.Demo
             input.shouldHideMobileInput = true;
             input.onValueChanged.AddListener(value =>
             {
-                // uGUI copies the closing Android keyboard's text BEFORE it sets
-                // wasCanceled, then emits the original text a second time.
-                if ((input.wasCanceled && !input.isFocused) ||
-                    input.touchScreenKeyboard?.status is TouchScreenKeyboard.Status.Canceled
-                        or TouchScreenKeyboard.Status.LostFocus) return;
+                if (RevertingDraft(input)) return;
                 phone.Draft = value;
                 ResizeComposer(value);
             });
@@ -127,6 +123,12 @@ namespace LovePlus.Demo
         AndroidJavaObject keyboardProbe;
         bool probeFailed;
 #endif
+        // uGUI copies the closing Android keyboard's text BEFORE it sets
+        // wasCanceled, then emits the original text a second time.
+        static bool RevertingDraft(InputField field) =>
+            (field.wasCanceled && !field.isFocused) ||
+            field.touchScreenKeyboard?.status is TouchScreenKeyboard.Status.Canceled or TouchScreenKeyboard.Status.LostFocus;
+
         void ReleaseKeyboard()
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
@@ -135,9 +137,9 @@ namespace LovePlus.Demo
 #endif
         }
 
-        float KeyboardTop(float unityHeight)
+        float KeyboardTop(float unityHeight, InputField field)
         {
-            if (!input.isFocused)
+            if (!field.isFocused)
             {
                 ReleaseKeyboard();
                 return 0;
@@ -172,7 +174,7 @@ namespace LovePlus.Demo
             // safe rect so neither the cutout nor the gesture inset is counted twice.
             var bottom = safe.TransformPoint(new Vector3(0, safe.rect.yMin)).y;
             var top = safe.TransformPoint(new Vector3(0, safe.rect.yMax)).y;
-            var keyboard = KeyboardTop(unityHeight);
+            var keyboard = KeyboardTop(unityHeight, input);
             // Deselect happens on pointer down, before the Send click on release.
             if (sendPressed || (!input.isFocused && Input.touchCount > 0)) return;
             LayoutTalk(scale, top, bottom, keyboard);
@@ -529,7 +531,8 @@ namespace LovePlus.Demo
         internal void BindDiagnostics(LovePlusPhoneConversation source) => diagnosticSource = source;
         internal Func<bool> CanDebug;
         bool DebugVisible => CanDebug?.Invoke() == true;
-        bool ShowingDetails => page == Page.PrivateDetails || page == Page.RequestDetails || page == Page.ConfirmDetails;
+        bool ShowingDetails => page == Page.MemoryDebug || page == Page.MemoryDetail ||
+            page == Page.PrivateDetails || page == Page.RequestDetails || page == Page.ConfirmDetails;
 
         void LeaveDetails()
         {

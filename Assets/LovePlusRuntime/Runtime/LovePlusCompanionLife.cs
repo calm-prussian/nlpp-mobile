@@ -112,7 +112,7 @@ namespace LovePlus.Scenario
         {
             if (greetingDay == day || string.IsNullOrWhiteSpace(topic)) return;
             greetingDay = day;
-            greeting = (girl == 0 ? "那个，" : girl == 1 ? "喂，" : "呐，") + topic;
+            greeting = topic;
             unread = true;
         }
     }

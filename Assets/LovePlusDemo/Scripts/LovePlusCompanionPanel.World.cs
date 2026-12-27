@@ -75,12 +75,20 @@ namespace LovePlus.Demo
             firstUsage = null;
             var data = options.World || options.Share ? ReadWorld() : new World { girl = girl, now = Now };
             var expanded = options.World || Private;
-            planner = new LovePlusCompanionTools(data, history, pending, message, options.World, Private, options.Turns, options.Recall, previewTrace);
-            if (options.Tools && expanded && !localOnly) schemas = planner.Schema();
             var share = options.Record && options.Share;
             var state = string.IsNullOrEmpty(context) ? data.Time + " " + data.mood : context;
+            LovePlus.AI.LovePlusAiHeroineMemory room = null;
+            if (share)
+            {
+                try { room = LovePlusAiRoomLink.ForPhone(options, journal, slot, girl, history); }
+                catch (Exception) { /* The SMS journal can still be used independently. */ }
+            }
+            planner = new LovePlusCompanionTools(data, history, pending, message, options.World, Private, options.Turns, options.Recall, previewTrace, room);
+            if (options.Tools && expanded && !localOnly) schemas = planner.Schema();
             preview = ChatApi.Compose(girl, state, message, history, share, options.World, Private, data.characterType, planner.Topic,
-                options.Turns, options.BudgetK, options.Recall, planner.Context(schemas != null), schemas, data.now, previewTrace);
+                options.Turns, options.BudgetK, options.Recall, planner.Context(schemas != null), schemas, data.now, previewTrace, room,
+                structuredSms: planner.ReadImpressions);
+            options.ProfileFor(slot + "/" + girl).ApplyPrompt(preview, previewTrace);
             if (!LovePlusCompanionContext.Fit(preview, schemas, options.BudgetK, ChatApi.DeepSeek(options.Url), previewTrace))
             { status.text = LovePlusCompanionContext.TooLarge; return; }
             ShowPreview();
@@ -256,16 +264,17 @@ namespace LovePlus.Demo
             if (DebugVisible)
             {
                 Link("查看相处数据", PrivateDetails);
+                Link("记忆管理", () => MemoryDebug(0));
                 Link("开发者诊断", Diagnostics);
             }
-            Row("开启后，她会参考已授权的短信、物品和收礼记录。聊天时，相关资料、情绪和想法可随消息发给你选的模型。启用旧短信查找时，私人计划可参考近 512 楼获准短信。", Ink);
+            Row("开启后，她会参考已授权的对话、物品和收礼记录。聊天时，相关资料、情绪和想法可随消息发给你选的模型。查找旧对话时，私人计划可参考近 512 轮获准对话。", Ink);
             Row("普通约会会参考穿搭心愿。礼物只记想法，邀约由你确认。主动短信在实时房间本地生成，不会自动联网。", Muted);
             if (!history.life.autonomy && history.life.letters.Count == 0 && history.turns.Count == 0) return;
-            if (options.Turns == 0) Row("历史楼数为零，暂停从聊天推算心愿和习惯。", Muted);
+            if (options.Turns == 0) Row("历史轮数为零，暂停从聊天推算心愿和习惯。", Muted);
             Link("重置私人计划与相处习惯", () =>
             {
                 Begin(Page.ResetMind, "重置相处习惯", "确认重置");
-                Row("将清除她在这里记下的心愿、待办、主动来信和习惯，之后从新短信重新积累。旧短信仍在近期聊天中，想彻底移除某楼请到聊天记录删除。", Rose);
+                Row("将清除她在这里记下的心愿、待办、主动来信和习惯，之后从新短信重新积累。旧短信仍在近期聊天中，想彻底移除某轮请到聊天记录删除。", Rose);
                 Row("不会删除手写笔记、游戏经历、礼物或正式约会。", Ink);
             });
         }
@@ -278,19 +287,20 @@ namespace LovePlus.Demo
             var data = ReadWorld();
             if (MindEnabled)
             {
-                var mind = new LovePlusCompanionMind(data, history, options.Turns, options.Recall);
+                var mind = new LovePlusCompanionMind(data, history, options.Turns, options.Recall,
+                    LovePlusAiRoomLink.ForPhone(options, journal, slot, girl, history));
                 Row("主动联系偏好 · " + (mind.Preferences ?? "暂无指定时段"), Accent);
                 if (mind.habit != null) Row(mind.habit, Ink);
-                Row("本次参考 " + mind.turns.Count + " 楼短信", Muted, 10);
+                Row("本次参考 " + mind.turns.Count + " 轮对话", Muted, 10);
                 if (mind.turns.Count == 0)
-                    Row(options.Turns == 0 ? "历史楼数已设为零。" : "只统计重置后允许分享日程与游戏世界、且收到回复的对话。", Muted, 10);
+                    Row(options.Turns == 0 ? "历史轮数已设为零。" : "只统计重置后允许分享日程与游戏世界、且收到回复的对话。", Muted, 10);
                 Row("悄悄记下的事", Accent);
                 if (mind.thoughts.Count == 0) Row("暂时还没有想好的事。", Muted);
                 foreach (var thought in mind.thoughts) Row(thought, Ink, 11, Tint);
                 Row("此刻 · " + mind.mood + (mind.lastCause == null ? "" : "\n最近的缘由 · " + mind.lastCause), Ink, 11, Tint);
                 Row("情绪估计值 · 仅用于陪伴，不改变游戏好感度", Muted, 10);
                 Row($"开心 {mind.joy:F2}　精力 {mind.energy:F2}　安心 {mind.confidence:F2}\n" +
-                    $"担心 {mind.concern:F2}　害羞 {mind.shy:F2}\n期待 {mind.anticipation:F2}　想念 {mind.missing:F2}", Ink, 10, Tint);
+                    $"担心他 {mind.concern:F2}　牵挂亲友 {mind.familyConcern:F2}\n害羞 {mind.shy:F2}　期待 {mind.anticipation:F2}　想念 {mind.missing:F2}", Ink, 10, Tint);
                 if (!string.IsNullOrEmpty(mind.topic)) Row("最近聊到 · " + mind.topic, Accent);
                 if (history.life.reason != null) Row("最近主动联系 · " + history.life.reason, Muted);
                 foreach (var letter in history.life.letters.AsEnumerable().Reverse())
@@ -345,7 +355,7 @@ namespace LovePlus.Demo
                 NoteActions(n);
             }
             if (plans.Count == 0 && notes.Count == 0)
-                NoteCard("一起想做的事", "点「新建」写个计划。\n也可以从聊天记录里选一楼记成约定。", false);
+                NoteCard("一起想做的事", "点「新建」写个计划。\n也可以从聊天记录里选一轮记成约定。", false);
         }
 
         void NoteCard(string title, string text, bool booked)

@@ -23,6 +23,7 @@ namespace LovePlus.Scenario
             public string ListDiagnostic;
             internal bool Transient;
             internal int HttpCode;
+            internal string Raw;
             internal string Phase;
             public JObject Calls;
             public int? Tokens, InputTokens, OutputTokens;
@@ -81,17 +82,23 @@ namespace LovePlus.Scenario
             LovePlusCompanionJournal.History history, bool share, bool world = false, bool expanded = false,
             int? characterType = null, string topic = null, int turns = LovePlusCompanionContext.DefaultTurns,
             int budgetK = LovePlusCompanionContext.DefaultK, bool recall = true, string extra = null, JArray tools = null, DateTime? gameTime = null,
-            LovePlusContextTrace trace = null)
+            LovePlusContextTrace trace = null, AI.LovePlusAiHeroineMemory room = null, bool structuredSms = false)
         {
             var prompt = LovePlusCompanionPersona.Prompt(girl, share ? characterType : null);
             if (share && !expanded)
                 prompt += "\n当前状态只供参考，不念数值。\n" + context +
                     "\n已确认的共同经历（按时间区分，不确定地点就问对方）\n" + string.Join("\n", Recall(history.events, text));
             if (!string.IsNullOrEmpty(extra)) prompt += "\n" + extra;
+            if (share) prompt += LovePlusCompanionContext.Continuity(room, turns, expanded, trace);
             var messages = new JArray(Message("system", prompt));
             LovePlusCompanionContext.Append(messages, history.turns, text, share, world, expanded, topic,
-                turns, budgetK, recall, tools, share && world && expanded && history.life.autonomy, history.life.resetAt, gameTime, trace);
-            messages.Add(Message("user", text));
+                turns, budgetK, recall, tools, share && world && expanded && history.life.autonomy, history.life.resetAt, gameTime, trace, room, history);
+            // History stores spoken text only. A channel header on the current
+            // request keeps a plain conversation from overriding the reply format.
+            // The journal, vector query, recalled turns and other channels use the original text.
+            var header = structuredSms && share && world && expanded && history.life.autonomy &&
+                turns > 0 && messages.Count > 1 ? LovePlusCompanionImpression.SmsHeader : "";
+            messages.Add(Message("user", header + text));
             return messages;
         }
 
@@ -127,7 +134,7 @@ namespace LovePlus.Scenario
         }
 
         static async Task<Result> RequestAsync(string address, string key, JObject payload,
-            CancellationToken token, HttpMessageHandler testHandler, Action<string> progress, Uri listEndpoint = null)
+            CancellationToken token, HttpMessageHandler testHandler, Action<string> progress, Uri listEndpoint = null, bool raw = false)
         {
             var listing = payload == null;
             var endpoint = listEndpoint;
@@ -138,10 +145,10 @@ namespace LovePlus.Scenario
             {
                 token.ThrowIfCancellationRequested();
                 var limit = listing ? 4 * 1024 * 1024 : 512 * 1024;
-                var seconds = listing ? ListTimeoutSeconds / 2 : ChatTimeoutSeconds;
+                var seconds = raw ? MemoryTimeoutSeconds : listing ? ListTimeoutSeconds / 2 : ChatTimeoutSeconds;
 #if UNITY_ANDROID && !UNITY_EDITOR
                 if (testHandler == null)
-                    return await AndroidRequestAsync(endpoint, key.Trim(), payload, seconds, limit, token, progress);
+                    return await AndroidRequestAsync(endpoint, key.Trim(), payload, seconds, limit, token, progress, raw);
 #endif
                 using var client = new HttpClient(testHandler ?? new HttpClientHandler
                     { AllowAutoRedirect = false, UseCookies = false }, disposeHandler: testHandler == null)
@@ -155,6 +162,8 @@ namespace LovePlus.Scenario
                 else request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
                 using var response = await client.SendAsync(request, token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
+                if (raw && response.IsSuccessStatusCode)
+                    return new Result { Raw = await response.Content.ReadAsStringAsync().ConfigureAwait(false) };
                 var result = ReadResponse((int)response.StatusCode, listing,
                     response.IsSuccessStatusCode ? await response.Content.ReadAsStringAsync().ConfigureAwait(false) : null);
                 result.HttpCode = (int)response.StatusCode;
@@ -163,6 +172,7 @@ namespace LovePlus.Scenario
             catch (OperationCanceledException)
             {
                 return new Result { Transient = listing && !token.IsCancellationRequested, Error = token.IsCancellationRequested ? "请求已取消。" :
+                    raw ? $"记忆服务超时（{MemoryTimeoutSeconds} 秒），未自动重发。" :
                     listing ? "拉取模型超时，请检查网络。" :
                     $"回复超时（{ChatTimeoutSeconds} 秒），可换模型再试。未自动重发。" };
             }
@@ -268,7 +278,7 @@ namespace LovePlus.Scenario
 #if UNITY_ANDROID && !UNITY_EDITOR
         // The panel calls this on Unity's thread. Keep JNI there; only Java performs network I/O.
         static async Task<Result> AndroidRequestAsync(Uri endpoint, string key, JObject payload, int seconds,
-            int limit, CancellationToken token, Action<string> progress)
+            int limit, CancellationToken token, Action<string> progress, bool raw = false)
         {
             using var request = new UnityEngine.AndroidJavaObject("dev.loveplus.content.CompanionHttp",
                 endpoint.AbsoluteUri, key, payload?.ToString(Formatting.None) ?? "", seconds * 1000, limit);
@@ -285,6 +295,8 @@ namespace LovePlus.Scenario
                     {
                         finished = true;
                         var status = request.Call<int>("code");
+                        if (raw && status >= 200 && status < 300)
+                            return new Result { Raw = request.Call<string>("response") };
                         var result = ReadResponse(status, payload == null, status >= 200 && status < 300
                             ? request.Call<string>("response") : null);
                         result.HttpCode = status;

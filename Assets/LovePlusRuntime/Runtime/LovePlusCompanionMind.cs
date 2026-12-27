@@ -35,7 +35,39 @@ namespace LovePlus.Scenario
         public readonly List<Journal.Turn> turns;
         public readonly LovePlusCompanionLook look = new LovePlusCompanionLook();
         public readonly List<string> thoughts = new List<string>();
-        public double joy, energy, confidence, concern, anticipation, shy, missing;
+        public double joy, energy, confidence, concern, familyConcern, anticipation, shy, missing;
+        readonly int variant;
+        bool apologized;
+        int disappointments;
+        string worrySource, familySource;
+        public bool Hesitant => confidence < -.34;
+        public bool Repeated => disappointments > 1 && Hesitant;
+        public bool ApologyHeard => apologized && confidence < -.12;
+        public bool Concerned => Math.Max(concern, familyConcern) > .35;
+        public string PerformanceHint(string line, string impression)
+        {
+            var response = LovePlusCompanionImpression.Resolve(line, impression);
+            if (response.Contains("worry") && !response.Contains("better") ||
+                response.Contains("family") && !response.Contains("family_ok"))
+                return AI.LovePlusAiMoodState.Worried;
+            if (response.Contains("hurt") || response.Contains("missed")) return AI.LovePlusAiMoodState.Sulky;
+            if (response.Contains("warm")) return world.girl == 0 ? AI.LovePlusAiMoodState.Shy : AI.LovePlusAiMoodState.Affectionate;
+            if (response != "none") return null;
+            if (Concerned) return AI.LovePlusAiMoodState.Worried;
+            if (Hesitant && !ApologyHeard) return AI.LovePlusAiMoodState.Sulky;
+            if (shy > .55) return AI.LovePlusAiMoodState.Shy;
+            return joy > .35 ? AI.LovePlusAiMoodState.Affectionate : null;
+        }
+        public bool WantsQuiet => quiet;
+        public float ReplyTempo => Concerned ? .86f :
+            Hesitant ? (world.girl == 1 ? 1.35f : 1.16f) :
+            joy > .3 || anticipation > .4 ? (variant == 0 ? .84f : .92f) : 1f;
+        internal string Attitude => WantsQuiet ? "上次他说想独处。他若又来找你，就听他此刻想说的。" :
+            Concerned ? "挂心时可以先回短短一句，别连发追问。" :
+            Hesitant ? (Repeated ? "心里还有反复落空的顾虑。" : "") +
+                (ApologyHeard ? "听到了他的歉意，也可以慢慢释怀。" : "") +
+                "这时话可以少些。再谈邀约时可先商量可行的时间，按自己的意愿答应或婉拒，别擅改原有预约。" :
+            ApologyHeard ? "已经听到了歉意，仍可保留一点自己的感受。" : null;
         public string mood, habit, topic, reason, lastCause;
         public int usualHour = -1;
         Journal.Turn due, latest;
@@ -50,19 +82,26 @@ namespace LovePlus.Scenario
         static DateTime EventAt(string e) => e.Length >= 16 && DateTime.TryParseExact(e.Substring(0, 16),
             "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t : DateTime.MinValue;
 
-        public LovePlusCompanionMind(World data, Journal.History history, int limit, bool recall)
+        public LovePlusCompanionMind(World data, Journal.History history, int limit, bool recall, AI.LovePlusAiHeroineMemory room = null)
         {
             world = data;
             now = data.now;
             life = history.life;
+            variant = LovePlusCompanionPersona.ActiveType(world.girl, world.characterType) is int active
+                ? LovePlusFriendMailNativeCatalog.CharacterTypeClass(world.girl, active) : -1;
             events = history.events;
             lastDate = events.Where(e => Has(e, "和你约会去过", "和你完成了一次约会")).Select(EventAt)
                 .Where(t => t <= now && t.Ticks > life.resetAt).DefaultIfEmpty().Max();
-            turns = history.turns.AsEnumerable().Reverse().Where(t => t.expanded && t.world &&
+            var eligible = history.turns.Where(t => t.expanded && t.world);
+            if (room != null && limit > 0)
+                eligible = eligible.Concat(LovePlusCompanionContext.CallTurns(room)).OrderBy(Memory.At);
+            turns = eligible.Reverse().Where(t => life.autonomy && t.impression != "off" &&
                 Memory.At(t).Ticks > life.resetAt && Memory.At(t) <= now && t.Reply.Length > 0)
                 .Take(limit <= 0 ? 0 : recall && limit >= 3 ? 512 : Math.Min(limit, 64)).Reverse().ToList();
             var hours = new int[24];
             var recent = new List<Journal.Turn>();
+            bool appliedDate = lastDate == DateTime.MinValue || limit <= 0 || !life.autonomy;
+            var seen = new HashSet<string>();
             foreach (var t in turns)
             {
                 var at = Memory.At(t);
@@ -73,7 +112,10 @@ namespace LovePlus.Scenario
                     if (DateTime.TryParse(t.sentAt?.FirstOrDefault(), CultureInfo.InvariantCulture,
                         DateTimeStyles.None, out var sent)) hours[sent.Hour]++;
                 }
-                if (age <= 72) Feel(t.sent, Math.Exp(-age / 14));
+                // Replay only authorized sources. Nothing survives deleting the
+                // original turn, moving the game clock back or changing slots.
+                if (!appliedDate && at >= lastDate) { FollowThrough(); appliedDate = true; }
+                if (age < 168 && (string.IsNullOrEmpty(t.id) || seen.Add(t.id))) Feel(t, age);
                 if (age <= 24 * 14 && at > lastDate) Consider(t);
                 if (age <= 24 * 30 && Has(t.sent, "以后", "平时", "尽量", "最好", "改到") &&
                     Has(t.sent, "聊", "联系", "消息", "找我", "发短信"))
@@ -83,6 +125,7 @@ namespace LovePlus.Scenario
                         Has(t.sent, "晚上", "晚间") ? 19 : preferredHour;
                 latest = t;
             }
+            if (!appliedDate) FollowThrough();
             if (hours.Max() >= 3)
             {
                 usualHour = Array.IndexOf(hours, hours.Max());
@@ -97,7 +140,7 @@ namespace LovePlus.Scenario
                 var age = (now - Memory.At(latest)).TotalHours;
                 missing = (age > 168 ? 0 : Math.Min(1, age / 48)) * (.5 + Math.Min(1, world.intimacy / 15.0));
                 if (age <= 24) topic = string.Join("、", Memory.Anchors(latest.sent));
-                quiet = age < 24 && Has(latest.sent, "别打扰", "不要联系", "想静静", "先别发", "让我静静");
+                quiet = age < 24 && WantsSpace(latest.sent);
                 // A subsequent acknowledgement ("好呀") must not cancel a
                 // promise made earlier. A later real conversation can fulfill it.
                 foreach (var t in recent.AsEnumerable().Reverse())
@@ -120,9 +163,14 @@ namespace LovePlus.Scenario
             energy = Math.Max(-1, Math.Min(1, energy));
             confidence = Math.Max(-1, Math.Min(1, confidence));
             if (world.bookedTime > now && world.bookedTime <= now.AddDays(2)) anticipation += .7;
+            anticipation = Math.Min(1, anticipation);
+            shy = Math.Min(1, shy);
+            missing = Math.Min(1, missing);
             var feeling = new List<string>();
             if (concern > .35) feeling.Add("有点担心他");
-            if (confidence < -.35) feeling.Add("有些介意，想听听他的想法");
+            if (familyConcern > .35) feeling.Add("牵挂他提过的亲友");
+            if (ApologyHeard) feeling.Add("听进了道歉，仍有点在意");
+            else if (Hesitant) feeling.Add("有些介意，想听听他的想法");
             if (joy > .3) feeling.Add("心里暖暖的");
             if (shy > .35) feeling.Add("有点害羞");
             if (missing > .65) feeling.Add("有点想他");
@@ -137,25 +185,60 @@ namespace LovePlus.Scenario
             if (due != null) thoughts.Add("答应过" + trigger + "联系他");
         }
 
-        void Feel(string text, double weight)
+        void FollowThrough()
         {
-            if (Has(text, "别生气", "对不起", "抱歉", "误会了"))
+            if (confidence >= 0) return;
+            confidence *= .32;
+            if (joy < 0) joy *= .5;
+            lastCause = "后来有了实际行动";
+        }
+
+        void Feel(Journal.Turn turn, double hours)
+        {
+            // A slight outlasts a blush. Current personality shapes how she
+            // feels about the same past event today, never the original save.
+            var brief = Math.Exp(-hours / 12);
+            var lingering = Math.Exp(-hours / (world.girl == 1 ? 64 : 54));
+            var care = Math.Min(1, Math.Exp(-hours / 30) * (world.girl == 2 ? 1.2 : .95));
+            var reading = LovePlusCompanionImpression.Resolve(turn.sent, turn.impression);
+            foreach (var tag in reading.Split(','))
             {
-                confidence *= .25; joy += .4 * weight; lastCause = "解释或道歉";
+                switch (tag)
+                {
+                    case "missed":
+                    case "hurt":
+                        var loss = (world.girl == 1 ? .58 : world.girl == 0 ? .51 : .43) *
+                            (variant == 0 ? .88 : variant == 3 ? 1.06 : 1);
+                        confidence = Math.Max(-1.2, confidence - loss * lingering);
+                        if (tag == "missed") disappointments++;
+                        apologized = false;
+                        anticipation = 0;
+                        joy -= brief * .7;
+                        energy -= brief * (world.girl == 1 ? .8 : .55);
+                        lastCause = tag == "missed" ? "听到他提起失约" : "听到让人在意的话";
+                        break;
+                    case "sorry":
+                        // Repeating an apology for the same incident is not
+                        // evidence of multiple independent acts of repair.
+                        if (apologized || confidence >= 0) break;
+                        apologized = true;
+                        confidence *= disappointments > 1 ? .84 : .66;
+                        if (joy < 0) joy *= .6;
+                        lastCause = "听到了道歉";
+                        break;
+                    case "kept": FollowThrough(); break;
+                    case "worry":
+                        concern = care; worrySource = turn.id; lastCause = "担心他的状态"; break;
+                    case "family":
+                        familyConcern = care; familySource = turn.id; lastCause = "他提过亲友不舒服"; break;
+                    case "better": concern = 0; lastCause = "知道他好些了"; break;
+                    case "family_ok": familyConcern = 0; lastCause = "得知亲友好转"; break;
+                    case "warm":
+                        joy += brief; shy += brief * (world.girl == 0 ? .8 : .65);
+                        energy += brief * .5; lastCause = "听到了亲昵的话"; break;
+                    case "looking": anticipation += brief; lastCause = "聊起了见面"; break;
+                }
             }
-            else if (Has(text, "放鸽子", "不想见", "取消约会", "别理我", "讨厌你"))
-            {
-                anticipation = 0;
-                joy -= weight; confidence -= weight; energy -= .6 * weight; lastCause = "争执或取消计划";
-            }
-            else if (Has(text, "不想你", "不喜欢你", "不爱你")) { confidence -= .6 * weight; lastCause = "听到让人在意的话"; }
-            else if (Has(text, "想你", "喜欢你", "好可爱", "爱你", "抱抱"))
-            {
-                joy += weight; shy += weight * .65; energy += .5 * weight; lastCause = "听到了亲昵的话";
-            }
-            else if (Has(text, "好多了", "已经没事", "不疼了")) { concern *= .15; lastCause = "知道他好些了"; }
-            else if (Has(text, "生病", "发烧", "不舒服", "好累", "失眠", "头疼")) { concern += weight; lastCause = "担心他的状态"; }
-            else if (Has(text, "约好了", "期待", "明天见")) { anticipation += weight; lastCause = "聊起了见面"; }
         }
 
         string gift;
@@ -228,7 +311,17 @@ namespace LovePlus.Scenario
             return false;
         }
 
+        static bool WantsSpace(string text)
+        {
+            if (Has(text, "别打扰", "不要联系", "先别发")) return true;
+            if (Has(text, "不想一个人", "不想静静", "不想独处", "别让我一个人", "不要让我一个人")) return false;
+            return Has(text, "想静静", "让我静静", "让我一个人待", "想一个人待", "想一个人呆", "想一个人静", "想独处");
+        }
+
         static bool InClass(int id) => id == 29 || id == 30 || id == 32 || id == 33 || id == 34 || id == 36 || id == 37;
+
+        public static bool CanReflect(int label, DateTime now) => label >= 0 && label != 25 &&
+            !InClass(label) && (label < 38 || label > 40) && now.Hour >= 7 && now.Hour < 23;
 
         // Only called in the foreground. Deterministic scores and persisted stamps
         // make re-entering home idempotent. No RNG draws or background HTTP.
@@ -239,8 +332,7 @@ namespace LovePlus.Scenario
             var label = activity(now);
             if (pendingReply || life.unread && (life.greetingDay == world.Date || life.letters.Count > 0 && life.greeting.Length == 0)) return Wait("先等已有的消息");
             if (quiet) return Wait("他想静一静");
-            if (label < 0 || label == 25 || InClass(label) || label >= 38 && label <= 40 ||
-                now.Hour < 7 || now.Hour >= 23) return Wait("现在不方便用手机");
+            if (!CanReflect(label,now)) return Wait("现在不方便用手机");
             if (life.lastContact > now.Ticks) return Wait("等待时间同步");
             bool task = Ready(activity);
             var since = latest == null ? 999 : (now - Memory.At(latest)).TotalHours;
@@ -253,8 +345,13 @@ namespace LovePlus.Scenario
             string text, route = null;
             if (task)
             {
-                text = trigger == "晚上" ? "说好晚上找你的，现在有空吗？" :
-                    trigger == "明早" ? "早呀，昨天说好要来找你的。" : "刚才说好再来找你的。现在可以接着聊了。";
+                var when = trigger == "明早" ? "早呀。" : trigger == "晚上" ? "晚上好。" : "";
+                text = when + (world.girl switch
+                {
+                    0 => "说好再找你的。现在可以接着聊了吗？",
+                    1 => "我回来啦。说好要接着聊的，记得吧？",
+                    _ => "说好再来找你，这会儿终于可以慢慢聊了。"
+                });
                 source = due.id;
                 life.answered = due.id;
                 reason = "履行" + trigger + "联系的承诺";
@@ -266,41 +363,99 @@ namespace LovePlus.Scenario
                 var recentDate = (now - lastDate).TotalHours < 5 && lastDate.Ticks > life.lastContact;
                 var previous = activity(now.AddMinutes(-15));
                 bool finished = previous == 38 || previous == 40 || previous == 39 || InClass(previous);
-                var type = world.characterType.HasValue ?
-                    LovePlusFriendMailNativeCatalog.CharacterTypeClass(world.girl, world.characterType.Value) : -1;
-                var interest = Math.Min(3, world.intimacy / 5) + world.feelingLevel + (type == 0 ? 1 : type == 3 ? -1 : 0) +
+                var interest = Math.Min(3, world.intimacy / 5) + world.feelingLevel + (variant == 0 ? 1 : variant == 3 ? -1 : 0) +
                     (usualHour == now.Hour ? 2 : 0) + Math.Min(1, missing) + Math.Min(1, joy) + Math.Min(0, confidence);
                 if (plan != null)
                 {
-                    text = plan.note.target.Substring(5).Replace("-", "月") + "日见面的事，我们来定个时间好吗？";
+                    text = world.PlanMessage(plan.note.target.Substring(5).Replace("-", "月") + "日");
                     reason = "有可以安排的约定";
                     plan.note.reminded = true;
                 }
-                else if (concern > .4) { text = "有点惦记你……现在好些了吗？"; reason = "惦记他的状态"; }
-                else if (recentDate) { text = "今天一起出门的事，我还在回想呢。你到家了吗？"; reason = "刚结束约会"; }
+                else if (concern > .4 && !life.letters.Any(l => l.source == worrySource))
+                {
+                    source = worrySource;
+                    text = world.girl switch
+                    {
+                        0 => "你之前说的话，我还记着。你现在好些了吗？",
+                        1 => "现在呢？我是问你有没有好点。",
+                        _ => "还惦记着你呢。有什么想让我帮忙的吗？"
+                    };
+                    reason = "惦记他的状态";
+                }
+                else if (familyConcern > .4 && !life.letters.Any(l => l.source == familySource))
+                {
+                    source = familySource;
+                    text = world.girl switch
+                    {
+                        0 => "你之前说有人身体不舒服。后来好些了吗？",
+                        1 => "上次你说的那个人，后来怎么样了？有空再回就行。",
+                        _ => "还惦记着你说的那件事呢。后来有好消息吗？"
+                    };
+                    reason = "牵挂他的亲友";
+                }
+                else if (recentDate)
+                {
+                    text = world.girl switch
+                    {
+                        0 => "今天一起出门的时候，时间好像过得特别快呢。",
+                        1 => "今天最好玩的是哪一段？看看咱俩想的是不是一样的。",
+                        _ => "你到家了吗？我还想跟你多待一会儿呢。"
+                    };
+                    reason = "刚结束约会";
+                }
                 else if (interest < 3) return Wait("还没遇到特别想分享的事");
                 else if (world.days.FirstOrDefault()?.appointment != null && world.bookedTime > now)
-                { text = "今天要见面的事，我有点期待呢。"; reason = "今天有约会"; }
-                else if (weather) { text = world.weather == "雪" ? "下雪了！你也看到了吗？" : "外面下雨了，出门记得带伞哦。"; reason = "天气有变化"; }
+                { text = world.AppointmentMessage(); reason = "今天有约会"; }
+                else if (weather) { text = world.WeatherMessage(); reason = "天气有变化"; }
+                else if (Hesitant && (Repeated || world.girl == 1 || since < 12))
+                    return Wait("想先缓一缓，再聊新的打算");
                 else if (game && world.games && !life.letters.Any(l => l.source == gameSource))
-                { source = gameSource; text = "想跟你玩一局，现在有空吗？"; route = "game"; reason = "想一起玩游戏"; }
+                {
+                    source = gameSource; route = "game"; reason = "想一起玩游戏";
+                    text = world.girl switch
+                    {
+                        0 => "想跟你认真比一场。现在有时间玩一局吗？",
+                        1 => "来一局？先说好，不许让着我。",
+                        _ => "我今天有点贪玩呢。陪我玩一局好不好？"
+                    };
+                }
                 else if (outing && !life.letters.Any(l => l.source == outingSource) &&
                     world.Ideas("约会").Any(i => i.route == "date"))
-                { source = outingSource; text = "有点想见你了……一起挑个日子出去走走吗？"; route = "date"; reason = "想邀他出门"; }
+                {
+                    source = outingSource; route = "date"; reason = "想邀他出门";
+                    text = world.girl switch
+                    {
+                        0 => "哪天一起走走好吗？不用特地去哪儿，我就是想跟你一起走一段。",
+                        1 => "找天出去逛逛？去哪儿可以慢慢想，先把你约出来。",
+                        _ => "下次有空的时候，带我去个你喜欢的地方吧。我有点好奇呢。"
+                    };
+                }
                 else if (finished && interest >= 4)
                 {
                     text = (previous == 40 ? "打工结束了" : previous == 38 ? "社团活动结束了" :
-                        previous == 39 ? "委员会的事情忙完了" : "下课啦") + "，你在做什么呀？";
+                        previous == 39 ? "委员会的事情忙完了" : "下课啦") + (world.girl switch
+                        {
+                            0 => "。好想跟你一起歇一会儿呀。",
+                            1 => "。你呢，还忙着？",
+                            _ => "。我想偷会儿懒，你陪我聊两句吧。"
+                        });
                     reason = "刚刚空下来";
                 }
                 else if (interest >= 5 && life.reading.LastOrDefault() is string article &&
                     article.StartsWith(world.Date + " ", StringComparison.Ordinal) && Life.Interests(world.girl).Any(article.Contains))
-                { text = "刚看到「" + article.Substring(11) + "」，你看过吗？"; reason = "看到了感兴趣的新闻"; }
+                { text = world.ArticleMessage(article.Substring(11)); reason = "看到了感兴趣的新闻"; }
                 else if (interest >= 5 && since > 18 && since <= 168 && latest != null && gap > 36 && !life.letters.Any(l => l.source == latest.id))
-                { text = world.girl == 1 ? "在干嘛？就……突然想找你聊聊。" : "突然有点想你了。现在方便聊聊吗？"; reason = "有一阵没聊了"; }
+                {
+                    reason = "有一阵没聊了";
+                    text = world.girl switch
+                    {
+                        0 => "本来想找件有趣的事再发给你。可是现在就有点想你了。",
+                        1 => "在干嘛？就……突然想找你聊聊。",
+                        _ => "今天想让你陪我说说话。等你有空的时候就好。"
+                    };
+                }
                 else return Wait("暂时没有新话题");
             }
-            text = (world.girl == 0 ? "那个，" : world.girl == 1 ? "喂，" : "呐，") + text;
             life.letters.Add(new Life.Letter { at = Stamp(now), text = text, source = source?.Length <= 64 ? source : null });
             if (life.letters.Count > 8) life.letters.RemoveAt(0);
             life.greetingDay = world.Date;

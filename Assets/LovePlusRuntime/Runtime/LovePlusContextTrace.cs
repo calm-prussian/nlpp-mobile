@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using Newtonsoft.Json;
 
 namespace LovePlus.Scenario
 {
@@ -8,11 +11,26 @@ namespace LovePlus.Scenario
     public sealed class LovePlusContextTrace
     {
         public string current;
+        public string lookup;
+        // Metadata for the final system message, persisted with the successful reply only.
+        public string memoryRoute, memoryReason;
+        public int memoryCandidates, memoryRecent, memoryQuotes;
+        public string[] injected;
+        public HashSet<string> replayed = new HashSet<string>();
+        [JsonIgnore] internal Func<CancellationToken, Task> prepare;
+        internal async Task Prepare(CancellationToken token)
+        {
+            var run = prepare;
+            prepare = null;
+            if (run != null) await run(token);
+            token.ThrowIfCancellationRequested();
+        }
         public bool offline;
         public HashSet<string> firstOnly = new HashSet<string>();
         private bool fitted;
         public List<string> ordered = new List<string>();
         public HashSet<string> extracts = new HashSet<string>();
+        public HashSet<string> toolFloors = new HashSet<string>();
         public HashSet<string> quotes = new HashSet<string>();
         public Dictionary<string, string> summaries = new Dictionary<string, string>();
         // Membership survives the next request even when the digest is no longer included.
@@ -38,6 +56,11 @@ namespace LovePlus.Scenario
             ordered.RemoveRange(0, drop);
         }
 
+        internal void ToolFloor(string id)
+        {
+            if (!string.IsNullOrEmpty(id)) toolFloors.Add(id);
+        }
+
         public void Quote(string id)
         {
             if (!string.IsNullOrEmpty(id)) quotes.Add(id);
@@ -52,7 +75,7 @@ namespace LovePlus.Scenario
         {
             current = id;
             if (previous != null && previous != this)
-                foreach (var pair in previous.archived) archived[pair.Key] = pair.Value;
+                foreach (var pair in previous.archived) archived.TryAdd(pair.Key, pair.Value);
             foreach (var pair in summaries) archived[pair.Key] = pair.Value;
         }
 
@@ -63,15 +86,28 @@ namespace LovePlus.Scenario
             extracts.Remove(id);
             firstOnly.Remove(id);
             quotes.Remove(id);
+            toolFloors.Remove(id);
             summaries.Remove(id);
             archived.Remove(id);
+            replayed.Remove(id);
+        }
+
+        public static string OtherChannel(LovePlusContextTrace trace, string id, string source)
+        {
+            if (trace == null || trace.offline || string.IsNullOrEmpty(id)) return null;
+            if (!trace.ordered.Contains(id) && !trace.firstOnly.Contains(id) && !trace.quotes.Contains(id)
+                && !trace.toolFloors.Contains(id) && !trace.summaries.ContainsKey(id)) return null;
+            return "最近的" + source + " · " + Label(trace, id);
         }
 
         public static string Label(LovePlusContextTrace trace, string id)
         {
             if (trace == null || string.IsNullOrEmpty(id)) return "上下文未知";
             if (trace.offline) return "离线演示 · 未发送";
-            if (id == trace.current) return "本楼提问已传 · 回复未回传";
+            if (id == trace.current) return "本轮提问已传 · 回复未回传";
+            if (trace.replayed.Contains(id)) return "已召回原文" +
+                (trace.summaries.TryGetValue(id, out var from) ? " · " + from : "");
+            if (trace.toolFloors.Contains(id) && !trace.ordered.Contains(id)) return "原文已传 · 工具查询";
             if (trace.firstOnly.Contains(id))
             {
                 var first = trace.extracts.Contains(id) ? "摘录仅首次请求已传" : "原文仅首次请求已传";

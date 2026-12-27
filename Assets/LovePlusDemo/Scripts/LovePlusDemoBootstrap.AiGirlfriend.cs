@@ -296,18 +296,16 @@ namespace LovePlus.Demo
                 aiConversation = new LovePlusAiConversation(context, aiSettings.mode == "offline"
                     ? (ILovePlusAiChat)new LovePlusAiOfflineChat() : aiServices);
 
-                aiConversation.TraceSources = trace =>
-                {
-                    if (aiRoomLink != null) aiRoomLink.TraceSources(aiGirl, trace);
-                    else aiMemory.ForGirl(aiGirl).TraceTopics(trace, LovePlusAiMemoryStore.MaxRecentTopics, true);
-                };
+                if (aiRoomLink != null) aiConversation.SharedMessages = aiRoomLink.Messages;
+                else aiConversation.TraceSources = trace =>
+                    aiMemory.ForGirl(aiGirl).TraceTopics(trace, LovePlusAiMemoryStore.MaxRecentTopics, true);
                 var openingGreeting = LovePlusAiDailyRoutine.BuildOpeningGreeting(
                     aiRoutine, heroineMemory, aiSettings.mode == "offline");
                 if (aiRoomLink != null)
                 {
                     openingGreeting = videoIncoming ? "啊，接通了。刚才有点想见你……" :
                         new[] { "嗯，看得见我吗？", "喂～画面出来了吗？", "接到你的电话了呢，怎么啦？" }[aiGirl];
-                    if (heroineMemory?.recent_topics.Count > 0) aiRoutine.InitialMood = heroineMemory.last_mood;
+                    if (companionOptions.Turns > 0 && heroineMemory?.floors.Count > 0) aiRoutine.InitialMood = heroineMemory.last_mood;
                 }
                 aiPanel.ResetConversation(openingGreeting);
                 aiMood.ApplyTurn(aiRoutine.InitialMood, aiRoutine.InitialMoodIntensity,
@@ -376,6 +374,7 @@ namespace LovePlus.Demo
                 : aiRoutine.PeriodLabel + " · " + aiRoutine.ActivityTitle + "（" + aiRoutine.DayKindLabel + " · " + aiRoutine.WeatherLabel + "）";
             return new LovePlusAiTurnState
             {
+                Bond = aiRoomLink == null ? (LovePlusCompanionPersona.Bond?)null : CurrentBond(aiGirl),
                 Interaction = aiRoomLink == null ? null : RemotePresence,
                 Mood = aiMood.Mood,
                 MoodIntensity = aiMood.Intensity,
@@ -387,7 +386,7 @@ namespace LovePlus.Demo
                 DailyNarrative = aiRoutine?.ActivityNarrative,
                 VisitCount = mem?.visit_count ?? 1,
                 MemoryNotes = aiRoomLink == null && mem?.notes != null ? mem.notes.ToArray() : Array.Empty<string>(),
-                RecentTopics = aiRoomLink?.Topics(aiGirl) ?? mem?.recent_topics?.ToArray() ?? Array.Empty<string>(),
+                RecentTopics = aiRoomLink == null ? mem?.recent_topics?.ToArray() : Array.Empty<string>(),
                 PhoneContext = aiRoomLink?.PhoneContext,
                 RecentMotions = aiMood.RecentMotions
             };
@@ -429,6 +428,7 @@ namespace LovePlus.Demo
                 if (!IsCurrentAi(generation) || !ReferenceEquals(aiTurn, turn)) return;
 
                 var now = Time.realtimeSinceStartupAsDouble;
+                if (!isTouchTurn) aiRoomLink?.Soften(reply, input);
                 aiMood.ApplyTurn(reply.mood, reply.mood_intensity, reply.expression, reply.motion, now);
                 var destinationSpot = !string.IsNullOrEmpty(reply.scene) ? LovePlusAiSceneCatalog.FindById(reply.scene) : null;
                 var changingScene = destinationSpot != null && !string.Equals(destinationSpot.Id, aiSceneId, StringComparison.OrdinalIgnoreCase);
@@ -476,6 +476,16 @@ namespace LovePlus.Demo
                 aiInActivityGazePose = false;
                 RestoreCameraEyeGaze();
 
+                if (aiRoomLink?.Mind != null && !isTouchTurn && !reply.ExplicitExpression &&
+                    !reply.ExplicitMotion && reply.motion == "idle" &&
+                    (aiMood.Mood == LovePlusAiMoodState.Shy || aiMood.Mood == LovePlusAiMoodState.Sulky) &&
+                    scenarioFashionSession.ActivePresentation is { } gaze)
+                {
+                    gaze.SetEyesTowardCamera(false, 180);
+                    gaze.SetEyeDirection(4);
+                    aiGazeResetAt = Time.realtimeSinceStartupAsDouble + (aiMood.Mood == LovePlusAiMoodState.Shy ? .68 : .98);
+                }
+
                 // Synchronize text, expression, gesture, and voice onset on the exact same frame.
                 var motionAvailable = PlayAiMotion(reply.motion, blendMs: 480u);
                 if (!motionAvailable) PlayAiMotion("idle", blendMs: 560u);
@@ -517,11 +527,14 @@ namespace LovePlus.Demo
                 if (!motionAvailable && reply.ExplicitMotion || !faceAvailable && reply.ExplicitExpression)
                     panel.Append("系统", "（当前外观缺少请求的表现资源）");
 
-                panel.Append(LovePlusAiContext.Names[aiGirl],
-                    "（" + AiExpressionName(aiExpression) + " · " + AiMotionName(aiMotion) + "）" + reply.text,
-                    cleanSubtitleOverride: reply.text);
-                aiMemory.RecordTurn(aiGirl, input, reply.text, reply.memory_note, aiMood.Mood,
-                    aiConversation.LastTrace, aiRoomLink == null ? "通信" : "视频", displayUserLine, CurrentAiEffectiveClock);
+                var dialogue = aiRoomLink == null ? reply.text : LovePlusCallText.Spoken(reply.text).Trim();
+                var display = aiRoomLink == null
+                    ? "（" + AiExpressionName(aiExpression) + " · " + AiMotionName(aiMotion) + "）" + dialogue : dialogue;
+                if (dialogue.Length > 0)
+                    panel.Append(LovePlusAiContext.Names[aiGirl], display, cleanSubtitleOverride: dialogue);
+                aiMemory.RecordTurn(aiGirl, input, dialogue, reply.memory_note, aiMood.Mood,
+                    aiConversation.LastTrace, aiRoomLink == null ? "通信" : "视频", displayUserLine, CurrentAiEffectiveClock,
+                    isTouchTurn ? "none" : aiRoomLink?.Impression(reply));
                 replyPublished = true;
 
                 if (firstSpeech != null)

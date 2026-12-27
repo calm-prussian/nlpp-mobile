@@ -25,6 +25,7 @@ namespace LovePlus.Demo.Editor
             try
             {
                 await SpeechContractsAsync();
+                CallTextContracts();
                 MoodContracts();
                 await PerformanceCatalogContracts();
                 WardrobeCatalogContracts();
@@ -97,6 +98,22 @@ namespace LovePlus.Demo.Editor
             }
             catch (Exception error) { Debug.LogException(error); EditorApplication.Exit(1); }
         }
+        private static void CallTextContracts()
+        {
+            Need(LovePlusCallText.Spoken("（轻轻点头）好呀(眨眼)，明天见（挥手）！") == "好呀，明天见！",
+                "Multiple call stage directions were not stripped.");
+            Need(LovePlusCallText.Spoken("今天（动作：抬起手\n（对着镜头挥动））很开心。\n等你哦！") == "今天很开心。\n等你哦！",
+                "A nested multiline stage direction affected the surrounding dialogue.");
+            Need(LovePlusCallText.Spoken("（红着脸）") == "" && LovePlusCallText.Spoken("（点了点头）好！") == "好！",
+                "Standalone direction or common gesture was left in the call dialogue.");
+            const string ordinary = " 明天（周五）晚一点(18:30)，在车站（北口）买花（两束）。\n记得等我（如果下雨就在店里） ";
+            Need(ReferenceEquals(LovePlusCallText.Spoken(ordinary), ordinary),
+                "Ordinary parenthetical details or original whitespace changed.");
+            Need(LovePlusCallText.Spoken("（微笑）下次见（具体时间再说") == "下次见（具体时间再说" &&
+                 LovePlusCallText.Spoken("我向你挥手。") == "我向你挥手。",
+                "An unclosed parenthetical or spoken gesture outside brackets was removed.");
+        }
+
         private static async Task PerformanceCatalogContracts()
         {
             var asset = LovePlus.Content.LovePlusResources.Load<TextAsset>("LovePlusAiPerformanceCatalog");
@@ -265,7 +282,7 @@ namespace LovePlus.Demo.Editor
                 {
                     var trace = new LovePlusContextTrace();
                     m0.TraceTopics(trace, 3, false);
-                    reloaded.RecordTurn(0, "重复台词", longLine, null, "happy", trace, "视频");
+                    reloaded.RecordTurn(0, "重复台词", longLine, null, "happy", trace, "通信");
                 }
                 var reopened = new LovePlusAiMemoryStore(memPath);
                 var floors = reopened.ForGirl(0).floors;
@@ -274,7 +291,7 @@ namespace LovePlus.Demo.Editor
                     "AI archive lost full text, scope, or duplicate attribution");
                 Need(reopened.DeleteFloor(0, floors[35].id) && reopened.ForGirl(0).recent_topics.Single().Contains("糯米"),
                     "deleted floor remained in topics");
-                reopened.RecordTurn(0, "下一楼", "嗯", null, "happy");
+                reopened.RecordTurn(0, "下一轮", "嗯", null, "happy");
                 Need(reopened.ForGirl(0).floors.Last().number == 37, "room floor id reused");
                 reloaded = reopened;
                 reloaded.ClearGirl(0);

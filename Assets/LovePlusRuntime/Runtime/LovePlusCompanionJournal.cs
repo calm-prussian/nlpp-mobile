@@ -15,8 +15,11 @@ namespace LovePlus.Scenario
         public sealed class Turn
         {
             public string id, sent, received;
+            [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public string impression;
             public int floor;
             [JsonIgnore] public LovePlusContextTrace trace;
+            // Set only on transient views of call floors. Never copied into SMS pages.
+            [JsonIgnore] internal string channel;
             // Older snapshots may contain leaked tool markup. Preserve the original
             // snapshot and page hashes, but never display or replay the markup.
             [JsonIgnore] public string Reply => LovePlusCompanionChat.SmsText(received);
@@ -30,6 +33,7 @@ namespace LovePlus.Scenario
 
         public sealed class History
         {
+            [JsonIgnore] internal LovePlusLongMemory memory;
             public int schema = 1;
             // Only populated on disk. A public Read returns a flat list.
             [JsonProperty] internal List<string> pages;
@@ -125,6 +129,7 @@ namespace LovePlus.Scenario
         {
             public int version;
             public string slot, tail, calls;
+            [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public string memories;
             public List<string> pages;
         }
 
@@ -210,11 +215,12 @@ namespace LovePlus.Scenario
             return data;
         }
 
-        // A room only needs recent turns. Never unpack an entire multi-year SMS history on the Unity thread.
+        // For room identity checks and the six-message mini-window only.
+        // The shared conversation uses Read() so all archived pages are eligible.
         internal History ReadForRoom(string slot, int girl, string key)
         {
             var data = ReadTail(slot, girl, key);
-            if (data.roomId != null && data.turns.Count < 3 && data.pages?.Count > 0)
+            if (data.roomId != null && data.turns.Count < 6 && data.pages?.Count > 0)
             {
                 var id = data.pages[data.pages.Count - 1];
                 data.turns.InsertRange(0, ReadPage(PagePath(slot, girl, id), id));
@@ -241,7 +247,7 @@ namespace LovePlus.Scenario
             return Path.Combine(root, Slot(slot), "calls-" + girl + "-" + roomId + ".json");
         }
 
-        static void AtomicWrite(string path, string contents)
+        internal static void AtomicWrite(string path, string contents)
         {
             var tmp = path + ".tmp";
             try
@@ -300,7 +306,9 @@ namespace LovePlus.Scenario
             foreach (var file in Directory.GetFiles(dir, girl + "-*.json").OrderBy(file => file == current))
             {
                 var data = Read(slot, girl, Path.GetFileNameWithoutExtension(file).Substring(2));
-                if (data.Remove(id)) Write(slot, data);
+                if (!data.Remove(id)) continue;
+                Write(slot, data);
+                if (data.roomId != null) LovePlusLongMemory.ForgetSource(RoomFile(slot,girl,data.roomId)+".memory", "t."+id);
             }
             PrunePages(slot, girl);
         }
@@ -406,7 +414,9 @@ namespace LovePlus.Scenario
                 .OrderBy(file => file == current))
             {
                 var snapshot = ReadTail(slot, girl, Path.GetFileNameWithoutExtension(file).Substring(2));
-                if (snapshot.events.RemoveAll(item => item == entry) > 0) Write(slot, snapshot);
+                if (snapshot.events.RemoveAll(item => item == entry) == 0) continue;
+                Write(slot, snapshot);
+                if (snapshot.roomId != null) LovePlusLongMemory.ForgetSource(RoomFile(slot,girl,snapshot.roomId)+".memory", "e."+Fingerprint(entry));
             }
         }
 
@@ -420,6 +430,16 @@ namespace LovePlus.Scenario
         public void BackupSlot(string slot, int girl, string key)
         {
             var path = BackupFile(slot, girl, key);
+            var backup = CaptureSnapshot(slot, girl, key);
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            AtomicWrite(path, backup);
+        }
+
+        internal string SnapshotForTransfer(string slot, int girl, string key) =>
+            File.Exists(FileFor(slot, girl, key)) ? CaptureSnapshot(slot, girl, key) : null;
+
+        string CaptureSnapshot(string slot, int girl, string key)
+        {
             var tail = File.ReadAllText(FileFor(slot, girl, key), Encoding.UTF8);
             using var reader = new StringReader(tail);
             var history = ReadTailContents(reader, girl, key);
@@ -435,22 +455,32 @@ namespace LovePlus.Scenario
             {
                 var calls = RoomFile(slot, girl, history.roomId);
                 if (File.Exists(calls)) backup.calls = File.ReadAllText(calls, Encoding.UTF8);
+                // Include the derived index, but not the device-specific .memory.settings file.
+                // Never copy service connections, consent or pending background work.
+                if (File.Exists(calls + ".memory")) backup.memories = File.ReadAllText(calls + ".memory", Encoding.UTF8);
             }
-            Directory.CreateDirectory(Path.GetDirectoryName(path));
-            AtomicWrite(path, JsonConvert.SerializeObject(backup));
+            return JsonConvert.SerializeObject(backup);
         }
 
         public void RestoreSlot(string slot, int girl, string key)
         {
+            RestoreSnapshot(File.ReadAllText(BackupFile(slot, girl, key), Encoding.UTF8), slot, girl, key, slot, key);
+        }
+
+        // A ZIP import can change both the slot number and the JSON representation of the save.
+        // Validate the source identity before assigning the destination identity and a fresh room.
+        internal void RestoreSnapshot(string contents, string source, int girl, string sourceKey, string slot, string key)
+        {
             var path = FileFor(slot, girl, key);
-            var backup = JsonConvert.DeserializeObject<SlotBackup>(File.ReadAllText(BackupFile(slot, girl, key), Encoding.UTF8));
-            if (backup == null || backup.version != 1 || backup.slot != slot || backup.tail == null || backup.pages == null)
+            var backup = JsonConvert.DeserializeObject<SlotBackup>(contents, new JsonSerializerSettings { MaxDepth = 8 });
+            if (backup == null || backup.version != 1 || backup.slot != source || backup.tail == null || backup.pages == null)
                 throw new InvalidDataException();
             using var reader = new StringReader(backup.tail);
-            var history = ReadTailContents(reader, girl, key);
+            var history = ReadTailContents(reader, girl, sourceKey);
+            history.key = key;
             if (backup.pages.Count != (history.pages?.Count ?? 0) ||
                 (history.roomId != null && !Guid.TryParseExact(history.roomId, "N", out _)) ||
-                (backup.calls != null && history.roomId == null)) throw new InvalidDataException();
+                ((backup.calls != null || backup.memories != null) && history.roomId == null)) throw new InvalidDataException();
             for (int i = 0; i < backup.pages.Count; i++) ReadPageContents(backup.pages[i], history.pages[i]);
 
             Directory.CreateDirectory(Path.GetDirectoryName(path));
@@ -470,16 +500,19 @@ namespace LovePlus.Scenario
                 if (history.roomId != null)
                 {
                     history.roomId = Guid.NewGuid().ToString("N");
-                    if (backup.calls != null)
-                    {
-                        restoredCalls = RoomFile(slot, girl, history.roomId);
-                        AtomicWrite(restoredCalls, backup.calls);
-                    }
+                    restoredCalls = RoomFile(slot, girl, history.roomId);
+                    if (backup.calls != null) AtomicWrite(restoredCalls, backup.calls);
+                    if (backup.memories != null) AtomicWrite(restoredCalls + ".memory", backup.memories);
+                    if (backup.calls != null && new LovePlus.AI.LovePlusAiMemoryStore(restoredCalls).SaveFailed ||
+                        backup.memories != null && new LovePlusLongMemory(restoredCalls + ".memory",
+                            Array.Empty<LovePlusMemoryEndpoint>()).Damaged)
+                        throw new InvalidDataException("通话记录或长期记忆已损坏。");
                 }
                 AtomicWrite(path, JsonConvert.SerializeObject(history));
             }
             catch
             {
+                if (restoredCalls != null && File.Exists(restoredCalls + ".memory")) File.Delete(restoredCalls + ".memory");
                 if (restoredCalls != null && File.Exists(restoredCalls)) File.Delete(restoredCalls);
                 throw;
             }

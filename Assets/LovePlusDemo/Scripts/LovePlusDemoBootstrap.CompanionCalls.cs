@@ -44,6 +44,7 @@ namespace LovePlus.Demo
                 var link = LovePlusAiRoomLink.Open(companionOptions, companionJournal, owner.SlotName,
                     owner.LocalContentId, girl, girl, pendingOwner == owner && pendingGirl == girl ? pendingMemory : null);
                 if (link == null || !grants.Contains(link.Id)) return null;
+                link.World = () => ReadCompanionWorld(true);
                 return link;
             }
             catch (Exception) { return null; }
