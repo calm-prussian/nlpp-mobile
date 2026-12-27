@@ -18,6 +18,7 @@ namespace LovePlus.Scenario
         IScenarioNativeVoiceSink,
         IScenarioNativeMainMotionSink,
         IScenarioCharacterPresentationSink,
+        IScenarioSkinshipLowerMotionSource,
         IScenarioFacePresentationSink,
         IScenarioMotionQueuePresentationSink,
         IScenarioFaceColorSink,
@@ -56,6 +57,9 @@ namespace LovePlus.Scenario
         public event Action<bool, IReadOnlyList<uint>> CharacterVisibleRequested;
         public event Action<ScenarioMotionRegion, IReadOnlyList<uint>>
             MotionRegionControlRequested;
+        public Func<uint, Models.LovePlusNativeMotionRegionState> SkinshipLowerMotionResolver { get; set; }
+        public Models.LovePlusNativeMotionRegionState ResolveSkinshipLowerMotion(uint storyGirl) =>
+            SkinshipLowerMotionResolver?.Invoke(storyGirl);
         public event Action<bool, uint> FaceTowardCameraRequested;
         public event Action<bool, uint> EyesTowardCameraRequested;
         public event Action<int> EyeDirectionRequested;

@@ -127,6 +127,29 @@ namespace LovePlus.Scenario
             commands.Register(223, context => ScenarioCommandResult.Completed(
                 Process(context)?.InteractionLegacyState?.StartMode ?? 0u), replace: true);
             commands.Register(229, CheckLegacyPersonToStart, replace: true);
+            commands.Register(862, context =>
+            {
+                var process = LovePlusScriptProcessCommands.GetProcess(context.Runtime);
+                if (process?.HasInteractionOwner != true)
+                    return ScenarioCommandResult.Completed((uint)context.Arguments.Count);
+                if (context.Arguments.Count == 2 && context.Arguments[0] <= 1 && process.Replay == 0)
+                    process.SkinshipControl?.StartLowerMotion(context.RequireLastArgument(),
+                        presentation as IScenarioSkinshipLowerMotionSource);
+                return ScenarioCommandResult.Completed(process.InteractionLegacyState == null ? 0u : 1u);
+            }, replace: true);
+            commands.Register(863, context =>
+            {
+                var process = LovePlusScriptProcessCommands.GetProcess(context.Runtime);
+                if (process?.HasInteractionOwner != true)
+                    return ScenarioCommandResult.Completed((uint)context.Arguments.Count);
+                var control = process.SkinshipControl;
+                var child = control?.OrdinaryReaction;
+                // Recheck only an existing interaction. The lower overlay
+                // does not own the touch controller's input wait.
+                if (child == null || !child.NaughtyTasks.Occupied) return ScenarioCommandResult.Completed(0);
+                control.RecheckLowerMotion();
+                return ScenarioCommandResult.Completed(1);
+            }, replace: true);
             commands.Register(865, ExecuteNaughtyStatus, replace: true);
             commands.Register(237, context => ScenarioCommandResult.Completed(
                 unchecked((uint)(Process(context)?.InteractionLegacyState?.SkinshipSituation ?? 0))), replace: true);

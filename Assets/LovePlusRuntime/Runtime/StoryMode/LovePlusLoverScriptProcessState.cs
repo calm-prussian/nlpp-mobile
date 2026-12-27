@@ -31,6 +31,7 @@ namespace LovePlus.Scenario
         }
         internal LovePlusLegacyReactionState InteractionLegacyState =>
             (interaction as IInteractionLegacyStateOwner)?.LegacyReaction;
+        internal LovePlusLoverSkinshipControlOwner SkinshipControl => interaction as LovePlusLoverSkinshipControlOwner;
 
         public interface IInteractionStarEffectOwner
         {
@@ -219,7 +220,12 @@ namespace LovePlus.Scenario
                     case 181: case 219: situation = 3; break;
                 }
             }
-            SetSituation(situation);
+            if (background == -1 && !cameraSelector.HasValue && SkinshipControl != null)
+            {
+                Situation = 0;
+                SkinshipControl.ClearResolvedSituation();
+            }
+            else SetSituation(situation);
         }
 
         //3eab44 retains the raw option masks, not resolved clock/season values.

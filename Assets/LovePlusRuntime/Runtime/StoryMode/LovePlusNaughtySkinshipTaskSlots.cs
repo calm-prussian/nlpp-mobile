@@ -8,6 +8,14 @@ namespace LovePlus.Scenario
     {
         private IDisposable first, second;
         private bool retiring;
+        internal bool Occupied => first != null || second != null;
+
+        internal void RefreshLowerMotion(byte mode, int situation)
+        {
+            var task = mode == 1 ? first : mode == 2 ? second : null;
+            (task as LovePlusSkinshipLowerMotion)?.Refresh(situation);
+        }
+
         public void BindFirst(IDisposable task) => Bind(ref first, task);
         public void BindSecond(IDisposable task) => Bind(ref second, task);
         private static void Bind(ref IDisposable slot, IDisposable task)
