@@ -55,7 +55,7 @@ namespace LovePlus.Demo
 
         private void StartAiGirlfriend() => StartAiPresentation(null);
 
-        private void StartAiPresentation(LovePlusAiRoomLink video)
+        private void StartAiPresentation(LovePlusAiRoomLink video, string videoSceneId = null)
         {
             if (aiPanel != null) return;
             if (video == null) { ClearScreensForTitle(); titlePresentation.Hide(); }
@@ -88,7 +88,7 @@ namespace LovePlus.Demo
             if (video == null) aiPanel.AttachTouchSurface(ResolveScenarioTouchRegion, OnAiCharacterTouch, OnAiBackgroundTap);
             else
             {
-                aiSceneId = CallScene(PhoneActivity(LoverLocalNow));
+                aiSceneId = videoSceneId;
                 aiPanel.SetChannel("视频", true, CanUseCallMic(video.Settings), ToggleCallWindow);
             }
             aiPanel.SetReady(false);
@@ -184,7 +184,12 @@ namespace LovePlus.Demo
             aiPanel.CloseModal(); aiPanel.SetReady(false); aiPanel.SetStatus(aiRoomLink == null ? "正在准备房间与人物……" : "正在接通……");
             aiConversation?.Dispose(); aiConversation = null;
             BindAiRoom();
-            aiPanel.BindArchive(aiMemory, aiGirl, aiRoomLink?.SmsContext, id => aiConversation?.ForgetFloor(id));
+            aiPanel.BindArchive(aiMemory, aiGirl, aiRoomLink?.SmsContext, id =>
+            {
+                aiConversation?.ForgetFloor(id);
+                try { aiRoomLink?.ForgetPrivate?.Invoke(id); }
+                catch (Exception) { companionStorageError = true; }
+            });
             aiAppearanceMode?.Dispose(); aiAppearanceMode = null;
             aiTransition = LovePlusScreenTransition.ForCanvas(canvas);
             aiTransition.Cover(.25f);
@@ -399,8 +404,8 @@ namespace LovePlus.Demo
                 CurrentOutfit = CurrentAiOutfitLabel(),
                 CurrentHairstyle = CurrentAiHairLabel(),
                 CurrentHairColor = CurrentAiHairColorLabel(),
-                DailyActivity = routineText,
-                DailyNarrative = aiRoutine?.ActivityNarrative,
+                DailyActivity = IsOutdoorVideoCall ? LovePlusAiSceneCatalog.VideoOutdoors.Title : routineText,
+                DailyNarrative = IsOutdoorVideoCall ? "她正在外出，具体地点和目的地不明。" : aiRoutine?.ActivityNarrative,
                 VisitCount = mem?.visit_count ?? 1,
                 MemoryNotes = aiRoomLink == null && mem?.notes != null ? mem.notes.ToArray() : Array.Empty<string>(),
                 RecentTopics = aiRoomLink == null ? mem?.recent_topics?.ToArray() : Array.Empty<string>(),

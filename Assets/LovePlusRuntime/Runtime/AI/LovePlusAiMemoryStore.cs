@@ -17,6 +17,7 @@ namespace LovePlus.AI
         // Keep the minute label for the archive, plus the game clock for merging with SMS.
         [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)] public long atTicks;
         [JsonIgnore] public string Dialogue => channel == "视频" ? LovePlusCallText.Spoken(received) : received;
+        [JsonIgnore] public bool HerOpening => channel == "约会" && sent == "";
         public int number;
     }
 
@@ -128,6 +129,25 @@ namespace LovePlus.AI
             Save();
         }
 
+        // An opener is an utterance, not a model request. Keep the last actual
+        // context trace, mood and notes. Reopening the same wish cannot duplicate it.
+        internal bool RecordDateOpening(int girl, string id, string line, DateTime at)
+        {
+            if (SaveFailed || !Guid.TryParseExact(id, "N", out _) || !LovePlusCompanionSelf.SpokenLine(line)) return false;
+            var mem = ForGirl(girl);
+            if (mem.floors.Any(f => f.id == id)) return false;
+            var floor = new LovePlusAiFloor {
+                id = id, number = ++mem.lastFloor, channel = "约会", sent = "", received = line,
+                atTicks = at.Ticks, at = at.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)
+            };
+            mem.floors.Add(floor);
+            Save();
+            if (!SaveFailed) return true;
+            mem.floors.Remove(floor);
+            mem.lastFloor--;
+            return false;
+        }
+
         public void RecordTurn(int girl, string userInput, string replyText, string memoryNote, string mood,
             LovePlusContextTrace trace = null, string channel = "通信", string displayed = null, DateTime? at = null,
             string impression = null)
@@ -183,7 +203,7 @@ namespace LovePlus.AI
         {
             if (unreadable || string.IsNullOrEmpty(id)) return false;
             var mem = ForGirl(girl);
-            bool removedLatest = mem.floors.LastOrDefault()?.id == id;
+            bool removedLatest = mem.floors.LastOrDefault(f => !f.HerOpening)?.id == id;
             if (mem.floors.RemoveAll(f => f.id == id) == 0) return false;
             if (removedLatest) mem.last_mood = LovePlusAiMoodState.Calm;
             LovePlus.Scenario.LovePlusLongMemory.ForgetSource(FilePath + ".memory","t." + id);

@@ -25,6 +25,72 @@ namespace LovePlus.Demo
 
         DateDialogue dateDialogue;
 
+        // Consume a single, preplanned cue only during the original outdoor menu.
+        // The invitation and both answers stay usable even if no shot is available.
+        System.Collections.IEnumerator PlayInvitationBeat(Func<bool> current)
+        {
+            var panel = loverDateFreeTimePanel;
+            var menu = panel.Root;
+            var owner = loverDateSession;
+            var actor = scenarioFashionSession;
+            var cue = panel.Approach;
+            var girl = owner.Progression.LoverMode.GirlId;
+            bool Eligible() => current() && panel == loverDateFreeTimePanel && panel.Root == menu &&
+                panel.CanPlayInvitationBeat && actor != null && actor == scenarioFashionSession;
+            float deadline = Time.unscaledTime + 1.5f;
+            do
+            {
+                yield return null;
+                if (!Eligible() || Time.unscaledTime > deadline) yield break;
+            } while (!DateShotVisible || !actor.DateBodyReady(girl));
+
+            var generation = actor.LifetimeGeneration;
+            var visual = actor.ActiveVisual;
+            var motion = actor.MotionOwner;
+            var anchor = actor.CurrentMotionSelector;
+            var shot = cameraPresentation.CurrentSelector;
+            var before = actor.ActivePresentation?.CurrentFaceSelector;
+            bool SameActor() => actor == scenarioFashionSession && actor.IsActive && !actor.IsAppearanceLoading &&
+                actor.SelectedGirl == girl && actor.LifetimeGeneration == generation && actor.ActiveVisual == visual;
+            bool SameShot() => Eligible() && SameActor() && DateShotVisible && cameraPresentation.CurrentSelector == shot &&
+                actor.DateBodyReady(girl) && actor.MotionOwner == motion && actor.CurrentMotionSelector == anchor;
+            if (!before.HasValue || actor.DateLookTarget.HasValue || !SameShot() ||
+                !LovePlusAiPerformanceCatalog.TryFace(cue == "shy" ? "shy" : "smile", out var face) ||
+                !actor.CanApplyFace(face, girl) || !actor.CanApplyFace(before.Value, girl)) yield break;
+            bool looking = cue == "bright";
+            void Restore()
+            {
+                actor.EndDatePerformance -= panel.FinishInvitationBeat;
+                if (!SameActor()) return;
+                if (actor.DateLookTarget == looking) actor.DateLook(null);
+                if (actor.ActivePresentation?.CurrentFaceSelector == face && actor.CanApplyFace(before.Value, girl))
+                    OptionalFact(() => actor.SetDateFace(before.Value, 1f, 330));
+            }
+            try
+            {
+                panel.StartInvitationBeat(Restore);
+                actor.EndDatePerformance += panel.FinishInvitationBeat;
+                actor.DateLook(looking);
+                OptionalFact(() => actor.SetDateFace(face, cue == "quiet" ? .52f : .95f, cue == "bright" ? 280 : 450));
+                float start = Time.unscaledTime;
+                while (SameShot() && actor.ActivePresentation?.CurrentFaceSelector == face && actor.DateLookTarget == looking)
+                {
+                    var elapsed = Time.unscaledTime - start;
+                    if (elapsed >= (cue == "bright" ? 1.65f : 2.35f)) break;
+                    if (!looking && elapsed >= (cue == "shy" ? 1.05f : .65f))
+                    {
+                        looking = true;
+                        actor.DateLook(true);
+                    }
+                    yield return null;
+                }
+            }
+            finally
+            {
+                if (panel.Root == menu) panel.FinishInvitationBeat();
+            }
+        }
+
         bool DateShotVisible => storyPhotographyDriver == null && cameraPresentation != null &&
             !cameraPresentation.IsTransitioning && screenPresentation != null && !screenPresentation.IsFading &&
             screenPresentation.OverlayAlpha <= 0f && eventSpritePresentation?.IsVisible != true &&

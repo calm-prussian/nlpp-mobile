@@ -20,6 +20,7 @@ namespace LovePlus.Scenario
             [JsonIgnore] public LovePlusContextTrace trace;
             // Set only on transient views of call floors. Never copied into SMS pages.
             [JsonIgnore] internal string channel;
+            [JsonIgnore] internal bool HerOpening => channel == "约会" && sent == "";
             // Older snapshots may contain leaked tool markup. Preserve the original
             // snapshot and page hashes, but never display or replay the markup.
             [JsonIgnore] public string Reply => LovePlusCompanionChat.SmsText(received);
@@ -34,6 +35,8 @@ namespace LovePlus.Scenario
         public sealed class History
         {
             [JsonIgnore] internal LovePlusLongMemory memory;
+            // Device permission is re-evaluated on every request, never restored from a backup.
+            [JsonIgnore] internal bool allowSelf;
             public int schema = 1;
             // Only populated on disk. A public Read returns a flat list.
             [JsonProperty] internal List<string> pages;
@@ -79,6 +82,7 @@ namespace LovePlus.Scenario
             readonly List<string> events = new List<string>();
             readonly List<Turn> turns = new List<Turn>();
             LovePlusCompanionLife life;
+            internal LovePlusCompanionLife StagedLife => life;
             public void StageLife(LovePlusCompanionLife value) => life = value;
             internal bool HasTurns => turns.Count > 0;
             public bool Any => life != null || events.Count > 0 || HasTurns;
@@ -97,14 +101,21 @@ namespace LovePlus.Scenario
 
             public bool Contains(string entry) => events.Contains(entry);
             public bool ContainsTurn(string id) => turns.Any(t => t.id == id);
-            public void Forget(string entry) => events.Remove(entry);
+            public void Forget(string entry)
+            {
+                if (events.Remove(entry)) LovePlusDateReview.Forget(life, entry);
+            }
             public void ForgetTurn(string id)
             {
                 turns.RemoveAll(t => t.id == id);
                 foreach (var t in turns) t.trace?.Forget(id);
                 life?.ForgetSource(id);
             }
-            public void ClearEvents() => events.Clear();
+            public void ClearEvents()
+            {
+                foreach (var entry in events) LovePlusDateReview.Forget(life, entry);
+                events.Clear();
+            }
 
             public void MergeInto(History history)
             {
@@ -202,6 +213,10 @@ namespace LovePlus.Scenario
             if (turns == null || turns.Count != BlockSize || turns.Any(t => !ValidTurn(t))) throw new InvalidDataException();
             return turns;
         }
+
+        // Schedule decorations need the notebook, never archived chat pages.
+        internal LovePlusCompanionLife ReadNotebook(string slot, int girl, string key) =>
+            ReadTail(slot, girl, key).life;
 
         public History Read(string slot, int girl, string key)
         {
@@ -313,6 +328,21 @@ namespace LovePlus.Scenario
             PrunePages(slot, girl);
         }
 
+        internal void ForgetCall(string slot, int girl, string room, string id, Pending pending)
+        {
+            var source = LovePlusCompanionSelf.Source("c", id);
+            var live = pending?.StagedLife;
+            live?.self?.Forget(source, live);
+            var directory = Path.GetDirectoryName(RoomFile(slot, girl, room));
+            if (!Directory.Exists(directory)) return;
+            foreach (var path in Directory.GetFiles(directory, girl + "-*.json"))
+            {
+                var data = ReadTail(slot, girl, Path.GetFileNameWithoutExtension(path).Substring(2));
+                if (data.roomId == room && data.life.self?.Forget(source, data.life) == true)
+                    Write(slot, data);
+            }
+        }
+
         public void SaveLife(string slot, int girl, string key, LovePlusCompanionLife life)
         {
             if (!life.Valid()) throw new InvalidDataException();
@@ -331,7 +361,10 @@ namespace LovePlus.Scenario
                 var data = Read(slot, girl, Path.GetFileNameWithoutExtension(file).Substring(2));
                 if (data.life.notes.RemoveAll(n => note.id != null && n.id != null ? note.id == n.id :
                     n.kind == note.kind && n.text == note.text && n.date == note.date && n.target == note.target) > 0)
+                {
+                    LovePlusDateReview.ForgetWish(data.life, note);
                     Write(slot, data);
+                }
             }
         }
 
@@ -394,7 +427,7 @@ namespace LovePlus.Scenario
             pending?.MergeInto(data);
             if (data.roomId == null && data.events.Count == 0 && data.turns.Count == 0 && !(data.pages?.Count > 0) && data.life.notes.Count == 0 &&
                 data.life.reading.Count == 0 && data.life.greetingDay == "" && data.life.autonomy &&
-                data.life.resetAt == 0 && data.life.letters.Count == 0) return;
+                data.life.resetAt == 0 && data.life.letters.Count == 0 && data.life.self == null) return;
             Write(slot, data);
             if (next == previous) return;
             // A normal save rotates the previous valid primary into .bak.
@@ -415,6 +448,7 @@ namespace LovePlus.Scenario
             {
                 var snapshot = ReadTail(slot, girl, Path.GetFileNameWithoutExtension(file).Substring(2));
                 if (snapshot.events.RemoveAll(item => item == entry) == 0) continue;
+                LovePlusDateReview.Forget(snapshot.life, entry);
                 Write(slot, snapshot);
                 if (snapshot.roomId != null) LovePlusLongMemory.ForgetSource(RoomFile(slot,girl,snapshot.roomId)+".memory", "e."+Fingerprint(entry));
             }

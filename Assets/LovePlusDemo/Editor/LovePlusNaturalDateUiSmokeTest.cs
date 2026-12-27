@@ -109,7 +109,12 @@ namespace LovePlus.Demo.Editor
         {
             LoverMonthlyAnniversaryUiSmokeTest.Reset();
             dateMotionProof = dialogue;
-            checkHomeChat = dialogue && Environment.GetCommandLineArgs().Contains("-dateHomeChatSmoke");
+            checkStop = dialogue && Environment.GetCommandLineArgs().Contains("-dateStopSmoke");
+            stopClicked = false;
+            stopDeadline = 0;
+            checkOpening = dialogue && Environment.GetCommandLineArgs().Contains("-dateOpeningSmoke");
+            openingDeadline = 0;
+            checkHomeChat = checkOpening || (dialogue && Environment.GetCommandLineArgs().Contains("-dateHomeChatSmoke"));
             homeChat = 0;
             dateBeat = 0;
             ResetObentoVisibility();
@@ -458,6 +463,7 @@ namespace LovePlus.Demo.Editor
                     if (deferredDateRoute) VerifyDeferredDateReturn(persistent);
                     Require(!dateMotionProof || dateBeat == 3, "No two-beat date conversation on this route.");
                     Require(!checkHomeChat || homeChat == 2, "No home free-time chat on this route.");
+                    Require(!checkStop || stopClicked, "No genuine next-stop answer on this route.");
                     VerifyReturnedDiaryCapacity(persistent);
                     var after = JsonConvert.SerializeObject(LovePlusSaveCodec.Capture(persistent.Progression,
                         persistent.ScenarioState, persistent.Revision, DateTimeOffset.UnixEpoch, persistent.StoryMode));
@@ -934,6 +940,13 @@ namespace LovePlus.Demo.Editor
             LovePlusLoverActivityStatistics.InitializeNewRelationship(persistent.ScenarioState);
             LovePlusRenewalRomanticStatistics.InitializeNewRelationship(persistent.ScenarioState, fixtureGirl);
             persistent.StoryMode.CompleteFriendMode();
+            if (checkStop)
+            {
+                // New relationships don't know the cinema. Seed only the disposable
+                // pre-date map, through the same experience owner as a previous outing.
+                LovePlusFriendSpotHistory.ApplyVisitExperience(persistent.ScenarioState, 3, 5, true);
+                Require(LovePlusFriendSpotHistory.ReadLevel(persistent.ScenarioState, 3) > 0, "Unknown fixture cinema.");
+            }
             persistent.ScenarioState.WriteBitFlag(LovePlusLoverHomeInterruptResolver.TutorialStartedFlag, 1); LovePlusLoverHomeInterruptResolver.MarkInitialFirstDateSeen(persistent.ScenarioState);
             new LovePlusStoryModeSession(persistent.Progression, persistent.ScenarioState, persistent.StoryMode,
                 LovePlusStoryModeDemoContent.Create()).InitializeLoverHome(observedTime: fixtureExecution);
@@ -1461,6 +1474,8 @@ namespace LovePlus.Demo.Editor
                 .FirstOrDefault(value => value.IsInteractable() && value.name.StartsWith("Town Map Area ", StringComparison.Ordinal));
             if (mapArea != null) { ClickVisibleChoice(mapArea); return true; }
             var map = buttons.FirstOrDefault(value => value.name.StartsWith("Date Map Choice ", StringComparison.Ordinal));
+            if (checkStop && stopClicked)
+                map = buttons.FirstOrDefault(b => b.name == "Date Map Choice 3" && b.IsInteractable()) ?? map;
             if (map != null)
             {
                 var mapRuntime = Get<ScenarioRuntimeDriver>("scenarioDriver")?.Runtime;

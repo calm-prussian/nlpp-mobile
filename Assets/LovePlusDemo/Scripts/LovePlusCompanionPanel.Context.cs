@@ -40,7 +40,7 @@ namespace LovePlus.Demo
                 }
             }
             Selector("历史轮数", Context.TurnChoices, editTurns, n => n == int.MaxValue ? "按预算" : n.ToString(), n => editTurns = n);
-            Row("你连发的一组消息和她的回复算一轮，回复分成多个气泡也算同一轮。短信、语音、视频、AI 爱相随和约会共享已授权的历史，合计计算轮数。0 轮关闭对话历史，「按预算」不按轮数隐藏。开启长期记忆时，先总结再隐藏，正文上限 256K，实际还受总预算限制。", Muted);
+            Row("你连发的一组消息和她的回复算一轮，回复分成多个气泡也算同一轮。约会时她主动说的开场白单独算一轮。短信、语音、视频、AI 爱相随和约会共享已授权的历史，合计计算轮数。0 轮关闭对话历史，「按预算」不按轮数隐藏。开启长期记忆时，先总结再隐藏，正文上限 256K，实际还受总预算限制。", Muted);
             Selector("上下文预算", Context.BudgetChoices, editBudget, Context.BudgetLabel, k => editBudget = k);
             int capacity = Capabilities(editUrl, editKey, editModel)?.ContextWindow ?? 0;
             if (capacity > 0) Row($"模型上下文上限 {capacity:N0} Token，包含输入和回复。", Accent);
@@ -67,11 +67,11 @@ namespace LovePlus.Demo
             PageLinks(index, mem.floors.Count, size, i => CallsPage(store, i));
             foreach (var floor in mem.floors.AsEnumerable().Reverse().Skip(index * size).Take(size))
             {
-                Row($"第 {floor.number} 轮 · {floor.channel} · {floor.at}", Accent);
+                Row($"第 {floor.number} 轮 · {floor.channel} · {floor.at}" + (floor.HerOpening ? " · 她先开口" : ""), Accent);
                 Row(LovePlusContextTrace.Label(mem.context, floor.id), Muted);
                 var reference = LovePlusContextTrace.OtherChannel(history.context, floor.id, "短信");
                 if (reference != null) Row(reference, Muted);
-                Row("我　" + floor.sent, Ink, 11, Tint);
+                if (!floor.HerOpening) Row("我　" + floor.sent, Ink, 11, Tint);
                 Row(person + "　" + floor.Dialogue, Ink, 11, Color.white);
                 Link("删除第 " + floor.number + " 轮", () =>
                 {
@@ -82,6 +82,12 @@ namespace LovePlus.Demo
                     {
                         if (!current() || phone?.Outbox.Count > 0) { HistoryPage(historyPage); return; }
                         if (!store.DeleteFloor(girl, floor.id)) { status.text = "删除失败，请检查本机存储。"; return; }
+                        try
+                        {
+                            history.life.self?.Forget(LovePlusCompanionSelf.Source("c", floor.id), history.life);
+                            journal.ForgetCall(slot, girl, history.roomId, floor.id, pending);
+                        }
+                        catch (Exception) { storageError = true; status.text = "通话已删除，私人记录清理未完成。"; return; }
                         phone?.Revoke();
                         HistoryPage(historyPage);
                     });

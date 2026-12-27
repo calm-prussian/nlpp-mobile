@@ -209,12 +209,13 @@ namespace LovePlus.Demo
             for (int i = count - 1 - page * size; i >= Math.Max(0, count - (page + 1) * size); i--)
             {
                 var floor = mem.floors[i];
-                text.AppendLine().AppendLine($"第 {floor.number} 轮 · {floor.channel} · {floor.at}")
+                text.AppendLine().AppendLine($"第 {floor.number} 轮 · {floor.channel} · {floor.at}" +
+                    (floor.HerOpening ? " · 她先开口" : ""))
                     .AppendLine(LovePlusContextTrace.Label(mem.context, floor.id));
                 var reference = LovePlusContextTrace.OtherChannel(smsContext, floor.id, "短信");
                 if (reference != null) text.AppendLine(reference);
-                text.AppendLine("我　" + floor.sent)
-                    .AppendLine(LovePlusAiContext.Names[archiveGirl] + "　" + floor.Dialogue);
+                if (!floor.HerOpening) text.AppendLine("我　" + floor.sent);
+                text.AppendLine(LovePlusAiContext.Names[archiveGirl] + "　" + floor.Dialogue);
             }
             var frame = ScrollDialog($"{caption}  {page + 1}/{pages}", text.ToString());
             logText.fontSize = 10;

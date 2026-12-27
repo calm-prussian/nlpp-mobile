@@ -34,7 +34,8 @@ namespace LovePlus.Demo
         private int aiTouchStreak;
         private bool aiInActivityGazePose;
 
-        private LovePlusAiSceneSpot CurrentAiSceneSpot => LovePlusAiSceneCatalog.FindById(aiSceneId);
+        private LovePlusAiSceneSpot CurrentAiSceneSpot => IsOutdoorVideoCall
+            ? LovePlusAiSceneCatalog.VideoOutdoors : LovePlusAiSceneCatalog.FindById(aiSceneId);
 
         private string CurrentAiTopScheduleBadge
         {

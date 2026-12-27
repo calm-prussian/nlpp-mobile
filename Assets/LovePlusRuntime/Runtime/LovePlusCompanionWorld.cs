@@ -15,6 +15,7 @@ namespace LovePlus.Scenario
             public string calendar, forecast, appointment;
             public byte? bands;
             public bool parkOpen;
+            internal readonly List<string> programmes = new();
             public string Display => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) +
                 " 周" + "日一二三四五六"[(int)date.DayOfWeek] + " " + calendar + " " + forecast +
                 (string.IsNullOrEmpty(appointment) ? "" : " 已安排 " + appointment) +
@@ -54,6 +55,8 @@ namespace LovePlus.Scenario
         public int bookedSpot;
         public readonly List<Day> days = new List<Day>();
         public readonly List<Place> places = new List<Place>();
+        internal string[] mealTopics = Array.Empty<string>();
+        internal bool allowDateOpening;
         public readonly List<string> news = new List<string>();
         public readonly List<string> records = new List<string>();
         public readonly List<string> stories = new List<string>();
@@ -125,6 +128,8 @@ namespace LovePlus.Scenario
                 return days.Where(d => d.date.Day == int.Parse(date.Groups[3].Value) &&
                     (!date.Groups[2].Success || d.date.Month == int.Parse(date.Groups[2].Value)) &&
                     (!date.Groups[1].Success || d.date.Year == int.Parse(date.Groups[1].Value)));
+            if (text.Contains("平安夜") || text.Contains("圣诞夜")) return days.Where(d => d.date.Month == 12 && d.date.Day == 24);
+            if (text.Contains("圣诞节") || text.Contains("圣诞当天")) return days.Where(d => d.date.Month == 12 && d.date.Day == 25);
             if (text.Contains("后天")) return days.Skip(2).Take(1);
             if (text.Contains("明天") || text.Contains("明晚") || text.Contains("明早")) return days.Skip(1).Take(1);
             if (text.Contains("今天") || text.Contains("今晚") || text.Contains("现在")) return days.Take(1);
@@ -137,8 +142,25 @@ namespace LovePlus.Scenario
             return days.Where(d => (int)d.date.DayOfWeek == wanted && (!weekday.Groups[1].Success || d.date >= monday)).Take(1);
         }
 
+        internal string Activities(string query, string keyword, string date = null)
+        {
+            var selected = (date == null ? Relevant(query) : days.Where(d => Iso(d.date) == date)).ToList();
+            if (selected.Count == 0) return "这个日期没有可核实的日历或节目表，别拿别的日期替代。";
+            var term = string.IsNullOrWhiteSpace(keyword) ? LovePlusDateStops.Activity(query) : keyword.Trim();
+            bool Match(string value) => !string.IsNullOrEmpty(value) && (string.IsNullOrEmpty(term) ||
+                value.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0);
+            var schedule = selected.SelectMany(d => d.programmes.Where(Match).Select(p => Iso(d.date) + " " + p));
+            var calendar = selected.Where(d => Match(d.calendar)).Select(d => Iso(d.date) + " " + d.calendar);
+            var lines = schedule.Concat(calendar).Take(26).ToArray();
+            var newsMatches = stories.Where(Match).Take(3).ToArray();
+            var range = Iso(selected[0].date) + (selected.Count > 1 ? "至" + Iso(selected.Last().date) : "");
+            return range + " 日历与已公布节目" + (string.IsNullOrEmpty(term) ? "" : "（" + term + "）") +
+                (lines.Length == 0 ? "未查到相符安排，不能确认举办。" : "\n" + string.Join("\n", lines)) +
+                (newsMatches.Length == 0 ? "" : "\n当期报道和预告，须另核对日期与地点，不能直接当作当天安排\n" + string.Join("\n", newsMatches));
+        }
+
         public string Topic(string text) => places.Select(p => p.name)
-            .Where(n => !string.IsNullOrEmpty(n) && n.Length >= 2 && text.Contains(n))
+            .Where(n => !string.IsNullOrEmpty(n) && n.Length >= 2 && LovePlusDateStops.Mentions(text, n))
             .OrderByDescending(n => n.Length).FirstOrDefault();
 
         public string Plans()
@@ -157,7 +179,7 @@ namespace LovePlus.Scenario
         {
             var likes = LovePlusCompanionLife.Interests(girl);
             var rain = day?.forecast?.Contains("雨") == true || day?.forecast?.Contains("雪") == true;
-            bool Match(Place p) => query.Contains(p.name) || (!string.IsNullOrEmpty(p.area) && query.Contains(p.area)) ||
+            bool Match(Place p) => LovePlusDateStops.Mentions(query, p.name) || (!string.IsNullOrEmpty(p.area) && query.Contains(p.area)) ||
                 (query.Length > 0 && p.Display.Contains(query));
             return places.Where(p => !exact || Match(p))
                 .OrderByDescending(Match).ThenBy(p => p.avoid)
@@ -177,7 +199,10 @@ namespace LovePlus.Scenario
                 var mask = PreferredBands(text);
                 var exact = PreferredTime(text);
                 var meals = Meals(text).ToArray();
-                var candidates = target == null ? Relevant(text) : days.Where(d => Iso(d.date) == target);
+                // A seasonal wish alone cannot nominate an arbitrary venue.
+                var activityOnly = topic == null && meals.Length == 0 && LovePlusDateStops.Activity(text) != null;
+                var candidates = activityOnly ? Enumerable.Empty<Day>() :
+                    target == null ? Relevant(text) : days.Where(d => Iso(d.date) == target);
                 foreach (var d in candidates.Where(d => d.date.Date >= now.Date && d.bands > 0 && string.IsNullOrEmpty(d.appointment)))
                 {
                     foreach (var place in Search(text, false, d).Where(p => p.accessible && !p.avoid &&

@@ -28,6 +28,8 @@ namespace LovePlus.Scenario
         public bool unread;
         // Per save/heroine. Missing fields use the new default, explicit false survives reload.
         public bool autonomy = true;
+        [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+        public LovePlusCompanionSelf self;
         public bool HasUnread(string day) => unread && (greetingDay == day ||
             greeting.Length == 0 && letters.Count > 0 && string.CompareOrdinal(greetingDay, day) < 0);
         public long resetAt, lastContact;
@@ -40,6 +42,7 @@ namespace LovePlus.Scenario
         public void ResetMind(DateTime now)
         {
             resetAt = now.Ticks;
+            self = null;
             answered = lastWeather = invitation = reason = null;
             lastContact = 0;
             if (greeting.Length == 0) unread = false;
@@ -48,6 +51,11 @@ namespace LovePlus.Scenario
         public void ForgetSource(string id)
         {
             if (string.IsNullOrEmpty(id)) return;
+            self?.Forget(LovePlusCompanionSelf.Source("t", id), this);
+            ForgetLetter(id);
+        }
+        internal void ForgetLetter(string id)
+        {
             if (letters.LastOrDefault()?.source == id)
             {
                 invitation = reason = null;
@@ -55,7 +63,7 @@ namespace LovePlus.Scenario
             }
             letters.RemoveAll(l => l.source == id);
         }
-        public bool Valid() => resetAt >= 0 && resetAt <= DateTime.MaxValue.Ticks &&
+        public bool Valid() => (self == null || self.Valid()) && resetAt >= 0 && resetAt <= DateTime.MaxValue.Ticks &&
             lastContact >= 0 && lastContact <= DateTime.MaxValue.Ticks &&
             letters != null && letters.Count <= 8 && letters.All(l => l != null && l.at?.Length == 23 &&
             !string.IsNullOrWhiteSpace(l.text) && l.text.Length <= 240 && (l.source == null || l.source.Length <= 64)) &&

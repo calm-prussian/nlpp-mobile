@@ -11,8 +11,11 @@ namespace LovePlus.Demo
     {
         internal enum MemoryModelMode { Disabled, Independent, ConversationConnection, ConversationModel, Provider }
 
-        internal static readonly string[] MemoryModelTitles = { "剧情总结", "锚点提取", "向量", "重排" };
-        const int MemoryModelCount = 4;
+        internal static readonly string[] MemoryModelTitles = { "剧情总结", "锚点提取", "向量", "重排", "自主思考" };
+        internal const int ReflectionModelIndex = 4;
+        const int MemoryModelCount = 5;
+
+        internal static bool CanReuseConversationModel(int index) => index == 0 || index == ReflectionModelIndex;
 
         [Serializable]
         internal sealed class MemoryProvider
@@ -85,6 +88,8 @@ namespace LovePlus.Demo
         {
             var saved = string.IsNullOrEmpty(json) ? new MemoryModelCredentialSet() :
                 JsonUtility.FromJson<MemoryModelCredentialSet>(json);
+            if (saved?.Entries?.Length == ReflectionModelIndex)
+                Array.Resize(ref saved.Entries, MemoryModelCount);
             if (saved?.Entries?.Length != MemoryModelCount) return null;
             saved.Providers ??= Array.Empty<MemoryProvider>(); // Pre-provider installs.
             if (saved.Providers.Any(p => string.IsNullOrEmpty(p?.Id) || string.IsNullOrWhiteSpace(p.Name) ||
@@ -208,7 +213,7 @@ namespace LovePlus.Demo
         {
             if (index < 0 || index >= MemoryModelCount) return null;
             var mode = MemoryConnectionMode(index);
-            if (mode == MemoryModelMode.ConversationModel && index != 0) return null;
+            if (mode == MemoryModelMode.ConversationModel && !CanReuseConversationModel(index)) return null;
             var endpoint = ResolveMemoryConnection(mode, MemoryConnectionDraft(index), MemoryProviderId(index));
             return endpoint?.Ready == true ? endpoint : null;
         }
@@ -218,7 +223,7 @@ namespace LovePlus.Demo
         {
             var saved = LoadMemoryCredentials();
             if (saved == null || index < 0 || index >= MemoryModelCount ||
-                (mode == MemoryModelMode.ConversationModel && index != 0)) return false;
+                (mode == MemoryModelMode.ConversationModel && !CanReuseConversationModel(index))) return false;
             var next = saved.Copy();
             var entry = new MemoryModelCredential { Mode = mode };
             if (mode != MemoryModelMode.Disabled && mode != MemoryModelMode.ConversationModel)

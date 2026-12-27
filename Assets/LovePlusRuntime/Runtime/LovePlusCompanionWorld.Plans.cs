@@ -16,8 +16,13 @@ namespace LovePlus.Scenario
             public Note note;
             public string status, visit;
             public List<Idea> choices = new List<Idea>();
-            public string Display => note.target + " · " + status + "\n" + note.text +
-                (visit == null ? "" : "\n当天记录 · " + visit);
+            internal string outstanding, eventInfo;
+            internal bool backgroundOnly;
+            internal string Details => note.text +
+                (visit == null ? "" : (backgroundOnly ? "\n另有约会记录 · " : "\n实际记录 · ") + visit) +
+                (outstanding == null ? "" : "\n尚待确认 · " + outstanding) +
+                (eventInfo == null ? "" : "\n" + eventInfo);
+            public string Display => note.target + " · " + status + "\n" + Details;
         }
 
         static string Iso(DateTime day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -83,7 +88,7 @@ namespace LovePlus.Scenario
         }
 
         string Destination(string text) => places.Where(p => !p.meal && !string.IsNullOrEmpty(p.name) &&
-            text.Contains(p.name)).OrderByDescending(p => p.name.Length).Select(p => p.name).FirstOrDefault();
+            LovePlusDateStops.Mentions(text, p.name)).OrderByDescending(p => p.name.Length).Select(p => p.name).FirstOrDefault();
 
         public IEnumerable<Place> Meals(string text)
         {
@@ -102,13 +107,15 @@ namespace LovePlus.Scenario
         {
             var notes = life.notes.Where(n => n.Dated).OrderBy(n => n.done)
                 .ThenBy(n => string.CompareOrdinal(n.target, Date) < 0).ThenBy(n => n.target, StringComparer.Ordinal);
+            var reviews = LovePlusDateReview.From(events, now).ToLookup(r => r.Target);
+            var sharedDays = new HashSet<string>(notes.GroupBy(n => n.target).Where(g => g.Count() > 1).Select(g => g.Key));
             foreach (var n in notes)
             {
                 var plan = new Plan { note = n };
                 var slot = days.FirstOrDefault(d => Iso(d.date) == n.target);
-                var visit = events.LastOrDefault(e => e.StartsWith(n.target + " ", StringComparison.Ordinal) &&
-                    (e.Contains("和你约会去过") || e.Contains("和你完成了一次约会")));
+                var visits = reviews[n.target];
                 if (n.done) plan.status = "已手动完成";
+                else if (n.tentative) plan.status = "商量中";
                 else if (bookedTime.HasValue && Iso(bookedTime.Value) == n.target)
                 {
                     var spot = Destination(n.text);
@@ -118,9 +125,20 @@ namespace LovePlus.Scenario
                         (PreferredBands(n.text) & (1 << LovePlusLoverTelephoneRules.TimeBandForHour(bookedTime.Value.Hour))) != 0;
                     plan.status = (matches ? "当天已预约 " : "当天预约与计划有出入 ") + booking;
                 }
-                else if (visit != null) { plan.visit = visit; plan.status = "当天有约会记录，待回顾"; }
+                else if (visits.Any())
+                {
+                    var visit = visits.FirstOrDefault(v => v.Evidence(n.text) != null) ?? visits.First();
+                    plan.visit = visit.Evidence(n.text);
+                    plan.outstanding = visit.OpenQuestion(n.text, this);
+                    plan.status = plan.visit == null ? "约会过，这件事待确认" :
+                        plan.outstanding == null ? "有相关记录，待回顾" : "有部分记录";
+                    if (plan.visit == null && !sharedDays.Contains(n.target))
+                    {
+                        plan.backgroundOnly = true;
+                        plan.visit = visit.Entry;
+                    }
+                }
                 else if (string.CompareOrdinal(n.target, Date) < 0) plan.status = "日期已过，待回顾";
-                else if (n.tentative) plan.status = "商量中";
                 else if (!string.IsNullOrEmpty(slot?.appointment)) plan.status = "当天另有安排 " + slot.appointment;
                 else if (!string.IsNullOrEmpty(booking)) plan.status = "等已有约会结束";
                 else if (slot == null) plan.status = "临近再查日程";
@@ -129,6 +147,14 @@ namespace LovePlus.Scenario
                 {
                     plan.choices = Ideas(n.text, n.target);
                     plan.status = plan.choices.Count > 0 ? "可以商量预约" : "暂无合适时段或地点";
+                }
+                if (!n.done && !n.tentative && slot != null && !visits.Any() &&
+                    LovePlusDateStops.Activity(n.text) is string activity && activity != "看电影")
+                {
+                    var programme = slot.programmes.FirstOrDefault(title => title.Contains(activity));
+                    plan.eventInfo = programme != null ? "当天节目表 · " + programme :
+                        slot.calendar?.Contains(activity) == true ? "当日日历 · " + activity :
+                        "还没在当天日历或节目表里查到「" + activity + "」";
                 }
                 yield return plan;
             }

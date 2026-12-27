@@ -18,7 +18,8 @@ namespace LovePlus.Demo
             "将需要总结的对话发给此服务，生成剧情总结。",
             "把剧情摘要发给此服务，由它提取记忆锚点。",
             "将记忆文本和检索词发给此服务，生成向量。",
-            "将检索词和候选记忆发给此服务，重新排序。"
+            "将检索词和候选记忆发给此服务，重新排序。",
+            "启用本档自主思考后，才会向此服务发送近期已授权的经历、内在状态和世界资料，可能产生费用。"
         };
 
         const string MemoryTestHint = "测试只发固定样例，不读取聊天，可能计费。";
@@ -48,7 +49,7 @@ namespace LovePlus.Demo
             memoryProviderId = editProviderId = null;
             memoryModelDraft = null;
             providerName = memoryUrl = memoryKey = memoryModel = null;
-            Begin(Page.MemoryModels, "记忆模型与服务商", null, "使用前请在「记忆与经历 → 长期记忆」授权。");
+            Begin(Page.MemoryModels, "记忆模型与服务商", null, "长期记忆与自主思考各需在本档授权。");
             var providers = options.MemoryProviders;
             if (providers == null)
             {
@@ -127,6 +128,19 @@ namespace LovePlus.Demo
             else MemoryProviders();
         }
 
+        // The connection editor saves immediately, outside the per-slot settings draft.
+        // No other room should silently follow a change of reflection service.
+        void CheckReflectionService(string previous)
+        {
+            if (previous == options.MemoryEndpoint(LovePlusCompanionOptions.ReflectionModelIndex)?.Fingerprint) return;
+            reflectForSlot = reflectMobile = false;
+            if (options.ReflectionRooms.Count == 0 && options.ReflectionMobile.Count == 0) return;
+            options.ReflectionRooms.Clear();
+            options.ReflectionMobile.Clear();
+            if (Application.isPlaying) options.Save();
+            status.text = "自主思考的服务已变更。请在「世界与日常生活」按档重新开启自主思考。";
+        }
+
         void SaveMemoryProvider()
         {
             var name = providerName.text.Trim();
@@ -148,6 +162,7 @@ namespace LovePlus.Demo
             {
                 Id = editProviderId ?? Guid.NewGuid().ToString("N"), Name = name, Url = address, Key = key
             };
+            string previous = options.MemoryEndpoint(LovePlusCompanionOptions.ReflectionModelIndex)?.Fingerprint;
             if (!options.SaveMemoryProvider(provider))
             {
                 status.text = "保存失败，原连接未更改。";
@@ -160,6 +175,7 @@ namespace LovePlus.Demo
                 memoryReuseIndex = -1;
             }
             LeaveMemoryProvider();
+            CheckReflectionService(previous);
         }
 
         void RemoveMemoryProvider()
@@ -204,7 +220,7 @@ namespace LovePlus.Demo
                     options.MemoryEndpoint(i) != null)
                     MemoryModeChoice("复用" + MemoryModelTitles[i] + "的连接", MemoryModelMode.Provider, null, i);
             MemoryModeChoice("复用正文地址和密钥，另选模型", MemoryModelMode.ConversationConnection);
-            if (memoryModelIndex == 0)
+            if (LovePlusCompanionOptions.CanReuseConversationModel(memoryModelIndex))
                 MemoryModeChoice("与正文连接和模型完全相同", MemoryModelMode.ConversationModel);
             MenuItem("添加服务商", "新连接", () =>
             {
@@ -287,12 +303,14 @@ namespace LovePlus.Demo
                 status.text = "服务商连接不可用，请检查配置。";
                 return;
             }
+            string previous = options.MemoryEndpoint(LovePlusCompanionOptions.ReflectionModelIndex)?.Fingerprint;
             if (!options.SaveMemoryConnection(memoryModelIndex, memoryModelMode, memoryModelDraft, memoryProviderId, memoryReuseIndex))
             {
                 status.text = "安全存储更新失败，请重试。";
                 return;
             }
             MemoryModels();
+            CheckReflectionService(previous);
         }
 
         bool ValidMemoryConnection(string address, string key)

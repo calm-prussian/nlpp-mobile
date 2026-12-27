@@ -31,10 +31,16 @@ namespace LovePlus.Scenario
         readonly Life life;
         readonly DateTime now;
         readonly DateTime lastDate;
+        readonly LovePlusDateReview dateReview;
         readonly List<string> events;
         public readonly List<Journal.Turn> turns;
         public readonly LovePlusCompanionLook look = new LovePlusCompanionLook();
         public readonly List<string> thoughts = new List<string>();
+        internal readonly List<LovePlusCompanionSelf.Item> inner;
+        readonly AI.LovePlusAiHeroineMemory callRoom;
+        internal string Expression(string query) => LovePlusCompanionSelf.ForDialogue(
+            inner.Where(i => i.opener == null && (i.meal == null || !SetAside(i.meal)) &&
+                (i.nextSpot == null || NextStop(i.nextSpot.Value) != null)), world, query);
         public double joy, energy, confidence, concern, familyConcern, anticipation, shy, missing;
         readonly int variant;
         bool apologized;
@@ -72,29 +78,30 @@ namespace LovePlus.Scenario
         public int usualHour = -1;
         Journal.Turn due, latest;
         string trigger;
-        bool quiet, game, outing;
+        bool quiet, game, outing, postponed;
         int preferredHour = -1;
         string gameSource, outingSource;
         public string WaitingFor => due == null ? null : trigger;
         public string Preferences => preferredHour == -1 ? null : preferredHour == 8 ? "早上" : preferredHour == 12 ? "午休" : "晚上";
         static bool Has(string text, params string[] words) => words.Any(text.Contains);
         static string Stamp(DateTime value) => value.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture);
-        static DateTime EventAt(string e) => e.Length >= 16 && DateTime.TryParseExact(e.Substring(0, 16),
-            "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t : DateTime.MinValue;
-
         public LovePlusCompanionMind(World data, Journal.History history, int limit, bool recall, AI.LovePlusAiHeroineMemory room = null)
         {
             world = data;
+            callRoom = room;
             now = data.now;
             life = history.life;
+            inner = limit > 0 && world.girl == history.girl
+                ? LovePlusCompanionReflection.VisibleItems(history, room, now).ToList()
+                : new List<LovePlusCompanionSelf.Item>();
             variant = LovePlusCompanionPersona.ActiveType(world.girl, world.characterType) is int active
                 ? LovePlusFriendMailNativeCatalog.CharacterTypeClass(world.girl, active) : -1;
             events = history.events;
-            lastDate = events.Where(e => Has(e, "和你约会去过", "和你完成了一次约会")).Select(EventAt)
-                .Where(t => t <= now && t.Ticks > life.resetAt).DefaultIfEmpty().Max();
+            dateReview = LovePlusDateReview.From(events, now).FirstOrDefault(v => v.At.Ticks > life.resetAt);
+            lastDate = dateReview?.At ?? DateTime.MinValue;
             var eligible = history.turns.Where(t => t.expanded && t.world);
             if (room != null && limit > 0)
-                eligible = eligible.Concat(LovePlusCompanionContext.CallTurns(room)).OrderBy(Memory.At);
+                eligible = eligible.Concat(LovePlusCompanionContext.CallTurns(room).Where(t => !t.HerOpening)).OrderBy(Memory.At);
             turns = eligible.Reverse().Where(t => life.autonomy && t.impression != "off" &&
                 Memory.At(t).Ticks > life.resetAt && Memory.At(t) <= now && t.Reply.Length > 0)
                 .Take(limit <= 0 ? 0 : recall && limit >= 3 ? 512 : Math.Min(limit, 64)).Reverse().ToList();
@@ -248,7 +255,8 @@ namespace LovePlus.Scenario
             if (Has(s, "随你穿", "穿什么都行", "你自己搭配", "不用特意打扮"))
             { look.style = look.accessory = -1; look.hair = 0; }
             if (Has(s, "不玩了", "不想玩", "下次再玩")) game = false;
-            if (Has(s, "不去了", "先不约", "不出门", "改天吧")) outing = false;
+            bool later = Has(s, "不去了", "先不约", "不出门", "改天吧", "先别约", "不想出门", "不想约会");
+            if (later) { outing = false; postponed = true; }
             bool no = Has(s, "不要", "别再", "不用", "不想", "别穿", "别戴", "别扎", "不喜欢", "算了", "别送");
             if (Has(s, "穿", "打扮", "穿搭") && !Has(s, "我穿", "我自己穿"))
             {
@@ -273,7 +281,11 @@ namespace LovePlus.Scenario
             if (Has(s, "一起玩", "玩游戏", "下棋", "五子棋", "再来一局"))
             { game = !no && !Has(s, "不玩", "玩过", "刚玩"); gameSource = turn.id; }
             if (Has(s, "想出去玩", "想约会", "想见面", "一起去", "去约会"))
-            { outing = !no && !Has(s, "取消", "去过"); outingSource = turn.id; }
+            {
+                outing = !later && !no && !Has(s, "取消", "去过");
+                postponed = !outing;
+                outingSource = turn.id;
+            }
         }
 
         void FindTask(Journal.Turn candidate)
@@ -323,6 +335,78 @@ namespace LovePlus.Scenario
         public static bool CanReflect(int label, DateTime now) => label >= 0 && label != 25 &&
             !InClass(label) && (label < 38 || label > 40) && now.Hour >= 7 && now.Hour < 23;
 
+        bool SetAside(string meal) =>
+            turns.Any(t => (now - Memory.At(t)).TotalDays < 14 && LovePlusDateMeal.Declines(t.sent, meal)) ||
+            LovePlusDateMeal.RecentlyProposed(events, meal, now, life.resetAt);
+
+        World.Place NextStop(int spot)
+        {
+            var place = world.places.FirstOrDefault(p => p.spot == spot && LovePlusDateStops.CanWishFor(p));
+            if (place == null || LovePlusDateStops.RecentlyProposed(events, place.name, now, life.resetAt) ||
+                turns.Any(t => (now - Memory.At(t)).TotalDays < 14 && LovePlusDateStops.Declines(t.sent, place.name))) return null;
+            return place;
+        }
+
+        // Only one wish per opening. An unavailable preference cannot prevent
+        // an older, still-relevant one from being considered.
+        internal (LovePlusDateMeal meal, int? stop, string approach) DateWish()
+        {
+            if (quiet || Hesitant || postponed || Concerned) return default;
+            foreach (var item in inner.Where(x => x.Visible(now) && x.kind == "wish")
+                .OrderByDescending(x => x.changed)
+                .ThenByDescending(x => x.nextSpot is int id && world.places.Any(p => p.spot == id && p.favorite)))
+            {
+                if (item.nextSpot is int spot && NextStop(spot) != null) return (null, spot, item.approach);
+                if (item.meal != null && world.mealTopics.Contains(item.meal) && !SetAside(item.meal))
+                    return (LovePlusDateMeal.PersonalChoice(item.meal), null, null);
+            }
+            return default;
+        }
+
+        internal bool AlreadySpoken(string id) =>
+            callRoom?.floors.Any(f => f.HerOpening && f.id == id) == true;
+
+        internal (string id, string line) DateOpening()
+        {
+            if (!world.allowDateOpening || callRoom == null || quiet || Hesitant || postponed || Concerned) return default;
+            var spoken = callRoom.floors.Where(f => f.HerOpening).ToList();
+            if (spoken.Any(f => f.atTicks >= now.Date.Ticks && f.atTicks > life.resetAt)) return default;
+            foreach (var item in inner.Where(i => i.opener != null && i.Visible(now) && i.Valid()).OrderByDescending(i => i.changed))
+            {
+                if (spoken.Any(f => f.id == item.id || f.received == item.opener && f.atTicks > life.resetAt &&
+                    now.Ticks - f.atTicks < TimeSpan.TicksPerDay * 14)) continue;
+                if (turns.Any(t => Memory.At(t).Ticks >= item.changed &&
+                    (t.Reply.Contains(item.opener) ||
+                     Has(t.sent, "不想聊", "不想说", "别问", "别再提", "别提了", "换个话题")))) continue;
+                return (item.id, item.opener);
+            }
+            return default;
+        }
+
+        bool TryInvite(out string source, out string text)
+        {
+            source = text = null;
+            if (postponed || Hesitant || !string.IsNullOrEmpty(world.booking)) return false;
+            foreach (var wish in inner.Where(i => i.Visible(now) && i.spot >= 0 && i.kind == "wish" &&
+                i.invited == 0).OrderByDescending(i => i.changed))
+            {
+                var offer = LovePlusCompanionSelf.Destination(world, wish.spot);
+                if (offer == null) continue;
+                var name = world.places.First(p => p.spot == wish.spot).name;
+                text = world.girl switch
+                {
+                    0 => "那个……这次让我来选地方，好吗？我想和你去" + name + "。",
+                    1 => name + "，有兴趣吗？……我是说，一起去。",
+                    _ => "我倒是有个想去的地方呢。哪天陪我去" + name + "，好不好？"
+                };
+                source = "self." + wish.id;
+                wish.invited = now.Ticks;
+                life.self.revision++;
+                return true;
+            }
+            return false;
+        }
+
         // Only called in the foreground. Deterministic scores and persisted stamps
         // make re-entering home idempotent. No RNG draws or background HTTP.
         public bool Visit(Func<DateTime, int> activity, bool pendingReply)
@@ -365,7 +449,7 @@ namespace LovePlus.Scenario
                 bool finished = previous == 38 || previous == 40 || previous == 39 || InClass(previous);
                 var interest = Math.Min(3, world.intimacy / 5) + world.feelingLevel + (variant == 0 ? 1 : variant == 3 ? -1 : 0) +
                     (usualHour == now.Hour ? 2 : 0) + Math.Min(1, missing) + Math.Min(1, joy) + Math.Min(0, confidence);
-                if (plan != null)
+                if (plan != null && !recentDate)
                 {
                     text = world.PlanMessage(plan.note.target.Substring(5).Replace("-", "月") + "日");
                     reason = "有可以安排的约定";
@@ -395,13 +479,20 @@ namespace LovePlus.Scenario
                 }
                 else if (recentDate)
                 {
-                    text = world.girl switch
+                    text = dateReview.Message(world, life, out source) ?? (world.girl switch
                     {
                         0 => "今天一起出门的时候，时间好像过得特别快呢。",
                         1 => "今天最好玩的是哪一段？看看咱俩想的是不是一样的。",
                         _ => "你到家了吗？我还想跟你多待一会儿呢。"
-                    };
+                    });
                     reason = "刚结束约会";
+                }
+                else if (TryInvite(out var wishSource, out var invitation))
+                {
+                    source = wishSource;
+                    text = invitation;
+                    reason = "想亲自挑个地方";
+                    route = "date";
                 }
                 else if (interest < 3) return Wait("还没遇到特别想分享的事");
                 else if (world.days.FirstOrDefault()?.appointment != null && world.bookedTime > now)

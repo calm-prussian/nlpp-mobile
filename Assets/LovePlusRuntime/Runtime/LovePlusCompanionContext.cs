@@ -27,7 +27,18 @@ namespace LovePlus.Scenario
         static int Available(int k, int reserve = 2048) => k * 1000 - Math.Max(reserve, k * 100);
         static int CostOfTurn(string sent, string received) => 48 + Cost(sent) + Cost(received);
 
-        public static int Turns(JArray messages) => Math.Max(0, messages.Count(m => (string)m["role"] == "user") - 1);
+        // Count historical replies, including a line she started herself. The
+        // current request and any subsequent tool traffic are not history.
+        public static int Turns(JArray messages)
+        {
+            int replies = 0, history = 0;
+            foreach (var message in messages)
+            {
+                if ((string)message["role"] == "user") history = replies;
+                if ((string)message["role"] == "assistant" && message["tool_calls"] == null) ++replies;
+            }
+            return history;
+        }
         public static string Stats(JArray messages, JArray schema)
         {
             var chars = messages.Sum(m => ((string)m["content"])?.Length ?? 0);
@@ -48,11 +59,15 @@ namespace LovePlus.Scenario
             var input = deepSeek ? LovePlusCompanionTools.ForTransport(messages) : messages;
             var over = Estimate(input, schema) - Available(k, reserve);
             int drop = 0;
-            while (over > 0 && drop + 3 < messages.Count && (string)messages[drop + 1]["role"] == "user" &&
-                (string)messages[drop + 2]["role"] == "assistant" && messages[drop + 2]["tool_calls"] == null)
+            while (over > 0 && drop + 2 < messages.Count)
             {
-                over -= Cost(messages[drop + 1]) + Cost(messages[drop + 2]);
-                drop += 2;
+                var first = messages[drop + 1];
+                var count = (string)first["role"] == "user" ? 2 : 1;
+                if (drop + count + 1 >= messages.Count) break;
+                var reply = messages[drop + count];
+                if ((string)reply["role"] != "assistant" || reply["tool_calls"] != null) break;
+                over -= Cost(reply) + (count == 2 ? Cost(first) : 0);
+                drop += count;
             }
             if (over > 0) return false;
             for (int i = 0; i < drop; i++) messages.RemoveAt(1);
@@ -60,7 +75,7 @@ namespace LovePlus.Scenario
             return true;
         }
 
-        // The same role pairs feed SMS, video, voice, dates and AI LOVE PLUS. Keep both
+        // The same history feeds SMS, video, voice, dates and AI LOVE PLUS. Keep both
         // stores intact so deleting a floor or revoking sharing affects the next request.
         internal static IEnumerable<Turn> CallTurns(LovePlusAiHeroineMemory room)
         {
@@ -86,6 +101,9 @@ namespace LovePlus.Scenario
             if (shared) time = (time + " " + (t.channel ?? "短信")).TrimStart();
             return time.Length == 0 ? "" : "[" + time + "] ";
         }
+
+        static (string sent, string received) HistoryText(Turn t, string prefix) =>
+            t.HerOpening ? ("", prefix + "[她主动开口] " + t.Reply) : (prefix + t.sent, t.Reply);
 
         internal static string Continuity(LovePlusAiHeroineMemory room, int turns, bool personal, LovePlusContextTrace trace)
         {
@@ -136,11 +154,11 @@ namespace LovePlus.Scenario
             while (before > 0 && selected.Count < maxTurns)
             {
                 var turn = eligible[before - 1];
-                var sent = Stamp(turn, share, shared) + turn.sent;
-                var cost = CostOfTurn(sent, turn.Reply);
+                var (sent, received) = HistoryText(turn, Stamp(turn, share, shared));
+                var cost = CostOfTurn(sent, received);
                 if (cost > remaining) break;
                 remaining -= cost;
-                selected.Add((sent, turn.Reply, turn.id));
+                selected.Add((sent, received, turn.id));
                 --before;
             }
             if (recall && share && expanded && before > 0 && selected.Count >= 3)
@@ -152,8 +170,7 @@ namespace LovePlus.Scenario
                     .Where(i => resetAt == 0 || LovePlusCompanionMemory.At(eligible[i]).Ticks > resetAt).Take(4))
                 {
                     var t = eligible[i];
-                    var sent = "[早前对话] " + Stamp(t, true, shared) + t.sent;
-                    var received = t.Reply;
+                    var (sent, received) = HistoryText(t, "[早前对话] " + Stamp(t, true, shared));
                     int cost = CostOfTurn(sent, received);
                     if (selected.Count + older.Count >= maxTurns || remaining < cost)
                     {
@@ -172,7 +189,7 @@ namespace LovePlus.Scenario
             selected.Reverse();
             foreach (var turn in selected)
             {
-                output.Add(LovePlusCompanionChat.Message("user", turn.sent));
+                if (!string.IsNullOrEmpty(turn.sent)) output.Add(LovePlusCompanionChat.Message("user", turn.sent));
                 output.Add(LovePlusCompanionChat.Message("assistant", turn.received));
                 trace?.Include(turn.id);
             }

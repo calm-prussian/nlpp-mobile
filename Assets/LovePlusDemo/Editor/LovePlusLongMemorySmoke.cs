@@ -46,16 +46,20 @@ namespace LovePlus.Demo.Editor
                 Chat(new JObject { ["facts"] = "一起做饭", ["feeling"] = "开心", ["plans"] = "下次还想做", ["emotion"] = 66 }),
                 Chat(new JObject { ["tags"] = new JArray("料理", "晚餐") }),
                 Embedding(3, 4),
-                Rerank(1, 0)
+                Rerank(1, 0),
+                Chat(new JObject { ["changes"] = new JArray(new JObject {
+                    ["op"]="add", ["kind"]="wish", ["need"]="curiosity", ["phase"]="open",
+                    ["meaning"]="想听听小晴借的是哪两本书。", ["motive"]="也想找本书读", ["refs"]=new JArray("e1") }) })
             };
             var invalid = new[]
             {
                 Chat(new JObject { ["feeling"] = raw, ["plans"] = "下次还想做", ["emotion"] = 66 }),
                 Chat(new JObject { ["tags"] = new JArray() }),
                 Embedding(0, 0),
-                Rerank(2, 0)
+                Rerank(2, 0),
+                Chat(new JObject { ["thought"] = " " })
             };
-            var paths = new[] { "/chat/completions", "/chat/completions", "/embeddings", "/rerank" };
+            var paths = new[] { "/chat/completions", "/chat/completions", "/embeddings", "/rerank", "/chat/completions" };
             int requests = 0;
             string requestedPath = null;
             JObject requestedBody = null;
@@ -85,6 +89,12 @@ namespace LovePlus.Demo.Editor
                     (string)requestedBody?["model"] == endpoint.Model, "model probe request " + purpose);
                 if (purpose == 3)
                     Check(requestedBody["documents"] is JArray documents && documents.Count == 2, "model probe rerank documents");
+                if (purpose == 4)
+                    Check(requestedBody["messages"] is JArray messages && messages.Count == 2 &&
+                        JObject.Parse((string)messages[1]["content"]) is JObject input &&
+                        !input["previous"].Any() && input["evidence"].Count() == 1 &&
+                        (string)input["evidence"][0]["text"] == "周六下午，小晴在图书馆借了两本书，打算周日去公园读书。",
+                        "reflection model probe sends only the fixed sample");
 
                 response = invalid[purpose];
                 response["fixture"] = raw;

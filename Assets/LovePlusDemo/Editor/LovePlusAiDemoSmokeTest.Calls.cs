@@ -21,6 +21,7 @@ namespace LovePlus.Demo.Editor
         static bool NativeProof => Environment.GetCommandLineArgs().Contains("-nativeMotionSmoke");
         static bool HipProof => NativeProof && Environment.GetCommandLineArgs().Contains("-handsOnHipsSmoke");
         static bool RoomProof => NativeProof && Environment.GetCommandLineArgs().Contains("-roomHandsSmoke");
+        static bool OutingProof => Environment.GetCommandLineArgs().Contains("-outingCallSmoke");
         static uint alpSelector, hipsSelector;
 
         static bool CaptureNativeBeat(string label, uint id, float at)
@@ -102,16 +103,24 @@ namespace LovePlus.Demo.Editor
                 LovePlusLoverDateEntryContext.FromMainDateTask(a, clock), LovePlusFriendConditionDatabase.LoadFromResources(),
                 new LovePlusLoverDateMailRequests(new LovePlusLoverDateMailRequests.Snapshot
                     { requests = Array.Empty<LovePlusLoverDateMailRequests.Request>() }), _ => false, (_, __) => false);
-            using var menu = new LovePlusLoverFreeTimePanel(Get<Transform>("safeAreaRoot"), Get<Font>("uiFont"), _ => "Choice");
+            // Batch mode's default 240x180 Game View is shorter than the portrait date UI.
+            var viewport = LovePlusOriginalLayoutUi.Rect("Date test viewport", Get<Transform>("safeAreaRoot"),
+                Vector2.zero, new Vector2(240, 320));
+            using var menu = new LovePlusLoverFreeTimePanel(viewport, Get<Font>("uiFont"), _ => "Choice");
             using var free = new LovePlusLoverFreeTimeSession(menu.Show, menu.Close);
             void Field(string name, object value) => typeof(LovePlusDemoBootstrap).GetField(name, Private).SetValue(host, value);
             Field("loverDateSession", date);
             Field("loverDateFreeTimePanel", menu);
             try
             {
-                free.Start(LovePlusLoverFreeTimeRequest.ForDate(0, null, 0));
+                var snapshot = new LovePlusLoverDateScriptState().CaptureSnapshot();
+                snapshot.invite_to_eat_rest = 1;
+                menu.Meal = LovePlusDateMeal.Find(new[] { "吃汉堡" }, true);
+                free.Start(LovePlusLoverFreeTimeRequest.ForDate(0, LovePlusLoverDateScriptState.Restore(snapshot), 0));
                 var ticket = free.CreateAllWaitTicket();
                 Invoke("OfferMeeting", menu.Root, true);
+                var invitation = menu.Root.GetComponentsInChildren<Text>().SingleOrDefault(t => t.name == "Meal question")?.text;
+                Need(invitation?.Contains("汉堡") == true && !free.IsComplete(ticket), "date invitation missing or took over free time");
                 menu.Root.GetComponentsInChildren<Button>().Single(b => b.name == "Chat during free time").onClick.Invoke();
                 var panel = Get<LovePlusAiPanel>("meetingPanel");
                 Need(panel != null && Get<string>("meetingChannel") == "约会" && !free.IsComplete(ticket), "date entry");
@@ -128,8 +137,14 @@ namespace LovePlus.Demo.Editor
                     Need(!free.IsComplete(ticket) && panel.Input.interactable, "date chat consumed free time or blocked input");
                 }
                 const string question = "一起学习吧？";
-                chat.RoomReply = (_, _, _) => Task.FromException<LovePlusAiReply>(new LovePlusAiServiceException("fixture", 429));
+                bool rememberedInvitation = false;
+                chat.RoomReply = (messages, _, _) =>
+                {
+                    rememberedInvitation = messages.Any(m => m.role == "system" && m.content.Contains(invitation));
+                    return Task.FromException<LovePlusAiReply>(new LovePlusAiServiceException("fixture", 429));
+                };
                 await Send(question);
+                Need(rememberedInvitation, "active invitation missing from the actual date request");
                 Need(panel.Input.text == question && panel.Status.Contains("频繁") && floors.Count == previous &&
                     !panel.Transcript.Contains(question), "failed request not retryable");
                 var speaker = panel.Root.AddComponent<LovePlusAiAudioPlayer>();
@@ -177,7 +192,11 @@ namespace LovePlus.Demo.Editor
                 Need(free.IsComplete(ticket) && free.EndType == 0, "normal date next did not resume");
                 Debug.Log("LOVEPLUS_FORMAL_DATE_OK");
             }
-            finally { Field("loverDateSession", null); Field("loverDateFreeTimePanel", null); }
+            finally
+            {
+                Field("loverDateSession", null); Field("loverDateFreeTimePanel", null);
+                UnityEngine.Object.Destroy(viewport.gameObject);
+            }
         }
 
         // -formalCallSmoke uses a synthetic relationship, no real phone tokens or network.
@@ -187,7 +206,8 @@ namespace LovePlus.Demo.Editor
             void Field(string name, object value) => type.GetField(name, Private).SetValue(host, value);
             if (uiStage == 100)
             {
-                var clock = RoomProof ? new DateTime(2026, 12, 23, 10, 0, 0) : new DateTime(2026, 11, 12, 12, 20, 0);
+                var clock = OutingProof ? new DateTime(2026, 11, 15, 13, 5, 0) :
+                    RoomProof ? new DateTime(2026, 12, 23, 10, 0, 0) : new DateTime(2026, 11, 12, 12, 20, 0);
                 Field("loverEditorClock", (Func<DateTime>)(() => clock));
                 var store = new LovePlusJsonSaveStore(Path.Combine(output, "test-slot"));
                 var session = new LovePlusPersistentSession(store, "save03", localNowProvider: () => clock);
@@ -262,6 +282,15 @@ namespace LovePlus.Demo.Editor
             }
             if (uiStage == 109)
             {
+                if (OutingProof)
+                {
+                    var now = Get<Func<DateTime>>("loverEditorClock")();
+                    var label = (int)type.GetMethod("PhoneActivity", Private).Invoke(host, new object[] { now });
+                    Need(label == LovePlusLpmStatusTextCatalog.GoingOutItem, "fixture must use the native outing status");
+                    Need(LovePlusAiSceneCatalog.All.All(spot => spot.Id != LovePlusAiSceneCatalog.VideoOutdoors.Id) &&
+                        LovePlusAiSceneCatalog.Resolve(LovePlusAiSceneCatalog.VideoOutdoors.Id) == null,
+                        "video-only backdrop leaked into selectable locations");
+                }
                 Invoke("OpenPhone", false);
                 var phone = Get<LovePlusCompanionPanel>("companionPanel");
                 void Tap(string id) => phone.GetComponentsInChildren<Button>().Single(b => b.name == id).onClick.Invoke();
@@ -287,7 +316,14 @@ namespace LovePlus.Demo.Editor
             if (uiStage == 102)
             {
                 if (panel == null || !Get<bool>("aiReady") || Get<LovePlusScreenTransition>("aiTransition").IsRunning) return;
-                if (!RoomProof) Need(Get<string>("aiSceneId") == "classroom", "lunch call scene");
+                if (OutingProof)
+                {
+                    var background = Get<LovePlusBackgroundPresentationController>("backgroundPresentation");
+                    if (background.IsLoading) return;
+                    Need(Get<string>("aiSceneId") == LovePlusAiSceneCatalog.VideoOutdoors.Id &&
+                        background.Current?.Resource.background_id == 10093u, "outing call did not show the daytime street");
+                }
+                else if (!RoomProof) Need(Get<string>("aiSceneId") == "classroom", "lunch call scene");
                 else
                 {
                     var actor = Get<LovePlusExternalModelCommandSession>("scenarioFashionSession");
@@ -331,6 +367,17 @@ namespace LovePlus.Demo.Editor
                 Need(videoChat.Last.Any(m => m.role == "user" && m.content.Contains("今天学会做面了")), "SMS missing in video");
                 Need(panel.Transcript.Contains("明天（周五）见") && !panel.Transcript.Contains("微微点头"), "stage direction in transcript");
                 Need(Get<LovePlusAiMemoryStore>("aiMemory").ForGirl(0).floors.Any(t => t.sent.Contains("喜欢")), "call memory");
+                if (OutingProof)
+                {
+                    Need(videoChat.Last.Any(m => m.role == "system" &&
+                        m.content.Contains("\"location\":\"外出中\"") && m.content.Contains("具体地点和目的地不明")),
+                        "the video request did not carry the outing location");
+                    Need(SourceState() == baseline, "outing call modified the save");
+                    Click(panel, "AI Back");
+                    Debug.Log("LOVEPLUS_OUTING_CALL_OK");
+                    uiStopping = true; EditorApplication.update -= UiTick; EditorApplication.isPlaying = false;
+                    return;
+                }
                 if (RoomProof)
                 {
                     var actor = Get<LovePlusExternalModelCommandSession>("scenarioFashionSession");

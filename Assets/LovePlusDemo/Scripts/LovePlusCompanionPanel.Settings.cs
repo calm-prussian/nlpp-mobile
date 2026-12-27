@@ -285,7 +285,7 @@ namespace LovePlus.Demo
                     }
                     Choice(date ? "原版约会" : "原版 LOVE PLUS", "保留原作的对话和互动。", !selected, () => Mode(false));
                     Choice(date ? "AI 增强约会" : "AI LOVE PLUS",
-                        date ? "正式约会的自由活动时间可以点「聊一聊」。不会改写约会剧情。" :
+                        date ? "自由活动时可点「聊一聊」。允许分享记事本和私人计划时，她也能提起说好的用餐约定。" :
                             "进入爱相随后，空闲时可点「聊一聊」。她会按当前姿势做动作，也能回应轻触。", selected, () => Mode(true));
                     if (!date && selected)
                     {
@@ -311,6 +311,26 @@ namespace LovePlus.Demo
                     else if (!share && personal) Row("分享日程需要先允许发送角色状态与经历。", Rose);
                     break;
                 case Section.World:
+                    GroupTitle("她独处的时候");
+                    Switch("自主思考", reflectForSlot, () =>
+                    {
+                        reflectForSlot = !reflectForSlot;
+                        Refresh();
+                    });
+                    Row("实时自宅空闲时，她会接着上次的想法考虑近况。将近期获准的对话、经历、私人想法和游戏资料发给自主思考模型，可能计费。允许说出口的部分也会用于聊天。关闭主动短信仍可思考。", Muted);
+                    if (reflectForSlot)
+                    {
+                        Switch("允许自主思考使用移动数据", reflectMobile, () => { reflectMobile = !reflectMobile; Refresh(); });
+                        var endpoint = options.MemoryEndpoint(LovePlusCompanionOptions.ReflectionModelIndex);
+                        if (endpoint == null) Row("待配置。请到「记忆模型与服务商」设置自主思考模型。", Rose);
+                        else Row("思考模型 · " + endpoint.Model + (reflectMobile ? " · 允许流量" : " · 仅 Wi-Fi") +
+                            "\n" + new Uri(endpoint.Url).Host, Accent);
+                        bool reflectionSharingReady = online && record && share && personal && shareWorld && enabledForSlot &&
+                            editTurns > 0 && history.life?.autonomy == true;
+                        if (!reflectionSharingReady)
+                            Row("尚未生效。需要本档开启陪伴、联网、经历记录与分享、日程、游戏世界、私人计划，历史轮数大于零。", Rose);
+                    }
+                    GroupTitle("她能了解的世界");
                     Switch("分享游戏世界", shareWorld, () => { shareWorld = !shareWorld; Refresh(); });
                     Row("她可以了解日期、天气、节日、地图和游戏内新闻。她读新闻不会改变你的未读标记。", Muted);
                     Selector("查询方式", new[] { "本机查询", "模型选工具" }, useTools ? 1 : 0, n => useTools = n == 1);
@@ -387,6 +407,7 @@ namespace LovePlus.Demo
                 else journal.ClearSlot(slot);
                 options.Senders.Remove(settingsSender);
                 linkRoom = voiceCall = aiLplus = alpAuto = alpSpeech = dateChat = incomingCalls = roomModel = directSend = false;
+                reflectForSlot = reflectMobile = false;
                 ApplySendSettings();
                 options.Save();
                 AfterDataChange?.Invoke(slot);
@@ -408,7 +429,7 @@ namespace LovePlus.Demo
                 status.text = "请先在「模型与连接」填好服务、密钥和模型。";
                 return;
             }
-            if (CanEditSlot && hasRoom && history.roomId == null)
+            if (CanEditSlot && (hasRoom || reflectForSlot) && history.roomId == null)
             {
                 try { history.roomId = journal.EnsureRoomId(slot, girl, key); }
                 catch (Exception) { status.text = "无法保存本档授权，请检查本机存储。"; return; }
@@ -426,6 +447,8 @@ namespace LovePlus.Demo
             }
             if (connectionChanged)
             {
+                // A previously granted room must not automatically follow a new main model.
+                if (RoomGranted(options.ReflectionRooms)) reflectForSlot = reflectMobile = false;
                 options.ClearRoomGrants();
                 options.Senders.Clear();
             }

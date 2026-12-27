@@ -1166,6 +1166,82 @@ namespace LovePlus.Demo.Editor
             Debug.Log("COMPANION_MIND_MEMORY_OK");
         }
 
+        static void DateEvidence(string root)
+        {
+            var w = new LovePlusCompanionWorld { now = new DateTime(2026, 12, 20, 16, 0, 0), reserve = true };
+            for (var i = 0; i < 8; i++)
+                w.days.Add(new LovePlusCompanionWorld.Day { date = w.now.Date.AddDays(i), bands = 60, calendar = "休息日" });
+            w.days[5].calendar = "休息日 圣诞节";
+            w.days[4].programmes.Add("冬日音乐会");
+            w.stories.Add("报道 圣诞夜将有音乐会");
+            w.places.Add(new LovePlusCompanionWorld.Place { name = "电影院", spot = 3, accessible = true });
+            var data = new Journal.History();
+            var pending = new Journal.Pending();
+            LovePlusCompanionTools Tools(string line, bool share = true) =>
+                new LovePlusCompanionTools(w, data, pending, line, share, true);
+            var lights = Tools("圣诞节有什么灯饰呀？");
+            Require(lights.Context(true).Contains("2026-12-25 日历与已公布节目（灯饰）未查到") &&
+                lights.MeetingContext().Contains("不能确认举办") &&
+                !LovePlusCompanionMemory.Anchors("圣诞节").Intersect(LovePlusCompanionMemory.Anchors("看灯饰")).Any() &&
+                w.Ideas("去看灯饰", "2026-12-25").Count == 0, "no invented festival or venue");
+            var args = Calls(Function("a", "check_activities", "{\"date\":\"2026-12-24\",\"keyword\":\"音乐会\"}"));
+            Require(lights.TryFollowUp(new JArray(), args, out var answer) && answer.ToString().Contains("2026-12-24 冬日音乐会") &&
+                !w.Activities("圣诞节", "音乐会").Contains("冬日音乐会") &&
+                !w.Activities("圣诞夜", "音乐会").Contains("2026-12-25"), "announced programme only on its date");
+            Require(!Tools("活动", false).TryFollowUp(new JArray(), args, out _) &&
+                !lights.TryFollowUp(new JArray(), Calls(Function("a", "check_activities", "{\"date\":\"2026-12-32\"}")), out _) &&
+                !lights.TryFollowUp(new JArray(), Calls(Function("a", "check_activities", "{\"force\":true}")), out _) &&
+                w.Activities("", "音乐会", "2027-02-01").Contains("没有可核实"), "activity grant and date bounds");
+            const string target = "2026-12-25";
+            const string note = "去看灯饰，吃汉堡";
+            Require(data.life.Remember("约定", note, w.Date, target), "combined promise");
+            Require(w.PlansFor(data.life, data.events).Single().Details.Contains("还没在当天日历") &&
+                !w.PlansFor(data.life, data.events).Single().note.tentative, "real promise, unknown event");
+            w.days[5].programmes.Add("冬日灯饰展");
+            Require(w.PlansFor(data.life, data.events).Single().Details.Contains("当天节目表 · 冬日灯饰展"), "dated listing");
+            w.days[5].programmes.Clear();
+            w.now = new DateTime(2026,12,25,17,15,0);
+            const string stop = "2026-12-25 16:00 和你约会去过快餐";
+            const string paid = "2026-12-25 16:00 约会时点了鸡肉汉堡";
+            data.events.Add(stop);
+            data.events.Add("2026-12-25 09:00 约会时点了蛋糕");
+            data.events.Add("2026-12-25 19:00 和你约会去过电影院");
+            data.events.Add(paid);
+            var plan = w.PlansFor(data.life, data.events).Single();
+            Require(plan.visit.EndsWith("鸡肉汉堡") && plan.outstanding == "灯饰" && !plan.note.done &&
+                Tools("昨天的约定").Context(true).Contains("尚待确认 · 灯饰") &&
+                Tools("刚才的约会").MeetingContext().Contains("约会时点了鸡肉汉堡"), "shared evidence without completion");
+            bool Visit() => new LovePlusCompanionMind(w, data, 64, true).Visit(_ => 31, false);
+            Require(Visit() && !Visit() && data.life.letters.Count == 1, "one date follow-up");
+            var text = data.life.letters.Single().text;
+            Require(text.Contains("鸡肉汉堡") && text.Contains("灯饰") && !text.Contains("蛋糕") &&
+                !text.Contains("没看") && !text.Contains("好吃") && !text.Contains("电影院"), "only what happened on that date");
+            pending.StageLife(data.life);
+            pending.Stage(stop);
+            pending.Stage(paid);
+            var journal = new Journal(Path.Combine(root, "AfterDate"));
+            var key = Journal.Fingerprint("after");
+            journal.Advance("save01", 0, null, key, pending);
+            var loaded = journal.Read("save01", 0, key);
+            Require(loaded.life.letters.Single().text == text && !new LovePlusCompanionMind(w, loaded, 64, true)
+                .Visit(_ => 31, false), "stable after reload");
+            journal.Advance("save02", 0, null, key, pending);
+            journal.ForgetNote("save02", 0, key, data.life.notes[0]);
+            Require(!journal.Read("save02", 0, key).life.letters.Any() &&
+                journal.Read("save01", 0, key).life.letters.Count == 1, "forget wish and letter only in this slot");
+            journal.ForgetEvent("save01", 0, key, paid);
+            loaded = journal.Read("save01", 0, key);
+            Require(loaded.life.letters.Count == 0 && !loaded.life.unread && !loaded.events.Contains(paid), "erase sourced letter");
+            pending.Forget(stop);
+            Require(data.life.letters.Count == 0, "forget pending source");
+            var delayed = new[] { "2026-12-26 12:00 " + LovePlusDateReview.ForDay("和你约会去过电影院", w.now, w.now.AddDays(1)) };
+            w.now = w.now.AddDays(1);
+            Require(data.life.Remember("约定", "看电影", target, target) &&
+                w.PlansFor(data.life, delayed).Single(p => p.note.text == "看电影").visit.Contains("电影院") &&
+                w.PlansFor(data.life, delayed).Single(p => p.note.text == note).visit == null, "delayed date matched to scheduled day");
+            Debug.Log("COMPANION_DATE_EVIDENCE_OK");
+        }
+
         static void PlanQueue(string root)
         {
             var now = new DateTime(2026, 12, 20, 16, 30, 0);
@@ -1667,6 +1743,7 @@ namespace LovePlus.Demo.Editor
                 cache.SetValue(config, Call("DecodeMemoryCredentials", old, oldMode, oldText));
                 Require(EndpointFor(1)?.Key == "old-fixture" && EndpointFor(1).Model == "old-model",
                     "load legacy independent connection without a providers array");
+                Require(EndpointFor(4) == null, "reflection defaults to disabled in a legacy credential payload");
                 Func<string, string> changed = k => k.EndsWith(".1.url") ? Endpoint : "old-model";
                 cache.SetValue(config, Call("DecodeMemoryCredentials", old, oldMode, changed));
                 Require(EndpointFor(1) == null, "do not reuse old credentials for a replaced address");
@@ -1681,9 +1758,23 @@ namespace LovePlus.Demo.Editor
                 Require(panel.GetComponentsInChildren<Button>().Any(b => b.name == "测试模型"),
                     "summary can test even when inheriting the exact conversation model");
                 Click("确定");
-                var models = new[] { "demo", "anchor-model", "vector-model", "rank-model" };
+                Open("自主思考"); Click("○ 与正文连接和模型完全相同");
+                Require(panel.GetComponentsInChildren<Button>().Any(b => b.name == "测试模型"),
+                    "reflection can test the exact conversation model");
+                Click("确定");
+                Require(EndpointFor(4)?.Model == "demo" && EndpointFor(4).Key == "fixture",
+                    "reflection reuses the current conversation connection and model");
+                var grants = (System.Collections.Generic.HashSet<string>)type.GetField("ReflectionRooms",Flags).GetValue(config);
+                var mobile = (System.Collections.Generic.HashSet<string>)type.GetField("ReflectionMobile",Flags).GetValue(config);
+                string fixtureRoom = Guid.NewGuid().ToString("N");
+                grants.Add(fixtureRoom);
+                mobile.Add(fixtureRoom);
+                Open("自主思考"); Click("○ 不使用"); Click("确定");
+                Require(!grants.Contains(fixtureRoom) && !mobile.Contains(fixtureRoom),
+                    "changing the reflection service requires a fresh per-room grant");
+                var models = new[] { "demo", "anchor-model", "vector-model", "rank-model", "reflection-model" };
                 int i = 0;
-                foreach (var purpose in new[] { "锚点提取", "向量", "重排" })
+                foreach (var purpose in new[] { "锚点提取", "向量", "重排", "自主思考" })
                 {
                     i++;
                     Open(purpose); Click("○ 复用 · 记忆服务");
@@ -1738,6 +1829,15 @@ namespace LovePlus.Demo.Editor
                 cache.SetValue(config, Call("DecodeMemoryCredentials", encryptedPayload, savedMode, savedText));
                 Require(EndpointFor(2)?.Model == models[2] && EndpointFor(2).Key == "memory-fixture" &&
                     (string)Call("MemoryProviderId", 2) == id, "reload provider bindings");
+                Require(EndpointFor(4)?.Model == models[4] && (string)Call("MemoryProviderId", 4) == id,
+                    "reload reflection provider binding");
+                var legacy = JObject.Parse(encryptedPayload);
+                ((JArray)legacy["Entries"]).RemoveAt(4);
+                Func<string, int> legacyMode = k => k.EndsWith(".4.mode") ? 0 : savedMode(k);
+                cache.SetValue(config, Call("DecodeMemoryCredentials", legacy.ToString(), legacyMode, savedText));
+                Require(EndpointFor(2)?.Key == "memory-fixture" && EndpointFor(4) == null,
+                    "preserve legacy shared providers without enabling reflection");
+                cache.SetValue(config, Call("DecodeMemoryCredentials", encryptedPayload, savedMode, savedText));
                 Click("服务商管理"); Click("记忆服务");
                 Field(url).text = "https://other.invalid/v1";
                 Require(Key().text == "", "new host clears shared key");
@@ -1747,7 +1847,7 @@ namespace LovePlus.Demo.Editor
                 panel.Back();
                 Require(!panel.GetComponentsInChildren<Button>().Any(b => b.name.EndsWith("测试通过")),
                     "rotating shared credentials invalidates prior test results");
-                for (i = 1; i <= 3; i++) Require(EndpointFor(i)?.Key == "rotation-fixture" &&
+                for (i = 1; i <= 4; i++) Require(EndpointFor(i)?.Key == "rotation-fixture" &&
                     EndpointFor(i).Model == models[i], "key rotates across all bindings without changing models");
                 Require(EndpointFor(0)?.Url == Endpoint && EndpointFor(0).Key == "fixture" &&
                     EndpointFor(0).Model == "demo", "conversation and summary isolated");
@@ -1763,6 +1863,7 @@ namespace LovePlus.Demo.Editor
                 Open("锚点提取"); Click("○ 不使用"); Click("确定");
                 Require(EndpointFor(1) == null && EndpointFor(2).Key == "separate-fixture", "no dependency on source role");
                 Open("重排"); Click("○ 不使用"); Click("确定");
+                Open("自主思考"); Click("○ 不使用"); Click("确定");
                 Click("服务商管理"); Click("新名称"); Click("删除服务商"); Click("确定");
                 Require(Call("FindMemoryProvider", id) == null && EndpointFor(2).Key == "separate-fixture",
                     "remove only unused provider");
@@ -2563,6 +2664,7 @@ namespace LovePlus.Demo.Editor
                 Credentials();
                 Personas(root);
                 OutingConversation();
+                DateEvidence(root);
                 PlanQueue(root);
                 MindAndMemory(root);
                 ProtocolText();

@@ -151,7 +151,7 @@ namespace LovePlus.Scenario
                 var at = LovePlusCompanionMemory.At(t);
                 var source = new Source { Id=t.id, Key="t." + t.id,
                     Date=at == DateTime.MinValue ? "日期未知" : at.ToString("yyyy-MM-dd HH:mm"),
-                    Text=(t.channel ?? "短信") + " 他「" + t.sent + "」 你「" + t.Reply + "」" };
+                    Text=(t.channel ?? "短信") + (t.HerOpening ? " 你主动说「" : " 他「" + t.sent + "」 你「") + t.Reply + "」" };
                 if (view.Map.TryAdd(source.Key,source)) view.Ordered.Add(source);
             }
             foreach (var entry in events)
@@ -345,7 +345,7 @@ namespace LovePlus.Scenario
         public static async Task<ChatApi.Result> TestModelAsync(int purpose, LovePlusMemoryEndpoint endpoint, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
-            if (endpoint?.Ready != true || (uint)purpose > 3)
+            if (endpoint?.Ready != true || (uint)purpose > 4)
                 return new ChatApi.Result { Error = "请检查连接并选择模型。" };
             const string sample = "周六下午，小晴在图书馆借了两本书，打算周日去公园读书。";
             try
@@ -366,6 +366,10 @@ namespace LovePlus.Scenario
                         var vector = await endpoint.Vector(sample, token);
                         detail = $"返回 {vector.Length} 维向量";
                         break;
+                    case 4:
+                        await LovePlusCompanionReflection.Probe(endpoint, sample, token);
+                        detail = "自主思考的样例格式有效";
+                        break;
                     default:
                         var order = await endpoint.Rerank("小晴在哪里借书？", new[] { "街边的面包店今天打烊了。", sample }, token);
                         if (order.Length != 2) return new ChatApi.Result { Error = "应返回两条排序结果，实际只收到一条。" };
@@ -385,6 +389,7 @@ namespace LovePlus.Scenario
                     0 => "无法解析剧情摘要，请检查模型的 JSON 输出。",
                     1 => "未收到有效的锚点列表，请检查模型的 JSON 输出。",
                     2 => "未返回有效向量，请使用支持 embeddings 的模型。",
+                    4 => "无法解析自主思考的样例，请检查模型的 JSON 输出。",
                     _ => "排序结果无效，请使用支持 rerank 的模型。"
                 }};
             }

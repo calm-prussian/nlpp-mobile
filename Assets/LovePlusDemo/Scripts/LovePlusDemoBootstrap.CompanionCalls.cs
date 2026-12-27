@@ -29,7 +29,14 @@ namespace LovePlus.Demo
             _ => null
         };
 
-        internal static string CallScene(int label) => label is 31 or 35 ? "classroom" : "her_room";
+        internal static string CallScene(int label) => label switch
+        {
+            31 or 35 => "classroom",
+            28 or 41 or LovePlusLpmStatusTextCatalog.GoingOutItem or 50 => LovePlusAiSceneCatalog.VideoOutdoors.Id,
+            _ => "her_room"
+        };
+
+        bool IsOutdoorVideoCall => aiRoomLink != null && aiSceneId == LovePlusAiSceneCatalog.VideoOutdoors.Id;
 
         LovePlusAiRoomLink FormalLink(System.Collections.Generic.HashSet<string> grants)
         {
@@ -55,6 +62,9 @@ namespace LovePlus.Demo
             !string.IsNullOrWhiteSpace(settings.speech.Recognition.secret_key);
 
         bool AtCallHome => CanUseCompanion(persistentSession) && !roomMenuTransition.IsPlaying &&
+            // A native event can restore the home buttons before the shared canvas has faded back in.
+            // Starting another Cover during that reveal would leave the video waiting for a black frame.
+            !(canvas != null && canvas.TryGetComponent<LovePlusScreenTransition>(out var fade) && fade.IsRunning) &&
             loverHomeRoot?.activeInHierarchy == true && aiPanel == null && meetingPanel == null &&
             !IsLoverIncomingTelephoneRinging && loverIncomingTelephoneTransaction == null &&
             loverTelephoneTransaction == null && loverInvitationTransaction == null && loverCancellationTransaction == null &&
@@ -72,7 +82,8 @@ namespace LovePlus.Demo
             var now = LoverLocalNow;
             if (LovePlusLoverDateDispatch.ShouldAutoRequestAppointment(persistentSession.Progression.LoverMode.Appointments, now))
                 return "到约会时间了，先去见她吧。";
-            var unavailable = CallUnavailable(PhoneActivity(now));
+            var activity = PhoneActivity(now);
+            var unavailable = CallUnavailable(activity);
             if (unavailable != null)
             {
                 if (companionOptions.IncomingCalls.Contains(link.Id))
@@ -104,7 +115,7 @@ namespace LovePlus.Demo
                     loverHomeRoot?.activeInHierarchy == true && CanUseCompanion(persistentSession));
             videoIncoming = incoming;
             videoOwner = persistentSession;
-            try { StartAiPresentation(link); }
+            try { StartAiPresentation(link, CallScene(activity)); }
             catch (Exception)
             {
                 if (aiPanel != null) ExitAiGirlfriend();

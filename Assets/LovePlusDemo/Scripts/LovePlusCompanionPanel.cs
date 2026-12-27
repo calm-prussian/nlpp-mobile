@@ -27,6 +27,13 @@ namespace LovePlus.Demo
         public readonly HashSet<string> AlpAuto = new();
         public readonly HashSet<string> AlpSpeech = new();
         public readonly HashSet<string> IncomingCalls = new();
+        internal readonly HashSet<string> ReflectionRooms = new();
+        internal readonly HashSet<string> ReflectionMobile = new();
+
+        internal bool CanReflect(LovePlus.Scenario.LovePlusCompanionJournal.History data) =>
+            Enabled && Record && Share && Personal && World && Online && Turns > 0 &&
+            data?.life?.autonomy == true && Guid.TryParseExact(data.roomId, "N", out _) && ReflectionRooms.Contains(data.roomId) &&
+            MemoryEndpoint(ReflectionModelIndex) != null;
         public readonly HashSet<string> RoomModels = new();
 
         static void LoadRoomIds(string name, HashSet<string> rooms)
@@ -44,6 +51,8 @@ namespace LovePlus.Demo
             AlpAuto.Clear();
             AlpSpeech.Clear();
             IncomingCalls.Clear();
+            ReflectionRooms.Clear();
+            ReflectionMobile.Clear();
             RoomModels.Clear();
         }
         public int Turns = Context.DefaultTurns, BudgetK = Context.DefaultK;
@@ -86,6 +95,8 @@ namespace LovePlus.Demo
             LoadRoomIds("alpAuto", options.AlpAuto);
             LoadRoomIds("alpSpeech", options.AlpSpeech);
             LoadRoomIds("incomingCalls", options.IncomingCalls);
+            LoadRoomIds("reflectionRooms", options.ReflectionRooms);
+            LoadRoomIds("reflectionMobile", options.ReflectionMobile);
             LoadRoomIds("roomModels", options.RoomModels);
             // Before the split, a call grant covered video and voice. Both
             // in-person scenes were covered by the same AI LOVE PLUS grant.
@@ -120,6 +131,8 @@ namespace LovePlus.Demo
             PlayerPrefs.SetString(Prefix + "alpAuto", string.Join("|", AlpAuto));
             PlayerPrefs.SetString(Prefix + "alpSpeech", string.Join("|", AlpSpeech));
             PlayerPrefs.SetString(Prefix + "incomingCalls", string.Join("|", IncomingCalls));
+            PlayerPrefs.SetString(Prefix + "reflectionRooms", string.Join("|", ReflectionRooms));
+            PlayerPrefs.SetString(Prefix + "reflectionMobile", string.Join("|", ReflectionMobile));
             PlayerPrefs.SetString(Prefix + "roomModels", string.Join("|", RoomModels));
             PlayerPrefs.SetInt(Prefix + "remember", RememberKey ? 1 : 0);
             PlayerPrefs.SetInt(Prefix + "credential", HasSavedKey ? 1 : 0);
@@ -381,10 +394,12 @@ namespace LovePlus.Demo
         int editPace;
         LovePlusCompanionOptions.Profile original;
         bool enabledForSlot, voiceCall, dateChat, ignoreSchedule, draftRemember;
+        bool reflectForSlot, reflectMobile;
         bool SettingsChanged => original != null && (editPace != original.pace || ConnectionOrSharingChanged ||
             editPrompt != (original.promptText ?? "") || editPromptFirst != original.promptFirst);
         bool ConnectionOrSharingChanged =>
             enabledForSlot != original.enabled || ignoreSchedule != original.ignoreSchedule ||
+            reflectForSlot != RoomGranted(options.ReflectionRooms) || reflectMobile != RoomGranted(options.ReflectionMobile) ||
             voiceCall != RoomGranted(options.VoiceCalls) || dateChat != RoomGranted(options.DateChats) ||
             linkRoom != RoomLinked || aiLplus != RoomGranted(options.AiLplus) ||
             alpAuto != RoomGranted(options.AlpAuto) || alpSpeech != RoomGranted(options.AlpSpeech) ||
@@ -456,6 +471,8 @@ namespace LovePlus.Demo
             alpAuto = RoomGranted(options.AlpAuto);
             alpSpeech = RoomGranted(options.AlpSpeech);
             incomingCalls = RoomGranted(options.IncomingCalls);
+            reflectForSlot = RoomGranted(options.ReflectionRooms);
+            reflectMobile = RoomGranted(options.ReflectionMobile);
             roomModel = RoomGranted(options.RoomModels);
             share = original.share;
             shareWorld = original.world; personal = original.personal;
@@ -766,6 +783,8 @@ namespace LovePlus.Demo
                 SetRoomGrant(options.DateChats, dateChat);
                 SetRoomGrant(options.VoiceCalls, voiceCall);
                 SetRoomGrant(options.IncomingCalls, incomingCalls);
+                SetRoomGrant(options.ReflectionRooms, reflectForSlot);
+                SetRoomGrant(options.ReflectionMobile, reflectForSlot && reflectMobile);
                 SetRoomGrant(options.RoomModels, roomModel);
             }
             if (HasSlotSettings)
@@ -803,14 +822,14 @@ namespace LovePlus.Demo
                     if (!ValidConfig(false)) return;
                     bool changed = editUrl != url.text.Trim() || editModel != model.text.Trim() || editKey != secret.text.Trim();
                     if (changed)
-                        directSend = linkRoom = voiceCall = dateChat = aiLplus = alpAuto = alpSpeech = incomingCalls = roomModel = false;
+                        reflectForSlot = reflectMobile = directSend = linkRoom = voiceCall = dateChat = aiLplus = alpAuto = alpSpeech = incomingCalls = roomModel = false;
                     editUrl = url.text.Trim();
                     editModel = model.text.Trim();
                     editKey = secret.text.Trim();
                     editEffort = draftEffort;
                     rememberKey = draftRemember;
                     Options();
-                    status.text = changed ? "连接已变更，各档需重新授权发送、通话和见面。" : "已应用，请保存并返回。";
+                    status.text = changed ? "连接已变更，各档需重新授权发送、通话、见面与自主思考。" : "已应用，请保存并返回。";
                     break;
                 case Page.Forget:
                     if (!current()) { close = null; Close(); return; }
@@ -819,6 +838,7 @@ namespace LovePlus.Demo
                         if (pending.Contains(forgetting)) pending.Forget(forgetting);
                         else journal.ForgetEvent(slot, girl, key, forgetting);
                         history.events.RemoveAll(e => e == forgetting);
+                        LovePlusDateReview.Forget(history.life, forgetting);
                         forgetting = null;
                         Memories();
                         status.text = "已忘记这条经历。";

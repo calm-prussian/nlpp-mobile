@@ -65,6 +65,7 @@ namespace LovePlus.Demo
                 if (LovePlusLoverWeatherResolver.TryResolve(now, calendar?.ForcedSunny(now.Date), out var current, out _) &&
                     current.selected < 4) result.weather = new[] { "晴", "阴", "雨", "雪" }[current.selected];
             });
+            var published = new System.Collections.Generic.Dictionary<int,string>();
             if (text != null)
             {
                 OptionalFact(() =>
@@ -75,9 +76,12 @@ namespace LovePlus.Demo
                         OptionalFact(() =>
                         {
                             var title = CompanionText(article.Title(text), 72);
-                            if (title == "" || result.news.Contains(title)) return;
+                            if (title == "") return;
+                            if (full && article.ProgrammeKey >= 0) published[article.ProgrammeKey] = title;
+                            if (result.news.Contains(title)) return;
                             result.news.Add(title);
-                            if (full) result.stories.Add(title + " · " + CompanionText(article.Body(text), 110));
+                            if (full) result.stories.Add((article.Kind == 3 ? "报道 " : "节目介绍 ") +
+                                title + " · " + CompanionText(article.Body(text), 320));
                         });
                     }
                 });
@@ -137,6 +141,14 @@ namespace LovePlus.Demo
                     }
                 }
                 if (!full) continue;
+                // Intersect with material already published today. Never read
+                // future news into a call or take the preview date for a showing.
+                if (published.Count != 0) OptionalFact(() =>
+                {
+                    foreach (var a in LovePlusLocalWebPages.Programmes(day))
+                        if (a.OnSchedule && published.TryGetValue(a.ProgrammeKey, out var title) && !row.programmes.Contains(title))
+                            row.programmes.Add(title);
+                });
                 OptionalFact(() =>
                 {
                     var holiday = LovePlusOriginalSchoolHolidayResolver.IsSchoolHoliday(day);
@@ -241,6 +253,33 @@ namespace LovePlus.Demo
             OptionalFact(() => Describe(a.casual_descriptor_0c, "便装记录"));
             OptionalFact(() => Describe(a.date_descriptor_48, "约会记录"));
             world.outfit = string.Join("，", facts);
+        }
+
+        // Read-only UI in the active RT save. A date runs outside LoverHome, so
+        // don't use phone availability, mutate PendingFor or request online data.
+        ILookup<DateTime, string> ReadCompanionPromises() => LovePlusPromiseMarkers.Confirmed(ReadCompanionNotebook());
+
+        LovePlusCompanionLife ReadCompanionNotebook()
+        {
+            var owner = persistentSession;
+            var lover = owner?.Progression?.LoverMode;
+            if (companionOptions?.Enabled != true || !companionOptions.Record || companionStorageError ||
+                lover?.IsActive != true || owner.Progression.IsRetrospectActive || owner.SkipHome != null ||
+                skipSession != null || profilePreviewOnly || IsMyroomDebugTest || dateTravelDebugOriginal != null)
+                return null;
+            var girl = lover.GirlId;
+            var life = pendingOwner == owner && pendingGirl == girl ? pendingMemory?.StagedLife : null;
+            if (life == null && owner.LocalContentId != null && companionJournal != null)
+            {
+                try { life = companionJournal.ReadNotebook(owner.SlotName, girl, owner.LocalContentId); }
+                catch (Exception ex) when (ex is System.IO.IOException || ex is System.IO.InvalidDataException ||
+                    ex is UnauthorizedAccessException || ex is Newtonsoft.Json.JsonException || ex is ArgumentException)
+                {
+                    // A missing or unreadable optional notebook must not block a date.
+                    return null;
+                }
+            }
+            return life;
         }
 
         bool MindAllowed => companionOptions != null && companionOptions.Record && companionOptions.Share &&

@@ -67,6 +67,7 @@ namespace LovePlus.Demo
 
         void DiscardCompanionMemory()
         {
+            StopReflection();
             waitingCall = null;
             DismissVideoInvite();
             phone?.Interrupt("已切换存档。");
@@ -150,6 +151,7 @@ namespace LovePlus.Demo
         {
             if (loading)
             {
+                StopReflection();
                 if (owner == pendingOwner || owner == persistentSession) DiscardCompanionMemory();
                 if (owner == persistentSession) ActivateCompanion(owner);
                 return;

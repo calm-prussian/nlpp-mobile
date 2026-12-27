@@ -475,8 +475,19 @@ namespace LovePlus.Demo
                 Link(route == "game" ? "一起玩一局" : "一起挑个日子", () =>
                 {
                     offeredNote = null;
-                    offeredText = "约会";
-                    choices = ReadWorld().Ideas(offeredText).Where(i => i.route == route).ToList();
+                    var live = ReadWorld();
+                    var source = history.life.letters.LastOrDefault()?.source;
+                    int? spot = null;
+                    if (source?.StartsWith("self.", StringComparison.Ordinal) == true)
+                    {
+                        var wish = history.life.self?.items.FirstOrDefault(i => "self." + i.id == source);
+                        if (!options.CanReflect(history) || wish == null || !wish.Visible(live.now) ||
+                            Scenario.LovePlusCompanionSelf.Destination(live, wish.spot) == null)
+                        { PhoneNotice = "这次提议已不适用，换个时间再商量吧。"; Talk(); return; }
+                        spot = wish.spot;
+                    }
+                    offeredText = spot.HasValue ? live.places.First(p => p.spot == spot).name : "约会";
+                    choices = live.Ideas(offeredText).Where(i => i.route == route && (!spot.HasValue || i.spot == spot)).ToList();
                     offered = choices.FirstOrDefault();
                     history.life.invitation = null;
                     StoreLife();

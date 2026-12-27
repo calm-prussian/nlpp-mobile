@@ -268,15 +268,60 @@ namespace LovePlus.Demo
                 Link("开发者诊断", Diagnostics);
             }
             Row("开启后，她会参考已授权的对话、物品和收礼记录。聊天时，相关资料、情绪和想法可随消息发给你选的模型。查找旧对话时，私人计划可参考近 512 轮获准对话。", Ink);
-            Row("普通约会会参考穿搭心愿。礼物只记想法，邀约由你确认。主动短信在实时房间本地生成，不会自动联网。", Muted);
-            if (!history.life.autonomy && history.life.letters.Count == 0 && history.turns.Count == 0) return;
+            Row("普通约会会参考穿搭心愿。礼物只记想法，邀约由你确认。主动短信由本机生成。另开「自主思考」后，她在自宅空闲时可联网整理想法。", Muted);
+            if (!history.life.autonomy && history.life.self == null && history.life.letters.Count == 0 && history.turns.Count == 0) return;
             if (options.Turns == 0) Row("历史轮数为零，暂停从聊天推算心愿和习惯。", Muted);
             Link("重置私人计划与相处习惯", () =>
             {
                 Begin(Page.ResetMind, "重置相处习惯", "确认重置");
-                Row("将清除她在这里记下的心愿、待办、主动来信和习惯，之后从新短信重新积累。旧短信仍在近期聊天中，想彻底移除某轮请到聊天记录删除。", Rose);
+                Row("将清除她在这里记下的心愿、私人想法、待办、主动来信和习惯，之后从新短信重新积累。旧短信仍在近期聊天中，想彻底移除某轮请到聊天记录删除。", Rose);
                 Row("不会删除手写笔记、游戏经历、礼物或正式约会。", Ink);
             });
+        }
+
+        void ReflectionDetails(World world, LovePlusCompanionMind mind)
+        {
+            if (!DebugVisible || !options.CanReflect(history)) return;
+            var state = history.life.self;
+            Row("自主思考 · 仅供调试", Accent);
+            if (state == null || state.last == 0)
+            {
+                Row("暂无记录。联网后在实时自宅停留，等她有空且有新经历，或午后有空时再看。", Muted);
+                return;
+            }
+            if (state.last > world.now.Ticks)
+            {
+                Row("游戏时间早于上次思考，暂停使用。", Muted);
+                return;
+            }
+            Row("最近一次 · " + new DateTime(state.last).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) +
+                "　版本 " + state.revision + "　可用 " + mind.inner.Count + " 项", Muted, 10);
+            foreach (var item in mind.inner.OrderByDescending(i => i.changed))
+            {
+                string stage = item.StateAt(world.now) switch { "open" => "可谈起", "hold" => "留在心里", _ => "暂时放下" };
+                string kind = item.kind == "wish" ? "心愿" : item.kind == "view" ? "自我理解" : "感受";
+                string need = item.need switch {
+                    "choice" => "自主", "closeness" => "亲近", "growth" => "成长", "curiosity" => "好奇",
+                    "rest" => "休息", "security" => "安心", _ => "表达"
+                };
+                string invitation = item.meal != null ?
+                    (LovePlusDateMeal.RecentlyProposed(history.events, item.meal, world.now, history.life.resetAt)
+                        ? " · 近期提过，不再催" : " · 约会时想吃" + item.meal) :
+                    item.invited > 0 ? " · 已提议" : item.spot < 0 ? "" :
+                    LovePlusCompanionSelf.Destination(world, item.spot) != null ? " · 可商量" : " · 目前不能约";
+                if (item.opener != null) invitation = mind.AlreadySpoken(item.id)
+                    ? " · 已经当面说过" : " · 想当面说「" + item.opener + "」";
+                if (item.nextSpot is int spot)
+                {
+                    var place = world.places.FirstOrDefault(p => p.spot == spot && LovePlusDateStops.CanWishFor(p));
+                    invitation = place == null ? " · 下一站暂不可选" :
+                        LovePlusDateStops.RecentlyProposed(history.events, place.name, world.now, history.life.resetAt)
+                            ? " · 近期提过，不再催" : " · 下一站想去" + place.name;
+                }
+                Row(kind + " · " + stage + invitation + "\n" + item.meaning + "\n" + need + " · " + item.motive +
+                    "\n更新于 " + new DateTime(item.changed).ToString("MM-dd HH:mm", CultureInfo.InvariantCulture) +
+                    "　依据 " + item.sources.Length + " 条", Ink, 11, Tint);
+            }
         }
 
         void PrivateDetails()
@@ -289,6 +334,7 @@ namespace LovePlus.Demo
             {
                 var mind = new LovePlusCompanionMind(data, history, options.Turns, options.Recall,
                     LovePlusAiRoomLink.ForPhone(options, journal, slot, girl, history));
+                ReflectionDetails(data, mind);
                 Row("主动联系偏好 · " + (mind.Preferences ?? "暂无指定时段"), Accent);
                 if (mind.habit != null) Row(mind.habit, Ink);
                 Row("本次参考 " + mind.turns.Count + " 轮对话", Muted, 10);
@@ -340,7 +386,7 @@ namespace LovePlus.Demo
             foreach (var plan in plans)
             {
                 var title = plan.note.target + "   ·   " + plan.status;
-                NoteCard(title, plan.note.text + (plan.visit == null ? "" : "\n当天记录 · " + plan.visit), false);
+                NoteCard(title, plan.Details, false);
                 if (Private && options.World && navigate != null && plan.choices.Count > 0)
                     Link("商量一下 · " + plan.choices[0].label, () => ChoosePlan(plan));
                 NoteActions(plan.note);
@@ -448,7 +494,7 @@ namespace LovePlus.Demo
                         tentative = index == 0;
                         LovePlusSettingRow.Select(modes, index);
                     });
-                Row("请核对日期。说好见面的计划会在临近时提示，改动不影响游戏里的正式预约。", Muted);
+                Row("选「说好了」并填好日期，就会标在日历和当天日程上。用餐约定也会在「去吃点东西」旁提醒。正式预约仍需电话确认。", Muted);
             }
             Row(Private ? "发送时可能附上这条记录，可在诊断里核对。" : "目前只在本机保留。", Muted);
         }
@@ -480,6 +526,7 @@ namespace LovePlus.Demo
             try
             {
                 if (key != null) journal.ForgetNote(slot, girl, key, editing);
+                LovePlusDateReview.ForgetWish(history.life, editing);
                 history.life.notes.Remove(editing);
                 editing = null;
                 Notebook();

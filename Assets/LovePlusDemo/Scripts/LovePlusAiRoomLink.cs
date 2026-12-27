@@ -59,6 +59,7 @@ namespace LovePlus.Demo
         {
             var history = sms.Value;
             if (history.roomId != Id || !Allowed(options, history, owner)) throw new InvalidOperationException();
+            history.allowSelf = options.CanReflect(history);
             var room = Memory.ForGirl(owner);
             history.memory = LovePlusMemoryAccess.Open(options, Memory.FilePath);
             string topic = null;
@@ -110,6 +111,39 @@ namespace LovePlus.Demo
             options.SharedRoom(history.roomId);
 
         internal string Id;
+        internal bool HasDateOpening;
+        internal Action<string> ForgetPrivate;
+
+        internal (string id, string line) DateOpening(DateTime now)
+        {
+            if (!options.ReflectionRooms.Contains(Id) || !options.DateChats.Contains(Id) ||
+                options.Turns <= 0 || Memory.SaveFailed) return default;
+            var history = sms.Value;
+            if (history.roomId != Id || !Allowed(options, history, owner) || !options.CanReflect(history) ||
+                history.life.self?.items.Any(i => i.opener != null && i.Visible(now)) != true) return default;
+            history.allowSelf = true;
+            var data = new LovePlusCompanionWorld { girl = owner, now = now, allowDateOpening = true };
+            return new LovePlusCompanionMind(data, history, options.Turns, options.Recall, Memory.ForGirl(owner)).DateOpening();
+        }
+
+        // Called only after a live date exposes an enabled meal or extra stop. Read
+        // full, authorized sources lazily and never start a model request here.
+        internal (LovePlusDateMeal meal, int? stop, string approach) DateWish(DateTime now, int month, bool dining,
+            LovePlusCompanionWorld.Place[] stops)
+        {
+            if (!options.ReflectionRooms.Contains(Id) || !options.DateChats.Contains(Id)) return default;
+            var history = sms.Value;
+            if (history.roomId != Id || !Allowed(options, history, owner) || !options.CanReflect(history) ||
+                history.life.self?.items.Any(i => (dining && i.meal != null ||
+                    stops.Length > 0 && i.nextSpot.HasValue) && i.Visible(now)) != true || Memory.SaveFailed)
+                return default;
+            history.allowSelf = true;
+            var data = new LovePlusCompanionWorld { girl = owner, now = now };
+            data.places.AddRange(stops);
+            if (dining && history.life.self.items.Any(i => i.meal != null && i.Visible(now)))
+                data.mealTopics = LovePlusDemoBootstrap.MealTopics(month);
+            return new LovePlusCompanionMind(data, history, options.Turns, options.Recall, Memory.ForGirl(owner)).DateWish();
+        }
 
         internal static LovePlusAiSettings TitleModel(LovePlusCompanionOptions options, Journal journal,
             string slot, string key, int lover, int girl)
@@ -151,7 +185,9 @@ namespace LovePlus.Demo
             if (options.Personal)
                 facts.AddRange(history.life.notes.Where(n => n.Dated && !n.done).Select(n => "记事本：" + n.Display));
             return new LovePlusAiRoomLink {
+                ForgetPrivate = id => journal.ForgetCall(slot, girl, history.roomId, id, pending),
                 Id = history.roomId, Settings = settings, options = options, owner = girl, pending = pending ?? new Journal.Pending(),
+                HasDateOpening = history.life.self?.items.Any(i => i.opener != null) == true,
                 Profile = options.ProfileFor(slot + "/" + girl),
                 sms = new Lazy<Journal.History>(() => {
                     var all = journal.Read(slot, girl, key);
@@ -168,6 +204,7 @@ namespace LovePlus.Demo
         {
             if (history == null || options == null || journal == null || history.girl != girl) return null;
             history.memory = null;
+            history.allowSelf = options.CanReflect(history);
             if (options.Turns <= 0 || !options.Enabled || !options.Record || !options.Share) return null;
             if (Guid.TryParseExact(history.roomId, "N", out _))
                 history.memory = LovePlusMemoryAccess.Open(options, journal.RoomFile(slot, girl, history.roomId));

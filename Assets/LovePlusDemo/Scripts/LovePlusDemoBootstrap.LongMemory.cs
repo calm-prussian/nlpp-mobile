@@ -63,6 +63,7 @@ namespace LovePlus.Demo
 
         void StopMemoryWork()
         {
+            StopReflection();
             memoryWork?.Cancel();
             nextMemoryCheck = 0;
         }
@@ -81,6 +82,8 @@ namespace LovePlus.Demo
 
         void TickMemory()
         {
+            TickReflection();
+            if (reflectionWork != null) return;
             if (memoryWork != null)
             {
                 if (!SameMemorySession || runningPolicy?.WifiOnly == true && !LovePlusMemoryAccess.Connected(runningPolicy))

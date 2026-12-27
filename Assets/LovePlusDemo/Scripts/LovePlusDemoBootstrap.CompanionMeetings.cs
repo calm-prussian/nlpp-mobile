@@ -31,36 +31,73 @@ namespace LovePlus.Demo
 
         void OfferMeeting(GameObject menu, bool date)
         {
-            if (menu == null || FormalLink(date ? companionOptions.DateChats : companionOptions.AiLplus) == null) return;
+            if (menu == null || companionOptions == null) return;
+            var dateLink = FormalLink(date ? companionOptions.DateChats : companionOptions.AiLplus);
+            if (dateLink == null) return;
             var owner = persistentSession;
             var dateOwner = loverDateSession;
+            var stage = dateOwner?.CurrentStage;
+            var girlAtOffer = owner.Progression.LoverMode.GirlId;
+            bool MayAccept() => Current() && meetingPanel == null && aiPanel == null && stage != null &&
+                dateOwner.CurrentStage == stage && dateOwner.Date.Stage == 14 &&
+                !dateOwner.Date.IsReplay && !dateOwner.Entry.IsSkip && MindAllowed &&
+                owner.Progression.LoverMode.GirlId == girlAtOffer && dateOwner.Progression.LoverMode.GirlId == girlAtOffer &&
+                companionOptions.DateChats.Contains(dateLink.Id) && companionOptions.ReflectionRooms.Contains(dateLink.Id);
             var lplusOwner = lplusHomeSession;
+            if (date && loverDateFreeTimePanel?.Root == menu && MindAllowed)
+                loverDateFreeTimePanel.OfferDateSuggestion(CompanionName(owner.Progression.LoverMode.GirlId), (dining, stops) =>
+                {
+                    if (dateOwner?.CurrentStage == null || dateOwner.Date.IsReplay || dateOwner.Entry.IsSkip ||
+                        owner != persistentSession || dateOwner != loverDateSession ||
+                        dateOwner.Progression.LoverMode.GirlId != owner.Progression.LoverMode.GirlId) return default;
+                    try { return dateLink.DateWish(LoverLocalNow, dateOwner.CurrentStage.Clock.month, dining, stops); }
+                    catch (Exception) { return default; } // An unavailable journal must never block the original menu.
+                }, MayAccept);
             bool Current() => owner == persistentSession && menu != null && menu.activeInHierarchy &&
                 skipSession == null && !applicationPaused &&
                 (date ? dateOwner != null && dateOwner == loverDateSession && loverDateFreeTimePanel?.Root == menu :
                 lplusOwner != null && lplusOwner == lplusHomeSession && lplusOwner.CanExit);
             LovePlusTexturedButton button = null;
-            button = LovePlusTexturedButton.Create(menu.transform, uiFont, "Chat during free time",
-                "聊一聊", Vector2.zero, new Vector2(52, 23), () =>
+            bool chatted = false;
+            if (date && loverDateFreeTimePanel?.CanPlayInvitationBeat == true)
+                StartCoroutine(PlayInvitationBeat(() => !chatted && MayAccept()));
+            void Chat()
+            {
+                if (!Current() || meetingPanel != null) return;
+                if (date) loverDateFreeTimePanel?.FinishInvitationBeat();
+                if (!date) alpOffered = true;
+                var link = FormalLink(date ? companionOptions.DateChats : companionOptions.AiLplus);
+                if (link == null || link.Id != dateLink.Id || BeginMeeting(link, date ? "约会" : "爱相随", Current) != null)
                 {
-                    if (!Current() || meetingPanel != null) return;
-                    if (!date) alpOffered = true;
-                    var link = FormalLink(date ? companionOptions.DateChats : companionOptions.AiLplus);
-                    if (link == null || BeginMeeting(link, date ? "约会" : "爱相随", Current) != null)
+                    if (date) button.Label.text = "重试聊天";
+                    return;
+                }
+                chatted = true;
+                if (date)
+                {
+                    button.Label.text = "聊一聊";
+                    if (loverDateFreeTimePanel.OpeningId is string id)
                     {
-                        if (date) button.Label.text = "重试聊天";
-                        return;
+                        var floor = link.Memory.ForGirl(meetingGirl).floors.Find(f => f.HerOpening && f.id == id);
+                        if (floor != null)
+                        {
+                            meetingPanel.SetStatus("");
+                            meetingPanel.Append(CompanionName(meetingGirl), floor.Dialogue);
+                        }
+                        loverDateFreeTimePanel.DismissOpening();
                     }
-                    if (date) button.Label.text = "聊一聊";
-                    if (!menu.TryGetComponent(out hiddenMenu)) hiddenMenu = menu.AddComponent<CanvasGroup>();
-                    previousMenuAlpha = hiddenMenu.alpha;
-                    hiddenMenu.alpha = 0;
-                    if (!date && lplusHomePanel.TitleBar.gameObject.activeSelf)
-                    {
-                        hiddenLplusTitle = lplusHomePanel.TitleBar.gameObject;
-                        hiddenLplusTitle.SetActive(false);
-                    }
-                }, fontSize: 10);
+                }
+                if (!menu.TryGetComponent(out hiddenMenu)) hiddenMenu = menu.AddComponent<CanvasGroup>();
+                previousMenuAlpha = hiddenMenu.alpha;
+                hiddenMenu.alpha = 0;
+                if (!date && lplusHomePanel.TitleBar.gameObject.activeSelf)
+                {
+                    hiddenLplusTitle = lplusHomePanel.TitleBar.gameObject;
+                    hiddenLplusTitle.SetActive(false);
+                }
+            }
+            button = LovePlusTexturedButton.Create(menu.transform, uiFont, "Chat during free time",
+                "聊一聊", Vector2.zero, new Vector2(52, 23), Chat, fontSize: 10);
             var r = (RectTransform)button.transform;
             r.anchorMin = r.anchorMax = new Vector2(.5f, date ? 1 : 0);
             r.anchoredPosition = new Vector2(0, date ? -43 : 19);
@@ -69,6 +106,39 @@ namespace LovePlus.Demo
                 lplusChatButton = button.gameObject;
                 lplusChatButton.SetActive(false);
             }
+            else if (MindAllowed && dateLink.HasDateOpening && companionOptions.ReflectionRooms.Contains(dateLink.Id))
+                StartCoroutine(WaitForDateOpening(dateLink.Id, () => !chatted && Current(), Chat));
+        }
+
+        // A brief pause at a real choice, never while a camera, transition,
+        // manual conversation or the next script command owns the screen.
+        System.Collections.IEnumerator WaitForDateOpening(string room, Func<bool> current, Action reply)
+        {
+            var panel = loverDateFreeTimePanel;
+            float since = Time.unscaledTime, stable = since;
+            do
+            {
+                yield return null;
+                if (!current() || !MindAllowed || meetingPanel != null || aiPanel != null ||
+                    panel != loverDateFreeTimePanel || !panel.CanOfferDateOpening ||
+                    loverDateSession.CurrentStage == null || loverDateSession.Date.IsReplay || loverDateSession.Entry.IsSkip ||
+                    Time.unscaledTime - since > 8f) yield break;
+                if (!DateShotVisible) stable = Time.unscaledTime;
+            } while (Time.unscaledTime - stable < 1.6f);
+
+            // Reopen after the pause to honor changes to grants, evidence and
+            // the shared archive. No network request until the player replies.
+            OptionalFact(() =>
+            {
+                var link = FormalLink(companionOptions.DateChats);
+                if (link == null || link.Id != room) return;
+                var now = LoverLocalNow;
+                var (id, line) = link.DateOpening(now);
+                if (id == null) return;
+                var girl = persistentSession.Progression.LoverMode.GirlId;
+                panel.OfferDateOpening(CompanionName(girl), id, line,
+                    () => link.Memory.RecordDateOpening(girl, id, line, now), reply);
+            });
         }
 
         string BeginMeeting(LovePlusAiRoomLink link, string channel, Func<bool> current)
@@ -120,9 +190,12 @@ namespace LovePlus.Demo
                 LovePlusUiOverlayLayer.Apply(root);
                 root.GetComponent<Canvas>().sortingOrder += 3;
                 meetingPanel.SetChannel(channel, voice, voice);
+                if (channel == "约会") meetingPanel.Tick(LoverLocalNow, meetingGirl);
                 meetingPanel.BindArchive(link.Memory, meetingGirl, link.SmsContext, id =>
                 {
                     meetingConversation?.ForgetFloor(id);
+                    try { link.ForgetPrivate?.Invoke(id); }
+                    catch (Exception) { companionStorageError = true; }
                     if (alp != null) alp.Plan = "";
                 });
                 if (voice)
@@ -200,6 +273,10 @@ namespace LovePlus.Demo
                     var place = Resolve(visits.submaps[last]) ?? Resolve(visits.roots[last]);
                     if (!string.IsNullOrWhiteSpace(place)) activity = "本次约会最近到过的地方：" + place;
                 });
+                if (MindAllowed && loverDateFreeTimePanel?.Meal?.Conversation is string meal)
+                    activity = string.IsNullOrEmpty(activity) ? meal : activity + "。" + meal;
+                if (MindAllowed && loverDateFreeTimePanel?.Stops?.Conversation is string stop)
+                    activity = string.IsNullOrEmpty(activity) ? stop : activity + "。" + stop;
             }
             else if (voice || lplusHomeSession != null)
                 OptionalFact(() => activity = LovePlusFriendMailTextCatalog.TryLoadFromResources()
