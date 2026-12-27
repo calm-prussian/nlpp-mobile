@@ -595,6 +595,33 @@ namespace LovePlus.Models
             Sample();
         }
 
+        // The transition probe must not advance either player or publish a pose.
+        // Track zero is the missing-track sentinel even if earlier tracks did
+        // not bind to this model. Check the MOT index, not the bound list index.
+        internal bool TrySampleTransitionJoint(int id, float frame, out Transform bone, out Quaternion rotation)
+        {
+            bone = null;
+            rotation = Quaternion.identity;
+            if (disposed || mot == null) return false;
+            foreach (var value in boundTracks)
+            {
+                if (value.Track.BoneId != id) continue;
+                if (value.Track == mot.Tracks[0] || value.Transform == null) return false;
+                var name = value.Transform.name;
+                if (!name.StartsWith("bone_", StringComparison.Ordinal) || ParseSlot(name) <= 0) return false;
+                bone = value.Transform;
+                var euler = value.BaseEuler;
+                for (var i = 0; i < value.Track.Channels.Length; i++)
+                {
+                    var channel = value.Track.Channels[i];
+                    if (channel >= 3 && channel <= 5) euler[channel - 3] = value.Track.Evaluate(i, frame);
+                }
+                rotation = SourceEulerToUnityQuaternion(euler);
+                return true;
+            }
+            return false;
+        }
+
         public void ReadReferencePose(Action<Transform, Vector3, Quaternion, Vector3> publish)
         {
             foreach (var pose in restorePoses)

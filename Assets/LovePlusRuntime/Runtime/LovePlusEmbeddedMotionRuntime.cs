@@ -113,9 +113,15 @@ namespace LovePlus.Scenario
             if (oldPrevious != null)
             {
                 previous = Create(oldPrevious);
+                var correctArm = blend?.CorrectsLeftArm == true;
                 blend = new LovePlusNativePoseBlend(root);
+                blend.RestoreArmTransition(previous, player, correctArm);
             }
-            if (Owner != null) Sample();
+            if (Owner != null)
+            {
+                Sample();
+                blend?.ApplyArmTransition();
+            }
         }
 
         private void RestoreReference()
@@ -218,6 +224,7 @@ namespace LovePlus.Scenario
             queue.Cancel();
             delayed = null;
             Owner = null;
+            blend = null;
             target = null;
             returningToStandby = false;
             manager = new LovePlusNativeMotionManagerState();
@@ -299,6 +306,7 @@ namespace LovePlus.Scenario
             phase = 0;
             generation++;
             BindPhase();
+            blend?.PrepareArmTransition(previous, player, Owner.PreviousFrame, Regions.States[0].Selector);
             Regions.NotifyAutomaticBody(player.Entry.id, request.BlendMilliseconds,
                 previous?.Entry.id, Owner.Frame, Owner.PreviousFrame);
             if (request.ScriptProcess == null)
@@ -360,6 +368,7 @@ namespace LovePlus.Scenario
             }
             Regions.Tick(seconds, player?.Entry.id, Owner?.Frame ?? 0, Owner?.Blending == true,
                 previous?.Entry.id, Owner?.PreviousFrame ?? 0, Owner?.PreviousWeight ?? 0, generation, true);
+            blend?.ApplyArmTransition();
             root.GetComponent<LovePlusNativePhysicsController>()?.SetPartAnimationDriven(2, Regions.SkirtAnimationDriven);
             FrameEnded?.Invoke(delayed != null);
         }
@@ -392,6 +401,7 @@ namespace LovePlus.Scenario
             Sample();
             Regions.Tick(0, player.Entry.id, Owner.Frame, Owner.Blending, previous?.Entry.id,
                 Owner.PreviousFrame, Owner.PreviousWeight, generation, true);
+            blend?.ApplyArmTransition();
         }
 
         private void DisposePlayer(ref LovePlusAnimationRuntimePlayer value)

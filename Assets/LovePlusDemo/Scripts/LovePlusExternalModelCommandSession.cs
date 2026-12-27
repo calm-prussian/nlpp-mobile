@@ -280,6 +280,7 @@ namespace LovePlus.Demo
         public LovePlusNativeMotionManagerState MotionManager => motionManager;
         private LovePlusNativeMotionOwnerState suspendedOwner;
         private string[] suspendedPreviousResources;
+        private bool suspendedArmCorrection;
         private float currentMotionElapsedSeconds;
         private int loadGeneration;
         private int selectedGirl;
@@ -1951,6 +1952,8 @@ namespace LovePlus.Demo
             try
             {
                 StartPackedMotionPhase();
+                motionPoseBlend?.PrepareArmTransition(outgoingMotionPlayers[0], motionPlayer,
+                    bodyOwner.PreviousFrame, motionRegions?.States[0].Selector ?? 0);
                 motionRegions?.NotifyAutomaticBody(motionPlayer?.Entry.id, request.BlendMilliseconds,
                     outgoingMotionPlayers?.FirstOrDefault()?.Entry.id, bodyOwner.Frame, bodyOwner.PreviousFrame);
                 motionPoseBlend?.Apply(0f);
@@ -2109,6 +2112,7 @@ namespace LovePlus.Demo
                 previousBody?.Entry.id, previousBody?.CurrentFrame ?? 0,
                 previousBody == null ? 0 : 1f - Mathf.Clamp01(motionBlendElapsedSeconds / motionBlendDurationSeconds),
                 packedMotionGeneration, physics != null && physics.HasPart(2));
+            motionPoseBlend?.ApplyArmTransition();
             physics?.SetPartAnimationDriven(2, motionRegions?.SkirtAnimationDriven == true);
             if (appearanceAwaitingFirstMotion && !HasPendingFirstPose)
                 PublishAppearance(samplePose: false);
@@ -2441,8 +2445,10 @@ namespace LovePlus.Demo
                     {
                         outgoingMotionPlayers = suspendedPreviousResources.Select(CreateRegionMotionPlayer).ToArray();
                         motionPoseBlend = new LovePlusNativePoseBlend(loaded.Container);
+                        motionPoseBlend.RestoreArmTransition(outgoingMotionPlayers[0], motionPlayer, suspendedArmCorrection);
                     }
                     SampleNativeBodyPose();
+                    motionPoseBlend?.ApplyArmTransition();
                     currentMotionElapsedSeconds = suspendedElapsed;
                     if (applyFace) CommitQueuedFace();
                 }
@@ -2892,6 +2898,7 @@ namespace LovePlus.Demo
                 suspendedElapsed = currentMotionElapsedSeconds;
                 suspendedOwner = bodyOwner;
                 suspendedPreviousResources = outgoingMotionPlayers?.Select(player => player.Entry.id).ToArray();
+                suspendedArmCorrection = motionPoseBlend?.CorrectsLeftArm == true;
                 suspendedPhaseTimes = new[] { motionPlayer.NormalizedTime }
                     .Concat(auxiliaryPlayers.Select(value => value.NormalizedTime)).ToArray();
             }
