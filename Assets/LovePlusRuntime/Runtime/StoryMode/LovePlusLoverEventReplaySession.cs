@@ -108,7 +108,8 @@ namespace LovePlus.Scenario
                 value.LoverScriptProcess != null)
                 throw new InvalidOperationException("Ordinary replay requires one unused VM and its private state.");
             runtime = value; presentLighting = lighting;
-            Process = new LovePlusLoverScriptProcessState(1, archiveReplay: reader);
+            // 0x4b99b4 initializes Home Context+0x98 = 0, Context+0x99 = 1 (copied to Process+0xe5 by 0x3f46d8).
+            Process = new LovePlusLoverScriptProcessState(1, archiveReplay: reader, contextClockMode: 1);
             Process.CopyHomeActionMap(homeActionMap);
             Process.Configure(commands, c => RequireBinding(c.Runtime));
             runtime.LoverScriptProcess = Process;

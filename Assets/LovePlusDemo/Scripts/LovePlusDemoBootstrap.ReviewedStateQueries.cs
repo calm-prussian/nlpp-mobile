@@ -82,7 +82,8 @@ namespace LovePlus.Demo
             {
                 Replay = replay,
                 CalendarMode = runtime.LoverScriptProcess?.ContextClockMode ?? runtime.LoverDateStageContext?.Process?.ContextClockMode ??
-                    (gallery != null ? (byte?)0 : activePlayMode == DemoPlayMode.LoverArchiveReplay ? loverArchiveDate?.Data.ContextClockMode :
+                    (gallery != null ? (byte?)0 : activePlayMode == DemoPlayMode.LoverArchiveReplay && loverArchiveDate != null
+                        ? loverArchiveDate.Data.ContextClockMode :
                         activePlayMode == DemoPlayMode.Skip || activePlayMode == DemoPlayMode.LoverDate && loverDateSession.Entry.IsSkip ||
                         !progression.LoverMode.IsActive ? (byte?)0 : (byte?)1),
                 Clock = () => runtime.ScriptInputClock,
