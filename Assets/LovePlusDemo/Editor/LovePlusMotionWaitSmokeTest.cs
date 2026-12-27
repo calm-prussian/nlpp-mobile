@@ -16,6 +16,7 @@ namespace LovePlus.Demo.Editor
         private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
         public static void RunRegressionsFromCommandLine()
         {
+            VerifyMotionTail();
             RunNative50ProducerFromCommandLine();
             RunFromCommandLine();
             LovePlusEmbeddedMotionSmokeTest.RunFromCommandLine();
@@ -24,6 +25,33 @@ namespace LovePlus.Demo.Editor
             ScenarioRuntimeSmokeTest.RunNativeScriptCallFromCommandLine();
             Debug.Log("LOVEPLUS_MOTION_WAIT_REGRESSIONS_OK");
         }
+        public static void VerifyMotionTail()
+        {
+            var body = new LovePlusNativeMotionOwnerState(3, _ => 3, phase: 2);
+            body.ReleasePhase();
+            body.Tick(100);
+            Require(body.Phase == 3 && body.Complete && !body.NaturallyComplete,
+                "The hand-off at the first frame of the tail was reported as the final pose.");
+            body.Tick(100);
+            Require(body.NaturallyComplete, "The last pose did not end a finite motion.");
+            var single = new LovePlusNativeMotionOwnerState(0, _ => 1);
+            single.BeginBlend(100, 1, 0);
+            single.Tick(50);
+            Require(!single.NaturallyComplete, "A blend completed before the previous pose was released.");
+            single.Tick(50);
+            Require(single.NaturallyComplete, "A short motion never reached its final pose.");
+            foreach (var property in new[] { 1, 2, 4 })
+            {
+                var loop = new LovePlusNativeMotionOwnerState(property, _ => 3);
+                for (int i = 0; i < 8; i++)
+                {
+                    loop.ReleasePhase();
+                    loop.Tick(100);
+                    Require(!loop.HasNaturalEnd && !loop.NaturallyComplete, "A loop invented a final pose.");
+                }
+            }
+        }
+
         public static void RunNative50ProducerFromCommandLine()
         {
             VerifyRestaurantMotionLookup();

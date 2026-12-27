@@ -51,6 +51,7 @@ namespace LovePlus.Scenario
         public bool HasQueued => queue.HasQueued;
         public uint QueuedSelector => queue.QueuedSelector;
         public bool Complete => delayed == null && !queue.HasQueued && (Owner?.Complete ?? true);
+        public bool NaturallyComplete => delayed == null && !queue.HasQueued && (Owner?.NaturallyComplete ?? true);
         public bool PollMotionCompletion(bool requestRelease)
         {
             if (delayed != null) return false;

@@ -403,6 +403,8 @@ namespace LovePlus.Demo
         public uint QueuedMotionSelector => motionQueue.QueuedSelector;
         public bool IsMotionComplete => appearancePendingCount == 0 && delayedMotion == null && !motionQueue.HasQueued &&
             (bodyOwner?.Complete ?? motionQueue.IsComplete);
+        public bool IsMotionNaturallyComplete => !IsAppearanceLoading && !motionNeedsRebind &&
+            delayedMotion == null && !motionQueue.HasQueued && (bodyOwner?.NaturallyComplete ?? motionQueue.IsComplete);
         // 0x231438 -> 0x1fceb0 writes the actor manager's +0x1c6.
         // L+ owns activity continuation and disables the generic standby return.
         public void SetAutomaticMotionReturn(bool enabled)
