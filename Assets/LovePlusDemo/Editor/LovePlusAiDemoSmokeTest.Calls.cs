@@ -18,6 +18,21 @@ namespace LovePlus.Demo.Editor
     {
         static ControlledChat videoChat;
         static JObject alpRequest;
+        static bool NativeProof => Environment.GetCommandLineArgs().Contains("-nativeMotionSmoke");
+        static bool HipProof => NativeProof && Environment.GetCommandLineArgs().Contains("-handsOnHipsSmoke");
+        static bool RoomProof => NativeProof && Environment.GetCommandLineArgs().Contains("-roomHandsSmoke");
+        static uint alpSelector, hipsSelector;
+
+        static bool CaptureNativeBeat(string label, uint id, float at)
+        {
+            var player = Get<LovePlusExternalModelCommandSession>("scenarioFashionSession");
+            Need(EditorApplication.timeSinceStartup < nextStage,
+                $"Expected {label} motion {id}, actual {player.CurrentMotionSelector} at {player.MotionElapsedSeconds}");
+            if (player.IsMotionStartPending || player.CurrentMotionSelector != id || player.MotionElapsedSeconds < at) return false;
+            Capture(label, 720, 1600);
+            Debug.Log($"LOVEPLUS_NATIVE_BEAT_OK {label} id={id} elapsed={player.MotionElapsedSeconds}");
+            return true;
+        }
 
         static void CheckSubtitles(LovePlusAiPanel panel, string label)
         {
@@ -63,7 +78,19 @@ namespace LovePlus.Demo.Editor
             Debug.Log("LOVEPLUS_AI_SUBTITLE_OK " + label);
         }
 
-        static void CheckDateMeeting()
+        sealed class PendingDateSpeech : ILovePlusAiSpeech
+        {
+            internal readonly TaskCompletionSource<LovePlusAiSpeechAudio> Result = new();
+            internal CancellationToken Token;
+            public Task<LovePlusAiSpeechAudio> SynthesizeAsync(int girl, string text, CancellationToken cancellation)
+            {
+                Token = cancellation;
+                return Result.Task;
+            }
+        }
+
+        static Task checkingDate;
+        static async Task CheckDateMeeting()
         {
             var owner = Get<LovePlusPersistentSession>("persistentSession");
             var clock = new DateTime(2026, 11, 12, 12, 0, 0);
@@ -88,7 +115,63 @@ namespace LovePlus.Demo.Editor
                 menu.Root.GetComponentsInChildren<Button>().Single(b => b.name == "Chat during free time").onClick.Invoke();
                 var panel = Get<LovePlusAiPanel>("meetingPanel");
                 Need(panel != null && Get<string>("meetingChannel") == "约会" && !free.IsComplete(ticket), "date entry");
+                var chat = Get<LovePlusAiConversation>("meetingConversation");
+                var memory = Get<LovePlusAiRoomLink>("meetingLink").Memory;
+                var floors = memory.ForGirl(0).floors;
+                int previous = floors.Count;
+                Need(chat.MotionMenu != null && chat.SharedMessages != null, "date chat missing room context");
+                async Task Send(string line)
+                {
+                    panel.Input.text = line;
+                    Click(panel, "AI Send");
+                    while (panel.Busy) await Task.Yield();
+                    Need(!free.IsComplete(ticket) && panel.Input.interactable, "date chat consumed free time or blocked input");
+                }
+                const string question = "一起学习吧？";
+                chat.RoomReply = (_, _, _) => Task.FromException<LovePlusAiReply>(new LovePlusAiServiceException("fixture", 429));
+                await Send(question);
+                Need(panel.Input.text == question && panel.Status.Contains("频繁") && floors.Count == previous &&
+                    !panel.Transcript.Contains(question), "failed request not retryable");
+                var speaker = panel.Root.AddComponent<LovePlusAiAudioPlayer>();
+                Field("meetingSpeaker", speaker);
+                var speech = new PendingDateSpeech();
+                Field("meetingSpeech", speech);
+                chat.RoomReply = (_, _, _) => Task.FromResult(new LovePlusAiReply { text = "我陪你一起学。", text_ja = "一緒に勉強しよう。" });
+                await Send(question);
+                Need(speech.Token.CanBeCanceled && panel.Transcript.Contains("我陪你一起学。") &&
+                    floors.Count == previous + 1 && floors.Last().sent == question, "waiting for speech stalled date reply");
+                speech.Result.SetException(new LovePlusAiServiceException("fixture"));
+                await Task.Yield();
+                Need(panel.Status.Contains("播放语音") && panel.Transcript.Contains("我陪你一起学。") &&
+                    floors.Count == previous + 1, "failed speech lost the date reply");
+                speech = new PendingDateSpeech();
+                Field("meetingSpeech", speech);
+                chat.RoomReply = (_, _, _) => Task.FromResult(new LovePlusAiReply { text = "先做数学吧。", text_ja = "数学からね。" });
+                // Block only the fixture's temporary write, then check the next successful save.
+                var blocked = Directory.CreateDirectory(memory.FilePath + ".tmp");
+                try
+                {
+                    await Send("从哪一科开始？");
+                    Need(memory.SaveFailed && panel.Status.Contains("记录未保存") && panel.Transcript.Contains("先做数学吧。") &&
+                        floors.Count == previous + 2 && floors.Last().channel == "约会", "wrong status after date save failure");
+                }
+                finally { blocked.Delete(); }
+                var outstanding = speech;
+                speech = new PendingDateSpeech();
+                Field("meetingSpeech", speech);
+                chat.RoomReply = (_, _, _) => Task.FromResult(new LovePlusAiReply { text = "我去拿笔。", text_ja = "ペンを取ってくるね。" });
+                await Send("那一起做第一题吧。");
+                Need(outstanding.Token.IsCancellationRequested, "new date turn kept old speech");
+                outstanding.Result.SetException(new LovePlusAiServiceException("late failure"));
+                await Task.Yield();
+                var reopened = new LovePlusAiMemoryStore(memory.FilePath).ForGirl(0).floors;
+                Need(panel.Status == "" && panel.Transcript.Contains("我去拿笔。") && !memory.SaveFailed &&
+                    reopened.Count == previous + 3 && reopened[previous + 1].received == "先做数学吧。" &&
+                    reopened.Last().received == "我去拿笔。", "date recovery or late audio failure");
                 Click(panel, "AI Back");
+                Need(speech.Token.IsCancellationRequested, "speech survived date chat");
+                speech.Result.SetCanceled();
+                Debug.Log("LOVEPLUS_DATE_CHAT_RECOVERY_OK");
                 Need(!free.IsComplete(ticket) && menu.Root.GetComponent<CanvasGroup>().alpha > 0, "date menu not restored");
                 menu.Root.GetComponentsInChildren<Button>().Single(b => b.name == "Free Time Next").onClick.Invoke();
                 Need(free.IsComplete(ticket) && free.EndType == 0, "normal date next did not resume");
@@ -104,7 +187,7 @@ namespace LovePlus.Demo.Editor
             void Field(string name, object value) => type.GetField(name, Private).SetValue(host, value);
             if (uiStage == 100)
             {
-                var clock = new DateTime(2026, 11, 12, 12, 20, 0);
+                var clock = RoomProof ? new DateTime(2026, 12, 23, 10, 0, 0) : new DateTime(2026, 11, 12, 12, 20, 0);
                 Field("loverEditorClock", (Func<DateTime>)(() => clock));
                 var store = new LovePlusJsonSaveStore(Path.Combine(output, "test-slot"));
                 var session = new LovePlusPersistentSession(store, "save03", localNowProvider: () => clock);
@@ -182,6 +265,18 @@ namespace LovePlus.Demo.Editor
                 Invoke("OpenPhone", false);
                 var phone = Get<LovePlusCompanionPanel>("companionPanel");
                 void Tap(string id) => phone.GetComponentsInChildren<Button>().Single(b => b.name == id).onClick.Invoke();
+                if (RoomProof)
+                {
+                    // The previous scene wore an accessory whose mesh provided both hands.
+                    var actor = Get<LovePlusExternalModelCommandSession>("scenarioFashionSession");
+                    var db = Get<LovePlusFashionDocument>("fashionDatabase");
+                    uint hands = Enumerable.Range(0, db.item_selectors.Length).Select(i => (uint)i).First(i =>
+                        db.TryResolveItemVisual(0, i, out var v) && v.model_component?.Contains("m_i_hand_051_00") == true);
+                    Need(actor.SelectedGirl == 0, "Unexpected previous model in hand fixture");
+                    actor.ReplaceItems(new[] { hands });
+                    actor.Deactivate();
+                    Debug.Log($"ROOM_PREVIOUS_HAND_ITEM selector={hands}");
+                }
                 Tap("Call"); Tap("视频通话");
                 Need(Get<LovePlusAiPanel>("aiPanel") != null, "call did not open");
                 // Replace the transport before preparation yields or any user turn is submitted.
@@ -192,28 +287,61 @@ namespace LovePlus.Demo.Editor
             if (uiStage == 102)
             {
                 if (panel == null || !Get<bool>("aiReady") || Get<LovePlusScreenTransition>("aiTransition").IsRunning) return;
-                Need(Get<string>("aiSceneId") == "classroom", "lunch call scene");
+                if (!RoomProof) Need(Get<string>("aiSceneId") == "classroom", "lunch call scene");
+                else
+                {
+                    var actor = Get<LovePlusExternalModelCommandSession>("scenarioFashionSession");
+                    Need(Get<string>("aiSceneId") == "her_room" && Get<uint?>("aiRoutineClothSelector") == 482,
+                        "Expected the holiday home outfit");
+                    Need(actor.IsBaseRoleVisible("hands"), "Missing hands at the start of the home call.");
+                }
                 Need(!panel.Root.GetComponentsInChildren<Button>().Any(b => b.name == "AI Settings"), "title controls in call");
                 var live = Get<LovePlusAiConversation>("aiConversation");
                 videoChat = new ControlledChat();
+                const string hipLine = "我很喜欢你，先举手，然后双手叉腰吧。";
+                if (HipProof)
+                    hipsSelector = live.MotionMenu(hipLine).Single(pair => pair.Value.StartsWith("双手叉腰，歪头后还原")).Key;
                 videoChat.Replies.Enqueue(Task.FromResult(new LovePlusAiReply {
-                    text = "（微微点头）我这就去吃饭，明天（周五）见！", text_ja = "またね。", expression = "smile", motion = "idle" }));
+                    text = "（微微点头）我这就去吃饭，明天（周五）见！", text_ja = "またね。", expression = "smile", motion = HipProof ? "motion_0051" : NativeProof ? "motion_0315" : "idle",
+                    secondary_motion = HipProof ? LovePlusAiPerformanceCatalog.MotionId(hipsSelector) : NativeProof ? "motion_0051" : null }));
                 var fixture = new LovePlusAiConversation(live.Context, videoChat);
+                fixture.MotionMenu = live.MotionMenu;
                 var shared = live.GetType().GetProperty("SharedMessages", Private);
                 shared.SetValue(fixture, shared.GetValue(live));
                 Field("aiConversation", fixture);
                 live.Dispose();
                 Capture("video", 720, 1600);
                 CheckSubtitles(panel, "video");
-                panel.Input.text = "我很喜欢你";
+                panel.Input.text = HipProof ? hipLine : NativeProof ? "我很喜欢你，先双手捧脸，再高举右手吧。" : "我很喜欢你";
+                nextStage = EditorApplication.timeSinceStartup + 15;
                 Click(panel, "AI Send"); uiStage++; return;
             }
-            if (uiStage == 103)
+            if (uiStage == 103 && NativeProof)
+            {
+                if (!panel.Busy && (HipProof ? CaptureNativeBeat("video-raise", 51, 1.15f) :
+                    CaptureNativeBeat("video-cheeks", 315, 1.75f))) uiStage = 111;
+                return;
+            }
+            if (uiStage == 103 || uiStage == 111)
             {
                 if (panel.Busy) return;
+                if (NativeProof && !(HipProof ? CaptureNativeBeat("video-hips", hipsSelector, 2.25f) :
+                    CaptureNativeBeat("video-follow", 51, 1.15f))) return;
+                uiStage = 103;
                 Need(videoChat.Last.Any(m => m.role == "user" && m.content.Contains("今天学会做面了")), "SMS missing in video");
                 Need(panel.Transcript.Contains("明天（周五）见") && !panel.Transcript.Contains("微微点头"), "stage direction in transcript");
                 Need(Get<LovePlusAiMemoryStore>("aiMemory").ForGirl(0).floors.Any(t => t.sent.Contains("喜欢")), "call memory");
+                if (RoomProof)
+                {
+                    var actor = Get<LovePlusExternalModelCommandSession>("scenarioFashionSession");
+                    Need(actor.IsBaseRoleVisible("hands") && actor.ActiveVisual.GetComponentsInChildren<SkinnedMeshRenderer>()
+                        .Any(r => r.enabled && r.name.StartsWith("hands::", StringComparison.Ordinal)),
+                        "Detached outfit lost its hands after wearing a hand accessory.");
+                    Click(panel, "AI Back");
+                    Debug.Log("LOVEPLUS_ROOM_HANDS_OK");
+                    uiStopping = true; EditorApplication.update -= UiTick; EditorApplication.isPlaying = false;
+                    return;
+                }
                 Click(panel, "AI History Toggle");
                 var archive = panel.Root.GetComponentsInChildren<Text>().Single(t => t.name == "AI Log Details").text;
                 Need(archive.Contains("第 1 轮") && archive.Contains("11-12 12:20") && archive.Contains("我很喜欢你") && archive.Contains("明天（周五）见") && !archive.Contains("微微点头"), "video history");
@@ -255,7 +383,14 @@ namespace LovePlus.Demo.Editor
                 Need(panel == null && Get<GameObject>("loverHomeRoot").activeInHierarchy, "hangup did not restore home");
                 Need(Get<RenderTexture>("callPreview") == null && Get<Material>("callPreviewMaterial") == null && Get<object>("aiRoomLink") == null, "call leak");
                 Debug.Log("LOVEPLUS_FORMAL_CALL_OK");
-                CheckDateMeeting();
+                checkingDate = CheckDateMeeting();
+                uiStage = 112; return;
+            }
+            if (uiStage == 112)
+            {
+                if (!checkingDate.IsCompleted) return;
+                checkingDate.GetAwaiter().GetResult();
+                checkingDate = null;
                 var now = Get<Func<DateTime>>("loverEditorClock")();
                 Field("loverEditorClock", (Func<DateTime>)(() => now.Date.AddHours(10)));
                 var busy = (string)type.GetMethod("PlaceCompanionCall", Private).Invoke(host, new object[] { true, false, false });
@@ -271,7 +406,7 @@ namespace LovePlus.Demo.Editor
                 Invoke("StartLplusHome");
                 Need(Get<bool>("lplusEntering"), "L+ entry refused");
                 nextStage = EditorApplication.timeSinceStartup + 45;
-                uiStage++; return;
+                uiStage = 106; return;
             }
             if (uiStage == 106)
             {
@@ -302,12 +437,22 @@ namespace LovePlus.Demo.Editor
                 {
                     alpRequest = body;
                     var reply = new JObject { ["text_zh"]="好呀。", ["text_ja"]="うん。" };
+                    if (NativeProof)
+                    {
+                        var menu = ((LovePlusAlpDirector)director.GetValue(session)).Menu;
+                        Need(menu != null && menu.Offered.Count > 0, "No compatible activity motions");
+                        alpSelector = menu.Offered.Keys.First();
+                        reply["steps"] = new JArray(new JObject {
+                            ["action"]=LovePlusAiPerformanceCatalog.MotionId(alpSelector), ["seconds"]=3
+                        });
+                    }
                     return Task.FromResult(new JObject { ["choices"] = new JArray(
                         new JObject { ["message"]= new JObject { ["content"] = reply.ToString() } }) });
                 };
                 director.SetValue(session, Activator.CreateInstance(director.FieldType, Private, null,
                     new object[] { new LovePlusAiChatSettings { model="fixture" }, false, respond }, null));
                 meeting.Input.text = "一起吃午饭吧";
+                nextStage = EditorApplication.timeSinceStartup + 15;
                 Click(meeting, "AI Send");
                 uiStage++; return;
             }
@@ -315,6 +460,7 @@ namespace LovePlus.Demo.Editor
             {
                 var meeting = Get<LovePlusAiPanel>("meetingPanel");
                 if (meeting.Busy) return;
+                if (NativeProof && !CaptureNativeBeat("alp-native", alpSelector, 1f)) return;
                 var messages = alpRequest?["messages"] as JArray;
                 Need(messages != null && messages.Any(m => (string)m["content"] == "我这就去吃饭，明天（周五）见！") &&
                     messages.Any(m => ((string)m["content"]).Contains("今天学会做面了")), "SMS and call missing in AI LOVE PLUS");
@@ -322,8 +468,11 @@ namespace LovePlus.Demo.Editor
                     ", input restored=" + (meeting.Input.text.Length > 0));
                 Click(meeting, "AI History Toggle");
                 var text = meeting.Root.GetComponentsInChildren<Text>().Single(t => t.name == "AI Log Details").text;
-                Need(text.Contains("第 1 轮 · 视频") && text.Contains("第 2 轮 · 爱相随") &&
-                    text.Contains("一起吃午饭吧"), "shared video and meeting archive");
+                Need(text.Contains("第 2 轮 · 约会") && text.Contains("第 5 轮 · 爱相随") &&
+                    text.Contains("一起吃午饭吧") && text.Contains("我去拿笔。"), "shared date and meeting archive");
+                Click(meeting, "Older Floors");
+                Need(meeting.Root.GetComponentsInChildren<Text>().Single(t => t.name == "AI Log Details").text.Contains("第 1 轮 · 视频"),
+                    "missing earlier video floor");
                 Click(meeting, "AI Modal Close");
                 Capture("reply", 720, 1600);
                 CheckSubtitles(meeting, "meeting");

@@ -21,6 +21,7 @@ namespace LovePlus.Demo
             internal readonly LovePlusAiMoodState Mood = new();
             internal readonly Queue<Director.Beat> Queue = new();
             internal Director Director;
+            internal LovePlusDialogueMotions Motions;
             internal bool Auto, Quiet, SpeakingFirst, BodyOverride, Acting, SpeechMissing;
             internal int Generation, Failures, AutonomousInRow;
             internal float Since, Next, BeatUntil, LastInput, LastTouch, NextGlance;
@@ -56,7 +57,7 @@ namespace LovePlus.Demo
                     if (voice != null)
                     {
                         meetingLink.Settings.speech = voice;
-                        meetingServices = new LovePlusAiServices(meetingLink.Settings);
+                        meetingSpeech = new LovePlusAiServices(meetingLink.Settings);
                         var audio = new GameObject("ALP speech");
                         audio.transform.SetParent(meetingPanel.Root.transform, false);
                         meetingSpeaker = audio.AddComponent<LovePlusAiAudioPlayer>();
@@ -119,7 +120,9 @@ namespace LovePlus.Demo
         }
 
         bool AlpBodyAllowed(uint id) => lplusActivityMotion?.SupportsMotion(id) == true &&
-            scenarioFashionSession.CanPlayMotion(id, meetingGirl) && !scenarioFashionSession.IsMotionStartPending;
+            !scenarioFashionSession.IsMotionStartPending &&
+            LovePlusDialogueMotions.Framed(meetingGirl, scenarioFashionSession.MotionVariantFor(meetingGirl), id) &&
+            scenarioFashionSession.CanPlayMotion(id, meetingGirl);
 
         string[] AlpActions(AlpSession a)
         {
@@ -149,6 +152,7 @@ namespace LovePlus.Demo
                     uint original = (uint)lplusActivityMotion.NativeMotion;
                     scenarioFashionSession.PlayMotion(original, false, new[]{0u, 680u, original});
                     lplusMotionDeadline = Time.realtimeSinceStartupAsDouble + a.Remaining;
+                    AlpDiagnostic($"ALP_RESUME motion={original}");
                 }
                 AlpGaze(false);
                 if (priorFace is uint face && scenarioFashionSession.CanApplyFace(face, meetingGirl))
@@ -200,19 +204,28 @@ namespace LovePlus.Demo
             }
             a.Acting = true;
             var action = beat.Action;
-            if (Director.BodyMotions.TryGetValue(action, out var motion))
+            bool native = LovePlusAiPerformanceCatalog.TryMotion(action, out var motion);
+            if (native || Director.BodyMotions.TryGetValue(action, out motion))
             {
-                if (!AlpBodyAllowed(motion)) action = "hold";
+                bool allowed = native ? lplusActivityMotion != null && !scenarioFashionSession.IsMotionStartPending &&
+                    a.Motions?.Allows(motion, scenarioFashionSession.MotionVariantFor(meetingGirl),
+                        (uint)lplusActivityMotion.NativeMotion) == true : AlpBodyAllowed(motion);
+                if (!allowed)
+                {
+                    AlpDiagnostic($"ALP_SKIP motion={motion} anchor={lplusActivityMotion?.NativeMotion}");
+                    action = "hold";
+                }
                 else
                 {
                     if (!a.BodyOverride) a.Remaining = Math.Max(.1, lplusMotionDeadline - Time.realtimeSinceStartupAsDouble);
                     a.BodyOverride = true;
+                    if (native) a.BeatUntil = now + Math.Max(beat.Seconds, a.Motions.Seconds(motion));
                     scenarioFashionSession.PlayMotion(motion, false, new[]{0u, 520u, motion});
                 }
             }
             else a.Gesture.Play(action, beat.Seconds);
             if (action != "hold") a.Mood.RecordMotion(action);
-            AlpDiagnostic($"ALP_BEAT action={action} seconds={beat.Seconds:F2} gaze={beat.Gaze} left={a.Queue.Count}");
+            AlpDiagnostic($"ALP_BEAT action={action} anchor={lplusActivityMotion?.NativeMotion} seconds={a.BeatUntil - now:F2} gaze={beat.Gaze} left={a.Queue.Count}");
             if (beat.Gaze != "keep") AlpGaze(beat.Gaze == "player");
             if (beat.Face != null && Director.Faces.TryGetValue(beat.Face, out var face) &&
                 scenarioFashionSession.CanApplyFace(face, meetingGirl))
@@ -353,6 +366,12 @@ namespace LovePlus.Demo
                 await trace.Prepare(request.Token);
                 if (!Current()) return;
                 var actions = AlpActions(a);
+                var motions = lplusActivityMotion == null ? null :
+                    new LovePlusDialogueMotions(meetingGirl, scenarioFashionSession.MotionVariantFor(meetingGirl),
+                        (uint)lplusActivityMotion.NativeMotion, a.Mood.RecentMotions,
+                        id => scenarioFashionSession.CanPlayMotion(id, meetingGirl));
+                motions?.OfferTurn(stimulus ?? line, a.Mood.Mood);
+                a.Director.Menu = motions;
                 a.Director.BudgetK = companionOptions.BudgetK;
                 a.Director.Trace = trace;
                 a.Director.Profile = meetingLink.Profile;
@@ -360,6 +379,7 @@ namespace LovePlus.Demo
                 var turn = await a.Director.Run(messages, state, actions, spontaneous,
                     companionOptions.World ? World : (Func<JObject>)null, request.Token);
                 if (!Current() || spontaneous && (panel.Input.isFocused || panel.Input.text.Length > 0 || panel.HasModal)) return;
+                a.Motions = motions;
                 var reply = turn.Reply;
                 if (!spontaneous) Director.FillPause(turn, meetingLink.Tone(reply, line), actions);
                 a.Next = Time.unscaledTime + turn.Next;
@@ -370,7 +390,7 @@ namespace LovePlus.Demo
                 foreach (var step in turn.Steps) a.Queue.Enqueue(step);
                 AlpDiagnostic($"ALP_TURN_OK source={(stimulus == null ? "input" : stimulus == "空闲" ? "idle" : "touch")} " +
                         $"requests={turn.Requests} tools={turn.Calls} sequence={turn.UsedSequenceTool} world={turn.CheckedWorld} " +
-                        $"tokens={turn.Tokens} next={turn.Next} " +
+                        $"tokens={turn.Tokens} next={turn.Next} pool={motions?.Count} offered={motions?.Offered.Count} " +
                         $"actions={string.Join(",", turn.Steps.Select(b => b.Action))} available={string.Join(",", actions)}");
                 panel.SetStatus("");
                 if (reply.text.Length == 0 || stimulus == "空闲" && a.AutonomousInRow >= 2) return;
@@ -416,7 +436,7 @@ namespace LovePlus.Demo
             using var speech = a.Speech = new CancellationTokenSource();
             try
             {
-                var audio = await meetingServices.SynthesizeAsync(meetingGirl, japanese, speech.Token);
+                var audio = await meetingSpeech.SynthesizeAsync(meetingGirl, japanese, speech.Token);
                 if (!speech.IsCancellationRequested && a.Speech == speech && MeetingValid && AlpActorReady(a))
                     meetingSpeaker.Play(audio, japanese);
             }

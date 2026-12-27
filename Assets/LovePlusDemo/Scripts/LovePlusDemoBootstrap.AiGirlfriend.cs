@@ -16,6 +16,8 @@ namespace LovePlus.Demo
         private LovePlusAiSettings aiStandaloneSettings;
         private bool aiHasPrivateConfig;
         private LovePlusAiRoomLink aiRoomLink;
+        private LovePlusDialogueMotions videoMotions;
+        private string videoNextMotion;
         private LovePlusAiServices aiServices;
         private LovePlusAiConversation aiConversation;
         private LovePlusAiAudioPlayer aiAudio;
@@ -259,7 +261,7 @@ namespace LovePlus.Demo
                 }
 
                 if (aiRoutineClothSelector.HasValue)
-                    await scenarioFashionSession.ApplyClothAsync(aiRoutineClothSelector.Value, 0);
+                    await ApplyAiStandaloneClothAsync(aiRoutineClothSelector.Value);
                 else
                     await scenarioFashionSession.ApplyFashionStateAsync(committed);
                 if (!IsCurrentAi(generation)) return;
@@ -296,7 +298,22 @@ namespace LovePlus.Demo
                 aiConversation = new LovePlusAiConversation(context, aiSettings.mode == "offline"
                     ? (ILovePlusAiChat)new LovePlusAiOfflineChat() : aiServices);
 
-                if (aiRoomLink != null) aiConversation.SharedMessages = aiRoomLink.Messages;
+                if (aiRoomLink != null)
+                {
+                    aiConversation.SharedMessages = aiRoomLink.Messages;
+                    aiConversation.MotionMenu = line => {
+                        videoMotions = new LovePlusDialogueMotions(aiGirl, scenarioFashionSession.MotionVariantFor(aiGirl),
+                            null, aiMood.RecentMotions, id => scenarioFashionSession.CanPlayMotion(id, aiGirl));
+                        if (!videoMotions.Available) return null;
+                        return videoMotions.OfferTurn(line, aiMood.Mood);
+                    };
+                    if (companionOptions.Tools && aiSettings.mode != "offline")
+                    {
+                        var tools = new LovePlusVideoMotionTools(aiSettings.chat, companionOptions.BudgetK);
+                        aiConversation.RoomReply = (messages, trace, token) =>
+                            tools.Reply(messages, trace, videoMotions, aiServices, token);
+                    }
+                }
                 else aiConversation.TraceSources = trace =>
                     aiMemory.ForGirl(aiGirl).TraceTopics(trace, LovePlusAiMemoryStore.MaxRecentTopics, true);
                 var openingGreeting = LovePlusAiDailyRoutine.BuildOpeningGreeting(
@@ -411,6 +428,8 @@ namespace LovePlus.Demo
         {
             if (!aiReady || aiConversation == null || aiPanel == null || aiPanel.Busy) return;
             var panel = aiPanel; var generation = aiGeneration;
+            if (videoNextMotion != null) AlpDiagnostic("VIDEO_SECOND_CANCEL new_turn");
+            videoNextMotion = null;
             var turn = aiTurn = new CancellationTokenSource();
             var replyPublished = false;
             var willSpeak = aiSettings.mode != "offline" && aiSettings.HasSpeech(aiGirl);
@@ -487,7 +506,25 @@ namespace LovePlus.Demo
                 }
 
                 // Synchronize text, expression, gesture, and voice onset on the exact same frame.
-                var motionAvailable = PlayAiMotion(reply.motion, blendMs: 480u);
+                bool permitted = aiRoomLink == null || VideoMotionAllowed(reply.motion);
+                var motionAvailable = permitted && PlayAiMotion(reply.motion, blendMs: 480u);
+                if (aiRoomLink != null)
+                {
+                    // The body owns the sequence. Speech may finish first, span multiple
+                    // chunks or be unavailable. None of those should skip/replay beat two.
+                    if (reply.secondary_motion != null && VideoMotionAllowed(reply.secondary_motion))
+                    {
+                        if (motionAvailable && aiMotionDuration > 0)
+                            videoNextMotion = reply.secondary_motion;
+                        else if (reply.motion == "idle" && PlayAiMotion(reply.secondary_motion, blendMs: 520u))
+                        {
+                            motionAvailable = true;
+                            aiMood.RecordMotion(reply.secondary_motion);
+                        }
+                    }
+                    AlpDiagnostic($"VIDEO_MOTION pool={videoMotions?.Count} offered={videoMotions?.Offered.Count} " +
+                        $"action={reply.motion} applied={motionAvailable} second={reply.SecondaryStatus} queued={videoNextMotion ?? "none"}");
+                }
                 if (!motionAvailable) PlayAiMotion("idle", blendMs: 560u);
                 var faceStrength = aiMood.ScaleTurnFaceStrength(
                     LovePlusAiPerformanceCatalog.TryFace(reply.expression, out var parsedFace) ? parsedFace : 0u,
@@ -546,7 +583,7 @@ namespace LovePlus.Demo
                         panel,
                         generation,
                         turn.Token,
-                        allowSecondaryBeat: !wardrobePlan.HasChanges && !changingScene,
+                        allowSecondaryBeat: aiRoomLink == null && !wardrobePlan.HasChanges && !changingScene,
                         preferredSecondaryMotion: reply.secondary_motion);
                     if (!IsCurrentAi(generation) || !ReferenceEquals(aiTurn, turn)) return;
                 }
@@ -758,8 +795,14 @@ namespace LovePlus.Demo
             token.ThrowIfCancellationRequested();
         }
 
+        private bool VideoMotionAllowed(string motion) =>
+            motion == "idle" || videoMotions?.Available != true ||
+            LovePlusAiPerformanceCatalog.TryMotion(motion, out var id) &&
+            videoMotions.Allows(id, scenarioFashionSession.MotionVariantFor(aiGirl), null);
+
         private void CancelAiTurn()
         {
+            videoNextMotion = null;
             var retired = aiTurn; aiTurn = null; retired?.Cancel();
             CancelAiTtsPreviewRequest();
             aiVoiceTranscribeCts?.Cancel();
@@ -955,6 +998,7 @@ namespace LovePlus.Demo
             aiPanel.Dispose(); aiPanel = null;
             if (aiOriginalLip != null) aiOriginalLip.enabled = aiOldLipEnabled;
             aiOriginalLip = null; aiSettings = null; aiServices = null; aiSnapshot = null;
+            videoNextMotion = null; videoMotions = null;
             aiStandaloneSettings = null; aiRoomLink = null; aiStartupConfigWarning = null;
             aiDiagnostics = null; aiFace = null; aiOriginalOutfit = null; aiOriginalAppearance = null;
             aiClothOverride = null; aiHairOverride = null; aiHairColorOverride = null;

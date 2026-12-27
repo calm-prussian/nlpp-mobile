@@ -76,7 +76,7 @@ namespace LovePlus.Demo
         static JObject Options(IEnumerable<string> values) =>
             new() { ["type"] = "string", ["enum"] = new JArray(values) };
 
-        static JObject Tool(string name, string description, JObject properties, params string[] required) =>
+        internal static JObject Tool(string name, string description, JObject properties, params string[] required) =>
             new() { ["type"] = "function", ["function"] = new JObject {
                 ["name"] = name, ["description"] = description,
                 ["parameters"] = new JObject { ["type"] = "object", ["properties"] = properties,
@@ -195,15 +195,23 @@ namespace LovePlus.Demo
             }
         }
         internal LovePlusContextTrace Trace;
+        internal LovePlusDialogueMotions Menu;
         internal LovePlusCompanionOptions.Profile Profile;
 
         internal async Task<Turn> Run(JArray messages, JObject state, string[] actions, bool spontaneous,
             Func<JObject> world, CancellationToken token)
         {
-            var schema = Schema(actions, world != null, Impressions && !spontaneous);
+            var motions = Menu;
+            var basics = actions;
+            void Refresh()
+            {
+                if (motions != null)
+                    actions = basics.Concat(motions.Offered.Keys.Select(LovePlusAiPerformanceCatalog.MotionId)).ToArray();
+            }
+            Refresh();
             var source = (JArray)messages.DeepClone();
             var exchange = (JArray)source.DeepClone();
-            var available = string.Join("、", actions);
+            var available = string.Join("、", basics);
             var rules = "可用动作：" + available + "。hold维持，resume回到原活动，nod点头，shake摇头，tilt歪头，" +
                 "wave挥手，fold_arms抱臂，lean_head/lean_side/turn_head侧头。只用可用列表的动作，按本次姿势决定，" +
                 "look_up抬头，ponder沉思侧头，rest_hand放下手再抬回，raise_hands抬双手。每个动作只做一次，点两次头要写两步nod。" +
@@ -212,6 +220,9 @@ namespace LovePlus.Demo
             var json = "只输出一个json对象，含text_zh、text_ja、mood、mood_intensity、steps、next_seconds、plan。" +
                 "steps是至多8步的数组，每步仅含action、gaze、expression、seconds。plan为接下来一件小事，60字内。" +
                 "next_seconds是过多久再留意他（30到1800秒）。";
+            if (motions?.Offered.Count > 0)
+                rules += "\n以下原生动作也可直接填入 action，按语境选用，每个会完整播放。请保持原来的姿势和手边的活动。\n" +
+                    LovePlusDialogueMotions.Describe(motions.Offered);
             if (Impressions && !spontaneous) rules += "\n" + LovePlusCompanionImpression.Rule;
             int calls = 0, total = 0;
             bool forceJson = JsonOnly, checkedWorld = false;
@@ -220,6 +231,14 @@ namespace LovePlus.Demo
             {
                 token.ThrowIfCancellationRequested();
                 bool tools = !forceJson && attempt < 5;
+                Refresh();
+                var schema = Schema(actions, world != null, Impressions && !spontaneous);
+                if (tools && motions?.Count > 0)
+                {
+                    var search = schema.First(x => (string)x["function"]["name"] == "search_actions");
+                    search["function"]["parameters"]["properties"] = LovePlusDialogueMotions.SearchParameters();
+                    schema.Add(Tool("inspect_motion", "查看本轮原生动作详情", new JObject { ["id"] = Text("motion_编号") }, "id"));
+                }
                 var input = (JArray)exchange.DeepClone();
                 if (!tools && world != null && state["world"] == null)
                 {
@@ -270,6 +289,8 @@ namespace LovePlus.Demo
                         string output = "该操作不可用，请从候选动作中重新选择。";
                         calls++;
                         if (name == "get_current_state") output = state.ToString(Formatting.None);
+                        else if (motions?.Count > 0 && (name == "search_actions" || name == "inspect_motion"))
+                            output = motions.Query(name, (string)call["function"]?["arguments"]);
                         else if (name == "search_actions") output = rules;
                         else if (name == "check_world" && world != null)
                         {

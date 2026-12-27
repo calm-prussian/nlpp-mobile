@@ -13,7 +13,8 @@ namespace LovePlus.Demo
 {
     public sealed class LovePlusAiServiceException : Exception
     {
-        public LovePlusAiServiceException(string safeMessage) : base(safeMessage) { }
+        internal long? StatusCode { get; }
+        public LovePlusAiServiceException(string safeMessage, long? statusCode = null) : base(safeMessage) => StatusCode = statusCode;
     }
 
     // The page consumes capabilities, never provider names, URLs or authentication formats.
@@ -192,7 +193,7 @@ namespace LovePlus.Demo
             var resp = await SendRawAsync("POST", url, payload, headers, cancellation, timeoutSeconds);
             // Never include remote bodies/errors: they may echo credentials or private text.
             if (resp.IsNetworkError || resp.StatusCode < 200 || resp.StatusCode >= 300)
-                throw new LovePlusAiServiceException("请求失败（HTTP " + resp.StatusCode + "），请检查网络及本地配置。");
+                throw new LovePlusAiServiceException("请求失败（HTTP " + resp.StatusCode + "），请检查网络及本地配置。", resp.StatusCode);
             return resp.Body;
         }
         public static async Task<LovePlusAiHttpResponse> SendRawAsync(string method, string url, byte[] payload,

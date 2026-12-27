@@ -14,7 +14,8 @@ namespace LovePlus.Demo
         // date ticket, advance the script VM or replace the original body animation.
         LovePlusAiPanel meetingPanel;
         LovePlusAiConversation meetingConversation;
-        LovePlusAiServices meetingServices;
+        ILovePlusAiSpeech meetingSpeech;
+        CancellationTokenSource dateSpeechRequest;
         LovePlusAiRoomLink meetingLink;
         LovePlusAiAudioPlayer meetingSpeaker;
         LovePlusAiVoiceInput meetingMic;
@@ -38,13 +39,19 @@ namespace LovePlus.Demo
                 skipSession == null && !applicationPaused &&
                 (date ? dateOwner != null && dateOwner == loverDateSession && loverDateFreeTimePanel?.Root == menu :
                 lplusOwner != null && lplusOwner == lplusHomeSession && lplusOwner.CanExit);
-            var button = LovePlusTexturedButton.Create(menu.transform, uiFont, "Chat during free time",
+            LovePlusTexturedButton button = null;
+            button = LovePlusTexturedButton.Create(menu.transform, uiFont, "Chat during free time",
                 "聊一聊", Vector2.zero, new Vector2(52, 23), () =>
                 {
                     if (!Current() || meetingPanel != null) return;
                     if (!date) alpOffered = true;
                     var link = FormalLink(date ? companionOptions.DateChats : companionOptions.AiLplus);
-                    if (link == null || BeginMeeting(link, date ? "约会" : "爱相随", Current) != null) return;
+                    if (link == null || BeginMeeting(link, date ? "约会" : "爱相随", Current) != null)
+                    {
+                        if (date) button.Label.text = "重试聊天";
+                        return;
+                    }
+                    if (date) button.Label.text = "聊一聊";
                     if (!menu.TryGetComponent(out hiddenMenu)) hiddenMenu = menu.AddComponent<CanvasGroup>();
                     previousMenuAlpha = hiddenMenu.alpha;
                     hiddenMenu.alpha = 0;
@@ -79,20 +86,32 @@ namespace LovePlus.Demo
                     companionOptions.SharedRoom(link.Id) &&
                     (voice ? companionOptions.VoiceCalls : channel == "约会" ? companionOptions.DateChats :
                         companionOptions.AiLplus).Contains(link.Id);
+                LovePlusAiServices services = null;
                 if (channel == "约会")
                 {
                     try
                     {
                         var tts = LovePlusSpeechProfile.ForScene(meetingGirl, "约会");
-                        if (tts != null) link.Settings.speech = tts;
+                        if (tts != null)
+                        {
+                            link.Settings.speech = tts;
+                            services = new LovePlusAiServices(link.Settings);
+                        }
                     }
-                    catch (Exception) { /* Preserve text if the audio profile is unavailable. */ }
+                    catch (Exception e)
+                    {
+                        MeetingFailure("voice_profile", e);
+                        link.Settings.speech = new LovePlusAiSpeechSettings();
+                    }
                 }
-                meetingServices = new LovePlusAiServices(link.Settings);
+                services ??= new LovePlusAiServices(link.Settings);
+                meetingSpeech = services;
                 var context = new LovePlusAiContext(meetingGirl, lover.CharacterType, "恋人",
-                    owner.StoryMode.Profile?.GivenName, stateProvider: CaptureMeetingState);
-                meetingConversation = new LovePlusAiConversation(context, meetingServices);
+                    owner.StoryMode.Profile?.GivenName, channel == "约会" ? DateCatalog() : null,
+                    stateProvider: CaptureMeetingState);
+                meetingConversation = new LovePlusAiConversation(context, services);
                 meetingConversation.SharedMessages = link.Messages;
+                if (channel == "约会" && context.Performance != null) BeginDateDialogue(services);
                 meetingPanel = new LovePlusAiPanel((RectTransform)safeAreaRoot, canvas.transform, uiFont,
                     () => _ = TalkInPerson(false), CancelMeetingTurn, EndMeeting, null, HoldCallMic, ReleaseCallMic);
                 var root = meetingPanel.Root;
@@ -118,30 +137,48 @@ namespace LovePlus.Demo
                 }
                 else if (scenarioFashionSession?.IsActive == true)
                 {
-                    if (channel == "约会" && link.Settings.HasSpeech(meetingGirl))
+                    if (channel == "约会" && dialogueAudioSource != null && link.Settings.HasSpeech(meetingGirl))
                     {
-                        var audio = new GameObject("Date speech");
-                        audio.transform.SetParent(root.transform, false);
-                        meetingSpeaker = audio.AddComponent<LovePlusAiAudioPlayer>();
-                        meetingSpeaker.Initialize(dialogueAudioSource, mouth =>
-                        {
-                            if (meetingLink == link && MeetingValid && scenarioFashionSession?.IsActive == true)
-                                scenarioFashionSession.SetMouthOpenType(mouth);
-                        });
+                        try { InitDateSpeaker(root, link); }
+                        catch (Exception e) { MeetingFailure("voice_setup", e); }
                     }
                     priorFace = scenarioFashionSession.ActivePresentation?.CurrentFaceSelector;
-                    if (lplusHomeSession != null) scenarioFashionSession.SetEyesTowardCamera(true, 360);
+                    if (channel == "爱相随" && lplusHomeSession != null) scenarioFashionSession.SetEyesTowardCamera(true, 360);
                 }
                 meetingPanel.SetReady(true);
                 meetingPanel.SetStatus(voice ? "语音已接通 · 按住语音说话" : "和" + CompanionName(meetingGirl) + "聊聊吧");
                 if (channel == "爱相随") EnterAlp();
                 return null;
             }
-            catch (Exception)
+            catch (Exception e)
             {
+                MeetingFailure("open", e);
                 EndMeeting();
                 return "暂时无法接通，请稍后再试。";
             }
+        }
+
+        void InitDateSpeaker(GameObject root, LovePlusAiRoomLink link)
+        {
+            var audio = new GameObject("Date speech");
+            audio.transform.SetParent(root.transform, false);
+            var speaker = audio.AddComponent<LovePlusAiAudioPlayer>();
+            speaker.Initialize(dialogueAudioSource, mouth =>
+            {
+                var d = dateDialogue;
+                if (meetingLink != link || !MeetingValid || d?.Performing != true || !d.SameShot()) return;
+                if (speaker.IsPlaying)
+                {
+                    d.LipSync = true;
+                    d.Actor.DateMouth(mouth);
+                }
+                else if (d.LipSync)
+                {
+                    d.Actor.DateMouth(null);
+                    d.LipSync = false;
+                }
+            });
+            meetingSpeaker = speaker;
         }
 
         LovePlusAiTurnState CaptureMeetingState()
@@ -171,6 +208,9 @@ namespace LovePlus.Demo
             {
                 Bond = CurrentBond(meetingGirl),
                 VoiceOnly = voice,
+                DateInPerson = date && dateDialogue != null,
+                RecentMotions = dateDialogue?.Mood.RecentMotions ?? Array.Empty<string>(),
+                MoodIntensity = dateDialogue?.Mood.Intensity ?? .35f,
                 Interaction = voice ? "你正在和男朋友打语音电话，双方都看不到对方。" :
                     date ? "你和男朋友正在约会，在空闲时面对面聊天。刚去过的地方可以聊，没去的地方只作提议。不要替他决定下一站。" :
                     "你和男朋友正待在一起，面对面说话。留意你手头正在做的事。",
@@ -205,11 +245,12 @@ namespace LovePlus.Demo
             if (!transcribe && line.Length == 0) return;
             using var request = meetingRequest = new CancellationTokenSource();
             bool Current() => request == meetingRequest && MeetingValid && !request.IsCancellationRequested;
-            bool published = false;
+            var stage = transcribe ? "transcribe" : "reply";
             panel.SetBusy(true);
-            meetingSpeaker?.Stop();
             try
             {
+                CancelDateSpeech();
+                meetingSpeaker?.Stop();
                 if (transcribe)
                 {
                     var audio = meetingMic.StopAndClassify();
@@ -222,33 +263,54 @@ namespace LovePlus.Demo
                     if (string.IsNullOrWhiteSpace(line)) { panel.SetStatus("没有听清，请再说一次。"); return; }
                 }
                 else panel.Input.text = "";
-                panel.Append("你", line);
+                stage = "reply";
+                panel.SetSubtitle("你", line);
                 panel.SetStatus("……");
                 var reply = await meetingConversation.SendAsync(line, LoverLocalNow);
                 if (!Current()) return;
-                if (meetingChannel == "约会") meetingLink.Soften(reply, line);
+                // Only completed turns belong in the transcript. A retry must not duplicate the question.
+                panel.Append("你", line);
                 panel.Append(CompanionName(meetingGirl), reply.text);
-                published = true;
-                meetingLink.Memory.RecordTurn(meetingGirl, line, reply.text, reply.memory_note, reply.mood,
-                    meetingConversation.LastTrace, meetingChannel, at: LoverLocalNow, impression: meetingLink.Impression(reply));
-                if (priorFace.HasValue && LovePlusAiPerformanceCatalog.TryFace(reply.expression, out var face) &&
-                    scenarioFashionSession.CanApplyFace(face, meetingGirl))
-                    scenarioFashionSession.ApplyFaceWithBlend(face, .72f, 400f);
-                if (meetingSpeaker != null && !string.IsNullOrWhiteSpace(reply.text_ja))
+                bool saved = RecordMeetingReply(line, reply);
+                if (meetingChannel == "约会")
                 {
-                    panel.SetStatus("正在准备语音……");
-                    var speech = await meetingServices.SynthesizeAsync(meetingGirl, reply.text_ja, request.Token);
-                    if (!Current()) return;
-                    meetingSpeaker.Play(speech, reply.text_ja);
+                    try { PlayDatePerformance(reply); }
+                    catch (Exception e) { RecoverDatePerformance(e); }
                 }
-                panel.SetStatus(meetingChannel == "语音" ? "语音通话中" : "");
+                var status = !saved ? "回复已显示，记录未保存。" : meetingChannel == "语音" ? "语音通话中" : "";
+                panel.SetStatus(status);
+                if (meetingSpeaker == null || string.IsNullOrWhiteSpace(reply.text_ja)) return;
+                if (meetingChannel == "约会")
+                {
+                    // The player can send the next line even while the optional voice is still loading.
+                    _ = SpeakOnDate(reply.text_ja, saved);
+                    return;
+                }
+                stage = "speech";
+                panel.SetStatus("正在准备语音……");
+                var speech = await meetingSpeech.SynthesizeAsync(meetingGirl, reply.text_ja, request.Token);
+                if (!Current()) return;
+                meetingSpeaker.Play(speech, reply.text_ja);
+                panel.SetStatus(status);
             }
-            catch (OperationCanceledException) { }
-            catch (Exception)
+            catch (Exception e)
             {
                 if (!Current()) return;
-                if (!published && !transcribe) panel.Input.text = line;
-                panel.SetStatus(published ? "文字已保留，语音或表情暂不可用。" : "暂时没能回应，可以再试一次或返回。");
+                MeetingFailure(stage, e);
+                if (stage == "speech") panel.SetStatus("这句没能播放语音，可以继续聊。");
+                else if (stage == "transcribe") panel.SetStatus("没能听清，请再说一次。");
+                else
+                {
+                    if (!transcribe) panel.Input.text = line;
+                    panel.SetStatus(e is LovePlusAiServiceException service ? service.StatusCode switch
+                    {
+                        401 or 403 => "请检查游戏设置里的模型密钥和权限。",
+                        429 => "请求太频繁或额度不足，请稍后再试。",
+                        null => "回复格式有误，请再试一次。",
+                        0 or 408 or 504 => "网络连接失败或超时，请稍后再试。",
+                        _ => "服务暂时没能回应，请稍后再试。"
+                    } : "没收到回复，请再试一次。");
+                }
             }
             finally
             {
@@ -256,9 +318,61 @@ namespace LovePlus.Demo
             }
         }
 
+        bool RecordMeetingReply(string line, LovePlusAiReply reply)
+        {
+            if (meetingChannel == "约会")
+            {
+                try { meetingLink.Soften(reply, line); }
+                catch (Exception e) { MeetingFailure("tone", e); }
+            }
+            bool saved = false;
+            try
+            {
+                meetingLink.Memory.RecordTurn(meetingGirl, line, reply.text, reply.memory_note, reply.mood,
+                    meetingConversation.LastTrace, meetingChannel, at: LoverLocalNow, impression: meetingLink.Impression(reply));
+                saved = !meetingLink.Memory.SaveFailed;
+                if (!saved) AlpDiagnostic("MEETING_FAILED stage=save type=WriteFailed");
+            }
+            catch (Exception e) { MeetingFailure("save", e); }
+            return saved;
+        }
+
+        void MeetingFailure(string stage, Exception e)
+        {
+            var code = (e as LovePlusAiServiceException)?.StatusCode;
+            AlpDiagnostic($"MEETING_FAILED channel={meetingChannel} stage={stage} type={e.GetType().Name} http={code}");
+        }
+
+        async Task SpeakOnDate(string japanese, bool saved)
+        {
+            using var request = dateSpeechRequest = new CancellationTokenSource();
+            bool Current() => dateSpeechRequest == request && MeetingValid && !request.IsCancellationRequested;
+            try
+            {
+                var speech = await meetingSpeech.SynthesizeAsync(meetingGirl, japanese, request.Token);
+                if (Current()) meetingSpeaker.Play(speech, japanese);
+            }
+            catch (Exception e)
+            {
+                if (!Current()) return;
+                MeetingFailure("speech", e);
+                if (saved) meetingPanel.SetStatus("这句没能播放语音，可以继续聊。");
+            }
+            finally { if (dateSpeechRequest == request) dateSpeechRequest = null; }
+        }
+
+        void CancelDateSpeech()
+        {
+            var old = dateSpeechRequest;
+            dateSpeechRequest = null;
+            old?.Cancel();
+        }
+
         void CancelMeetingTurn()
         {
+            CancelDateSpeech();
             StopAlpAction();
+            StopDatePerformance();
             var old = meetingRequest;
             meetingRequest = null;
             old?.Cancel();
@@ -273,16 +387,17 @@ namespace LovePlus.Demo
             CancelMeetingTurn();
             alp?.Gesture.Dispose();
             alp = null;
+            dateDialogue = null;
             meetingMic?.Dispose(); meetingMic = null;
             meetingConversation?.Dispose(); meetingConversation = null;
-            meetingSpeaker = null; meetingServices = null;
+            meetingSpeaker = null; meetingSpeech = null;
             meetingLink = null; meetingCurrent = null;
             meetingPanel?.Dispose(); meetingPanel = null;
             if (hiddenMenu != null) hiddenMenu.alpha = previousMenuAlpha;
             hiddenMenu = null;
             if (hiddenLplusTitle != null) hiddenLplusTitle.SetActive(true);
             hiddenLplusTitle = null;
-            if (meetingChannel != null && meetingChannel != "语音" && scenarioFashionSession?.IsActive == true)
+            if (meetingChannel == "爱相随" && scenarioFashionSession?.IsActive == true)
             {
                 if (priorFace.HasValue && scenarioFashionSession.CanApplyFace(priorFace.Value, meetingGirl))
                     scenarioFashionSession.ApplyFaceWithBlend(priorFace.Value, 1, 360);
@@ -296,6 +411,11 @@ namespace LovePlus.Demo
             if (meetingPanel == null) return false;
             if (!MeetingValid || LovePlusNavigationInput.BackPressed || meetingChannel == "语音" && CallDueToEnd())
             { EndMeeting(); return true; }
+            if (dateDialogue != null)
+            {
+                try { TickDatePerformance(); }
+                catch (Exception e) { RecoverDatePerformance(e); }
+            }
             if (meetingChannel != "语音" && scenarioFashionSession?.IsActive == true)
                 scenarioFashionSession.Tick(Mathf.Min(Time.unscaledDeltaTime, 1f / 15f));
             if (alp != null) TickAlp();

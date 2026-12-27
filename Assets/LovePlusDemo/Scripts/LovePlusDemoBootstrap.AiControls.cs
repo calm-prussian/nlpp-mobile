@@ -578,9 +578,9 @@ namespace LovePlus.Demo
             if (needClothReload)
             {
                 if (aiClothOverride.HasValue)
-                    await scenarioFashionSession.ApplyClothAsync(aiClothOverride.Value, 0);
+                    await ApplyAiStandaloneClothAsync(aiClothOverride.Value);
                 else if (aiRoutineClothSelector.HasValue)
-                    await scenarioFashionSession.ApplyClothAsync(aiRoutineClothSelector.Value, 0);
+                    await ApplyAiStandaloneClothAsync(aiRoutineClothSelector.Value);
                 else
                     await scenarioFashionSession.ApplyFashionStateAsync(aiOriginalOutfit);
             }
@@ -621,6 +621,15 @@ namespace LovePlus.Demo
                 CurrentAiOutfitLabel() + " / " + CurrentAiHairLabel() + " / " + CurrentAiHairColorLabel());
             aiDiagnostics?.Add("装扮更新", new { summary, variant = scenarioFashionSession.CurrentVariantId });
             return summary;
+        }
+
+        private Task ApplyAiStandaloneClothAsync(uint selector)
+        {
+            // Direct outfits have no story item meshes. A previous date's glove
+            // selector would otherwise suppress the base hands after the glove is gone.
+            // ReplaceItems updates the renderer session only, without scheduling a reload.
+            scenarioFashionSession.ReplaceItems(Array.Empty<uint>());
+            return scenarioFashionSession.ApplyClothAsync(selector, 0);
         }
 
         private LovePlusFashionAppearanceState BuildEffectiveAiAppearanceState()
@@ -685,6 +694,8 @@ namespace LovePlus.Demo
             // Keep the AI conversation shot locked to upper-body close-up framing even during actions.
             cameraPresentation.SetAiActionFraming(false);
             aiMotionDuration = transient ? aiPerformance.Motion(aiGirl, selector).seconds : 0;
+            if (transient && videoMotions?.Seconds(selector) > 0)
+                aiMotionDuration = videoMotions.Seconds(selector);
             aiMotionExpires = 0;
             aiDiagnostics?.Add("动作控制", new { motion, selector, blend_ms = resolvedBlend, status = scenarioFashionSession.Status });
             return true;
@@ -701,7 +712,20 @@ namespace LovePlus.Demo
                 owner.ReleasePhase();
             if (now >= aiMotionExpires ||
                 (scenarioFashionSession.MotionElapsedSeconds > .18f && scenarioFashionSession.IsMotionComplete))
-                PlayAiMotion("idle", blendMs: 680u);
+            {
+                var next = videoNextMotion;
+                videoNextMotion = null;
+                if (next != null && aiRoomLink != null && VideoMotionAllowed(next) && PlayAiMotion(next, blendMs: 540u))
+                {
+                    aiMood.RecordMotion(next);
+                    AlpDiagnostic($"VIDEO_MOTION_SECOND action={next}");
+                }
+                else
+                {
+                    if (next != null) AlpDiagnostic("VIDEO_SECOND_SKIP unavailable");
+                    PlayAiMotion("idle", blendMs: 680u);
+                }
+            }
         }
 
         private bool SetAiExpression(string expression, string source, double holdSeconds = 0,
