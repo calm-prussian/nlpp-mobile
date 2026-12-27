@@ -340,7 +340,7 @@ namespace LovePlus.Demo
 
             var sw = System.Diagnostics.Stopwatch.StartNew();
             diagnostics?.Add("语音识别请求", new { service = "tencent-asr", wav_bytes = wavBytes.Length });
-            var rawResp = await LovePlusAiHttp.PostBytes(endpoint, Encoding.UTF8.GetBytes(payload), headers, token, 25, direct: true);
+            var rawResp = await LovePlusAiHttp.PostBytes(endpoint, Encoding.UTF8.GetBytes(payload), headers, token, 25);
             var respObj = JObject.Parse(Encoding.UTF8.GetString(rawResp))["Response"] as JObject;
             if (respObj == null)
                 throw new LovePlusAiServiceException("语音识别服务返回格式异常");

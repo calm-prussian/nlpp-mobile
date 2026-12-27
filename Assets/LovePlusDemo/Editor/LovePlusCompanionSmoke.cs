@@ -465,6 +465,7 @@ namespace LovePlus.Demo.Editor
             var settings = Get<LovePlusAiSettings>("Settings");
             Require(settings.mode == "live" && settings.chat.base_url == Endpoint && settings.chat.model == "demo" &&
                 settings.chat.api_key == "fixture" && !settings.speech.enabled, "room endpoint and speech isolation");
+            RoomServiceBinding(root, room, settings);
             var facts = string.Join("", Get<string[]>("PhoneContext"));
             Require(facts.Contains("双马尾") && !facts.Contains("private-world"), "granted SMS only");
             var memory = Get<LovePlus.AI.LovePlusAiMemoryStore>("Memory");
@@ -491,6 +492,43 @@ namespace LovePlus.Demo.Editor
             Require(!journal.HasBackup(slot, 1, key), "import detaches manual backup");
             Require(Open() == null && Sms() == "" && !File.Exists(memory.FilePath), "replacement detaches linked room");
             Debug.Log("COMPANION_ROOM_LINK_OK");
+        }
+
+        static void RoomServiceBinding(string root, object room, LovePlusAiSettings callSettings)
+        {
+            var previous = Environment.GetEnvironmentVariable("LOVEPLUS_AI_CONFIG");
+            var go = new GameObject("Isolated room services");
+            go.SetActive(false);
+            try
+            {
+                var path = Path.Combine(root, "invalid-room.json");
+                File.WriteAllText(path, "{");
+                Environment.SetEnvironmentVariable("LOVEPLUS_AI_CONFIG", path);
+                var owner = new LovePlusPersistentSession(new LovePlusJsonSaveStore(Path.Combine(root, "RoomSaves")), "save02");
+                owner.StartNewGame();
+                var host = go.AddComponent<LovePlusDemoBootstrap>();
+                var type = host.GetType();
+                void Set(string name, object value) => type.GetField(name, Flags).SetValue(host, value);
+                object Get(string name) => type.GetField(name, Flags).GetValue(host);
+                void Bind() => type.GetMethod("BindAiRoomServices", Flags).Invoke(host, null);
+                Set("aiSnapshot", LovePlusSaveCodec.Restore(LovePlusSaveCodec.Capture(
+                    owner.Progression, owner.ScenarioState, owner.Revision, storyMode: owner.StoryMode)));
+                Set("aiRoomLink", room);
+                Bind();
+                Require(ReferenceEquals(Get("aiSettings"), callSettings) && Get("aiStandaloneSettings") == null &&
+                    Get("aiDiagnostics") == null && Get("aiStartupConfigWarning") == null, "call bypasses title config and diagnostics");
+
+                Set("aiRoomLink", null);
+                Bind();
+                Require((bool)Get("aiHasPrivateConfig") && ((LovePlusAiSettings)Get("aiSettings")).mode == "offline" &&
+                    ((LovePlusAiDiagnostics)Get("aiDiagnostics")).Text.Contains("config_invalid_json"),
+                    "broken title config stays private and reports the offline fallback");
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("LOVEPLUS_AI_CONFIG", previous);
+                UnityEngine.Object.DestroyImmediate(go);
+            }
         }
 
         static void Storage(string root)
