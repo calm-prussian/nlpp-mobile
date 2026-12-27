@@ -379,18 +379,6 @@ namespace LovePlus.Content
             var bestSinkScore = -1f;
             LovePlusSpeechMatchResult winning = default;
 
-            if (jaValid)
-            {
-                EvaluateLanguageHypothesis(
-                    transcript.JapaneseText,
-                    "ja",
-                    transcript.JapaneseConfidence,
-                    candidates,
-                    ref bestScore,
-                    ref bestSinkScore,
-                    ref winning);
-            }
-
             if (zhValid)
             {
                 EvaluateLanguageHypothesis(
@@ -413,8 +401,27 @@ namespace LovePlus.Content
                     ref winning);
             }
 
-            if (jaValid)
+            // When Whisper cleanly recognizes spoken Chinese (high zh confidence, low no_speech,
+            // and clearly stronger than forced-ja), do not let a lower-confidence forced-Japanese
+            // prompt hallucination (such as L+ Janken negative 'もういい'/'シナイ') trigger an
+            // option when the spoken Chinese word matched none of the active candidates.
+            var chineseDominant = zhValid &&
+                                  transcript.ChineseConfidence >= 0.68f &&
+                                  transcript.ChineseNoSpeech < 0.35f &&
+                                  transcript.ChineseConfidence >= transcript.JapaneseConfidence + 0.12f;
+            var allowForcedJa = !chineseDominant || bestScore >= minScore;
+
+            if (jaValid && allowForcedJa)
             {
+                EvaluateLanguageHypothesis(
+                    transcript.JapaneseText,
+                    "ja",
+                    transcript.JapaneseConfidence,
+                    candidates,
+                    ref bestScore,
+                    ref bestSinkScore,
+                    ref winning);
+
                 // Cross-check: Whisper ja may emit Kanji that directly matches Chinese/Kanji candidate phrases
                 EvaluateLanguageHypothesis(
                     transcript.JapaneseText,
@@ -601,6 +608,7 @@ namespace LovePlus.Content
         private static List<Mora> ToMorae(string katakana)
         {
             var list = new List<Mora>(katakana.Length);
+            char lastCons = '\0';
             char lastVowel = '\0';
 
             for (var i = 0; i < katakana.Length; i++)
@@ -618,6 +626,7 @@ namespace LovePlus.Content
                     {
                         DecodeKana(c, out var baseCons, out _);
                         list.Add(new Mora(baseCons, smallVowel));
+                        lastCons = baseCons;
                         lastVowel = smallVowel;
                         i++;
                         continue;
@@ -626,20 +635,27 @@ namespace LovePlus.Content
 
                 if (DecodeKana(c, out var cons, out var vowel))
                 {
-                    // Collapse consecutive identical pure vowel elongations (e.g. オーイ / オオイ -> o-i, オハヨウ / オハヨー -> o-ha-yo)
-                    if (cons == '\0' && lastVowel != '\0' &&
+                    // Only collapse long-vowel elongations immediately following a consonant-bearing
+                    // kana (e.g. オハヨウ -> o-ha-yo), never standalone multi-vowel morphemes like
+                    // イイエ (i-i-e) or モウイイ (mo-i-i -> would otherwise collapse to 2-mora mo-i).
+                    if (cons == '\0' && lastCons != '\0' && lastVowel != '\0' &&
                         (vowel == lastVowel || (lastVowel == 'o' && vowel == 'u') || (lastVowel == 'e' && vowel == 'i')))
                     {
                         if (katakana.Length > 2)
+                        {
+                            lastCons = '\0';
                             continue;
+                        }
                     }
                     list.Add(new Mora(cons, vowel));
+                    lastCons = cons;
                     lastVowel = vowel;
                 }
                 else if (c >= 0x4E00 && c <= 0x9FFF)
                 {
                     // Encode residual Kanji as a distinct pseudo-mora so exact Kanji still compares accurately
                     list.Add(new Mora('#', c));
+                    lastCons = '\0';
                     lastVowel = '\0';
                 }
             }
@@ -835,6 +851,14 @@ namespace LovePlus.Content
             var fullDist = WeightedMoraEditDistance(hyp, 0, hyp.Count, cand);
             var fullSim = 1f - (fullDist / Math.Max(hyp.Count, cand.Count));
 
+            // Short 2-mora candidates (or 2-mora hypotheses against 3-mora candidates, e.g. 'シイ' vs 'シナイ')
+            // require close consonant agreement (>= 0.78) so vowel-only rhymes ('コイ'/'ホイ' vs 'モイ') never misfire.
+            if (cand.Count == 2 || (cand.Count == 3 && hyp.Count < 3))
+            {
+                if (hyp.Count <= cand.Count)
+                    return fullSim >= 0.78f ? fullSim : 0f;
+            }
+
             if (hyp.Count <= cand.Count)
                 return Math.Max(0f, fullSim);
 
@@ -969,6 +993,38 @@ namespace LovePlus.Content
             return 1.0f;
         }
 
+        private static bool ContainsChineseNegator(string simplified)
+        {
+            if (string.IsNullOrEmpty(simplified))
+                return false;
+            for (var i = 0; i < simplified.Length; i++)
+            {
+                if (IsChineseNegatorChar(simplified[i]))
+                    return true;
+            }
+            return false;
+        }
+
+        private static bool IsChineseNegatorChar(char c) =>
+            c == '不' || c == '没' || c == '别' || c == '无' || c == '非' || c == '莫' || c == '未';
+
+        private static bool IsNegatorPinyin(string py) =>
+            py == "bu" || py == "mei" || py == "bie";
+
+        private static bool HasUnnegatedSubstringOccurrence(string hypSimp, string candSimp)
+        {
+            var idx = 0;
+            while ((idx = hypSimp.IndexOf(candSimp, idx, StringComparison.Ordinal)) >= 0)
+            {
+                var negatedPrefix = idx > 0 && IsChineseNegatorChar(hypSimp[idx - 1]);
+                var negatedQuestionTail = idx + candSimp.Length < hypSimp.Length && hypSimp[idx + candSimp.Length] == '不';
+                if (!negatedPrefix && !negatedQuestionTail)
+                    return true;
+                idx += 1;
+            }
+            return false;
+        }
+
         private static float ScoreChineseSimilarity(
             string hypSimp,
             List<string> hypPy,
@@ -981,10 +1037,15 @@ namespace LovePlus.Content
             if (candPy.Count == 0)
                 return 0f;
 
-            // Single-character commands (like "哇" / "是" / "好") require short utterance & exact/homophone match
+            var candHasNegator = ContainsChineseNegator(candSimp);
+
+            // Single-character commands (like "哇" / "是" / "好" / "行") require short utterance & exact/homophone match,
+            // and an affirmative 1-char command must never match when negated (e.g. "不是", "不好", "不行", "不要", "不做").
             if (candPy.Count == 1)
             {
                 if (hypPy.Count > 2)
+                    return 0f;
+                if (!candHasNegator && (ContainsChineseNegator(hypSimp) || (hypPy.Count == 2 && IsNegatorPinyin(hypPy[0]))))
                     return 0f;
                 for (var i = 0; i < hypPy.Count; i++)
                 {
@@ -999,8 +1060,18 @@ namespace LovePlus.Content
 
             if (hypSimp.Contains(candSimp))
             {
-                var extra = Math.Min(0.05f, (hypSimp.Length - candSimp.Length) * 0.015f);
-                return 0.98f - extra;
+                if (candHasNegator || HasUnnegatedSubstringOccurrence(hypSimp, candSimp))
+                {
+                    var extra = Math.Min(0.05f, (hypSimp.Length - candSimp.Length) * 0.015f);
+                    return 0.98f - extra;
+                }
+                return 0f;
+            }
+
+            if (!candHasNegator && hypPy.Count <= candPy.Count + 1 &&
+                ((hypSimp.Length > 0 && IsChineseNegatorChar(hypSimp[0])) || (hypPy.Count > 0 && IsNegatorPinyin(hypPy[0]))))
+            {
+                return 0f;
             }
 
             var fullDist = WeightedPinyinEditDistance(hypPy, 0, hypPy.Count, candPy);
@@ -1015,6 +1086,14 @@ namespace LovePlus.Content
             {
                 for (var start = 0; start + winLen <= hypPy.Count; start++)
                 {
+                    if (!candHasNegator)
+                    {
+                        if (start > 0 && ((hypSimp.Length > start - 1 && IsChineseNegatorChar(hypSimp[start - 1])) ||
+                                          IsNegatorPinyin(hypPy[start - 1])))
+                            continue;
+                        if (hypSimp.Length > start && IsChineseNegatorChar(hypSimp[start]))
+                            continue;
+                    }
                     var d = WeightedPinyinEditDistance(hypPy, start, winLen, candPy);
                     var sim = 1f - (d / Math.Max(winLen, candPy.Count));
                     var extraPenalty = Math.Min(0.06f, (hypPy.Count - winLen) * 0.015f);

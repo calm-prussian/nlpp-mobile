@@ -206,6 +206,50 @@ namespace LovePlus.Demo.Editor
                      new LovePlusBilingualTranscript("", 0f, 1f, "嗯", 0.9f, 0.02f, 5, 8), lplusWakeCands, out var mw3, minScore: 0.69f) &&
                  mw3.CandidateId == 203,
                 "Chinese '嗯' failed to match L+ caption '嗯ー'.");
+
+            // Issue #31 regression: L+ Janken (0x5a7) candidates (3 affirmative + 6 negative readings).
+            // Colloquial Chinese words ("好", "可以", "行") not in the bubble captions must NEVER falsely
+            // trigger the negative rejection options (0x5ab: 算了 / 够了 / イイエ / シナイ / もういい) even if
+            // forced-Japanese Whisper hallucinates short negative rhymes ("もういい", "コイ", "ホイ", "シナイ", "シイ").
+            var jankenCands = new[]
+            {
+                new LovePlusSpeechCandidate(0, new[] { "ハイ", "はい" }, new[] { "是" }),
+                new LovePlusSpeechCandidate(1, new[] { "ヤル", "やる" }, new[] { "要" }),
+                new LovePlusSpeechCandidate(2, new[] { "スル", "する" }, new[] { "做" }),
+                new LovePlusSpeechCandidate(3, new[] { "イイエ" }, Array.Empty<string>()),
+                new LovePlusSpeechCandidate(4, new[] { "ヤラナイ", "やらない" }, new[] { "算了" }),
+                new LovePlusSpeechCandidate(5, new[] { "シナイ" }, Array.Empty<string>()),
+                new LovePlusSpeechCandidate(6, new[] { "モウイイ", "もういい" }, new[] { "够了" }),
+                new LovePlusSpeechCandidate(7, new[] { "ヤメル" }, Array.Empty<string>()),
+                new LovePlusSpeechCandidate(8, new[] { "ストップ" }, Array.Empty<string>()),
+                new LovePlusSpeechCandidate(-999, new[] { "ザザザ", "ガガガ", "カカカ" }, null, isGarbageSink: true),
+            };
+            var colloquialFalseRejectCases = new[]
+            {
+                new LovePlusBilingualTranscript("もういい", 0.52f, 0.25f, "好", 0.88f, 0.04f, 10, 101),
+                new LovePlusBilingualTranscript("ホイ", 0.60f, 0.20f, "好", 0.85f, 0.05f, 10, 102),
+                new LovePlusBilingualTranscript("コイ", 0.62f, 0.18f, "可以", 0.90f, 0.03f, 10, 103),
+                new LovePlusBilingualTranscript("もういい", 0.55f, 0.22f, "可以", 0.89f, 0.04f, 10, 104),
+                new LovePlusBilingualTranscript("シナイ", 0.58f, 0.20f, "行", 0.87f, 0.04f, 10, 105),
+                new LovePlusBilingualTranscript("シイ", 0.75f, 0.10f, "", 0f, 1f, 10, 106),
+                new LovePlusBilingualTranscript("コイ", 0.75f, 0.10f, "", 0f, 1f, 10, 107),
+                new LovePlusBilingualTranscript("ヨイ", 0.75f, 0.10f, "", 0f, 1f, 10, 108),
+            };
+            foreach (var tr in colloquialFalseRejectCases)
+            {
+                Need(!LovePlusBilingualSpeechMatcher.TryMatchBilingual(tr, jankenCands, out var badMatch, minScore: 0.69f),
+                    $"Colloquial utterance (zh='{tr.ChineseText}', ja='{tr.JapaneseText}') falsely matched candidate {badMatch.CandidateId} ('{badMatch.MatchedPhrase}', score={badMatch.Score:F2}).");
+            }
+            // Genuine affirmative & negative phrases in both Chinese and Japanese must still match cleanly.
+            Need(LovePlusBilingualSpeechMatcher.TryMatchBilingual(
+                     new LovePlusBilingualTranscript("はい", 0.8f, 0.05f, "是", 0.92f, 0.02f, 10, 109), jankenCands, out var okZh, minScore: 0.69f) &&
+                 okZh.CandidateId == 0, "Chinese '是' failed to match Janken affirmative.");
+            Need(LovePlusBilingualSpeechMatcher.TryMatchBilingual(
+                     new LovePlusBilingualTranscript("もういい", 0.90f, 0.03f, "もういい", 0.40f, 0.40f, 10, 110), jankenCands, out var noJa, minScore: 0.69f) &&
+                 noJa.CandidateId == 6, "Genuine Japanese 'もういい' failed to match Janken negative.");
+            Need(LovePlusBilingualSpeechMatcher.TryMatchBilingual(
+                     new LovePlusBilingualTranscript("", 0f, 1f, "算了", 0.91f, 0.03f, 10, 111), jankenCands, out var noZh, minScore: 0.69f) &&
+                 noZh.CandidateId == 4, "Chinese '算了' failed to match Janken negative.");
         }
 
         private static void VerifyTravelDreamBlowDualMode()
@@ -334,6 +378,55 @@ namespace LovePlus.Demo.Editor
             }
             Need(kwSession.ChooseRecognizedVoice(firstActive.Id) && kwSession.CurrentId != -1,
                 "ChooseRecognizedVoice did not select keyword when L+ voice option is enabled.");
+
+            // Issue #31 Part B regression: actual L+ Janken (0x5a7 -> BuildSuccessors) supports colloquial
+            // Chinese affirmatives ("好", "好的", "好啊", "可以", "行", "嗯"), blocks negated phrases
+            // ("不好", "不可以", "不行", "不是", "不要"), and normalizes mistranslated イイエ ("好啊" -> "不是").
+            var allIds = catalog.Keywords.Where(x => (x.Flags & 0x20) == 0).Select(x => (ushort)x.Id).ToArray();
+            var jankenSession = new LovePlusLplusKeywordSession(catalog, new LovePlusLplusKeywordSession.Inputs
+            {
+                Clock = () => now,
+                ReadMode = () => 2,
+                ReadChannel = () => 0,
+                ReadSharedFlags = () => shared.Flags,
+                NextRandom = _ => 0,
+                Query = (_, _) => allIds,
+                ProcessPresent = true,
+            });
+            jankenSession.SetKeywordMode(2); // Original feedback type 55 sets KeywordMode = 2 on Janken 0x5a7.
+            Need(jankenSession.RequestKind(8) && jankenSession.BuildSuccessors(),
+                "Janken 0x5a7 failed to build L+ successor choices.");
+            var realJankenCands = jankenSession.BuildVoiceCandidates(false, out var jankenJaHint, out var jankenZhHint);
+            Need(!jankenJaHint.Contains("シナイ") && !jankenJaHint.Contains("イイエ") && !jankenJaHint.Contains("ストップ") &&
+                 jankenZhHint.Contains("好") && jankenZhHint.Contains("可以") && jankenZhHint.Contains("行"),
+                $"Janken voice hints were not normalized/enriched: ja='{jankenJaHint}', zh='{jankenZhHint}'.");
+            foreach (var colloquialYes in new[] { "好", "好的", "好啊", "可以", "行", "嗯", "是", "要", "做" })
+            {
+                var tr = new LovePlusBilingualTranscript("もういい", 0.50f, 0.25f, colloquialYes, 0.90f, 0.03f, 8, 200);
+                Need(LovePlusBilingualSpeechMatcher.TryMatchBilingual(tr, realJankenCands, out var hitYes) &&
+                     hitYes.CandidateId >= 0 && hitYes.CandidateId <= 2,
+                    $"Colloquial Chinese affirmative '{colloquialYes}' did not match Janken affirmative (got id={hitYes.CandidateId}, phrase='{hitYes.MatchedPhrase}').");
+            }
+            foreach (var negated in new[] { "不好", "不可以", "不行", "不是", "不要", "算了", "够了" })
+            {
+                var tr = new LovePlusBilingualTranscript("", 0f, 1f, negated, 0.90f, 0.03f, 8, 210);
+                var matchedNeg = LovePlusBilingualSpeechMatcher.TryMatchBilingual(tr, realJankenCands, out var hitNeg);
+                Need(!matchedNeg || hitNeg.CandidateId >= 3,
+                    $"Negated Chinese '{negated}' falsely matched Janken affirmative {hitNeg.CandidateId} ('{hitNeg.MatchedPhrase}').");
+            }
+
+            // Verify 0x81 -> 0x82 (ハイ / 是) vs 0x83 (イイエ / いいえ -> normalized from "好啊" to "不是")
+            typeof(LovePlusLplusKeywordSession)
+                .GetProperty(nameof(LovePlusLplusKeywordSession.CurrentId))
+                .SetValue(jankenSession, (short)0x81);
+            Need(jankenSession.BuildSuccessors(), "Prompt 0x81 failed to build L+ Yes/No successor choices.");
+            var yesNoCands = jankenSession.BuildVoiceCandidates(false, out _, out var yesNoZhHint);
+            Need(yesNoZhHint.Contains("不是") && !yesNoZhHint.Contains("好啊"),
+                $"Mistranslated イイエ ('好啊') was not normalized to '不是': zhHint='{yesNoZhHint}'.");
+            Need(LovePlusBilingualSpeechMatcher.TryMatchBilingual(
+                     new LovePlusBilingualTranscript("", 0f, 1f, "好啊", 0.91f, 0.02f, 8, 220), yesNoCands, out var yesHit) &&
+                 yesHit.CandidateId == 0,
+                "Speaking '好啊' on 0x81 Yes/No prompt failed to select ハイ affirmative.");
 
             // Verify 7-frame top-right VoiceRecognitionIndicator creation, world-center L+ alignment & frame cycling
             var canvasGo = new GameObject("MicIconTestCanvas", typeof(RectTransform), typeof(Canvas));
@@ -684,6 +777,43 @@ namespace LovePlus.Demo.Editor
                 "Native Whisper model failed to load: " + engine.LastStatusMessage);
             var silenceResult = engine.TranscribeSynchronously(new float[16000], 16000, "マナカ", "爱花");
             Need(!silenceResult.HasAnyText, "Pure digital silence was not fast-rejected.");
+
+            // Verify single-encode lp_asr_transcribe_bilingual produces identical JA + ZH outputs & probabilities
+            // to two independent full-encode lp_asr_transcribe calls on a voiced 0.8s test signal.
+            var voiced = new float[12800];
+            for (var i = 0; i < voiced.Length; i++)
+            {
+                var t = i / 16000f;
+                var env = Mathf.Sin(Mathf.PI * i / voiced.Length);
+                voiced[i] = env * (0.18f * Mathf.Sin(2f * Mathf.PI * 190f * t) +
+                                   0.09f * Mathf.Sin(2f * Mathf.PI * 570f * t) +
+                                   0.05f * Mathf.Sin(2f * Mathf.PI * 1140f * t));
+            }
+            var rawCtx = LovePlusOfflineAsrNative.LoadFile(engine.ActiveModelPath);
+            Need(rawCtx != IntPtr.Zero, "Direct LoadFile for single-encode parity check failed.");
+            try
+            {
+                Need(LovePlusOfflineAsrNative.Transcribe(rawCtx, voiced, voiced.Length, "ja", "はい いいえ", 2,
+                         out var sepJa, out var sepJaProb, out var sepJaNoSpeech) >= 0,
+                    "Separate Japanese native Transcribe call failed.");
+                Need(LovePlusOfflineAsrNative.Transcribe(rawCtx, voiced, voiced.Length, "zh", "是 不是 好 可以", 2,
+                         out var sepZh, out var sepZhProb, out var sepZhNoSpeech) >= 0,
+                    "Separate Chinese native Transcribe call failed.");
+                Need(LovePlusOfflineAsrNative.TranscribeBilingual(rawCtx, voiced, voiced.Length, "はい いいえ", "是 不是 好 可以", 2,
+                         out var biJa, out var biJaProb, out var biJaNoSpeech,
+                         out var biZh, out var biZhProb, out var biZhNoSpeech) == 0,
+                    "Single-encode TranscribeBilingual call failed.");
+                Need(sepJa == biJa && sepZh == biZh &&
+                     Mathf.Abs(sepJaProb - biJaProb) < 1e-4f &&
+                     Mathf.Abs(sepZhProb - biZhProb) < 1e-4f &&
+                     Mathf.Abs(sepJaNoSpeech - biJaNoSpeech) < 1e-4f &&
+                     Mathf.Abs(sepZhNoSpeech - biZhNoSpeech) < 1e-4f,
+                    $"Single-encode TranscribeBilingual diverged from two-pass reference: sep=({sepJa}/{sepZh}) vs bi=({biJa}/{biZh}).");
+            }
+            finally
+            {
+                LovePlusOfflineAsrNative.Free(rawCtx);
+            }
             return "nativePlugin=linked model=" + Path.GetFileName(engine.ActiveModelPath);
         }
 
