@@ -169,7 +169,7 @@ namespace LovePlus.Demo
                 }, hardwarePosition: HardwarePosition, dialogueTextResolver: dialogueTextResolver,
                     fitScrollRows: true);
                 var runtime = owner.CreateRuntime(commands, loaded.Scripts, loaded.Presentations == null ? null :
-                    new SceneDataPresentationDispatchHandler(loaded.Presentations, scenarioPresentation), scriptGlobalInputs);
+                    new SceneDataPresentationDispatchHandler(loaded.Presentations, scenarioPresentation, screenPresentation), scriptGlobalInputs);
                 capsuleStaffRoll.BindRuntime(runtime);
                 runtime.RejectGenericPortableCommands = true;
                 capsuleText = CreateLoverHomeTextScope();

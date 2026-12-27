@@ -168,7 +168,7 @@ namespace LovePlus.Demo
                 driver = gameObject.AddComponent<ScenarioRuntimeDriver>();
                 driver.Initialize(playingState, commands,
                     loaded.Presentations == null ? null :
-                        new SceneDataPresentationDispatchHandler(loaded.Presentations, dialogue),
+                        new SceneDataPresentationDispatchHandler(loaded.Presentations, dialogue, screen),
                     loaded.Scripts, new ScenarioTicketCompletionSet(new Completion(this), audio));
                 if (naturalSleep && LovePlusFriendTimeFlags.TryReadClock(playingState, out var clockDay, out var clockHour, out var clockMode))
                 {

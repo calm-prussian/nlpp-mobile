@@ -307,7 +307,9 @@ namespace LovePlus.Demo
             overnightCommands.Configure(commands);
             commands.CompatibilityFallbackApplied += (_, operation) =>
                 throw new NotSupportedException("Travel overnight has no host for opcode " + operation.FunctionId);
-            driver.Initialize(travel.State, commands, new SceneDataPresentationDispatchHandler(route, dialogue), loaded.Scripts,
+            // FUN_005a9990 sets ScriptProcess+0x30c = 0 so lights-out futon talk stays shaded.
+            driver.Initialize(travel.State, commands,
+                new SceneDataPresentationDispatchHandler(route, dialogue, roomShade, autoFadeInOnDispatch: false), loaded.Scripts,
                 new ScenarioTicketCompletionSet(overnightCommands, barrier, audio, dialogue, roomShade, screen));
             driver.Runtime.RejectGenericPortableCommands = true;
             var profile = travel.IsReplay ? travel.ReplayProfile : travel.Story.Profile;

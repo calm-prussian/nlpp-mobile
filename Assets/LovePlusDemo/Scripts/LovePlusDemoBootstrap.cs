@@ -6223,7 +6223,8 @@ namespace LovePlus.Demo
                         ? null
                         : new SceneDataPresentationDispatchHandler(
                             loaded.Presentations,
-                            scenarioPresentation),
+                            scenarioPresentation,
+                            screenPresentation),
                     loaded.Scripts,
                     new ScenarioTicketCompletionSet(
                         scenarioPresentation,
@@ -6494,7 +6495,8 @@ namespace LovePlus.Demo
                     commands,
                     new SceneDataPresentationDispatchHandler(
                         sceneDataCatalog,
-                        scenarioPresentation),
+                        scenarioPresentation,
+                        screenPresentation),
                     scripts,
                     new ScenarioTicketCompletionSet(
                         scenarioPresentation,
@@ -6671,6 +6673,10 @@ namespace LovePlus.Demo
                     : persistentSession.Progression.LoverMode.IsActive && persistentSession.Progression.LoverMode.GirlId == girl
                         ? persistentSession.Progression.LoverMode.CharacterType.Value
                         : persistentSession.Progression.Relationship(girl).CharacterType,
+                CurrentRuntimeKind = girl => persistentSession?.Progression?.LoverMode is { IsActive: true } activeLover &&
+                    activeLover.GirlId == girl && activeLover.CharacterType.HasValue && activeLover.Feeling.HasValue
+                        ? LovePlusGirlFeelingRules.Level(activeLover.CharacterType.Value, activeLover.Feeling.Value)
+                        : (int?)null,
                 // Home can publish its daily outfit while the finished scene's driver is still attached.
                 CurrentScriptUmbrellaMode = () => FashionScript() is ScenarioRuntime vm &&
                     vm.LoverDateStageContext?.IsDisposed != true &&
@@ -7318,6 +7324,7 @@ namespace LovePlus.Demo
                 });
             cameraPresentation.ConfigureStoryFraming(() => scenarioSessionActive);
             cameraPresentation.LplusActivityTable = LplusActivityTable;
+            cameraPresentation.LplusActivityBed = LplusActivityBed;
             cameraPresentation.ConfigureTableDialogueFraming(() => false);
             cameraPresentation.ConfigureSeatedTableFraming(() =>
             {

@@ -188,12 +188,17 @@ namespace LovePlus.Demo
                 var table = GetPortraitLplusTable();
                 var previousLean = lplusLeanWeight;
                 lplusLeanWeight = Mathf.MoveTowards(lplusLeanWeight, table.Leaning ? 1f : 0f, Time.unscaledDeltaTime);
+                var bed = GetPortraitLplusBed();
+                var bedFocus = bed.Active ? Vector3.Lerp(bed.Chest, bed.Head, 0.58f) : Vector3.zero;
+                var bedChanged = bed.Active != appliedLplusBedActive ||
+                    (bed.Active && (bedFocus - appliedLplusBedFocus).sqrMagnitude > 1e-6f);
                 if (!Mathf.Approximately(appliedAspect, worldCamera.aspect) ||
                     appliedNativeReflection != PhotographyReflectsNativeX ||
                     appliedStreetFraming != (streetFramingRequired?.Invoke() == true) ||
                     appliedTableDialogueFraming != RequiresTableDialogueFraming ||
                     appliedSeatedTableFraming != seatedFraming ||
                     (!appliedLplusTable.Equals(table) || previousLean != lplusLeanWeight) ||
+                    bedChanged ||
                     (seatedFraming && !appliedSeatedTableTarget.Equals(seatedTarget)))
                 {
                     RefreshViewport();
@@ -606,6 +611,7 @@ namespace LovePlus.Demo
                 ApplyShiftOnlySeatedTableFraming(ref position, ref lookAt, rotation, fieldOfView, seatedTarget);
             }
             FrameLplusTable(ref position, ref lookAt, rotation, ref fieldOfView);
+            FrameLplusBed(ref position, ref lookAt, rotation, ref fieldOfView);
             if (PhotographyZoomScale < 1f)
             {
                 var activeHalfTan = Mathf.Tan(fieldOfView * .5f * Mathf.Deg2Rad);
