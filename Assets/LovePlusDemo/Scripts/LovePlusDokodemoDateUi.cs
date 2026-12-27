@@ -66,9 +66,13 @@ namespace LovePlus.Demo
         private Action onBackToTitle;
         private Action<LovePlusDokodemoCourse, string> onPlayCourse;
 
+        private const int CoursesPerPage = 4;
+
         private RectTransform contentRoot;
         private Page currentPage = Page.CourseHub;
         private bool showReceivedTab;
+        private int selfPageIndex;
+        private int receivedPageIndex;
         private string statusMessage = string.Empty;
 
         // Course & spot editing working state
@@ -167,11 +171,18 @@ namespace LovePlus.Demo
             onBackToTitle?.Invoke();
         }
 
+        private static void SafeDestroy(UnityEngine.Object obj)
+        {
+            if (obj == null) return;
+            if (Application.isPlaying) Destroy(obj);
+            else DestroyImmediate(obj);
+        }
+
         private void Render()
         {
             if (contentRoot == null) return;
             for (var i = contentRoot.childCount - 1; i >= 0; i--)
-                Destroy(contentRoot.GetChild(i).gameObject);
+                SafeDestroy(contentRoot.GetChild(i).gameObject);
 
             var frame = LovePlusWindowFrame.Create(
                 contentRoot,
@@ -223,31 +234,64 @@ namespace LovePlus.Demo
             }
             else
             {
-                var maxShown = Math.Min(4, list.Count);
-                for (var i = 0; i < maxShown; i++)
+                var totalPages = Math.Max(1, (list.Count + CoursesPerPage - 1) / CoursesPerPage);
+                var pageIndex = Math.Clamp(showReceivedTab ? receivedPageIndex : selfPageIndex, 0, totalPages - 1);
+                if (showReceivedTab) receivedPageIndex = pageIndex;
+                else selfPageIndex = pageIndex;
+
+                var startIndex = pageIndex * CoursesPerPage;
+                var shownCount = Math.Min(CoursesPerPage, list.Count - startIndex);
+                for (var i = 0; i < shownCount; i++)
                 {
-                    var course = list[i];
-                    var y = 88f - i * 44f;
-                    var row = CreateCardPanel(body, $"Course Row {i}", new Vector2(0f, y), new Vector2(206f, 40f));
+                    var course = list[startIndex + i];
+                    var y = 92f - i * 41f;
+                    var row = CreateCardPanel(body, $"Course Row {i}", new Vector2(0f, y), new Vector2(206f, 38f));
                     var trName = TransportLabels[Math.Clamp((int)course.Transportation, 0, TransportLabels.Length - 1)];
                     CreateLabel(row.transform, "Title", $"{course.Title} ({course.Spots.Count}スポット・{trName})",
-                        new Vector2(-34f, 9f), new Vector2(130f, 16f), 9, FontStyle.Bold, TextAnchor.MiddleLeft);
+                        new Vector2(-34f, 8.5f), new Vector2(130f, 15f), 9, FontStyle.Bold, TextAnchor.MiddleLeft);
                     CreateLabel(row.transform, "Sub", string.IsNullOrWhiteSpace(course.Catchphrase) ? course.AuthorName : course.Catchphrase,
                         new Vector2(-34f, -8f), new Vector2(130f, 14f), 8, FontStyle.Normal, TextAnchor.MiddleLeft);
 
-                    CreateButton(row.transform, "Play Course", "出発", new Vector2(50f, 9f), new Vector2(36f, 17f),
+                    CreateButton(row.transform, "Play Course", "出発", new Vector2(50f, 8.5f), new Vector2(36f, 16f),
                         () => BeginSlotSelection(course));
-                    CreateButton(row.transform, "Edit Course", "編集", new Vector2(86f, 9f), new Vector2(32f, 17f),
+                    CreateButton(row.transform, "Edit Course", "編集", new Vector2(86f, 8.5f), new Vector2(32f, 16f),
                         () => BeginEditCourse(course));
-                    CreateButton(row.transform, "Export Course", "共有", new Vector2(50f, -9f), new Vector2(36f, 16f),
+                    CreateButton(row.transform, "Export Course", "共有", new Vector2(50f, -8.5f), new Vector2(36f, 15f),
                         () => ExportCourseToShareFolder(course));
-                    CreateButton(row.transform, "Delete Course", "削除", new Vector2(86f, -9f), new Vector2(32f, 16f),
-                        () => { store.DeleteCourse(course.CourseId); statusMessage = $"已删除路线「{course.Title}」。"; Render(); });
+                    CreateButton(row.transform, "Delete Course", "削除", new Vector2(86f, -8.5f), new Vector2(32f, 15f),
+                        () =>
+                        {
+                            store.DeleteCourse(course.CourseId);
+                            statusMessage = $"已删除路线「{course.Title}」。";
+                            Render();
+                        });
+                }
+
+                if (totalPages > 1)
+                {
+                    var prevBtn = CreateButton(body, "Course Prev Page", "◀ 前頁", new Vector2(-68f, -72f), new Vector2(56f, 18f), () =>
+                    {
+                        if (showReceivedTab) receivedPageIndex = Math.Max(0, receivedPageIndex - 1);
+                        else selfPageIndex = Math.Max(0, selfPageIndex - 1);
+                        Render();
+                    });
+                    prevBtn.interactable = pageIndex > 0;
+
+                    CreateLabel(body, "Course Page Indicator", $"{pageIndex + 1} / {totalPages} 頁",
+                        new Vector2(0f, -72f), new Vector2(72f, 18f), 9, FontStyle.Bold);
+
+                    var nextBtn = CreateButton(body, "Course Next Page", "次頁 ▶", new Vector2(68f, -72f), new Vector2(56f, 18f), () =>
+                    {
+                        if (showReceivedTab) receivedPageIndex = Math.Min(totalPages - 1, receivedPageIndex + 1);
+                        else selfPageIndex = Math.Min(totalPages - 1, selfPageIndex + 1);
+                        Render();
+                    });
+                    nextBtn.interactable = pageIndex < totalPages - 1;
                 }
             }
 
             if (!string.IsNullOrWhiteSpace(statusMessage))
-                CreateLabel(body, "Status", statusMessage, new Vector2(0f, -98f), new Vector2(206f, 28f), 8);
+                CreateLabel(body, "Status", statusMessage, new Vector2(0f, -99f), new Vector2(206f, 24f), 8);
 
             CreateButton(body, "New Course", "+ 新建路线", new Vector2(-68f, -126f), new Vector2(68f, 22f), BeginCreateNewCourse);
             CreateButton(body, "Import Course", "导入路线", new Vector2(2f, -126f), new Vector2(64f, 22f), ImportFromShareFolder);
@@ -600,6 +644,21 @@ namespace LovePlus.Demo
                 foreach (var spot in workingCourse.Spots)
                     EnsureSpotHasPhoto(spot);
                 var saved = store.SaveCourse(workingCourse, workingPhotos, workingMasks);
+                var targetList = saved.IsReceived ? store.GetReceivedCourses() : store.GetSelfCourses();
+                var savedIdx = -1;
+                for (var i = 0; i < targetList.Count; i++)
+                {
+                    if (string.Equals(targetList[i].CourseId, saved.CourseId, StringComparison.Ordinal))
+                    {
+                        savedIdx = i;
+                        break;
+                    }
+                }
+                if (savedIdx >= 0)
+                {
+                    if (saved.IsReceived) receivedPageIndex = savedIdx / CoursesPerPage;
+                    else selfPageIndex = savedIdx / CoursesPerPage;
+                }
                 statusMessage = $"已保存路线「{saved.Title}」（共 {saved.Spots.Count} 处实景景点）。";
                 currentPage = Page.CourseHub;
                 Render();
@@ -787,6 +846,7 @@ namespace LovePlus.Demo
                 }
                 statusMessage = $"已从 dokodemo-date/shared/ 导入 {count} 条分享路线。";
                 showReceivedTab = true;
+                receivedPageIndex = Math.Max(0, (store.GetReceivedCourses().Count - 1) / CoursesPerPage);
                 Render();
                 return;
             }
@@ -795,6 +855,7 @@ namespace LovePlus.Demo
             {
                 statusMessage = extMsg;
                 showReceivedTab = true;
+                receivedPageIndex = Math.Max(0, (store.GetReceivedCourses().Count - 1) / CoursesPerPage);
                 Render();
                 return;
             }
@@ -812,11 +873,13 @@ namespace LovePlus.Demo
                     var imported = store.ImportCoursePackageBytes(File.ReadAllBytes(path), markAsReceived: true);
                     statusMessage = $"已导入路线「{imported.Title}」。";
                     showReceivedTab = true;
+                    receivedPageIndex = Math.Max(0, (store.GetReceivedCourses().Count - 1) / CoursesPerPage);
                 }
                 else if (store.TryImport3dsExtData(path, out _, out _, out var msg))
                 {
                     statusMessage = msg;
                     showReceivedTab = true;
+                    receivedPageIndex = Math.Max(0, (store.GetReceivedCourses().Count - 1) / CoursesPerPage);
                 }
                 else
                 {
@@ -1062,14 +1125,14 @@ namespace LovePlus.Demo
             tex.SetPixels(pixels);
             tex.Apply(false, false);
             var png = tex.EncodeToPNG();
-            Destroy(tex);
+            SafeDestroy(tex);
             return png;
         }
 
         private void DestroyPreviewTextures()
         {
-            if (previewPhotoTex != null) { Destroy(previewPhotoTex); previewPhotoTex = null; }
-            if (previewOverlayTex != null) { Destroy(previewOverlayTex); previewOverlayTex = null; }
+            if (previewPhotoTex != null) { SafeDestroy(previewPhotoTex); previewPhotoTex = null; }
+            if (previewOverlayTex != null) { SafeDestroy(previewOverlayTex); previewOverlayTex = null; }
         }
 
         private GameObject CreateCardPanel(Transform parent, string name, Vector2 pos, Vector2 size)

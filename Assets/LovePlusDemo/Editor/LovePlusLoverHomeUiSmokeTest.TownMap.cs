@@ -104,6 +104,15 @@ namespace LovePlus.Demo.Editor
         {
             if (Get<LovePlusScreenTransition>("townMapTransition")?.IsRunning == true) return;
             var panel = Get<GameObject>("loverTownMapRoot");
+            if (panel != null && LovePlusMenuSlide.IsPlaying(panel.transform)) return;
+            if (townMapStage >= 15)
+            {
+                if (Get<GameObject>("loverHomeRoot")?.activeInHierarchy != true) return;
+                Capture("town-map-home-return");
+                Debug.Log("LOVEPLUS_TOWN_MAP_GRAPHICS_OK: original mesh render, actual double-click, 4 filters, place list and anchored information, voice UI; only visible NEW flags persisted.");
+                if (testTownMapPartialHistory) Debug.Log("LOVEPLUS_TOWN_MAP_PARTIAL_GRAPHICS_OK: missing spot7 remains absent across browsing, save/reload and Home return.");
+                Finish(); return;
+            }
             var map = panel?.GetComponent<LovePlusTownMapView>();
             if (map != null && typeof(LovePlusTownMapView).GetField("filterChange", Private).GetValue(map) != null) return;
             Require(panel != null && panel.activeInHierarchy, "Town map is not visible.");
@@ -184,7 +193,7 @@ namespace LovePlus.Demo.Editor
                     Capture("town-map-city-voice");
                     if (!ClickNamed("Town Voice Back")) return;
                     break;
-                default:
+                case 14:
                     foreach (var spot in townMapDisplayed)
                         if (LovePlusFriendSpotHistory.TryReadRecord(townMapExpected, LovePlusFriendSpotHistoryTable.SpotIndices[spot], out _))
                             LovePlusFriendSpotHistory.ClearNewMarker(townMapExpected, spot);
@@ -195,11 +204,7 @@ namespace LovePlus.Demo.Editor
                     Require(persistent.TryLoad(), "Map save did not reload.");
                     Require(JsonConvert.SerializeObject(townMapExpected.CaptureSnapshot()) == JsonConvert.SerializeObject(persistent.ScenarioState.CaptureSnapshot()), "Map flags lost on reload.");
                     if (!ClickNamed("Town Map Back")) return;
-                    Require(Get<GameObject>("loverHomeRoot").activeInHierarchy, "Map did not return Home.");
-                    Capture("town-map-home-return");
-                    Debug.Log("LOVEPLUS_TOWN_MAP_GRAPHICS_OK: original mesh render, actual double-click, 4 filters, place list and anchored information, voice UI; only visible NEW flags persisted.");
-                    if (testTownMapPartialHistory) Debug.Log("LOVEPLUS_TOWN_MAP_PARTIAL_GRAPHICS_OK: missing spot7 remains absent across browsing, save/reload and Home return.");
-                    Finish(); return;
+                    break;
             }
             townMapStage++;
         }

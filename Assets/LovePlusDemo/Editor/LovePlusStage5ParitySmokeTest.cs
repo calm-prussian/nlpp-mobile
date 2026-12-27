@@ -155,6 +155,64 @@ namespace LovePlus.Demo.Editor
                 EvalNative(runtime, 680u);
                 Need(EvalNative(runtime, 681u) == 1u, "681 should report end after spot 2.");
                 Need(EvalNative(runtime, 1047u) == 1u, "High compatibility course should qualify for 1047 ending kiss.");
+
+                // 4. Dining Guide #45 (1020 setDateEditFoodMode + 816 uiStartFoodShop + 563 kvsGet) & 5+ course pagination
+                var foodRuntime = new ScenarioRuntime(state, registry) { RejectGenericPortableCommands = true };
+                play.Configure(registry, foodRuntime);
+                LovePlusLoverFoodMenuSession openedFoodMenu = null;
+                var zeroWallet = new LovePlusLoverWallet { balance = 0 };
+                using var foodMenu = new LovePlusLoverFoodMenuSession(
+                    state, zeroWallet, play.ExecutionClock, _ => 0, m => openedFoodMenu = m);
+                foodMenu.BindProcessKvs(foodRuntime.ProcessKvs);
+                foodMenu.Configure(registry, menu => menu.PendingTicket);
+                LovePlusProcessKvsCommands.ConfigureDefault(registry);
+                using var foodManager = new LovePlusLoverFoodManagerState(
+                    progression.LoverMode.Inventory, 0u, m => m.CompleteInitialLoad(m.PendingTicket), _ => { }, () => foodMenu.ClearProcessResult(),
+                    includeMenuResultKey: true);
+                foodManager.Configure(registry, foodRuntime);
+                play.DateEditFoodModeRequested += foodMenu.EnableDateEditFoodMode;
+                foodManager.BeginInitialize();
+                EvalNative(foodRuntime, 1020u);
+                // Guide #45 passes rawBackground == 1 (which is not a regular map restaurant category) and menuId (e.g. 11)
+                foodMenu.Begin(rawBackground: 1, menu: 11u);
+                Need(openedFoodMenu == foodMenu && foodMenu.Candidates.Count > 0 && foodMenu.CanPurchase(foodMenu.Candidates[0]),
+                    "DateEditFoodMode (1020) must open 816 food menu for rawBackground=1 with zero-cost ordering.");
+                var pickedDish = foodMenu.Candidates[0];
+                Need(foodMenu.TryComplete(foodMenu.PendingTicket, pickedDish) && foodMenu.PollCompletion() &&
+                     EvalNative(foodRuntime, 563u, LovePlusLoverFoodMenuSession.ResultHash) == (uint)pickedDish,
+                    "816 completion did not publish selected dish into 563 ProcessKvs ResultHash.");
+
+                for (var extra = 0; extra < 5; extra++)
+                {
+                    store.SaveCourse(
+                        new LovePlusDokodemoCourse
+                        {
+                            Title = $"ページ検証コース {extra + 1}",
+                            Spots = new List<LovePlusDokodemoSpot> { spot1.Clone() },
+                        },
+                        new Dictionary<string, byte[]> { ["spot_a"] = samplePng },
+                        new Dictionary<string, byte[]> { ["spot_a"] = rawMask });
+                }
+                Need(store.GetSelfCourses().Count >= 6, "Expected >= 6 self courses for pagination check.");
+                var uiHost = new GameObject("Dokodemo Pagination Test Host", typeof(RectTransform));
+                try
+                {
+                    var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf") ?? Resources.GetBuiltinResource<Font>("Arial.ttf");
+                    var ui = LovePlusDokodemoDateUi.Create(uiHost.transform, font, store, null, () => { }, (_, __) => { });
+                    ui.ShowHub();
+                    var nextBtn = ui.GetComponentsInChildren<UnityEngine.UI.Button>(true)
+                        .FirstOrDefault(b => b.name == "Course Next Page");
+                    Need(nextBtn != null && nextBtn.interactable, "5+ courses must render an interactable Course Next Page button.");
+                    nextBtn.onClick.Invoke();
+                    var pageText = ui.GetComponentsInChildren<UnityEngine.UI.Text>(true)
+                        .FirstOrDefault(t => t.name == "Course Page Indicator");
+                    Need(pageText != null && pageText.text.StartsWith("2 / ", StringComparison.Ordinal),
+                        "Clicking Course Next Page did not advance to page 2.");
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(uiHost);
+                }
             }
             finally
             {

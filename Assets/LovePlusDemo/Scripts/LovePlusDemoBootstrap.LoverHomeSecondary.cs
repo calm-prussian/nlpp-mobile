@@ -55,7 +55,7 @@ namespace LovePlus.Demo
             }
             loverHomeYouthCache=youthCache;
             loverSleepButton.gameObject.SetActive(loverHomeSecondaryChoice>=0);
-            if(minuteRefresh)loverSleepButton.interactable=loverHomeNativeActionsAvailable;
+            loverSleepButton.interactable=loverHomeSecondaryChoice>=0 && loverHomeNativeActionsAvailable;
             loverSleepButton.GetComponentInChildren<Text>(true).text=loverHomeSecondaryChoice==6?"青春之夜":
                 loverHomeSecondaryChoice==7?"特别活动":"睡觉";
             var compact = (LovePlusIconMenuItem)loverSleepButton;

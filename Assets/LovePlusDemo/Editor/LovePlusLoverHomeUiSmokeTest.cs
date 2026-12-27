@@ -224,13 +224,23 @@ namespace LovePlus.Demo.Editor
                         InitializeWhiteDayFixture(persistent);
                         stage = 1; return;
                     }
+                    var useFixedRoomClock = testRoomSubpages || testTownMap || testWeather || testSharedInventory ||
+                        (!testStoryPhotography && !testHomeRtc && !testSkipElectronics && !testRetrospect &&
+                         !testQuizOnly && !testRtmOuting && !testStandaloneShop && !testHeaderVisual &&
+                         !testAllowance && !testPhotography);
+                    var fixedRoomClock = (testRoomSubpages || testTownMap || testWeather || testSharedInventory ||
+                                          testClockSynchronization || testScheduleOnly || testPrimaryInventory)
+                        ? (testRoomGridReturn ? roomGridClock : RoomSubpagesClock)
+                        : new DateTime(2026, 10, 28, 22, 30, 0);
                     if (testSkipElectronics)
                         typeof(LovePlusDemoBootstrap).GetField("loverEditorClock", Private).SetValue(host, (Func<DateTime>)(() => skipElectronicsClock));
                     else if (testRetrospect)
                         typeof(LovePlusDemoBootstrap).GetField("loverEditorClock", Private).SetValue(host, (Func<DateTime>)(() => retrospectFixtureClock));
+                    else if (useFixedRoomClock)
+                        typeof(LovePlusDemoBootstrap).GetField("loverEditorClock", Private).SetValue(host, (Func<DateTime>)(() => fixedRoomClock));
                     if (testStoryPhotography) persistent.StartNewGame(new LovePlusPlayerProfile("测试", "玩家", "てすと", "たろう", 10, 30), storyPhotographyClock);
                     else if (testHomeRtc) persistent.StartNewGame(new LovePlusPlayerProfile("测试", "玩家", "てすと", "たろう", rtcFixedBirthday != 0 ? FixedBirthdayBirthMonth : rtcAnniversary || rtcSeasonal || rtcChristmas || rtcGirlBirthday ? 1 : 10, rtcFixedBirthday != 0 ? FixedBirthdayBirthDay : rtcAnniversary || rtcSeasonal || rtcChristmas || rtcGirlBirthday ? 1 : 30), rtcClock);
-                    else if (testRoomSubpages) persistent.StartNewGame(new LovePlusPlayerProfile("测试", "玩家", "てすと", "たろう", 1, 1), RoomSubpagesClock);
+                    else if (useFixedRoomClock) persistent.StartNewGame(new LovePlusPlayerProfile("测试", "玩家", "てすと", "たろう", 1, 1), fixedRoomClock);
                     else persistent.StartNewGame();
                     // The skipped opening includes the player's room selection.
                     // Preserve that explicit fixture owner for original bg489.
@@ -272,6 +282,7 @@ namespace LovePlus.Demo.Editor
                         scheduler.InitializeLoverHome(observedTime: quizClock);
                         persistent.Progression.LoverMode.ApplyClockFeeling(quizFeeling);
                     }
+                    else if (useFixedRoomClock) scheduler.InitializeLoverHome(enterHome: false, observedTime: fixedRoomClock);
                     else scheduler.InitializeLoverHome(enterHome: false);
                     if (testAllowance)
                     {
@@ -297,7 +308,7 @@ namespace LovePlus.Demo.Editor
                     // Profile date is an explicit fixture value, not synthetic play history.
                     var document = LovePlusSaveCodec.Capture(persistent.Progression, persistent.ScenarioState,
                         1, DateTimeOffset.UtcNow, persistent.StoryMode);
-                    document.progression.profile_confession_date = testHomeRtc ? (rtcFixedBirthday != 0 ? rtcFixedConfession : rtcSeasonal ? new DateTime(2025, 1, 1) : rtcAnniversary ? rtcAnniversaryConfession.Value : rtcClock.AddDays(-7)).ToString("O") : testQuizOnly ? quizClock.AddDays(-7).ToString("O") : testRtmOuting ? rtmOutingClock.ToString("O") : DateTime.SpecifyKind(testSkipElectronics ? skipElectronicsClock : testRetrospect ? retrospectFixtureClock : DateTime.Now, DateTimeKind.Unspecified).ToString("O");
+                    document.progression.profile_confession_date = testHomeRtc ? (rtcFixedBirthday != 0 ? rtcFixedConfession : rtcSeasonal ? new DateTime(2025, 1, 1) : rtcAnniversary ? rtcAnniversaryConfession.Value : rtcClock.AddDays(-7)).ToString("O") : testQuizOnly ? quizClock.AddDays(-7).ToString("O") : testRtmOuting ? rtmOutingClock.ToString("O") : DateTime.SpecifyKind(testSkipElectronics ? skipElectronicsClock : testRetrospect ? retrospectFixtureClock : useFixedRoomClock ? fixedRoomClock : DateTime.Now, DateTimeKind.Unspecified).ToString("O");
                     if (testPrimaryInventory) document = RemovePrimaryInventoryFields(document);
                     new LovePlusJsonSaveStore(Path.Combine(output, "saves")).Save(persistent.SlotName, document);
                     Call("InvalidateTitleSaveSummaries", -1);
@@ -339,6 +350,8 @@ namespace LovePlus.Demo.Editor
                 if (testFriendRoomAudio) { TickFriendRoomAudio(persistent); return; }
                 if (testRtmSleepTransition) { TickRtmSleepTransition(persistent, root); return; }
                 if (Get<LovePlusMyroomMenuTransition>("roomMenuTransition").IsPlaying) return;
+                if (Get<LovePlusMyroomSaveDialog>("endingSaveDialog")?.IsVisible == true) return;
+                if (Get<Canvas>("canvas")?.GetComponent<LovePlusScreenTransition>()?.IsRunning == true) return;
                 if (legacyRtmSource != null) { TickLegacyRtm(persistent); return; }
                 if (settingsLegacySource != null) { TickLegacySkipSettings(persistent); return; }
                 if (testDeferred) { TickDeferred(persistent); return; }
@@ -372,7 +385,7 @@ namespace LovePlus.Demo.Editor
                 }
                 if (testTownMap) { TickTownMapV12(persistent); return; }
                 if (stage >= 120) { TickPhotography(persistent); return; }
-                if (stage >= 110) { TickSharedInventory(persistent); return; }
+                if (stage >= 109) { TickSharedInventory(persistent); return; }
                 if (stage >= 90) { TickSkip(persistent); return; }
                 if (stage >= 80) { TickRetrospect(persistent); return; }
                 if (stage >= 70) { TickClockSynchronization(persistent); return; }
@@ -396,11 +409,24 @@ namespace LovePlus.Demo.Editor
                     stage = 4;
                     return;
                 }
+                if (root == null || !root.activeInHierarchy)
+                {
+                    if (AdvanceHomeEntryScenario()) return;
+                    if (stage == 1 && !Get<bool>("titleLoading") &&
+                        Get<GameObject>("titleRoot")?.activeInHierarchy == true &&
+                        persistent.StoryMode.Phase == LovePlusStoryModePhase.LoverHome)
+                    {
+                        Call("StartOrContinueStory", true, true);
+                        return;
+                    }
+                }
                 Require(root != null && root.activeInHierarchy, "Lover home is not visible.");
                 var button = Get<Button>("loverSleepButton");
+                bool IsSleepButtonReady() => button != null && button.IsActive() && button.IsInteractable() &&
+                    button.GetComponentInChildren<Text>(true)?.text == "睡觉";
                 if (stage == 4)
                 {
-                    Require(!button.IsInteractable(), "Resume did not retain completed Home.");
+                    Require(!IsSleepButtonReady(), "Resume did not retain completed Home.");
                     Capture("completed");
                     Finish();
                     return;
@@ -417,8 +443,8 @@ namespace LovePlus.Demo.Editor
                     if (testPhotography) { BeginPhotographyProof(persistent); stage = 120; return; }
                     if (testSharedInventory)
                     {
-                        if (!ClickHomeButton("物品")) return;
-                        stage = 110; return;
+                        if (!ClickHomeButton("我的数据")) return;
+                        stage = 109; return;
                     }
                     if (testClockSynchronization)
                     {
@@ -426,7 +452,7 @@ namespace LovePlus.Demo.Editor
                         stage = 70; return;
                     }
                     if (testScheduleOnly) { stage = 33; return; }
-                    Require(button.IsInteractable(), "Sleep button cannot be pressed.");
+                    Require(IsSleepButtonReady(), "Sleep button cannot be pressed.");
                     Capture("before");
                     if (!TryClick(button)) return;
                     stage = 2;
@@ -434,7 +460,7 @@ namespace LovePlus.Demo.Editor
                 }
                 Require(persistent.Progression.LoverMode.CurrentSleep?.IsComplete == true,
                     "The selected sleep flow did not complete.");
-                Require(!button.IsInteractable(), "Completed night allows reroll.");
+                Require(!IsSleepButtonReady(), "Completed night allows reroll.");
                 var previous = JsonConvert.SerializeObject(persistent.ScenarioState.CaptureSnapshot());
                 Call("StartLoverHomeSleep");
                 Require(previous == JsonConvert.SerializeObject(persistent.ScenarioState.CaptureSnapshot()), "Second click changed RNG or flags.");
@@ -633,10 +659,14 @@ namespace LovePlus.Demo.Editor
         private static bool ClickHomeButton(string label)
         {
             var originalControl = label == "日程" ? "Room Bar main_btn00" :
+                label == "邮件" ? "Room Bar main_btn01" :
                 label == "电话" ? "Room Bar main_btn02" :
                 label == "日历" ? "Room Icon btn04" :
+                label == "城镇地图" ? "Room Icon btn06" :
+                label == "我的数据" ? "Room Icon btn07" :
                 label == "设置" ? "Room Icon btn09" :
-                label == "城镇地图" ? "Room Icon btn06" : null;
+                label == "相册" ? "Room Icon btn10" :
+                label == "小游戏" ? "Room Icon btn11" : null;
             if (originalControl != null)
                 return LovePlusMyroomUiInput.TryClick(Get<Canvas>("canvas"), originalControl);
             var button = Get<GameObject>("loverHomeRoot").GetComponentsInChildren<Button>().Single(candidate =>
@@ -743,6 +773,7 @@ namespace LovePlus.Demo.Editor
                         var corners = new Vector3[4];
                         foreach (var button in home.GetComponentsInChildren<Button>())
                         {
+                            if (button.transform.parent?.name == "Original Top Bar") continue;
                             ((RectTransform)button.transform).GetWorldCorners(corners);
                             foreach (var corner in corners)
                             {

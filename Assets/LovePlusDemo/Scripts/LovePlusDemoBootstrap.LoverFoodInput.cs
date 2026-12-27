@@ -16,6 +16,7 @@ namespace LovePlus.Demo
             var input = activePlayMode == DemoPlayMode.LplusHome ? lplusPendingScript?.FoodInput :
                 activePlayMode == DemoPlayMode.LoverArchiveReplay ? loverArchiveEvent?.FoodInput :
                 activePlayMode == DemoPlayMode.LoverDate ? loverDateSession?.FoodInput :
+                activePlayMode == DemoPlayMode.DokodemoDate ? dokodemoDateFoodInput :
                 loverQuizActivity?.FoodInput ?? scheduledInteraction?.FoodInput;
             if (input?.OwnsRuntime(scenarioDriver?.Runtime) != true)
             {
@@ -53,6 +54,8 @@ namespace LovePlus.Demo
                     loverFoodPointer.transform.SetAsLastSibling();
                     if (activePlayMode == DemoPlayMode.LoverArchiveReplay) loverArchiveExit?.transform.SetAsLastSibling();
                     else if (activePlayMode == DemoPlayMode.LoverDate) loverDateExit?.transform.SetAsLastSibling();
+                    else if (activePlayMode == DemoPlayMode.DokodemoDate && dokodemoPushWaitHud != null && dokodemoPushWaitHud.activeSelf)
+                        dokodemoPushWaitHud.transform.SetAsLastSibling();
                 }
                 loverFoodPointer.PresentTool(drag != null && drag.DragEnabled,
                     drag?.X ?? 0, drag?.Y ?? 0, drag?.Width ?? 0, drag?.Height ?? 0);

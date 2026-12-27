@@ -14,7 +14,10 @@ namespace LovePlus.Demo
         private LovePlusDokodemoDatePlaySession dokodemoDateSession;
         private LovePlusLoverDateTextScope dokodemoDateText;
         private LovePlusLoverPlayerNameSession dokodemoDateVoiceNames;
+        private LovePlusLoverFoodMenuSession dokodemoDateFoodMenu;
+        private LovePlusLoverFoodMenuPanel dokodemoDateFoodMenuPanel;
         private LovePlusLoverFoodManagerState dokodemoDateFoodManager;
+        private LovePlusFoodInputSession dokodemoDateFoodInput;
         private LovePlusProcessKvsWait dokodemoDateFoodKvs;
         private GameObject dokodemoPushWaitHud;
         private Texture2D dokodemoRuntimePhotoTex;
@@ -28,6 +31,12 @@ namespace LovePlus.Demo
         internal void ShowDokodemoDateHome(string statusMessage = null)
         {
             StopOriginalScenario();
+            RetireStoryPhotography();
+            SetStoryAnytimeGyroActive(false, playSound: false);
+            if (storyAnytimeGyroButton != null)
+                storyAnytimeGyroButton.gameObject.SetActive(false);
+            if (dialogueRoot != null)
+                dialogueRoot.SetActive(false);
             titlePresentation?.Hide();
             characterRoot.SetActive(false);
             backgroundPresentation?.SetBackgroundVisible(false);
@@ -86,6 +95,7 @@ namespace LovePlus.Demo
             dokodemoDateSession.BackdropStateChanged += ApplyDokodemoSpotBackdrop;
             dokodemoDateSession.MaskStateChanged += ApplyDokodemoSpotMask;
             dokodemoDateSession.PushWaitStateChanged += SetDokodemoPushWaitHudVisible;
+            dokodemoDateSession.DateEditFoodModeRequested += OnDokodemoDateFoodModeRequested;
 
             var girlId = sandbox.Progression.LoverMode.GirlId;
             var openingToken = LovePlusDokodemoDatePlaySession.ResolveOpeningToken(girlId);
@@ -142,6 +152,7 @@ namespace LovePlus.Demo
                 LovePlusLoverDateStageRules.Clock.FromDateTime(session.ExecutionClock));
             LovePlusLoverFoodTextCommands.Configure(commands, dokodemoDateText.SetNativeSlot, runtime: runtime);
             LovePlusLoverFoodSession.Register(commands);
+            LovePlusLoverFoodSession.ConfigureMenuQueries(commands, session.ExecutionClock.Month);
             var foodSession = new LovePlusLoverFoodSession(
                 session.ExecutionClock,
                 1,
@@ -149,13 +160,25 @@ namespace LovePlus.Demo
             foodSession.BindCookingOwners(() => girl, session.Progression.LoverMode.Inventory);
             LovePlusLoverFoodSession.Attach(runtime, foodSession);
 
+            dokodemoDateFoodMenuPanel?.Dispose();
+            dokodemoDateFoodMenuPanel = null;
+            dokodemoDateFoodMenu?.Dispose();
+            dokodemoDateFoodMenu = new LovePlusLoverFoodMenuSession(
+                session.State,
+                session.Progression.LoverMode.Wallet,
+                session.ExecutionClock,
+                _ => 0,
+                ShowDokodemoDateFoodMenu);
+            dokodemoDateFoodMenu.BindProcessKvs(runtime.ProcessKvs);
+            dokodemoDateFoodMenu.Configure(commands, CreateScenarioAllWaitTicketCore);
+
             dokodemoDateFoodManager?.Dispose();
             dokodemoDateFoodManager = new LovePlusLoverFoodManagerState(
                 session.Progression.LoverMode.Inventory,
                 girl,
                 manager => PresentLoverDateFood(manager, true),
                 manager => PresentLoverDateFood(manager, false),
-                () => { },
+                () => dokodemoDateFoodMenu?.ClearProcessResult(),
                 includeMenuResultKey: true,
                 recipeMenuBank: EnsureLoverHomeRecipeMenu());
             dokodemoDateFoodManager.Configure(commands, runtime);
@@ -163,9 +186,52 @@ namespace LovePlus.Demo
             dokodemoDateFoodManager.BindRecipeMenuTextSlots(dokodemoDateText.SetNativeSlot);
             dokodemoDateFoodManager.BindRegisteredLoadWait(CreateRegisteredFoodLoadWait);
 
+            dokodemoDateFoodInput?.Dispose();
+            dokodemoDateFoodInput = new LovePlusFoodInputSession(
+                () => unchecked((ulong)(System.Diagnostics.Stopwatch.GetTimestamp() *
+                    (1000000000.0 / System.Diagnostics.Stopwatch.Frequency))),
+                selector => audioPresentation?.PlayFrameSynchronizedEffect(selector));
+            dokodemoDateFoodInput.BindReadinessPhase(loverFoodReadinessPhase);
+            dokodemoDateFoodInput.BindProcessKvs(runtime.ProcessKvs);
+            dokodemoDateFoodInput.BindRegisteredWait(CreateRegisteredFoodInputWait);
+            dokodemoDateFoodInput.Configure(commands, runtime);
+
+            LovePlusProcessKvsCommands.ConfigureDefault(commands);
             dokodemoDateFoodKvs = LovePlusProcessKvsCommands.WaitForProcess(runtime);
             dokodemoDateFoodKvs.Configure(commands, runtime);
             dokodemoDateFoodKvs.BindRegisteredWait(CreateRegisteredFoodKvsWait);
+            if (commands.TryGetHandler(563, out var kvsGetHandler))
+            {
+                var foodInput = dokodemoDateFoodInput;
+                commands.Register(563, command => command.Arguments.Count == 1 &&
+                    foodInput != null &&
+                    foodInput.TryReadProcessPending(command.RequireLastArgument(), out _)
+                    ? ScenarioCommandResult.Completed(foodInput.Read(command.RequireLastArgument()))
+                    : kvsGetHandler(command), replace: true);
+            }
+            LovePlusLoverObentoCommands.ConfigureDefault(commands);
+            LovePlusLoverObentoCommands.Bind(runtime, scriptGlobalInputs, () =>
+            {
+                if (!ReferenceEquals(dokodemoDateSession, session) || !ReferenceEquals(scenarioDriver?.Runtime, runtime))
+                    throw new InvalidOperationException("Dokodemo obento inputs belong to a retired VM.");
+            });
+            commands.Register(186, LovePlusFashionFeedbackPreferenceCommands.Execute, replace: true);
+        }
+
+        private void OnDokodemoDateFoodModeRequested() => dokodemoDateFoodMenu?.EnableDateEditFoodMode();
+
+        private void ShowDokodemoDateFoodMenu(LovePlusLoverFoodMenuSession menu)
+        {
+            dokodemoDateFoodMenuPanel?.Dispose();
+            var owner = dokodemoDateSession;
+            dokodemoDateFoodMenuPanel = CreateLoverFoodMenuPanel(
+                menu,
+                () => ReferenceEquals(dokodemoDateSession, owner),
+                panel =>
+                {
+                    if (ReferenceEquals(dokodemoDateFoodMenuPanel, panel))
+                        dokodemoDateFoodMenuPanel = null;
+                });
         }
 
         private bool TryCompleteDokodemoDate()
@@ -258,6 +324,17 @@ namespace LovePlus.Demo
             }
 
             dokodemoDateFoodKvs = null;
+            dokodemoDateFoodMenuPanel?.Dispose();
+            dokodemoDateFoodMenuPanel = null;
+            dokodemoDateFoodMenu?.Dispose();
+            dokodemoDateFoodMenu = null;
+            dokodemoDateFoodInput?.Dispose();
+            dokodemoDateFoodInput = null;
+            if (loverFoodPointer != null)
+            {
+                loverFoodPointer.BindInput(null);
+                loverFoodPointer.gameObject.SetActive(false);
+            }
             if (ReferenceEquals(subscribedFoodManager, dokodemoDateFoodManager) && dokodemoDateFoodManager != null)
             {
                 loverDateFoodPresenter?.Dispose();
@@ -275,6 +352,7 @@ namespace LovePlus.Demo
                 dokodemoDateSession.BackdropStateChanged -= ApplyDokodemoSpotBackdrop;
                 dokodemoDateSession.MaskStateChanged -= ApplyDokodemoSpotMask;
                 dokodemoDateSession.PushWaitStateChanged -= SetDokodemoPushWaitHudVisible;
+                dokodemoDateSession.DateEditFoodModeRequested -= OnDokodemoDateFoodModeRequested;
                 dokodemoDateSession.Dispose();
                 dokodemoDateSession = null;
             }

@@ -640,6 +640,23 @@ namespace LovePlus.Demo
         {
             if (scriptBankPreparation != null) return;
             var root = LovePlusExternalContentRoot.DefaultPath;
+            if (synchronousLoading)
+            {
+                var scan = LovePlusExternalContentScanner.ScanFast(root);
+                startupContentScan ??= Task.FromResult(scan);
+                if (scan.Status != LovePlusContentScanStatus.Available)
+                {
+                    scriptBankPreparation = Task.FromResult((scan, (LovePlusScenarioPlayerCatalogDocument)null,
+                        (LovePlusBackgroundContentLibrary)null, scan.CatalogError));
+                }
+                else
+                {
+                    var catalog = LovePlusScenarioPlayerLoader.LoadCatalog(scan);
+                    LovePlusBackgroundContentLibrary.TryCreate(scan, out var backgrounds, out var error);
+                    scriptBankPreparation = Task.FromResult((scan, catalog, backgrounds, error));
+                }
+                return;
+            }
             // One validated snapshot for this startup only. New debug sessions
             // still scan independently, so replaced external files remain visible.
             startupContentScan ??= Task.Run(() =>
@@ -1072,13 +1089,15 @@ namespace LovePlus.Demo
             LovePlusAudioContentLibrary.PreloadBuiltInCatalogs();
             LovePlusBackgroundContentLibrary.PreloadBuiltInCatalogs();
             BeginScriptBankPreparation();
-            externalPresentationLoad ??= Task.Run(async () =>
-                LoadExternalPerformanceLibrary(await startupContentScan));
+            externalPresentationLoad ??= synchronousLoading
+                ? Task.FromResult(LoadExternalPerformanceLibrary(startupContentScan.GetAwaiter().GetResult()))
+                : Task.Run(async () =>
+                    LoadExternalPerformanceLibrary(await startupContentScan));
             textPreparation = synchronousLoading ? Task.CompletedTask : LovePlusCatalogPreparation.ReadResourceBytesAsync(
                 "LovePlusDemo/Runtime/Mail/textresource_jpn",
                 LovePlusFriendMailTextCatalog.PrepareResourceData);
             var voiceLoader = gameObject.AddComponent<LovePlusExternalScenarioVoiceLoader>();
-            voicePreparation = voiceLoader.PrepareIndexAsync();
+            voicePreparation = voiceLoader.PrepareIndexAsync(synchronous: synchronousLoading);
             materialPreparation = synchronousLoading ? Task.CompletedTask : Task.WhenAll(
                 LovePlusNativeMaterialState.PrepareAsync(), LovePlusEmbeddedNativeMaterials.PrepareAsync(),
                 LovePlusNativeLighting.PrepareAsync(), LovePlusNativeGazeSolver.PrepareAsync(),
@@ -1139,7 +1158,8 @@ namespace LovePlus.Demo
             // Render the loading heart after the copyright pages before setup begins.
             yield return null;
             BeginStartupPreparation();
-            yield return InitializePersistentSessionCoroutine();
+            if (synchronousLoading) InitializePersistentSession();
+            else yield return InitializePersistentSessionCoroutine();
             if (!synchronousLoading && persistentSession?.HasLoadedSave == true)
             {
                 var openingGirl = persistentSession.Progression.OpeningProfile.Character;
@@ -1185,8 +1205,13 @@ namespace LovePlus.Demo
             }
             else
             {
+                while (!externalPresentationLoad.IsCompleted) yield return null;
+                startupPerformanceLibrary = externalPresentationLoad.GetAwaiter().GetResult();
                 LovePlusModelLoadTiming.Mark(timing, "startup/world-prerequisites");
-                CreateWorld();
+                CreateWorldRoots();
+                EnsureScenarioFashionSession();
+                if (startupPerformanceLibrary == null && LovePlus.Content.LovePlusResources.MountedRoot == null)
+                    SwitchCharacterVisual(BaselineCharacterResource);
             }
             LovePlusModelLoadTiming.Mark(timing, "startup/world-ready");
             if (hdUiCatalogPreparation != null)
@@ -1305,10 +1330,9 @@ namespace LovePlus.Demo
             {
                 if (!synchronousLoading) yield return configure.Current;
             }
-            if (synchronousLoading)
-            {
-                EnsureScriptBankCatalogLoaded();
-            }
+            if (!synchronousLoading) yield return null;
+            EnsureScriptBankCatalogLoaded();
+            if (!synchronousLoading) yield return null;
             LovePlusModelLoadTiming.Mark(timing, "startup/catalogs-and-binding");
             if (synchronousLoading)
             {
@@ -3924,6 +3948,7 @@ namespace LovePlus.Demo
             ResetLoverHomeScriptContext();
             RetireGalleryProcessPersonEyes();
             roomSaveDialog?.HideImmediately();
+            endingSaveDialog?.HideImmediately();
             if (titleUnavailableModalRoot != null)
                 titleUnavailableModalRoot.SetActive(false);
             settingsOverlay?.HideImmediately();
@@ -4026,7 +4051,9 @@ namespace LovePlus.Demo
             using var profile = new Unity.Profiling.ProfilerMarker("LovePlus.Loading.ConfigureTitleGirlFromSave").Auto();
             var character = persistentSession?.HasLoadedSave == true
                 ? persistentSession.Progression.OpeningProfile.Character : -1;
-            if (character < 0 || character >= OpeningCharacterResources.Length)
+            if (character < 0 || character >= OpeningCharacterResources.Length ||
+                (synchronousLoading && preparedSelection == null && preparedTitle == null &&
+                 LovePlus.Content.LovePlusResources.MountedRoot != null))
             {
                 characterRoot.SetActive(false);
                 return false;
@@ -5421,6 +5448,7 @@ namespace LovePlus.Demo
             CancelTitleSettingsTransition();
             itemSpritePresenter?.SetSurfaceVisible(false);
             loverSaveDialog?.HideImmediately();
+            endingSaveDialog?.HideImmediately();
             loverRoomShellRoot?.SetActive(false);
             HideLoverIncomingTelephone();
             HideLoverMail();
@@ -6859,7 +6887,8 @@ namespace LovePlus.Demo
             directRegisteredWait |= waitForKissResources;
             foodInput ??= runtime?.FoodInput;
             orderingMenu ??= loverDateSession?.FoodMenu?.OwnsProcess(runtime) == true ? loverDateSession.FoodMenu :
-                loverTravelSession?.FoodMenu?.OwnsProcess(runtime) == true ? loverTravelSession.FoodMenu : null;
+                loverTravelSession?.FoodMenu?.OwnsProcess(runtime) == true ? loverTravelSession.FoodMenu :
+                dokodemoDateFoodMenu?.OwnsProcess(runtime) == true ? dokodemoDateFoodMenu : null;
             var abilitySelection = loverDateAbilitySelection?.IsCurrent(runtime) == true ? loverDateAbilitySelection : null;
             var giftSelection = loverGiftSelection?.IsCurrent(runtime) == true ? loverGiftSelection : null;
             var shopSelection = runtime != null && LovePlusLoverShopSession.TryGet(runtime, out var shopOwner) &&
@@ -7379,7 +7408,7 @@ namespace LovePlus.Demo
                 importBudget);
             dynamicBackgroundPresentation.BindCurrentCameraSelector(() =>
                 unchecked((short)cameraPresentation.CurrentSelector));
-            backgroundResourcePreparation = dynamicBackgroundPresentation.PrepareResourcesAsync();
+            backgroundResourcePreparation = dynamicBackgroundPresentation.PrepareResourcesAsync(synchronousLoading);
             if (!synchronousLoading) yield return null;
             cameraPresentation.ConfigureNativeXReflection(() =>
                 dynamicBackgroundPresentation.ReflectNativeCameraX);
@@ -8299,6 +8328,7 @@ namespace LovePlus.Demo
             RetireLoverAllowanceNotice();
             RetireTutorialPopup();
             loverSaveDialog?.HideImmediately();
+            endingSaveDialog?.HideImmediately();
             loverRoomShellRoot?.SetActive(false);
             ++titleAppearanceGeneration;
             titleLoverAppearanceLoading = false;
@@ -11044,7 +11074,11 @@ namespace LovePlus.Demo
                 _ => 0,
             };
             characterPresentation.MotionModelVariantAxis = 0;
-            SwitchCharacterVisual(OpeningCharacterResources[storyGirl]);
+            if (startupPerformanceLibrary == null && LovePlus.Content.LovePlusResources.MountedRoot == null)
+            {
+                try { SwitchCharacterVisual(OpeningCharacterResources[storyGirl]); }
+                catch (InvalidOperationException) { }
+            }
             characterRoot.SetActive(false);
             Debug.Log(
                 "LOVEPLUS_INSTRUCTION_DEBUG_FASHION_SESSION_RESET: " +
@@ -12729,6 +12763,7 @@ namespace LovePlus.Demo
         {
             LovePlusFriendTimeFlags.SetClockFrozen(persistentSession.ScenarioState, false);
             roomSaveDialog?.HideImmediately();
+            endingSaveDialog?.HideImmediately();
             roomRoot.SetActive(false);
             todoRoot.GetComponent<Image>().color = Color.clear;
             EnsureLoverRoomShell();
@@ -13127,6 +13162,7 @@ namespace LovePlus.Demo
             HomeProcessPersonEyesOwner();
             LovePlusFriendTimeFlags.SetClockFrozen(persistentSession.ScenarioState, false);
             roomSaveDialog?.HideImmediately();
+            endingSaveDialog?.HideImmediately();
             todoUi?.HideImmediately();
             roomMenuTransition.Reset();
             ResetPortableScreenBoundary("show-room");

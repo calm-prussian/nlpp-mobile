@@ -168,6 +168,7 @@ namespace LovePlus.Scenario
         public event Action<LovePlusDokodemoSpot, bool> MaskStateChanged;
         public event Action<bool> PushWaitStateChanged;
         public event Action<bool> UmbrellaStateChanged;
+        public event Action DateEditFoodModeRequested;
 
         public LovePlusDokodemoDatePlaySession(
             LovePlusDokodemoCourse course,
@@ -450,7 +451,11 @@ namespace LovePlus.Scenario
                 var menuId = cat < CategoryFoodMenuIds.Length ? CategoryFoodMenuIds[cat] : 11u;
                 return ScenarioCommandResult.Completed(menuId);
             }, replace: true);
-            commands.Register(1020, c => ScenarioCommandResult.Completed((uint)c.Arguments.Count), replace: true);
+            commands.Register(1020, c =>
+            {
+                DateEditFoodModeRequested?.Invoke();
+                return ScenarioCommandResult.Completed((uint)c.Arguments.Count);
+            }, replace: true);
 
             // 1047 CheckDateEditKiss: returns 1 when average spot score >= 8 (and not aborted)
             commands.Register(1047, _ =>

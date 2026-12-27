@@ -299,9 +299,11 @@ namespace LovePlus.Demo
             if (townMapPresentation == null || !townMapPresentation.IsReady) return;
             LayoutTownMapMarkers();
             if (CurrentTownMapPicker != null) return;
+            var changed = false;
             foreach (var marker in townMapMarkers)
-                if (marker.Rect.gameObject.activeSelf && marker.Row != null)
-                    loverTownMap.ReadPresentedRow(marker.Row);
+                if (marker.Rect.gameObject.activeSelf && marker.Row != null && loverTownMap.ReadPresentedRow(marker.Row))
+                    changed = true;
+            if (changed) TryPersistBrowsingMutation("town-map-new-viewed");
         }
         private void CloseTownMapDialog()
         {
@@ -365,7 +367,10 @@ namespace LovePlus.Demo
             }, indices =>
             {
                 if (!ReferenceEquals(page, loverTownMapRoot) || CurrentTownMapPicker != null) return;
-                foreach (var index in indices) loverTownMap.ReadPresentedRow(rows[index]);
+                var changed = false;
+                foreach (var index in indices)
+                    if (loverTownMap.ReadPresentedRow(rows[index])) changed = true;
+                if (changed) TryPersistBrowsingMutation("town-map-new-viewed");
             });
         }
         private void CycleTownMapFilter()

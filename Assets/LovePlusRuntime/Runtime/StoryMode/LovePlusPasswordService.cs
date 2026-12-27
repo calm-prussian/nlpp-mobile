@@ -151,9 +151,13 @@ namespace LovePlus.Scenario
             for (var i = 0; i < characters.Length; i++)
             {
                 var value = characters[i];
-                if (value >= '\uff10' && value <= '\uff19' || value >= '\uff21' && value <= '\uff3a' ||
-                    value >= '\uff41' && value <= '\uff5a') value = (char)(value - 0xfee0);
-                var legacySeparator = input.Length == 10 && input.StartsWith("LV", StringComparison.Ordinal) && i == 2 && value >= 32 && value <= 126;
+                if (value == '\u3000')
+                    value = ' ';
+                else if (value >= '\uff01' && value <= '\uff5e')
+                    value = (char)(value - 0xfee0);
+                var legacySeparator = characters.Length == 10 && i == 2 &&
+                    characters[0] == 'L' && characters[1] == 'V' &&
+                    value >= 32 && value <= 126;
                 if (!legacySeparator && !(value >= '0' && value <= '9' || value >= 'A' && value <= 'Z' || value >= 'a' && value <= 'z'))
                     return null;
                 characters[i] = value;

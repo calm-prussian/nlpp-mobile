@@ -2256,7 +2256,7 @@ namespace LovePlus.Scenario
             BeginNativeStartEnvelope(group, startDsp);
             var maximumEnd = startDsp;
             var immediatePlay = (group.TransientUiEffect && group.FrameSynchronized) || clips.Length == 1;
-            if (immediatePlay)
+            if (immediatePlay && group.TransientUiEffect)
             {
                 // Avoid stacking overlapping copies of the same UI click when a weak phone
                 // delivers two pointer events back-to-back after a brief frame spike.

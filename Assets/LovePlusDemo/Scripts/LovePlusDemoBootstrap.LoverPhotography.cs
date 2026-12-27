@@ -55,9 +55,9 @@ namespace LovePlus.Demo
             get
             {
                 var sharedLegacy = Path.Combine(gallerySaveRoot, "photographs");
-                if (persistentSession == null || string.IsNullOrWhiteSpace(persistentSession.SlotName))
-                    return new LovePlusPhotoAlbum(sharedLegacy);
                 var isDokodemo = activePlayMode == DemoPlayMode.DokodemoDate && dokodemoDateSession != null;
+                if (!isDokodemo && (persistentSession == null || string.IsNullOrWhiteSpace(persistentSession.SlotName)))
+                    return new LovePlusPhotoAlbum(sharedLegacy);
                 var slot = isDokodemo ? dokodemoDateSession.LoverSaveSlotId : persistentSession.SlotName;
                 var activeProgression = isDokodemo ? dokodemoDateSession.Progression : persistentSession.Progression;
                 var slotPhotos = Path.Combine(sharedLegacy, slot);

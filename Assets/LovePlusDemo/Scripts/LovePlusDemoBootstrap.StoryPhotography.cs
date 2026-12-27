@@ -24,6 +24,7 @@ namespace LovePlus.Demo
         private Image storyPhotographyFlash;
         private Coroutine storyPhotographyCapture;
         private GameObject storyPhotographyHiddenExit;
+        private bool storyPhotographyOpenedFromPushWait;
         private bool storyHardwarePressed;
         private float storyHardwareSeconds;
         private bool storyGyroAcquired;
@@ -56,9 +57,14 @@ namespace LovePlus.Demo
             return ActiveStoryCamera;
         }
 
+        private bool IsDokodemoPushWaitPhotographyReady =>
+            activePlayMode == DemoPlayMode.DokodemoDate &&
+            dokodemoDateSession?.IsPushWaitActive == true;
+
         internal bool IsScenarioBackdropOpenForOverlayIcons()
         {
-            if (scenarioTopBarGroup != null &&
+            if (!IsDokodemoPushWaitPhotographyReady &&
+                scenarioTopBarGroup != null &&
                 (!scenarioTopBarGroup.isActiveAndEnabled || scenarioTopBarGroup.alpha <= 0.01f))
                 return false;
             if (screenPresentation != null && screenPresentation.ShowsCostumeSkip)
@@ -97,11 +103,16 @@ namespace LovePlus.Demo
         private bool CanOfferStoryPhotography(bool requireInput = true)
         {
             var runtime = scenarioDriver?.Runtime;
-            return CanDisplayStoryPhotographyScene() &&
-                runtime?.Status == ScenarioRuntimeStatus.Suspended && runtime.PendingTicket?.Kind == ScenarioTicketKind.Dialogue &&
-                dialogueRoot.activeInHierarchy && (!requireInput || dialogueAdvanceButton.interactable) &&
-                !ReferenceEquals(runtime.PendingTicket, loverAllowanceNoticeTicket) &&
-                !cameraPresentation.IsTransitioning;
+            if (!CanDisplayStoryPhotographyScene() ||
+                runtime?.Status != ScenarioRuntimeStatus.Suspended ||
+                cameraPresentation.IsTransitioning)
+                return false;
+            if (IsDokodemoPushWaitPhotographyReady)
+                return true;
+            return runtime.PendingTicket?.Kind == ScenarioTicketKind.Dialogue &&
+                dialogueRoot != null && dialogueRoot.activeInHierarchy &&
+                (!requireInput || dialogueAdvanceButton.interactable) &&
+                !ReferenceEquals(runtime.PendingTicket, loverAllowanceNoticeTicket);
         }
 
         private bool IsStoryPhotographyInputAvailable() =>
@@ -154,7 +165,8 @@ namespace LovePlus.Demo
             if (IsMyroomDebugTest && !IsCameraTest) return;
             var runtime = scenarioDriver?.Runtime;
             var canDisplayScene = CanDisplayStoryPhotographyScene();
-            var onDialogue = CanOfferStoryPhotography(requireInput: false);
+            var onDialogue = CanOfferStoryPhotography(requireInput: false) &&
+                dialogueRoot != null && dialogueRoot.activeInHierarchy;
             var hasPhotographableDialogue = canDisplayScene &&
                 runtime?.Status == ScenarioRuntimeStatus.Suspended &&
                 runtime.PendingTicket?.Kind == ScenarioTicketKind.Dialogue &&
@@ -324,18 +336,21 @@ namespace LovePlus.Demo
             try
             {
                 owner.OpenStoryView(scenarioFashionSession.SelectedGirl);
+                storyPhotographyOpenedFromPushWait = IsDokodemoPushWaitPhotographyReady;
                 storyPhotographyOwner = owner;
                 storyPhotographyDriver = scenarioDriver;
                 storyPhotographyDialogue = scenarioDriver.Runtime.PendingTicket;
                 storyPhotographyAlbumCount = PhotoAlbum.CountCameraPhotographs();
                 owner.StorageUnavailable = storyPhotographyAlbumCount >= LovePlusPhotoAlbum.MaxCameraPhotographs;
                 PrepareLoverPhotography(owner);
-                storyPhotographyButton.gameObject.SetActive(false);
+                if (storyPhotographyButton != null)
+                    storyPhotographyButton.gameObject.SetActive(false);
                 dialoguePresenter.SetScenarioPaused(true);
                 scenarioPresentation.SetVoiceSequencePaused(true);
                 ordinaryDialogueInput?.SetPaused(true);
                 storyPhotographyDriver.SetPaused(true);
-                dialogueRoot.SetActive(false);
+                if (dialogueRoot != null)
+                    dialogueRoot.SetActive(false);
                 var activityExit = activePlayMode switch
                 {
                     DemoPlayMode.LoverDate => loverDateExit,
@@ -626,6 +641,8 @@ namespace LovePlus.Demo
         {
             var driver = storyPhotographyDriver;
             var restore = restoreDialogue && OwnsStoryPhotographyDialogue();
+            var restorePushWaitOnly = storyPhotographyOpenedFromPushWait;
+            storyPhotographyOpenedFromPushWait = false;
             var owner = storyPhotographyOwner;
             if (!restore) ClearStoryPhotographyThumbnail();
             storyPhotographyDriver = null;
@@ -668,7 +685,8 @@ namespace LovePlus.Demo
                 scenarioPresentation.SetVoiceSequencePaused(loverRenewalPaused);
                 ordinaryDialogueInput?.SetPaused(loverRenewalPaused);
                 driver.SetPaused(false);
-                if (restore) dialogueRoot.SetActive(true);
+                if (restore && !restorePushWaitOnly && dialogueRoot != null)
+                    dialogueRoot.SetActive(true);
             }
         }
 

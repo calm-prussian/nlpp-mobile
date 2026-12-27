@@ -341,13 +341,22 @@ namespace LovePlus.Demo
         }
 
         // Prepare only immutable catalogs; do not create or display a scene.
-        public Task PrepareResourcesAsync()
+        public Task PrepareResourcesAsync(bool synchronous = false)
         {
             RequireInitialized();
             if (resourcePreparation == null)
             {
                 var root = injectedScan?.RootPath ?? LovePlusExternalContentRoot.DefaultPath;
-                resourcePreparation = PrepareResourceCatalogsAsync(root);
+                if (synchronous)
+                {
+                    resolvedScan = injectedScan ?? LovePlusExternalContentScanner.ScanFast(root);
+                    textureLibrary = new LovePlusFashionTextureLibrary(resolvedScan.RootPath);
+                    resourcePreparation = Task.CompletedTask;
+                }
+                else
+                {
+                    resourcePreparation = PrepareResourceCatalogsAsync(root);
+                }
             }
             return resourcePreparation;
         }

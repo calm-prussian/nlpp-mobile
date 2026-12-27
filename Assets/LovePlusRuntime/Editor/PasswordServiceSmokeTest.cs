@@ -202,6 +202,11 @@ namespace LovePlus.Scenario.Editor
             session.StartNewGame(deleteExistingSave: false);
             Need(session.PendingPasswordRewardNotifications == LovePlusPasswordReceiptKind.None,
                 "Retiring a loaded slot clears its transient receipt notices.");
+            Need(service.Redeem("ＬＶ-ｆ３９８５７２").Status == LovePlusPasswordStatus.Success &&
+                store.LoadLegacyPasswordVoiceCode() == 50000 &&
+                service.Redeem("ＬＶ－ｐ８７６７２９").Status == LovePlusPasswordStatus.Success &&
+                store.LoadLegacyPasswordVoiceCode() == 30002,
+                "Mixed full-width LV prefix with half/full-width separator must normalize and switch EVS voice code.");
         }
 
         private static void Need(bool condition, string message)

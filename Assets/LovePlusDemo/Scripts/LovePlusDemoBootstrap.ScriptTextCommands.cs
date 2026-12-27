@@ -24,7 +24,7 @@ namespace LovePlus.Demo
             LovePlusProcessRichTextCommands.Retire(nativeRichTextRuntime);
             nativeRichTextRuntime = null;
             RetirePresentationControls();
-            if (ReferenceEquals(scenarioPresentation?.SpecialVoiceResolver, sceneCallingVoiceResolver))
+            if (scenarioPresentation != null && ReferenceEquals(scenarioPresentation.SpecialVoiceResolver, sceneCallingVoiceResolver))
                 scenarioPresentation.SpecialVoiceResolver = null;
             sceneCallingNameVoice?.Dispose(); sceneCallingNameVoice = null;
             sceneCallingVoiceResolver = null;

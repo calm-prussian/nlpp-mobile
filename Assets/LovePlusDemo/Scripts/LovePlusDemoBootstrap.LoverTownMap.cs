@@ -48,7 +48,8 @@ namespace LovePlus.Demo
                     new Vector2(0, 100 - i % size * 48), new Vector2(230, 40), 13,
                     () => ShowLoverTownMapDetail(row, returnPage)).name = "Town Map Place " + row.Spot;
                 //The row's cached descriptor has now been requested for display.
-                loverTownMap.ReadPresentedRow(row);
+                if (loverTownMap.ReadPresentedRow(row))
+                    TryPersistBrowsingMutation("town-map-new-viewed");
             }
             var current = page;
             CreateSizedTextButton(loverTownMapRoot.transform, "上一页", new Vector2(-62, -105),
