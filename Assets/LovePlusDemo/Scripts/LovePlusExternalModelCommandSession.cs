@@ -2134,8 +2134,8 @@ namespace LovePlus.Demo
             if (delayedMotion != null)
             {
                 motionDelayRemainingSeconds -= Mathf.Max(0f, deltaSeconds);
-                if (motionDelayRemainingSeconds <= 0f && outgoingMotionPlayers == null &&
-                    !delayedMotion.WaitsForScriptModelTask)
+                if (motionDelayRemainingSeconds <= 0f && IsModelTaskReady &&
+                    outgoingMotionPlayers == null && motionRegions?.IsTransitioning != true)
                 {
                     var request = delayedMotion;
                     delayedMotion = null;
@@ -3824,8 +3824,11 @@ namespace LovePlus.Demo
             loaded = null;
         }
 
-        private void PublishNativeMotionStart(int motionListIndex) =>
+        private void PublishNativeMotionStart(int motionListIndex)
+        {
+            boundMotion?.RecordStart(motionListIndex);
             NativeBodyMotionStarted?.Invoke(motionListIndex);
+        }
 
         private LovePlusAnimationRuntimePlayer CreateRegionMotionPlayer(string id)
         {

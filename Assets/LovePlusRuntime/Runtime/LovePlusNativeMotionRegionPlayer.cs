@@ -65,6 +65,7 @@ namespace LovePlus.Models
         private LovePlusNativeSkirtState skirt;
         public LovePlusNativeAutoUpperState AutomaticUpper { get; }
         public LovePlusNativeMotionRegionState[] States { get; }
+        public bool IsTransitioning => States[0].Transitioning || States[1].Transitioning;
         public bool HasPendingRequest => requests.Any(request => request != null);
         public bool SkirtAnimationDriven => skirt?.AnimationDriven == true;
         public LovePlusNativeMotionRegionState.Descriptor SkirtDescriptor => skirt?.Descriptor;

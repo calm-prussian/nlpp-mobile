@@ -311,6 +311,7 @@ namespace LovePlus.Scenario
             ConsumeQueuedFaceOnStart = request.IsQueued || returningToStandby;
             ReturningToStandbyOnStart = returningToStandby;
             returningToStandby = false;
+            request.RecordStart(target.native_motion_list_index);
             MotionStarted?.Invoke(request.Selector);
         }
 
@@ -328,7 +329,7 @@ namespace LovePlus.Scenario
             if (delayed != null)
             {
                 delay -= seconds * 1000;
-                if (delay <= 0 && Owner?.Blending != true && !delayed.WaitsForScriptModelTask)
+                if (delay <= 0 && IsModelTaskReady && Owner?.Blending != true && !Regions.IsTransitioning)
                 {
                     var request = delayed;
                     delayed = null;

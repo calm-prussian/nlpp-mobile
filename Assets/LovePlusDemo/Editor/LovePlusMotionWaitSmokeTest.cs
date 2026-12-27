@@ -383,19 +383,24 @@ namespace LovePlus.Demo.Editor
             Require(state.CaptureRandomState().SequenceEqual(expectedRandom.CaptureRandomState()) && idle.IdleEnabled,
                 "Native50 did not prepare the gaze on its actual Process RNG.");
             body.Tick(0);
-            Require(body.Owner == null && body.HasDelayedStart, "Body start outran the state7 continuation.");
-            runtime.Resume(runtime.PendingTicket);
-            Require(runtime.MotionStartPending && !ScenarioMotionWaitRules.IsComplete(runtime.PendingTicket, null),
-                "Native751 did not arm for its real actor.");
-            body.Tick(0);
             var previous = body.Owner;
+            Require(previous != null && !body.HasDelayedStart && runtime.PendingTicket?.MotionWaitKind == ScenarioMotionWaitKind.ModelTask,
+                "A ready body waited for script continuation instead of starting.");
+            runtime.Resume(runtime.PendingTicket);
+            Require(runtime.PendingTicket?.MotionWaitKind == ScenarioMotionWaitKind.Start && !runtime.MotionStartPending,
+                "Native751 lost the start of the immediately preceding model task.");
             Require(previous != null && ScenarioMotionWaitRules.IsComplete(runtime.PendingTicket, null) &&
                 state.CaptureRandomState().SequenceEqual(expectedRandom.CaptureRandomState()),
                 "Native751 did not receive the actual start, or the start drew RNG twice.");
             runtime.Resume(runtime.PendingTicket);
-            runtime.Start(NativeAsyncRegistrationSmokeTest.Program(LoverDateScriptSmokeTest.Call(50, selector)));
+            // Reusing a selector must not replay the previous start receipt.
+            runtime.Start(NativeAsyncRegistrationSmokeTest.Program(LoverDateScriptSmokeTest.Call(50, selector),
+                LoverDateScriptSmokeTest.Call(751)));
             Require(!body.HasDelayedStart && state.CaptureRandomState().SequenceEqual(expectedRandom.CaptureRandomState()),
                 "An ordinary same-MotionList request restarted or drew idle RNG.");
+            runtime.Resume(runtime.PendingTicket);
+            Require(runtime.MotionStartPending, "A deduplicated motion invented a start receipt.");
+            runtime.ObserveNativeMotionStart(0);
             runtime.Resume(runtime.PendingTicket);
             Require(runtime.Start(NativeAsyncRegistrationSmokeTest.Program(
                 LoverDateScriptSmokeTest.Call(942, 5, 200, 0xabcd01d7))) == ScenarioRuntimeStatus.Completed &&
