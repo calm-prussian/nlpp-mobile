@@ -208,11 +208,95 @@ namespace LovePlus.Demo.Editor
                         .FirstOrDefault(t => t.name == "Course Page Indicator");
                     Need(pageText != null && pageText.text.StartsWith("2 / ", StringComparison.Ordinal),
                         "Clicking Course Next Page did not advance to page 2.");
+
+                    // Verify + 新建路线 lands directly on Spot Capture with visible status & camera/album controls
+                    var newBtn = ui.GetComponentsInChildren<UnityEngine.UI.Button>(true)
+                        .FirstOrDefault(b => b.name == "New Course");
+                    Need(newBtn != null, "New Course button missing.");
+                    newBtn.onClick.Invoke();
+                    var spotStatus = ui.GetComponentsInChildren<UnityEngine.UI.Text>(true)
+                        .FirstOrDefault(t => t.name == "Spot Status");
+                    var camBtn = ui.GetComponentsInChildren<UnityEngine.UI.Button>(true)
+                        .FirstOrDefault(b => b.name == "Toggle Camera");
+                    var albumBtn = ui.GetComponentsInChildren<UnityEngine.UI.Button>(true)
+                        .FirstOrDefault(b => b.name == "Load Local Photo");
+                    Need(spotStatus != null && !string.IsNullOrWhiteSpace(spotStatus.text) &&
+                         camBtn != null && albumBtn != null,
+                        "New Course must enter Spot Capture with visible Spot Status, Camera, and Album controls.");
                 }
                 finally
                 {
                     UnityEngine.Object.DestroyImmediate(uiHost);
                 }
+
+                // 5. Verify WebCam / EXIF pixel rotation & vertical mirror transform + JPEG EXIF Orientation parser
+                // 3x2 Unity bottom-up grid:
+                // y=1 (top):    [10, 20, 30]
+                // y=0 (bottom): [40, 50, 60]
+                var grid = new[]
+                {
+                    new Color32(40, 0, 0, 255), new Color32(50, 0, 0, 255), new Color32(60, 0, 0, 255),
+                    new Color32(10, 0, 0, 255), new Color32(20, 0, 0, 255), new Color32(30, 0, 0, 255),
+                };
+                // 90 deg CW -> 2x3:
+                // y=2 (top):    [40, 10]
+                // y=1 (mid):    [50, 20]
+                // y=0 (bottom): [60, 30]
+                var rot90 = LovePlusDokodemoDateUi.TransformPixels32(grid, 3, 2, 90, false, false, out var w90, out var h90);
+                Need(w90 == 2 && h90 == 3 &&
+                     rot90[0].r == 60 && rot90[1].r == 30 &&
+                     rot90[2].r == 50 && rot90[3].r == 20 &&
+                     rot90[4].r == 40 && rot90[5].r == 10,
+                    "90 deg CW TransformPixels32 mismatch.");
+
+                // 90 deg CW + verticallyMirrored (flip Y first -> top=[40,50,60], bottom=[10,20,30], then 90 CW):
+                // y=2 (top):    [10, 40]
+                // y=0 (bottom): [30, 60]
+                var rot90Mir = LovePlusDokodemoDateUi.TransformPixels32(grid, 3, 2, 90, true, false, out var w90m, out var h90m);
+                Need(w90m == 2 && h90m == 3 &&
+                     rot90Mir[0].r == 30 && rot90Mir[1].r == 60 &&
+                     rot90Mir[4].r == 10 && rot90Mir[5].r == 40,
+                    "90 deg CW + verticallyMirrored TransformPixels32 mismatch.");
+
+                // 270 deg CW (90 CCW) -> 2x3:
+                // y=2 (top):    [30, 60]
+                // y=0 (bottom): [10, 40]
+                var rot270 = LovePlusDokodemoDateUi.TransformPixels32(grid, 3, 2, 270, false, false, out var w270, out var h270);
+                Need(w270 == 2 && h270 == 3 &&
+                     rot270[0].r == 10 && rot270[1].r == 40 &&
+                     rot270[4].r == 30 && rot270[5].r == 60,
+                    "270 deg CW TransformPixels32 mismatch.");
+
+                // 180 deg -> 3x2: y=1=[60,50,40], y=0=[30,20,10]
+                var rot180 = LovePlusDokodemoDateUi.TransformPixels32(grid, 3, 2, 180, false, false, out var w180, out var h180);
+                Need(w180 == 3 && h180 == 2 && rot180[0].r == 30 && rot180[5].r == 40,
+                    "180 deg TransformPixels32 mismatch.");
+
+                // JPEG EXIF Orientation tag (0x0112): little-endian (II, orient=6) and big-endian (MM, orient=8)
+                var exifLe6 = new byte[]
+                {
+                    0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x22,
+                    (byte)'E', (byte)'x', (byte)'i', (byte)'f', 0x00, 0x00,
+                    (byte)'I', (byte)'I', 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00,
+                    0x01, 0x00,
+                    0x12, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0xFF, 0xD9,
+                };
+                var exifBe8 = new byte[]
+                {
+                    0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x22,
+                    (byte)'E', (byte)'x', (byte)'i', (byte)'f', 0x00, 0x00,
+                    (byte)'M', (byte)'M', 0x00, 0x2A, 0x00, 0x00, 0x00, 0x08,
+                    0x00, 0x01,
+                    0x01, 0x12, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 0x08, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0xFF, 0xD9,
+                };
+                Need(LovePlusDokodemoDateUi.ReadJpegExifOrientation(exifLe6) == 6,
+                    "Little-endian JPEG EXIF Orientation 6 parse failed.");
+                Need(LovePlusDokodemoDateUi.ReadJpegExifOrientation(exifBe8) == 8,
+                    "Big-endian JPEG EXIF Orientation 8 parse failed.");
+                Need(LovePlusDokodemoDateUi.ReadJpegExifOrientation(samplePng) == 1,
+                    "Non-JPEG bytes should return orientation 1.");
             }
             finally
             {

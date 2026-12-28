@@ -67,6 +67,11 @@ namespace LovePlus.Demo
         private Action<LovePlusDokodemoCourse, string> onPlayCourse;
 
         private const int CoursesPerPage = 4;
+        private const float CaptureViewportInnerWidth = 170f;
+        private const float CaptureViewportInnerHeight = 126f;
+        private const float MaskCanvasMaxWidth = 192f;
+        private const float MaskCanvasMaxHeight = 144f;
+        private const int MaxImportedPhotoEdge = 1024;
 
         private RectTransform contentRoot;
         private Page currentPage = Page.CourseHub;
@@ -79,14 +84,21 @@ namespace LovePlus.Demo
         private LovePlusDokodemoCourse workingCourse;
         private readonly Dictionary<string, byte[]> workingPhotos = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         private readonly Dictionary<string, byte[]> workingMasks = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        private readonly HashSet<string> spotHasUserPhoto = new HashSet<string>(StringComparer.Ordinal);
         private int editingSpotIndex;
         private LovePlusDokodemoCourse pendingPlayCourse;
 
         // Live camera & mask canvas preview textures
         private WebCamTexture activeWebCam;
         private int selectedWebCamIndex;
+        private bool webCamIndexInitialized;
+        private RawImage capturePhotoImage;
+        private RectTransform capturePhotoRect;
+        private RectTransform captureSilhouetteRect;
+        private Text spotStatusLabel;
         private Texture2D previewPhotoTex;
         private Texture2D previewOverlayTex;
+        private Texture2D previewSilhouetteTex;
         private RawImage maskBackdropImage;
         private RawImage maskOverlayImage;
         private Text maskStatsLabel;
@@ -96,6 +108,17 @@ namespace LovePlus.Demo
         private bool showSilhouetteInMask = true;
         private Vector2Int? dragStartPixel;
         private Vector2Int? lastDragPixel;
+        private int lastCamWidth;
+        private int lastCamHeight;
+        private int lastCamAngle = -1;
+        private bool lastCamMirrored;
+        private bool waitingForPhotoPicker;
+        private DokodemoPhotoPickerReceiver photoPickerReceiver;
+        private volatile bool pendingCameraLaunchAfterPermission;
+        private volatile string pendingCameraPermissionError;
+        private volatile string pendingPickedPhotoPath;
+        private volatile string pendingPickedPhotoError;
+        private volatile bool pendingPickedPhotoCancelled;
 
         public bool IsVisible => gameObject.activeSelf;
         public LovePlusDokodemoDateStore Store => store;
@@ -157,12 +180,78 @@ namespace LovePlus.Demo
         private void OnDisable()
         {
             StopWebCam();
+            waitingForPhotoPicker = false;
         }
 
         private void OnDestroy()
         {
             StopWebCam();
             DestroyPreviewTextures();
+        }
+
+        private void Update()
+        {
+            var permError = pendingCameraPermissionError;
+            if (permError != null)
+            {
+                pendingCameraPermissionError = null;
+                statusMessage = permError;
+                UpdateSpotStatusLabel();
+            }
+
+            if (pendingCameraLaunchAfterPermission)
+            {
+                pendingCameraLaunchAfterPermission = false;
+                if (currentPage == Page.SpotCapture && workingCourse != null &&
+                    editingSpotIndex >= 0 && editingSpotIndex < workingCourse.Spots.Count)
+                {
+                    StartWebCamNow(workingCourse.Spots[editingSpotIndex]);
+                }
+            }
+
+            if (pendingPickedPhotoCancelled)
+            {
+                pendingPickedPhotoCancelled = false;
+                waitingForPhotoPicker = false;
+                statusMessage = "已取消选择照片。";
+                UpdateSpotStatusLabel();
+            }
+
+            var pickError = pendingPickedPhotoError;
+            if (pickError != null)
+            {
+                pendingPickedPhotoError = null;
+                waitingForPhotoPicker = false;
+                statusMessage = "读取相册照片失败：" + pickError;
+                UpdateSpotStatusLabel();
+            }
+
+            var pickedPath = pendingPickedPhotoPath;
+            if (pickedPath != null)
+            {
+                pendingPickedPhotoPath = null;
+                waitingForPhotoPicker = false;
+                ConsumePickedPhotoFile(pickedPath, deleteAfterRead: true);
+            }
+
+            if (activeWebCam != null && activeWebCam.isPlaying && capturePhotoImage != null && capturePhotoRect != null)
+            {
+                var cw = activeWebCam.width;
+                var ch = activeWebCam.height;
+                var angle = NormalizeRotationAngle(activeWebCam.videoRotationAngle);
+                var mirrored = activeWebCam.videoVerticallyMirrored;
+                if (cw > 16 && ch > 16 &&
+                    (cw != lastCamWidth || ch != lastCamHeight || angle != lastCamAngle || mirrored != lastCamMirrored))
+                {
+                    lastCamWidth = cw;
+                    lastCamHeight = ch;
+                    lastCamAngle = angle;
+                    lastCamMirrored = mirrored;
+                    ApplyWebCamPreviewTransform(cw, ch, angle, mirrored);
+                    statusMessage = $"摄像头预览中（{CurrentWebCamFacingLabel()}），对齐剪影后点「シャッター撮影」";
+                    UpdateSpotStatusLabel();
+                }
+            }
         }
 
         public void CloseToTitle()
@@ -181,6 +270,13 @@ namespace LovePlus.Demo
         private void Render()
         {
             if (contentRoot == null) return;
+            capturePhotoImage = null;
+            capturePhotoRect = null;
+            captureSilhouetteRect = null;
+            spotStatusLabel = null;
+            maskBackdropImage = null;
+            maskOverlayImage = null;
+            maskStatsLabel = null;
             for (var i = contentRoot.childCount - 1; i >= 0; i--)
                 SafeDestroy(contentRoot.GetChild(i).gameObject);
 
@@ -329,10 +425,11 @@ namespace LovePlus.Demo
                 var y = 48f - i * 28f;
                 var row = CreateCardPanel(body, $"Spot Row {i}", new Vector2(0f, y), new Vector2(206f, 25f));
                 var season = SeasonLabels[Math.Clamp((int)spot.Season, 1, 4)];
-                CreateLabel(row.transform, "Spot Info", $"{i + 1}. {spot.Title} [{season}/{guide.Label}]",
+                var photoTag = spotHasUserPhoto.Contains(spot.SpotId) ? "实景" : "示例";
+                CreateLabel(row.transform, "Spot Info", $"{i + 1}. {spot.Title} [{photoTag}/{season}/{guide.Label}]",
                     new Vector2(-34f, 0f), new Vector2(130f, 20f), 8, FontStyle.Normal, TextAnchor.MiddleLeft);
                 CreateButton(row.transform, "Edit Spot", "撮影/遮罩", new Vector2(52f, 0f), new Vector2(44f, 19f),
-                    () => OpenSpotCapture(idx));
+                    () => OpenSpotCapture(idx, string.Empty));
                 if (workingCourse.Spots.Count > 1)
                 {
                     CreateButton(row.transform, "Remove Spot", "×", new Vector2(88f, 0f), new Vector2(22f, 19f), () =>
@@ -351,7 +448,7 @@ namespace LovePlus.Demo
                         var added = CreateDefaultSpot(workingCourse.Spots.Count + 1);
                         workingCourse.Spots.Add(added);
                         EnsureSpotHasPhoto(added);
-                        Render();
+                        OpenSpotCapture(workingCourse.Spots.Count - 1, "请点「カメラ起動」拍摄新景点，或点「アルバム読込」选图");
                     });
             }
 
@@ -368,57 +465,99 @@ namespace LovePlus.Demo
             var spot = workingCourse.Spots[editingSpotIndex];
             var guide = LovePlusDokodemoDatePlaySession.GetGuide(spot.GuideId);
             CreateLabel(body, "Header", $"スポット {editingSpotIndex + 1}: 实景取景与女友剪影引导",
-                new Vector2(0f, 152f), new Vector2(210f, 18f), 10, FontStyle.Bold);
+                new Vector2(0f, 153f), new Vector2(210f, 16f), 10, FontStyle.Bold);
 
-            // 4:3 preview viewport (160 x 120)
-            var viewport = CreateCardPanel(body, "Capture Viewport", new Vector2(0f, 74f), new Vector2(164f, 124f));
+            // Aspect-preserving viewfinder viewport with clipping mask for live rotated camera / portrait & landscape photos
+            var viewport = CreateCardPanel(body, "Capture Viewport", new Vector2(0f, 78f), new Vector2(176f, 132f));
+            viewport.GetComponent<Image>().color = new Color(0.11f, 0.10f, 0.14f, 1f);
+            viewport.AddComponent<RectMask2D>();
+
             var rawObj = new GameObject("Photo Preview", typeof(RectTransform), typeof(RawImage));
             rawObj.transform.SetParent(viewport.transform, false);
-            var rawRect = (RectTransform)rawObj.transform;
-            rawRect.sizeDelta = new Vector2(160f, 120f);
-            var rawImg = rawObj.GetComponent<RawImage>();
-
-            if (activeWebCam != null && activeWebCam.isPlaying)
-            {
-                rawImg.texture = activeWebCam;
-            }
-            else
-            {
-                RefreshSpotPreviewTextures(spot);
-                rawImg.texture = previewPhotoTex;
-            }
+            capturePhotoRect = (RectTransform)rawObj.transform;
+            capturePhotoRect.sizeDelta = new Vector2(CaptureViewportInnerWidth, CaptureViewportInnerHeight);
+            capturePhotoImage = rawObj.GetComponent<RawImage>();
 
             // Silhouette wireframe overlay on top of camera/photo
             var silObj = new GameObject("Heroine Silhouette Guide", typeof(RectTransform), typeof(RawImage));
             silObj.transform.SetParent(viewport.transform, false);
-            ((RectTransform)silObj.transform).sizeDelta = new Vector2(160f, 120f);
+            captureSilhouetteRect = (RectTransform)silObj.transform;
+            captureSilhouetteRect.sizeDelta = new Vector2(CaptureViewportInnerWidth, CaptureViewportInnerHeight);
             var silImg = silObj.GetComponent<RawImage>();
-            silImg.texture = BuildSilhouetteOverlayTexture(spot.GuideId, spot.PoseIndex, 160, 120);
+            if (previewSilhouetteTex != null)
+            {
+                SafeDestroy(previewSilhouetteTex);
+                previewSilhouetteTex = null;
+            }
+            previewSilhouetteTex = BuildSilhouetteOverlayTexture(spot.GuideId, spot.PoseIndex, 160, 120);
+            silImg.texture = previewSilhouetteTex;
             silImg.raycastTarget = false;
+
+            if (activeWebCam != null && activeWebCam.isPlaying)
+            {
+                capturePhotoImage.texture = activeWebCam;
+                lastCamAngle = -1;
+                if (activeWebCam.width > 16 && activeWebCam.height > 16)
+                {
+                    lastCamWidth = activeWebCam.width;
+                    lastCamHeight = activeWebCam.height;
+                    lastCamAngle = NormalizeRotationAngle(activeWebCam.videoRotationAngle);
+                    lastCamMirrored = activeWebCam.videoVerticallyMirrored;
+                    ApplyWebCamPreviewTransform(lastCamWidth, lastCamHeight, lastCamAngle, lastCamMirrored);
+                }
+
+                var devices = WebCamTexture.devices;
+                if (devices != null && devices.Length > 1)
+                {
+                    CreateButton(viewport.transform, "Switch Camera", "切镜头",
+                        new Vector2(64f, 54f), new Vector2(42f, 16f), () => SwitchWebCamFacing(spot));
+                }
+            }
+            else
+            {
+                RefreshSpotPreviewTextures(spot);
+                capturePhotoImage.texture = previewPhotoTex;
+                capturePhotoImage.uvRect = new Rect(0f, 0f, 1f, 1f);
+                capturePhotoRect.localEulerAngles = Vector3.zero;
+                if (previewPhotoTex != null && previewPhotoTex.width > 0 && previewPhotoTex.height > 0)
+                {
+                    var fit = FitInsideBox(previewPhotoTex.width, previewPhotoTex.height,
+                        CaptureViewportInnerWidth, CaptureViewportInnerHeight);
+                    capturePhotoRect.sizeDelta = fit;
+                    captureSilhouetteRect.sizeDelta = fit;
+                }
+            }
+
+            // Always-visible status / guidance line for camera permission, warm-up, album & sample cues
+            spotStatusLabel = CreateLabel(body, "Spot Status", ResolveSpotStatusText(spot),
+                new Vector2(0f, -1f), new Vector2(208f, 18f), 8);
 
             // Camera / Album / Sample buttons
             CreateButton(body, "Toggle Camera", activeWebCam != null && activeWebCam.isPlaying ? "シャッター撮影" : "カメラ起動",
-                new Vector2(-68f, 0f), new Vector2(66f, 20f), () => ToggleOrCaptureWebCam(spot));
+                new Vector2(-68f, -21f), new Vector2(66f, 20f), () => ToggleOrCaptureWebCam(spot),
+                highlighted: activeWebCam != null && activeWebCam.isPlaying);
             CreateButton(body, "Load Local Photo", "アルバム読込",
-                new Vector2(0f, 0f), new Vector2(64f, 20f), () => LoadLocalPhotoIntoSpot(spot));
+                new Vector2(0f, -21f), new Vector2(64f, 20f), () => LoadLocalPhotoIntoSpot(spot));
             CreateButton(body, "Sample Photo", "サンプル風景",
-                new Vector2(68f, 0f), new Vector2(66f, 20f), () =>
+                new Vector2(68f, -21f), new Vector2(66f, 20f), () =>
                 {
                     StopWebCam();
                     workingPhotos[spot.SpotId] = GenerateSampleLandscapePng(editingSpotIndex, spot.Season);
+                    spotHasUserPhoto.Remove(spot.SpotId);
+                    statusMessage = "已切示例图（随时可点「カメラ起動」或「アルバム読込」替换）";
                     Render();
                 });
 
             // Guide & Pose selector
-            CreateButton(body, "Prev Guide", "◀ 姿勢", new Vector2(-74f, -26f), new Vector2(52f, 20f), () =>
+            CreateButton(body, "Prev Guide", "◀ 姿勢", new Vector2(-74f, -45f), new Vector2(52f, 19f), () =>
             {
                 spot.GuideId = (byte)(spot.GuideId <= 1 ? 46 : spot.GuideId - 1);
                 spot.PoseIndex = 0;
                 Render();
             });
             CreateLabel(body, "Guide Label", $"#{spot.GuideId} {guide.Label} (P{spot.PoseIndex + 1}/{guide.PoseCount})",
-                new Vector2(4f, -26f), new Vector2(102f, 20f), 8, FontStyle.Bold);
-            CreateButton(body, "Next Guide", "姿勢 ▶", new Vector2(78f, -26f), new Vector2(46f, 20f), () =>
+                new Vector2(4f, -45f), new Vector2(102f, 19f), 8, FontStyle.Bold);
+            CreateButton(body, "Next Guide", "姿勢 ▶", new Vector2(78f, -45f), new Vector2(46f, 19f), () =>
             {
                 spot.GuideId = (byte)(spot.GuideId >= 46 ? 1 : spot.GuideId + 1);
                 spot.PoseIndex = 0;
@@ -427,47 +566,48 @@ namespace LovePlus.Demo
 
             // Environment attributes
             CreateButton(body, "Cycle Pose", $"ポーズ:{spot.PoseIndex + 1}/{guide.PoseCount}",
-                new Vector2(-68f, -50f), new Vector2(66f, 19f), () =>
+                new Vector2(-68f, -67f), new Vector2(66f, 18f), () =>
                 {
                     spot.PoseIndex = (byte)((spot.PoseIndex + 1) % Math.Max(1, (int)guide.PoseCount));
                     Render();
                 });
             CreateButton(body, "Cycle Season", $"季節:{SeasonLabels[Math.Clamp((int)spot.Season, 1, 4)]}",
-                new Vector2(0f, -50f), new Vector2(64f, 19f), () =>
+                new Vector2(0f, -67f), new Vector2(64f, 18f), () =>
                 {
                     spot.Season = (byte)((spot.Season % 4) + 1);
                     Render();
                 });
             CreateButton(body, "Cycle Time", TimeLabels[Math.Clamp((int)spot.TimeSlot, 1, 7)],
-                new Vector2(68f, -50f), new Vector2(66f, 19f), () =>
+                new Vector2(68f, -67f), new Vector2(66f, 18f), () =>
                 {
                     spot.TimeSlot = (byte)((spot.TimeSlot % 7) + 1);
                     Render();
                 });
 
             CreateButton(body, "Cycle Weather", $"天気:{WeatherLabels[Math.Clamp((int)spot.Weather, 1, 6)]}",
-                new Vector2(-52f, -73f), new Vector2(96f, 19f), () =>
+                new Vector2(-52f, -88f), new Vector2(96f, 18f), () =>
                 {
                     spot.Weather = (byte)((spot.Weather % 6) + 1);
                     Render();
                 });
             var catName = CategoryLabels[spot.SpotCategory % CategoryLabels.Length];
             CreateButton(body, "Cycle Category", $"場所:{catName}",
-                new Vector2(52f, -73f), new Vector2(96f, 19f), () =>
+                new Vector2(52f, -88f), new Vector2(96f, 18f), () =>
                 {
                     spot.SpotCategory = (byte)((spot.SpotCategory + 1) % CategoryLabels.Length);
                     Render();
                 });
 
-            CreateInputField(body, "Spot Title Input", spot.Title, new Vector2(0f, -97f), new Vector2(202f, 18f),
+            CreateInputField(body, "Spot Title Input", spot.Title, new Vector2(0f, -109f), new Vector2(202f, 18f),
                 val => spot.Title = string.IsNullOrWhiteSpace(val) ? $"スポット {editingSpotIndex + 1}" : val);
 
             CreateButton(body, "Open Mask Editor", "前景遮罩画笔編集 ▶",
-                new Vector2(-46f, -126f), new Vector2(112f, 22f), () => OpenMaskEditor(spot));
+                new Vector2(-46f, -134f), new Vector2(112f, 22f), () => OpenMaskEditor(spot));
             CreateButton(body, "Done Spot", "完成景点",
-                new Vector2(64f, -126f), new Vector2(78f, 22f), () =>
+                new Vector2(64f, -134f), new Vector2(78f, 22f), () =>
                 {
                     StopWebCam();
+                    statusMessage = string.Empty;
                     currentPage = Page.CourseEditor;
                     Render();
                 });
@@ -479,23 +619,28 @@ namespace LovePlus.Demo
             CreateLabel(body, "Header", "前景マスク編集 (涂抹前景以遮挡3D女友)",
                 new Vector2(0f, 152f), new Vector2(212f, 18f), 10, FontStyle.Bold);
 
-            // Interactive 192 x 144 paint surface (maps 1:1 to 256x192 mask)
+            // Aspect-preserving paint surface (photo & overlay share exact same fitted rect -> 1:1 UV match with 3D backdrop)
             var canvasHolder = CreateCardPanel(body, "Mask Canvas Frame", new Vector2(0f, 66f), new Vector2(196f, 148f));
+            canvasHolder.GetComponent<Image>().color = new Color(0.11f, 0.10f, 0.14f, 1f);
             var photoObj = new GameObject("Mask Photo Base", typeof(RectTransform), typeof(RawImage));
             photoObj.transform.SetParent(canvasHolder.transform, false);
             var photoRect = (RectTransform)photoObj.transform;
-            photoRect.sizeDelta = new Vector2(192f, 144f);
             maskBackdropImage = photoObj.GetComponent<RawImage>();
 
             var overlayObj = new GameObject("Mask Paint Overlay", typeof(RectTransform), typeof(RawImage));
             overlayObj.transform.SetParent(canvasHolder.transform, false);
-            ((RectTransform)overlayObj.transform).sizeDelta = new Vector2(192f, 144f);
+            var overlayRect = (RectTransform)overlayObj.transform;
             maskOverlayImage = overlayObj.GetComponent<RawImage>();
 
             var surface = overlayObj.AddComponent<MaskPointerSurface>();
-            surface.Bind(this, (RectTransform)overlayObj.transform);
+            surface.Bind(this, overlayRect);
 
             RefreshSpotPreviewTextures(spot);
+            var canvasSize = (previewPhotoTex != null && previewPhotoTex.width > 0 && previewPhotoTex.height > 0)
+                ? FitInsideBox(previewPhotoTex.width, previewPhotoTex.height, MaskCanvasMaxWidth, MaskCanvasMaxHeight)
+                : new Vector2(MaskCanvasMaxWidth, MaskCanvasMaxHeight);
+            photoRect.sizeDelta = canvasSize;
+            overlayRect.sizeDelta = canvasSize;
             maskBackdropImage.texture = previewPhotoTex;
             RefreshMaskOverlayTexture(spot);
             maskOverlayImage.texture = previewOverlayTex;
@@ -607,6 +752,7 @@ namespace LovePlus.Demo
         {
             workingPhotos.Clear();
             workingMasks.Clear();
+            spotHasUserPhoto.Clear();
             var spot = CreateDefaultSpot(1);
             workingCourse = new LovePlusDokodemoCourse
             {
@@ -617,7 +763,9 @@ namespace LovePlus.Demo
                 Spots = new List<LovePlusDokodemoSpot> { spot },
             };
             EnsureSpotHasPhoto(spot);
-            currentPage = Page.CourseEditor;
+            editingSpotIndex = 0;
+            statusMessage = "请点「カメラ起動」实景拍摄，或点「アルバム読込」选图";
+            currentPage = Page.SpotCapture;
             Render();
         }
 
@@ -625,14 +773,20 @@ namespace LovePlus.Demo
         {
             workingPhotos.Clear();
             workingMasks.Clear();
+            spotHasUserPhoto.Clear();
             workingCourse = course.Clone();
             foreach (var spot in workingCourse.Spots)
             {
                 var photo = store.ReadSpotPhotoBytes(spot);
-                if (photo != null) workingPhotos[spot.SpotId] = photo;
+                if (photo != null && photo.Length > 0)
+                {
+                    workingPhotos[spot.SpotId] = photo;
+                    spotHasUserPhoto.Add(spot.SpotId);
+                }
                 var mask = store.ReadSpotMaskBytes(spot);
                 if (mask != null) workingMasks[spot.SpotId] = mask;
             }
+            statusMessage = string.Empty;
             currentPage = Page.CourseEditor;
             Render();
         }
@@ -678,10 +832,12 @@ namespace LovePlus.Demo
             Render();
         }
 
-        private void OpenSpotCapture(int spotIndex)
+        private void OpenSpotCapture(int spotIndex, string initialStatus = null)
         {
             editingSpotIndex = Math.Clamp(spotIndex, 0, workingCourse.Spots.Count - 1);
             EnsureSpotHasPhoto(workingCourse.Spots[editingSpotIndex]);
+            if (initialStatus != null)
+                statusMessage = initialStatus;
             currentPage = Page.SpotCapture;
             Render();
         }
@@ -733,56 +889,207 @@ namespace LovePlus.Demo
         {
             if (activeWebCam != null && activeWebCam.isPlaying)
             {
-                if (activeWebCam.width > 16 && activeWebCam.height > 16)
+                if (activeWebCam.width <= 16 || activeWebCam.height <= 16)
                 {
-                    var snap = new Texture2D(activeWebCam.width, activeWebCam.height, TextureFormat.RGB24, false);
-                    snap.SetPixels32(activeWebCam.GetPixels32());
-                    snap.Apply(false, false);
-                    workingPhotos[spot.SpotId] = snap.EncodeToJPG(88);
-                    Destroy(snap);
+                    statusMessage = "摄像头画面正在启动，请稍候 1 秒后再点「シャッター撮影」…";
+                    UpdateSpotStatusLabel();
+                    return;
                 }
+                var angle = NormalizeRotationAngle(activeWebCam.videoRotationAngle);
+                var mirrored = activeWebCam.videoVerticallyMirrored;
+                var uprightPixels = TransformPixels32(
+                    activeWebCam.GetPixels32(),
+                    activeWebCam.width,
+                    activeWebCam.height,
+                    angle,
+                    mirrored,
+                    horizontallyMirrored: false,
+                    out var dstW,
+                    out var dstH);
+                var snap = new Texture2D(dstW, dstH, TextureFormat.RGB24, false);
+                snap.SetPixels32(uprightPixels);
+                snap.Apply(false, false);
+                workingPhotos[spot.SpotId] = snap.EncodeToJPG(88);
+                SafeDestroy(snap);
+                spotHasUserPhoto.Add(spot.SpotId);
                 StopWebCam();
+                statusMessage = "已拍实景！可进「前景遮罩」涂抹遮挡，或点「完成景点」";
                 Render();
                 return;
             }
 
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (!UnityEngine.Android.Permission.HasUserAuthorizedPermission(UnityEngine.Android.Permission.Camera))
+            {
+                var callbacks = new UnityEngine.Android.PermissionCallbacks();
+                callbacks.PermissionGranted += _ =>
+                {
+                    pendingCameraLaunchAfterPermission = true;
+                };
+                callbacks.PermissionDenied += _ =>
+                {
+                    pendingCameraPermissionError = "未授予相机权限，也可点「アルバム読込」从相册选图";
+                };
+                callbacks.PermissionDeniedAndDontAskAgain += _ =>
+                {
+                    pendingCameraPermissionError = "相机权限已拒，请在系统设置开启相机或点「アルバム読込」";
+                };
+                statusMessage = "正在请求系统相机权限…";
+                UpdateSpotStatusLabel();
+                UnityEngine.Android.Permission.RequestUserPermission(UnityEngine.Android.Permission.Camera, callbacks);
+                return;
+            }
+#endif
+            StartWebCamNow(spot);
+        }
+
+        private void StartWebCamNow(LovePlusDokodemoSpot spot)
+        {
             try
             {
                 var devices = WebCamTexture.devices;
                 if (devices == null || devices.Length == 0)
                 {
-                    statusMessage = "未检测到可用摄像头，可使用「アルバム読込」或「サンプル風景」。";
+                    statusMessage = "未检测到可用摄像头，请点「アルバム読込」从相册选图。";
+                    UpdateSpotStatusLabel();
                     return;
                 }
+                if (!webCamIndexInitialized)
+                {
+                    selectedWebCamIndex = SelectDefaultWebCamIndex(devices);
+                    webCamIndexInitialized = true;
+                }
                 selectedWebCamIndex = Math.Clamp(selectedWebCamIndex, 0, devices.Length - 1);
-                activeWebCam = new WebCamTexture(devices[selectedWebCamIndex].name, 640, 480, 30);
+                activeWebCam = new WebCamTexture(devices[selectedWebCamIndex].name, 1280, 960, 30);
                 activeWebCam.Play();
+                lastCamWidth = 0;
+                lastCamHeight = 0;
+                lastCamAngle = -1;
+                lastCamMirrored = false;
+                statusMessage = $"正在启动{CurrentWebCamFacingLabel()}摄像头…";
                 Render();
             }
             catch (Exception ex)
             {
                 StopWebCam();
                 statusMessage = "摄像头启动失败：" + ex.Message;
+                UpdateSpotStatusLabel();
             }
+        }
+
+        private void SwitchWebCamFacing(LovePlusDokodemoSpot spot)
+        {
+            var devices = WebCamTexture.devices;
+            if (devices == null || devices.Length <= 1) return;
+            selectedWebCamIndex = (selectedWebCamIndex + 1) % devices.Length;
+            webCamIndexInitialized = true;
+            StopWebCam();
+            StartWebCamNow(spot);
+        }
+
+        private static int SelectDefaultWebCamIndex(WebCamDevice[] devices)
+        {
+            if (devices == null || devices.Length == 0) return 0;
+            for (var i = 0; i < devices.Length; i++)
+            {
+                if (!devices[i].isFrontFacing)
+                    return i;
+            }
+            return 0;
+        }
+
+        private string CurrentWebCamFacingLabel()
+        {
+            var devices = WebCamTexture.devices;
+            if (devices == null || selectedWebCamIndex < 0 || selectedWebCamIndex >= devices.Length)
+                return string.Empty;
+            return devices[selectedWebCamIndex].isFrontFacing ? "前置" : "后置";
+        }
+
+        private void ApplyWebCamPreviewTransform(int camW, int camH, int rotationAngleCw, bool verticallyMirrored)
+        {
+            if (capturePhotoImage == null || capturePhotoRect == null) return;
+            var rotated90 = rotationAngleCw == 90 || rotationAngleCw == 270;
+            var dispW = rotated90 ? camH : camW;
+            var dispH = rotated90 ? camW : camH;
+            var fit = FitInsideBox(dispW, dispH, CaptureViewportInnerWidth, CaptureViewportInnerHeight);
+            capturePhotoRect.sizeDelta = rotated90 ? new Vector2(fit.y, fit.x) : fit;
+            capturePhotoRect.localEulerAngles = new Vector3(0f, 0f, -rotationAngleCw);
+            capturePhotoImage.uvRect = verticallyMirrored
+                ? new Rect(0f, 1f, 1f, -1f)
+                : new Rect(0f, 0f, 1f, 1f);
+            if (captureSilhouetteRect != null)
+                captureSilhouetteRect.sizeDelta = fit;
+        }
+
+        private static Vector2 FitInsideBox(float width, float height, float maxW, float maxH)
+        {
+            if (width <= 0f || height <= 0f) return new Vector2(maxW, maxH);
+            var scale = Mathf.Min(maxW / width, maxH / height);
+            return new Vector2(Mathf.Max(1f, width * scale), Mathf.Max(1f, height * scale));
+        }
+
+        private string ResolveSpotStatusText(LovePlusDokodemoSpot spot)
+        {
+            if (!string.IsNullOrWhiteSpace(statusMessage))
+                return statusMessage;
+            if (spot != null && !spotHasUserPhoto.Contains(spot.SpotId))
+                return "示例图：点「カメラ起動」实拍或「アルバム読込」选图";
+            return "已使用实景照片，可调整剪影或进入前景遮罩编辑";
+        }
+
+        private void UpdateSpotStatusLabel()
+        {
+            if (spotStatusLabel == null || workingCourse == null ||
+                editingSpotIndex < 0 || editingSpotIndex >= workingCourse.Spots.Count)
+                return;
+            spotStatusLabel.text = ResolveSpotStatusText(workingCourse.Spots[editingSpotIndex]);
         }
 
         private void StopWebCam()
         {
+            lastCamWidth = 0;
+            lastCamHeight = 0;
+            lastCamAngle = -1;
+            lastCamMirrored = false;
             if (activeWebCam == null) return;
             if (activeWebCam.isPlaying) activeWebCam.Stop();
-            Destroy(activeWebCam);
+            SafeDestroy(activeWebCam);
             activeWebCam = null;
         }
 
         private void LoadLocalPhotoIntoSpot(LovePlusDokodemoSpot spot)
         {
             StopWebCam();
+            if (waitingForPhotoPicker) return;
 #if UNITY_EDITOR
             var selected = UnityEditor.EditorUtility.OpenFilePanel("选择实景照片", "", "png,jpg,jpeg");
             if (!string.IsNullOrWhiteSpace(selected) && File.Exists(selected))
             {
-                workingPhotos[spot.SpotId] = File.ReadAllBytes(selected);
-                Render();
+                ConsumePickedPhotoFile(selected, deleteAfterRead: false);
+                return;
+            }
+#elif UNITY_ANDROID
+            try
+            {
+                EnsurePhotoPickerReceiver();
+                waitingForPhotoPicker = true;
+                statusMessage = "请在系统相册 / 文件选择器中选取实景照片…";
+                UpdateSpotStatusLabel();
+                using (var picker = new AndroidJavaClass("dev.loveplus.content.ContentPicker"))
+                {
+                    picker.CallStatic(
+                        "chooseImage",
+                        photoPickerReceiver.gameObject.name,
+                        Path.Combine(Application.temporaryCachePath, "loveplus-dokodemo-photo"));
+                }
+                return;
+            }
+            catch (Exception ex)
+            {
+                waitingForPhotoPicker = false;
+                statusMessage = "无法打开系统相册：" + ex.Message;
+                UpdateSpotStatusLabel();
                 return;
             }
 #endif
@@ -794,13 +1101,289 @@ namespace LovePlus.Demo
                                      f.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase));
             if (candidate != null)
             {
-                workingPhotos[spot.SpotId] = File.ReadAllBytes(candidate);
-                Render();
+                ConsumePickedPhotoFile(candidate, deleteAfterRead: false);
             }
             else
             {
-                statusMessage = $"可将手机照片放入 {importDir} 后点击读取。";
+                statusMessage = $"可将照片放入 {importDir} 后点击读取。";
+                UpdateSpotStatusLabel();
+            }
+        }
+
+        private void EnsurePhotoPickerReceiver()
+        {
+            if (photoPickerReceiver != null) return;
+            var go = new GameObject("LovePlusDokodemoPhotoPicker_" + GetInstanceID());
+            go.transform.SetParent(transform, false);
+            photoPickerReceiver = go.AddComponent<DokodemoPhotoPickerReceiver>();
+            photoPickerReceiver.Selected = path =>
+            {
+                if (string.IsNullOrWhiteSpace(path))
+                    pendingPickedPhotoCancelled = true;
+                else
+                    pendingPickedPhotoPath = path;
+            };
+            photoPickerReceiver.Error = error =>
+            {
+                pendingPickedPhotoError = string.IsNullOrWhiteSpace(error) ? "读取照片失败。" : error;
+            };
+        }
+
+        private void ConsumePickedPhotoFile(string path, bool deleteAfterRead)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                {
+                    statusMessage = "未找到所选照片文件。";
+                    UpdateSpotStatusLabel();
+                    return;
+                }
+                if (workingCourse == null || editingSpotIndex < 0 || editingSpotIndex >= workingCourse.Spots.Count)
+                    return;
+
+                var rawBytes = File.ReadAllBytes(path);
+                if (rawBytes == null || rawBytes.Length == 0)
+                {
+                    statusMessage = "所选照片为空，请重新选择 JPG 或 PNG 图片。";
+                    UpdateSpotStatusLabel();
+                    return;
+                }
+                var normalized = NormalizeImportedPhotoBytes(rawBytes, MaxImportedPhotoEdge);
+                if (normalized == null || normalized.Length == 0)
+                {
+                    statusMessage = "无法解码所选照片，请选择 JPG 或 PNG 图片。";
+                    UpdateSpotStatusLabel();
+                    return;
+                }
+                var spot = workingCourse.Spots[editingSpotIndex];
+                workingPhotos[spot.SpotId] = normalized;
+                spotHasUserPhoto.Add(spot.SpotId);
+                statusMessage = "已载入相册照片！可调剪影或进「前景遮罩画笔編集 ▶」";
                 Render();
+            }
+            catch (Exception ex)
+            {
+                statusMessage = "载入照片失败：" + ex.Message;
+                UpdateSpotStatusLabel();
+            }
+            finally
+            {
+                if (deleteAfterRead && !string.IsNullOrWhiteSpace(path))
+                {
+                    try { if (File.Exists(path)) File.Delete(path); }
+                    catch { /* ignore temp cleanup failure */ }
+                }
+            }
+        }
+
+        public static int NormalizeRotationAngle(int rawAngle)
+        {
+            var snapped = ((Mathf.RoundToInt(rawAngle / 90f) * 90) % 360 + 360) % 360;
+            return snapped;
+        }
+
+        /// <summary>
+        /// Transforms Unity bottom-up Color32 pixels: optional vertical/horizontal mirror first,
+        /// then clockwise rotation by 0/90/180/270 degrees (matching RawImage uvRect + localEulerAngles.z = -angle).
+        /// </summary>
+        public static Color32[] TransformPixels32(
+            Color32[] src,
+            int srcW,
+            int srcH,
+            int rotationAngleCw,
+            bool verticallyMirrored,
+            bool horizontallyMirrored,
+            out int dstW,
+            out int dstH)
+        {
+            var angle = NormalizeRotationAngle(rotationAngleCw);
+            var rotated90 = angle == 90 || angle == 270;
+            dstW = rotated90 ? srcH : srcW;
+            dstH = rotated90 ? srcW : srcH;
+            if (src == null || srcW <= 0 || srcH <= 0 || src.Length < srcW * srcH)
+                return Array.Empty<Color32>();
+
+            if (angle == 0 && !verticallyMirrored && !horizontallyMirrored)
+            {
+                var copy = new Color32[srcW * srcH];
+                Array.Copy(src, copy, copy.Length);
+                return copy;
+            }
+
+            var dst = new Color32[dstW * dstH];
+            for (var dy = 0; dy < dstH; dy++)
+            {
+                var dstRow = dy * dstW;
+                for (var dx = 0; dx < dstW; dx++)
+                {
+                    int sx, syPrime;
+                    switch (angle)
+                    {
+                        case 90:
+                            sx = srcW - 1 - dy;
+                            syPrime = dx;
+                            break;
+                        case 180:
+                            sx = srcW - 1 - dx;
+                            syPrime = srcH - 1 - dy;
+                            break;
+                        case 270:
+                            sx = dy;
+                            syPrime = srcH - 1 - dx;
+                            break;
+                        default:
+                            sx = dx;
+                            syPrime = dy;
+                            break;
+                    }
+                    if (horizontallyMirrored) sx = srcW - 1 - sx;
+                    var sy = verticallyMirrored ? (srcH - 1 - syPrime) : syPrime;
+                    dst[dstRow + dx] = src[sy * srcW + sx];
+                }
+            }
+            return dst;
+        }
+
+        /// <summary>
+        /// Parses JPEG APP1 EXIF Orientation tag (0x0112). Returns 1..8 (1 = normal / absent / non-JPEG).
+        /// </summary>
+        public static int ReadJpegExifOrientation(byte[] data)
+        {
+            if (data == null || data.Length < 12 || data[0] != 0xFF || data[1] != 0xD8)
+                return 1;
+            var offset = 2;
+            while (offset + 4 <= data.Length)
+            {
+                while (offset < data.Length && data[offset] == 0xFF) offset++;
+                if (offset >= data.Length) break;
+                var marker = data[offset++];
+                if (marker == 0xD9 || marker == 0xDA) break; // EOI or SOS
+                if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7)) continue;
+                if (offset + 2 > data.Length) break;
+                var segLen = (data[offset] << 8) | data[offset + 1];
+                if (segLen < 2 || offset + segLen > data.Length) break;
+                if (marker == 0xE1 && segLen >= 16 &&
+                    data[offset + 2] == (byte)'E' && data[offset + 3] == (byte)'x' &&
+                    data[offset + 4] == (byte)'i' && data[offset + 5] == (byte)'f' &&
+                    data[offset + 6] == 0 && data[offset + 7] == 0)
+                {
+                    var tiffStart = offset + 8;
+                    var tiffEnd = offset + segLen;
+                    if (tiffStart + 8 > tiffEnd) return 1;
+                    bool littleEndian;
+                    if (data[tiffStart] == (byte)'I' && data[tiffStart + 1] == (byte)'I')
+                        littleEndian = true;
+                    else if (data[tiffStart] == (byte)'M' && data[tiffStart + 1] == (byte)'M')
+                        littleEndian = false;
+                    else
+                        return 1;
+
+                    if (ReadUInt16(data, tiffStart + 2, littleEndian) != 42)
+                        return 1;
+                    var ifdOffset = ReadUInt32(data, tiffStart + 4, littleEndian);
+                    var ifdPos = tiffStart + (int)ifdOffset;
+                    if (ifdOffset > int.MaxValue || ifdPos < tiffStart || ifdPos + 2 > tiffEnd)
+                        return 1;
+                    var count = ReadUInt16(data, ifdPos, littleEndian);
+                    var entryPos = ifdPos + 2;
+                    for (var i = 0; i < count && entryPos + 12 <= tiffEnd; i++, entryPos += 12)
+                    {
+                        var tag = ReadUInt16(data, entryPos, littleEndian);
+                        if (tag == 0x0112)
+                        {
+                            var orient = ReadUInt16(data, entryPos + 8, littleEndian);
+                            return orient >= 1 && orient <= 8 ? orient : 1;
+                        }
+                    }
+                    return 1;
+                }
+                offset += segLen;
+            }
+            return 1;
+        }
+
+        private static int ReadUInt16(byte[] data, int offset, bool littleEndian) =>
+            littleEndian
+                ? (data[offset] | (data[offset + 1] << 8))
+                : ((data[offset] << 8) | data[offset + 1]);
+
+        private static uint ReadUInt32(byte[] data, int offset, bool littleEndian) =>
+            littleEndian
+                ? (uint)(data[offset] | (data[offset + 1] << 8) | (data[offset + 2] << 16) | (data[offset + 3] << 24))
+                : (uint)((data[offset] << 24) | (data[offset + 1] << 16) | (data[offset + 2] << 8) | data[offset + 3]);
+
+        private static byte[] NormalizeImportedPhotoBytes(byte[] rawBytes, int maxEdge)
+        {
+            var orientation = ReadJpegExifOrientation(rawBytes);
+            var tex = new Texture2D(2, 2, TextureFormat.RGB24, false);
+            try
+            {
+                if (!tex.LoadImage(rawBytes, false) || tex.width <= 0 || tex.height <= 0)
+                    return null;
+                var needsTransform = orientation != 1;
+                var needsResize = Math.Max(tex.width, tex.height) > maxEdge;
+                if (!needsTransform && !needsResize)
+                    return rawBytes;
+
+                var pixels = tex.GetPixels32();
+                var curW = tex.width;
+                var curH = tex.height;
+                if (needsTransform)
+                {
+                    int rotCw = 0;
+                    bool flipV = false;
+                    bool flipH = false;
+                    switch (orientation)
+                    {
+                        case 2: flipH = true; break;
+                        case 3: rotCw = 180; break;
+                        case 4: flipV = true; break;
+                        case 5: rotCw = 90; flipV = true; break;
+                        case 6: rotCw = 90; break;
+                        case 7: rotCw = 270; flipV = true; break;
+                        case 8: rotCw = 270; break;
+                    }
+                    pixels = TransformPixels32(pixels, curW, curH, rotCw, flipV, flipH, out curW, out curH);
+                }
+
+                if (Math.Max(curW, curH) > maxEdge)
+                {
+                    var scale = maxEdge / (float)Math.Max(curW, curH);
+                    var targetW = Math.Max(1, Mathf.RoundToInt(curW * scale));
+                    var targetH = Math.Max(1, Mathf.RoundToInt(curH * scale));
+                    var resized = new Color32[targetW * targetH];
+                    for (var y = 0; y < targetH; y++)
+                    {
+                        var sy = Math.Clamp((int)((y + 0.5f) * curH / targetH), 0, curH - 1);
+                        var dstRow = y * targetW;
+                        var srcRow = sy * curW;
+                        for (var x = 0; x < targetW; x++)
+                        {
+                            var sx = Math.Clamp((int)((x + 0.5f) * curW / targetW), 0, curW - 1);
+                            resized[dstRow + x] = pixels[srcRow + sx];
+                        }
+                    }
+                    pixels = resized;
+                    curW = targetW;
+                    curH = targetH;
+                }
+
+                var outTex = new Texture2D(curW, curH, TextureFormat.RGB24, false);
+                try
+                {
+                    outTex.SetPixels32(pixels);
+                    outTex.Apply(false, false);
+                    return outTex.EncodeToJPG(88);
+                }
+                finally
+                {
+                    SafeDestroy(outTex);
+                }
+            }
+            finally
+            {
+                SafeDestroy(tex);
             }
         }
 
@@ -1133,6 +1716,7 @@ namespace LovePlus.Demo
         {
             if (previewPhotoTex != null) { SafeDestroy(previewPhotoTex); previewPhotoTex = null; }
             if (previewOverlayTex != null) { SafeDestroy(previewOverlayTex); previewOverlayTex = null; }
+            if (previewSilhouetteTex != null) { SafeDestroy(previewSilhouetteTex); previewSilhouetteTex = null; }
         }
 
         private GameObject CreateCardPanel(Transform parent, string name, Vector2 pos, Vector2 size)
@@ -1222,6 +1806,16 @@ namespace LovePlus.Demo
             input.onEndEdit.AddListener(v => onChanged?.Invoke(v));
             input.onValueChanged.AddListener(v => onChanged?.Invoke(v));
             return input;
+        }
+
+        private sealed class DokodemoPhotoPickerReceiver : MonoBehaviour
+        {
+            public Action<string> Selected;
+            public Action<string> Error;
+
+            public void OnPackSelected(string path) => Selected?.Invoke(path ?? string.Empty);
+            public void OnPackCopyProgress(string _) { }
+            public void OnPackError(string error) => Error?.Invoke(error ?? "读取相册照片失败。");
         }
 
         private sealed class MaskPointerSurface : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler
