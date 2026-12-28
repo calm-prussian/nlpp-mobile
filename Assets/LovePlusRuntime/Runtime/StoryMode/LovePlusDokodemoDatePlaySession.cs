@@ -296,29 +296,18 @@ namespace LovePlus.Scenario
         {
             var girl = Math.Clamp(Progression.LoverMode.GirlId, 0, 2);
 
-            // 672 dateEditTalkStart (0x7c9488 x4)
-            commands.Register(672, c => CallStatToken(c, TalkQueryHashes[girl], fallbackHighOffset: 0x04, fallbackCount: 32), replace: true);
+            // 672 dateEditTalkStart (0x0040d8ac -> 0x7c9488 x4): calls [tka]137 talk script or no-op if unmatched.
+            commands.Register(672, c => CallStatToken(c, TalkQueryHashes[girl], allowMotionDbNullFallback: false), replace: true);
 
-            // 673 dateEditSituationStart (0x7c97e8): only runs when situationId != 0
-            commands.Register(673, c =>
-            {
-                var arity = (uint)c.Arguments.Count;
-                if (CurrentSpot.SituationId == 0)
-                    return ScenarioCommandResult.Completed(arity);
-                return CallStatToken(c, new[] { SituationQueryHashes[girl] }, fallbackHighOffset: 0x08, fallbackCount: 45);
-            }, replace: true);
+            // 673 dateEditSituationStart (0x0040d9a4 -> 0x7c97e8): calls [tka]137 situation/spot-category script or no-op.
+            commands.Register(673, c => CallStatToken(c, new[] { SituationQueryHashes[girl] }, allowMotionDbNullFallback: false), replace: true);
 
-            // 674 dateEditSpotStart (0x7c9800): only runs when spotCategory != 0
-            commands.Register(674, c =>
-            {
-                var arity = (uint)c.Arguments.Count;
-                if (CurrentSpot.SpotCategory == 0)
-                    return ScenarioCommandResult.Completed(arity);
-                return CallStatToken(c, new[] { SpotQueryHashes[girl] }, fallbackHighOffset: 0x07, fallbackCount: 48, fallbackLowStart: 0xD0);
-            }, replace: true);
+            // 674 dateEditSpotStart (0x0040d6bc -> 0x7c9800): calls [tka]137 spot script or no-op.
+            // Never fall back to [tka]963 (0x03c307d0..) which holds Guide 1..46 pose/camera scripts!
+            commands.Register(674, c => CallStatToken(c, new[] { SpotQueryHashes[girl] }, allowMotionDbNullFallback: false), replace: true);
 
-            // 675 dateEditMotionStart (0x7c97d0)
-            commands.Register(675, c => CallStatToken(c, new[] { MotionQueryHashes[girl] }, fallbackHighOffset: 0x03, fallbackCount: 24, fallbackLowStart: 0xE8), replace: true);
+            // 675 dateEditMotionStart (0x0040d7b4 -> 0x7c97d0): calls [tka]963 Guide/Pose camera+motion script.
+            commands.Register(675, c => CallStatToken(c, new[] { MotionQueryHashes[girl] }, allowMotionDbNullFallback: true), replace: true);
 
             // 676 isDateEditStandMotion (0x1df68c -> 0x79e424)
             commands.Register(676, _ =>
@@ -490,9 +479,7 @@ namespace LovePlus.Scenario
         private ScenarioCommandResult CallStatToken(
             NativeCommandContext context,
             IReadOnlyList<uint> queryHashes,
-            byte fallbackHighOffset,
-            int fallbackCount,
-            int fallbackLowStart = 0)
+            bool allowMotionDbNullFallback)
         {
             var arity = (uint)context.Arguments.Count;
             ulong selectedToken = 0;
@@ -518,14 +505,12 @@ namespace LovePlus.Scenario
                         selectedToken = top[pick].Token;
                 }
             }
-
-            if (selectedToken == 0 && fallbackCount > 0)
+            else if (allowMotionDbNullFallback)
             {
+                // Headless fallback only when condition_database.bytes is absent (never on 0-match queries):
+                // deterministically route to Guide 1 Pose 1 standing script (0x03C307D0).
                 var girl = Progression.LoverMode.GirlId;
-                var idx = fallbackLowStart + (int)State.NextRandom((uint)fallbackCount);
-                selectedToken = ((ulong)GirlBankPrefix(girl) << 56) |
-                                ((ulong)(0x03C300u | fallbackHighOffset) << 32) |
-                                ((ulong)(idx & 0xFF) << 24);
+                selectedToken = ((ulong)GirlBankPrefix(girl) << 56) | 0x0003C307_D0000000UL;
             }
 
             return selectedToken != 0 && context.Runtime.HasScriptCallback
@@ -533,36 +518,42 @@ namespace LovePlus.Scenario
                 : ScenarioCommandResult.Completed(arity);
         }
 
-        private bool EvaluateDateEditPredicate(LovePlusFriendConditionPredicate predicate)
+        private bool EvaluateDateEditPredicate(LovePlusFriendConditionPredicate predicate) =>
+            EvaluateDateEditPredicate(predicate.Selector, predicate.Operand, predicate.Argument);
+
+        public bool EvaluateDateEditPredicate(short selector, short operand, uint argument)
         {
             var spot = CurrentSpot;
             var tier = (uint)ComputeSpotCompatibilityTier(spot);
-            var actual = predicate.Selector switch
+            var actual = selector switch
             {
                 0 => 1u,
-                276 => tier,                                         // compatibility tier 1..4
-                277 => Math.Clamp((uint)spot.Season, 1u, 4u),        // season 1..4
-                278 => Math.Clamp((uint)spot.TimeSlot, 1u, 7u),      // timeSlot 1..7
-                279 => Math.Clamp((uint)spot.Weather, 1u, 6u),       // weather 1..6
-                280 => (uint)spot.SituationId,                       // situationId 0..18
-                281 => Math.Clamp((uint)spot.Environment, 1u, 6u),   // windOrEnv 1..6
-                282 => (uint)spot.SpotCategory,                      // spotCategory 0..29
-                283 => (uint)(CurrentSpotIndex + 1),                 // 1-based guideNum 1..5
-                284 => Math.Clamp((uint)spot.GuideId, 1u, 46u),      // guideId 1..46
-                285 => Math.Clamp((uint)spot.PoseIndex + 1u, 1u, 4u),// 1-based pose 1..4
+                276 => tier,                                         // 0x114: pcVar5[2] topic / tier 1..4
+                277 => Math.Clamp((uint)spot.Season, 1u, 4u),        // 0x115: pcVar5[3] season 1..4
+                278 => Math.Clamp((uint)spot.TimeSlot, 1u, 7u),      // 0x116: pcVar5[4] timeSlot 1..7
+                279 => Math.Clamp((uint)spot.Weather, 1u, 6u),       // 0x117: pcVar5[5] weather 1..6
+                280 => (uint)spot.SituationId,                       // 0x118: pcVar5[6] situationId 0..18
+                281 => Math.Clamp((uint)spot.Environment, 1u, 6u),   // 0x119: pcVar5[7] environment 1..6
+                282 => (uint)spot.SpotCategory,                      // 0x11a: pcVar5[8] spotCategory 0..29
+                283 => (uint)(CurrentSpotIndex + 1),                 // 0x11b: pcVar5[9] 1-based spotNum 1..5
+                284 => Math.Clamp((uint)spot.GuideId, 1u, 46u),      // 0x11c: pcVar5[0] guideId 1..46
+                285 => Math.Clamp((uint)spot.PoseIndex + 1u, 1u, 4u),// 0x11d: pcVar5[1] 1-based pose 1..4
+                286 => 0u,                                           // 0x11e: pcVar5[10] seasonal keyword bonus 0..4
                 _ => uint.MaxValue,
             };
-            if (predicate.Selector == 0) return true;
+            if (selector == 0) return true;
             if (actual == uint.MaxValue) return false;
-            return predicate.Operand switch
+            // Exact comparison semantics from code.bin FUN_0078b4b0 / FUN_0078b5a8:
+            // 0: ==, 1: !=, 2: >=, 3: <=, 4: >, 5: <.
+            return operand switch
             {
-                0 => actual == predicate.Argument,
-                1 => actual != predicate.Argument,
-                2 => actual < predicate.Argument,
-                3 => actual >= predicate.Argument,
-                4 => actual <= predicate.Argument,
-                5 => actual > predicate.Argument,
-                _ => actual == predicate.Argument,
+                0 => actual == argument,
+                1 => actual != argument,
+                2 => actual >= argument,
+                3 => actual <= argument,
+                4 => actual > argument,
+                5 => actual < argument,
+                _ => false,
             };
         }
 

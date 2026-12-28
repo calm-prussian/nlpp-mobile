@@ -64,7 +64,12 @@ namespace LovePlus.Demo
         private float appliedPhotographyOpticalScale = 1f;
         private bool appliedNativeReflection;
         private bool fullActivityFraming;
-        private bool RequiresStoryFraming => !EffectiveFullActivityFraming && storyFramingRequired?.Invoke() == true;
+        private bool RequiresStoryFraming => !EffectiveFullActivityFraming &&
+            !IsDokodemoDateCameraSelector(CurrentSelector) &&
+            storyFramingRequired?.Invoke() == true;
+
+        public static bool IsDokodemoDateCameraSelector(uint selector) =>
+            selector >= 251u && selector <= 421u;
         internal bool UsesPortraitStoryFraming => RequiresStoryFraming && worldCamera.aspect < OriginalCharacterScreenAspect;
         private bool RequiresTableDialogueFraming => RequiresStoryFraming &&
             worldCamera.aspect < OriginalCharacterScreenAspect && tableDialogueFramingRequired?.Invoke() == true;
@@ -854,6 +859,15 @@ namespace LovePlus.Demo
             //   Renewal mouth-contact cameras (63, 146, 230 = cam_*_ui_camera_b_0.cdb)
             //   only author row 0 (Z=83cm, FOV=14.1 deg) while rows 1/2 are unauthored
             //   Z=150cm waist-up stubs that pull the lips away from a held finger.
+            // - Dokodemo Date (どこでもデート) selectors 251..421 (Manaka 251..307,
+            //   Rinko 308..364, Nene 365..421 = cam_*_d_edit_*_1.cdb) ONLY author
+            //   horizontal-hold row 1 (Y=153/133cm for stand_01, seated heights for
+            //   sitting/squatting guides). Looking them up under Manaka axis 0 or
+            //   Rinko axis 2 falls back to selector 0 (cam_tkn_normal_mid_0/2.cdb).
+            if (IsDokodemoDateCameraSelector(selector))
+            {
+                return 1;
+            }
             if ((selector >= 422u && selector <= 451u) ||
                 (selector >= 15u && selector <= 18u) || selector == 63u ||
                 (selector >= 100u && selector <= 103u) || selector == 146u ||

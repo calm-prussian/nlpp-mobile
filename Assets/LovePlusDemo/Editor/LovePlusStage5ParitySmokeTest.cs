@@ -297,6 +297,42 @@ namespace LovePlus.Demo.Editor
                     "Big-endian JPEG EXIF Orientation 8 parse failed.");
                 Need(LovePlusDokodemoDateUi.ReadJpegExifOrientation(samplePng) == 1,
                     "Non-JPEG bytes should return orientation 1.");
+
+                // 6. Verify Dokodemo d_edit cameras (251..421) route to row 1 for all 3 heroines
+                //    and that 672/673/674 never fall back to [tka]963 pose scripts when unmatched.
+                foreach (var sel in new[] { 251u, 308u, 365u, 421u })
+                {
+                    for (var axis = 0; axis < 3; axis++)
+                    {
+                        Need(LovePlusCameraPresentationController.ResolveNativeCameraOrientationRow(sel, axis) == 1,
+                            $"d_edit camera selector {sel} on axis {axis} must resolve to orientation row 1.");
+                    }
+                }
+                Need(LovePlusCameraPresentationController.ResolveNativeCameraOrientationRow(0u, 2) == 2 &&
+                     LovePlusCameraPresentationController.ResolveNativeCameraOrientationRow(85u, 2) == 2,
+                    "Non-d_edit cameras must keep their native orientation row.");
+
+                // Verify 674/673/672 do NOT synthesize [tka]963 pose callbacks when condition DB is absent
+                var resolver = new RecordingScriptResolver();
+                var guardRuntime = new ScenarioRuntime(state, registry, scriptResolver: resolver) { RejectGenericPortableCommands = true };
+                using (var guardPlay = new LovePlusDokodemoDatePlaySession(saved, "save01", state, progression, profile))
+                {
+                    guardPlay.Configure(registry, guardRuntime);
+                    EvalNative(guardRuntime, 674u, 0u);
+                    EvalNative(guardRuntime, 673u, 0u);
+                    EvalNative(guardRuntime, 672u, 0u);
+                    Need(!resolver.RequestedTokens.Any(tok => ((tok >> 32) & 0xFFFFFFUL) == 0x03C307UL || ((tok >> 32) & 0xFFFFFFUL) == 0x03C308UL),
+                        "672/673/674 must never fall back to [tka]963 Guide pose/camera scripts.");
+                    // Verify code.bin FUN_0078b4b0 comparison operands (2: >=, 3: <=, 4: >, 5: <) on sel 283 (spotNum=1)
+                    Need(guardPlay.EvaluateDateEditPredicate(283, 3, 2),
+                        "Operand 3 must be actual <= arg (1 <= 2 == true) for 674 spot queries.");
+                    Need(!guardPlay.EvaluateDateEditPredicate(283, 2, 2),
+                        "Operand 2 must be actual >= arg (1 >= 2 == false).");
+                    Need(guardPlay.EvaluateDateEditPredicate(283, 5, 2),
+                        "Operand 5 must be actual < arg (1 < 2 == true).");
+                    Need(!guardPlay.EvaluateDateEditPredicate(283, 4, 1),
+                        "Operand 4 must be actual > arg (1 > 1 == false).");
+                }
             }
             finally
             {
@@ -593,6 +629,42 @@ namespace LovePlus.Demo.Editor
             finally
             {
                 runtime.NativeCommandExecuted -= Handler;
+            }
+        }
+
+        private sealed class RecordingScriptResolver : IScenarioScriptResolver
+        {
+            public readonly List<ulong> RequestedTokens = new List<ulong>();
+
+            public bool TryResolve(uint routeHigh, uint routeLow, out ScenarioObjectIr scenarioObject)
+            {
+                RequestedTokens.Add(((ulong)routeHigh << 32) | routeLow);
+                scenarioObject = new ScenarioObjectIr
+                {
+                    index = 0,
+                    route = new ScenarioDispatchRoute(),
+                    entry_points = new[] { new ScenarioEntryPoint { selector = 0, target = "L0", code_offset = 0 } },
+                    blocks = new[]
+                    {
+                        new ScenarioBasicBlock
+                        {
+                            label = "L0",
+                            offset = 0,
+                            operations = Array.Empty<ScenarioOperation>(),
+                            state_out = new ScenarioBlockState
+                            {
+                                accumulator = new ScenarioExpression { kind = "constant", value = 0 },
+                                condition_flag = new ScenarioExpression { kind = "constant", value = 0 }
+                            },
+                            terminator = new ScenarioTerminator
+                            {
+                                op = "return",
+                                value = new ScenarioExpression { kind = "constant", value = 0 }
+                            }
+                        }
+                    }
+                };
+                return true;
             }
         }
 
