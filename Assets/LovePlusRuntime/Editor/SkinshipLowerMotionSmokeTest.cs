@@ -94,6 +94,48 @@ namespace LovePlus.Scenario.Editor
             Tick(1000);
             Require(lower.Selector == 4 && lower.Descriptors[2].First.Resource == "manual", "lost manual selector");
 
+            // A costume swap replaces the visual while the script still owns the same actor.
+            var original = new GameObject("Original appearance");
+            var replacement = new GameObject("Replacement appearance");
+            try
+            {
+                var ids = new Dictionary<string, int>();
+                using var body = new LovePlusEmbeddedMotionRuntime(original, ids);
+                var track = body.Regions.SkinshipLowerMotion;
+                sink.SkinshipLowerMotion = track;
+                track.Select(3, 0, null, 0);
+                process.ResolveSituation(1, 7);
+                Begin();
+                Require(track.Selector == 1, "did not enter the first seat before changing clothes");
+                body.Rebind(replacement, ids);
+                Require(ReferenceEquals(body.Regions.SkinshipLowerMotion, track) && track.Selector == 1,
+                    "appearance change retired the active lower task");
+                process.SetSceneCameraSelector(13);
+                Execute(vm, Call(863));
+                Require(track.Selector == 2, "could not change seats after replacing the visual");
+                End();
+                Require(track.Selector == 3, "appearance change lost the original lower selector");
+
+                Begin();
+                track.Select(1, 0, null, 0);
+                body.Rebind(original, ids);
+                End();
+                Require(track.Selector == 1, "appearance change undid an explicit lower selection");
+
+                Begin();
+                Require(track.Selector == 2, "did not reacquire the lower track");
+                body.Regions.Unbind();
+                Require(body.Regions.SkinshipLowerMotion == null && track.Selector == 1,
+                    "full unbind kept the interaction alive");
+                End();
+            }
+            finally
+            {
+                sink.SkinshipLowerMotion = lower;
+                UnityEngine.Object.DestroyImmediate(replacement);
+                UnityEngine.Object.DestroyImmediate(original);
+            }
+
             process.SetSituation(2);
             Begin();
             Tick(200);

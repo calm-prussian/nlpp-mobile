@@ -108,7 +108,7 @@ namespace LovePlus.Scenario
                 .Where(bone => identities.ContainsKey(bone.name)).GroupBy(bone => identities[bone.name])
                 .ToDictionary(group => group.Key, group => group.First());
             reference = bones.Values.Select(Pose.Read).ToArray();
-            Regions.Bind(root, Create, nativeSkirt: true);
+            Regions.RebindVisual(root, Create, nativeSkirt: true);
             if (oldPrimary != null) player = Create(oldPrimary);
             if (oldPrevious != null)
             {

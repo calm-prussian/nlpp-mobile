@@ -2831,7 +2831,7 @@ namespace LovePlus.Demo
             publishedClothSources = null;
             bodyReplacesHands = LovePlusNativeAssemblyPolicy.ModelReplacesHands(BaselineModelIdentities()["body"]);
             if (motionRegions == null) motionRegions = new LovePlusNativeMotionRegionPlayer();
-            motionRegions.Bind(loaded.Container, CreateRegionMotionPlayer, nativeSkirt: true);
+            motionRegions.RebindVisual(loaded.Container, CreateRegionMotionPlayer, nativeSkirt: true);
             var retainedFace = gazeState.HasFace;
             var retainedMouth = gazeState.Mouth.Selected != null;
             loaded.Presentation.UseGazeState(gazeState);
@@ -3826,7 +3826,8 @@ namespace LovePlus.Demo
             {
                 return;
             }
-            motionRegions?.Unbind();
+            // Clear and actor changes dispose the owner first. Only the visual is replaced here.
+            motionRegions?.DetachVisual();
             loaded.Presentation.MotionRegionControlRequested -= SetMotionRegionControl;
             loaded.Presentation.NativeBodyMotionStarted -= PublishNativeMotionStart;
             RetireVisual(loaded);

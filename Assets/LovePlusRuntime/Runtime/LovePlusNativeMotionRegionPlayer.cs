@@ -119,7 +119,14 @@ namespace LovePlus.Models
 
         public void Bind(GameObject root, Func<string, LovePlusAnimationRuntimePlayer> factory, bool nativeSkirt = false)
         {
-            Unbind();
+            States[1].EndSkinship();
+            RebindVisual(root, factory, nativeSkirt);
+        }
+
+        // A replacement visual for the same actor keeps the lower task and its saved selector.
+        internal void RebindVisual(GameObject root, Func<string, LovePlusAnimationRuntimePlayer> factory, bool nativeSkirt)
+        {
+            DetachVisual();
             this.root = root;
             this.factory = factory;
             if (nativeSkirt && skirt == null) skirt = new LovePlusNativeSkirtState();
@@ -290,6 +297,11 @@ namespace LovePlus.Models
         public void Unbind()
         {
             States[1].EndSkinship();
+            DetachVisual();
+        }
+
+        internal void DetachVisual()
+        {
             InvalidateControllerBindings();
             root = null;
             factory = null;
