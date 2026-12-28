@@ -214,6 +214,23 @@ namespace LovePlus.Demo.Editor
                         var titleBar = ui.GetComponentInChildren<LovePlusTitleBar>(true);
                         Need(titleBar != null && titleBar.Label.text == "随时随地约会",
                             "Dokodemo Main Menu must render LovePlusTitleBar when resources are mounted.");
+                        Need(LovePlusDokodemoOriginalArt.LoadGuideSilhouette(1) != null &&
+                             LovePlusDokodemoOriginalArt.LoadGuideSilhouette(46) != null &&
+                             LovePlusDokodemoOriginalArt.LoadGuideIcon(1) != null &&
+                             LovePlusDokodemoOriginalArt.LoadGuideIcon(46) != null &&
+                             LovePlusDokodemoOriginalArt.LoadTexture(LovePlusDokodemoOriginalArt.CameraIcon) != null &&
+                             LovePlusDokodemoOriginalArt.LoadTexture(LovePlusDokodemoOriginalArt.IconPoseList) != null &&
+                             LovePlusDokodemoOriginalArt.LoadTexture(LovePlusDokodemoOriginalArt.IconPoseHelp) != null &&
+                             LovePlusDokodemoOriginalArt.LoadTexture(LovePlusDokodemoOriginalArt.IconSort50On) != null &&
+                             LovePlusDokodemoOriginalArt.LoadTexture(LovePlusDokodemoOriginalArt.IconMaskPencil) != null &&
+                             LovePlusDokodemoOriginalArt.LoadTexture(LovePlusDokodemoOriginalArt.ArrowCircleLeft) != null &&
+                             LovePlusDokodemoOriginalArt.LoadTexture(LovePlusDokodemoOriginalArt.StarOn) != null &&
+                             LovePlusDokodemoOriginalArt.LoadTexture(LovePlusDokodemoOriginalArt.MaskToolSave) != null &&
+                             LovePlusDokodemoOriginalArt.LoadTexture(LovePlusDokodemoOriginalArt.FileIconManaka) != null &&
+                             LovePlusDokodemoOriginalArt.LoadTexture(LovePlusDokodemoOriginalArt.FileIconRinko) != null &&
+                             LovePlusDokodemoOriginalArt.LoadTexture(LovePlusDokodemoOriginalArt.FileIconNene) != null &&
+                             LovePlusDokodemoOriginalArt.LoadTexture(LovePlusDokodemoOriginalArt.FileIconNoData) != null,
+                            "Original 3DS DateEdit textures & 46 guides must load cleanly from rom/images/all.");
                     }
                     var introDialog = ui.GetComponentInChildren<LovePlusInformationDialog>(true);
                     Need(introDialog != null && introDialog.ConfirmButton != null,
@@ -257,7 +274,7 @@ namespace LovePlus.Demo.Editor
 
                     // Return to Shutter (p3), trigger Sample Photo -> p6 Save Confirmation -> save to 100-slot album
                     ui.GetComponentsInChildren<UnityEngine.UI.Button>(true).First(b => b.name == "确定").onClick.Invoke();
-                    ui.GetComponentsInChildren<UnityEngine.UI.Button>(true).First(b => b.name == "Sample Photo").onClick.Invoke();
+                    ui.TriggerSampleCaptureForTests();
                     var saveConfirm = ui.GetComponentInChildren<LovePlusInformationDialog>(true);
                     Need(saveConfirm != null && saveConfirm.ConfirmButton != null,
                         "Capturing a photo must display save confirmation dialog (p6).");

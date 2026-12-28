@@ -148,6 +148,7 @@ namespace LovePlus.Demo
 
         private RectTransform[] TitleSettingsMotionTargets()
         {
+            if (dokodemoDateUi?.IsVisible == true) return dokodemoDateUi.TitleMotionTargets;
             if (dataManagementUi?.IsVisible == true) return dataManagementUi.TitleMotionTargets;
             if (eventGalleryUi?.IsVisible == true) return eventGalleryUi.TitleMotionTargets;
             if (settingsOverlay.IsVisible) return settingsOverlay.TitleMotionTargets;

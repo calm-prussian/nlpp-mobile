@@ -30,6 +30,13 @@ namespace LovePlus.Demo
 
         internal void ShowDokodemoDateHome(string statusMessage = null)
         {
+            if (string.IsNullOrEmpty(statusMessage) && titlePresentation != null &&
+                titlePresentation.Phase != LovePlusTitlePhase.Hidden &&
+                titleRoot != null && titleRoot.activeSelf &&
+                TryTitleSettingsTransition(() => ShowDokodemoDateHome(null)))
+            {
+                return;
+            }
             StopOriginalScenario();
             RetireStoryPhotography();
             SetStoryAnytimeGyroActive(false, playSound: false);
@@ -37,24 +44,32 @@ namespace LovePlus.Demo
                 storyAnytimeGyroButton.gameObject.SetActive(false);
             if (dialogueRoot != null)
                 dialogueRoot.SetActive(false);
-            titlePresentation?.Hide();
-            characterRoot.SetActive(false);
+            SetPrimaryPanelsInactiveCore(true, preserveTitlePresentation: true);
+            EnsureTitleStoryBackground();
             backgroundPresentation?.SetBackgroundVisible(false);
-            fullBleedBackdrop.SetActive(true);
+            fullBleedBackdrop.SetActive(false);
+            characterRoot.SetActive(false);
 
             if (dokodemoDateUi == null)
             {
-                var uiParent = canvas != null ? canvas.transform : safeAreaRoot;
+                var uiParent = titleRoot != null ? titleRoot.transform : (canvas != null ? canvas.transform : safeAreaRoot);
                 dokodemoDateUi = LovePlusDokodemoDateUi.Create(
                     uiParent,
                     uiFont,
                     EnsureDokodemoDateStore(),
                     saveStore ?? new LovePlusJsonSaveStore(Path.Combine(Application.persistentDataPath, "saves")),
-                    ShowTitle,
+                    () =>
+                    {
+                        if (TitleContentHostActive)
+                            NavigateTitleSettings(ShowTitleMenu, returningToMainMenu: true);
+                        else
+                            ShowTitle();
+                    },
                     StartDokodemoDateCourse);
                 dokodemoDateUi.PlaySoundEffect = PlayUiSoundEffect;
             }
             dokodemoDateUi.ShowHub(statusMessage);
+            dokodemoDateUi.transform.SetAsLastSibling();
         }
 
         private void StartDokodemoDateCourse(LovePlusDokodemoCourse course, string loverSlotId)
