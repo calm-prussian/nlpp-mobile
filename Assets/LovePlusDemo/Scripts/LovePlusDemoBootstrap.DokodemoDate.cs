@@ -44,13 +44,15 @@ namespace LovePlus.Demo
 
             if (dokodemoDateUi == null)
             {
+                var uiParent = canvas != null ? canvas.transform : safeAreaRoot;
                 dokodemoDateUi = LovePlusDokodemoDateUi.Create(
-                    safeAreaRoot,
+                    uiParent,
                     uiFont,
                     EnsureDokodemoDateStore(),
                     saveStore ?? new LovePlusJsonSaveStore(Path.Combine(Application.persistentDataPath, "saves")),
                     ShowTitle,
                     StartDokodemoDateCourse);
+                dokodemoDateUi.PlaySoundEffect = PlayUiSoundEffect;
             }
             dokodemoDateUi.ShowHub(statusMessage);
         }

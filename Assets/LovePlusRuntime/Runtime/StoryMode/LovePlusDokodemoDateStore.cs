@@ -14,6 +14,7 @@ namespace LovePlus.Scenario
         public string SpotId = Guid.NewGuid().ToString("N");
         public string Title = "お気に入りスポット";
         public string Comment = string.Empty;
+        public string CreatedAtUtc = DateTime.UtcNow.ToString("O");
         public byte GuideId = 1;          // 1..46 (45 = dining, 46 = feeding)
         public byte PoseIndex = 0;        // 0..3 (0-based pose within guide; +1 in STAT 285)
         public byte CameraZoom = 0;       // 0..2
@@ -37,6 +38,7 @@ namespace LovePlus.Scenario
             SpotId = string.IsNullOrWhiteSpace(SpotId) ? Guid.NewGuid().ToString("N") : SpotId,
             Title = Title ?? string.Empty,
             Comment = Comment ?? string.Empty,
+            CreatedAtUtc = string.IsNullOrWhiteSpace(CreatedAtUtc) ? DateTime.UtcNow.ToString("O") : CreatedAtUtc,
             GuideId = (byte)Math.Clamp((int)GuideId, 1, 46),
             PoseIndex = (byte)Math.Clamp((int)PoseIndex, 0, 3),
             CameraZoom = (byte)Math.Clamp((int)CameraZoom, 0, 2),
@@ -330,6 +332,8 @@ namespace LovePlus.Scenario
         private sealed class StoreManifest
         {
             public int Version = 1;
+            public bool IntroSeen;
+            public bool AlbumHintSeen;
             public List<LovePlusDokodemoCourse> Courses = new List<LovePlusDokodemoCourse>();
             public List<LovePlusDokodemoSpot> SpotAlbum = new List<LovePlusDokodemoSpot>();
         }
@@ -357,6 +361,22 @@ namespace LovePlus.Scenario
         }
 
         public string RootDirectory => rootDirectory;
+        public bool HasSeenIntro => manifest.IntroSeen;
+        public bool HasSeenAlbumHint => manifest.AlbumHintSeen;
+
+        public void MarkIntroSeen()
+        {
+            if (manifest.IntroSeen) return;
+            manifest.IntroSeen = true;
+            SaveManifest();
+        }
+
+        public void MarkAlbumHintSeen()
+        {
+            if (manifest.AlbumHintSeen) return;
+            manifest.AlbumHintSeen = true;
+            SaveManifest();
+        }
 
         public IReadOnlyList<LovePlusDokodemoCourse> GetSelfCourses() =>
             manifest.Courses.Where(c => !c.IsReceived).Select(c => c.Clone()).ToArray();
@@ -426,8 +446,10 @@ namespace LovePlus.Scenario
             manifest.Courses.Remove(existing);
             foreach (var spot in existing.Spots)
             {
-                TryDeleteMediaFile(spot.PhotoFileName);
-                TryDeleteMediaFile(spot.MaskFileName);
+                if (!IsMediaFileReferenced(spot.PhotoFileName))
+                    TryDeleteMediaFile(spot.PhotoFileName);
+                if (!IsMediaFileReferenced(spot.MaskFileName))
+                    TryDeleteMediaFile(spot.MaskFileName);
             }
             SaveManifest();
             return true;
@@ -464,6 +486,42 @@ namespace LovePlus.Scenario
 
             SaveManifest();
             return normalized.Clone();
+        }
+
+        public bool DeleteSpotFromAlbum(string spotId)
+        {
+            if (string.IsNullOrWhiteSpace(spotId)) return false;
+            var existing = manifest.SpotAlbum.FirstOrDefault(s =>
+                string.Equals(s.SpotId, spotId, StringComparison.Ordinal));
+            if (existing == null) return false;
+            manifest.SpotAlbum.Remove(existing);
+            if (!IsMediaFileReferenced(existing.PhotoFileName))
+                TryDeleteMediaFile(existing.PhotoFileName);
+            if (!IsMediaFileReferenced(existing.MaskFileName))
+                TryDeleteMediaFile(existing.MaskFileName);
+            SaveManifest();
+            return true;
+        }
+
+        private bool IsMediaFileReferenced(string fileName)
+        {
+            if (string.IsNullOrWhiteSpace(fileName)) return false;
+            foreach (var s in manifest.SpotAlbum)
+            {
+                if (string.Equals(s.PhotoFileName, fileName, StringComparison.Ordinal) ||
+                    string.Equals(s.MaskFileName, fileName, StringComparison.Ordinal))
+                    return true;
+            }
+            foreach (var c in manifest.Courses)
+            {
+                foreach (var s in c.Spots)
+                {
+                    if (string.Equals(s.PhotoFileName, fileName, StringComparison.Ordinal) ||
+                        string.Equals(s.MaskFileName, fileName, StringComparison.Ordinal))
+                        return true;
+                }
+            }
+            return false;
         }
 
         public byte[] ReadSpotPhotoBytes(LovePlusDokodemoSpot spot)

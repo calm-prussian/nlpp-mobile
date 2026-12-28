@@ -193,36 +193,88 @@ namespace LovePlus.Demo.Editor
                         new Dictionary<string, byte[]> { ["spot_a"] = samplePng },
                         new Dictionary<string, byte[]> { ["spot_a"] = rawMask });
                 }
-                Need(store.GetSelfCourses().Count >= 6, "Expected >= 6 self courses for pagination check.");
-                var uiHost = new GameObject("Dokodemo Pagination Test Host", typeof(RectTransform));
+                Need(store.GetSelfCourses().Count >= 6, "Expected >= 6 self courses for scrollable list check.");
+                var uiHost = new GameObject("Dokodemo Common UI Test Host", typeof(RectTransform));
                 try
                 {
                     var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf") ?? Resources.GetBuiltinResource<Font>("Arial.ttf");
                     var ui = LovePlusDokodemoDateUi.Create(uiHost.transform, font, store, null, () => { }, (_, __) => { });
                     ui.ShowHub();
-                    var nextBtn = ui.GetComponentsInChildren<UnityEngine.UI.Button>(true)
-                        .FirstOrDefault(b => b.name == "Course Next Page");
-                    Need(nextBtn != null && nextBtn.interactable, "5+ courses must render an interactable Course Next Page button.");
-                    nextBtn.onClick.Invoke();
-                    var pageText = ui.GetComponentsInChildren<UnityEngine.UI.Text>(true)
-                        .FirstOrDefault(t => t.name == "Course Page Indicator");
-                    Need(pageText != null && pageText.text.StartsWith("2 / ", StringComparison.Ordinal),
-                        "Clicking Course Next Page did not advance to page 2.");
 
-                    // Verify + 新建路线 lands directly on Spot Capture with visible status & camera/album controls
-                    var newBtn = ui.GetComponentsInChildren<UnityEngine.UI.Button>(true)
-                        .FirstOrDefault(b => b.name == "New Course");
-                    Need(newBtn != null, "New Course button missing.");
-                    newBtn.onClick.Invoke();
-                    var spotStatus = ui.GetComponentsInChildren<UnityEngine.UI.Text>(true)
-                        .FirstOrDefault(t => t.name == "Spot Status");
-                    var camBtn = ui.GetComponentsInChildren<UnityEngine.UI.Button>(true)
+                    // 4a. First-time intro InformationDialog + TitleBar (when external content is mounted) + 5 Main Menu items
+                    var extRoot = Environment.GetEnvironmentVariable("LOVEPLUS_EXTERNAL_CONTENT_ROOT");
+                    if (!string.IsNullOrWhiteSpace(extRoot) && LovePlus.Content.LovePlusResources.MountedRoot == null)
+                    {
+                        var mount = LovePlus.Content.LovePlusResources.Mount(extRoot);
+                        while (mount.MoveNext()) { }
+                        ui.ShowHub();
+                    }
+                    if (LovePlus.Content.LovePlusResources.Load<Texture2D>(LovePlusTitleBar.PlateResource) != null)
+                    {
+                        var titleBar = ui.GetComponentInChildren<LovePlusTitleBar>(true);
+                        Need(titleBar != null && titleBar.Label.text == "随时随地约会",
+                            "Dokodemo Main Menu must render LovePlusTitleBar when resources are mounted.");
+                    }
+                    var introDialog = ui.GetComponentInChildren<LovePlusInformationDialog>(true);
+                    Need(introDialog != null && introDialog.ConfirmButton != null,
+                        "First-time entry must display LovePlusInformationDialog (p1).");
+                    introDialog.ConfirmButton.onClick.Invoke();
+                    Need(store.HasSeenIntro, "Dismissing intro dialog must persist HasSeenIntro.");
+
+                    var menuItems = ui.GetComponentsInChildren<LovePlusOptionMenuItem>(true);
+                    Need(menuItems.Length == 5, $"Main Menu must render 5 LovePlusOptionMenuItems, got {menuItems.Length}.");
+
+                    // 4b. Camera Capture (p3) -> Pose Picker 6 pages (p4) -> Pose Description Overlay (p5) -> Save Dialog (p6)
+                    var camMenu = menuItems.FirstOrDefault(m => m.name == "Menu Camera");
+                    Need(camMenu != null, "Menu Camera option missing.");
+                    camMenu.onClick.Invoke();
+                    var posePickerBtn = ui.GetComponentsInChildren<UnityEngine.UI.Button>(true)
+                        .FirstOrDefault(b => b.name == "Open Pose Picker");
+                    var camShutterBtn = ui.GetComponentsInChildren<UnityEngine.UI.Button>(true)
                         .FirstOrDefault(b => b.name == "Toggle Camera");
-                    var albumBtn = ui.GetComponentsInChildren<UnityEngine.UI.Button>(true)
+                    var albumPickBtn = ui.GetComponentsInChildren<UnityEngine.UI.Button>(true)
                         .FirstOrDefault(b => b.name == "Load Local Photo");
-                    Need(spotStatus != null && !string.IsNullOrWhiteSpace(spotStatus.text) &&
-                         camBtn != null && albumBtn != null,
-                        "New Course must enter Spot Capture with visible Spot Status, Camera, and Album controls.");
+                    Need(posePickerBtn != null && camShutterBtn != null && albumPickBtn != null,
+                        "Camera Capture page must provide Shutter, Gallery Picker, and Pose Picker controls.");
+                    posePickerBtn.onClick.Invoke();
+
+                    var posePageLbl = ui.GetComponentsInChildren<UnityEngine.UI.Text>(true)
+                        .FirstOrDefault(t => t.name == "Pose Page Indicator");
+                    Need(posePageLbl != null && posePageLbl.text == "1 / 6",
+                        "Pose Picker must open on page 1 / 6.");
+                    var poseNext = ui.GetComponentsInChildren<UnityEngine.UI.Button>(true)
+                        .FirstOrDefault(b => b.name == "Pose Next Page");
+                    poseNext.onClick.Invoke();
+                    posePageLbl = ui.GetComponentsInChildren<UnityEngine.UI.Text>(true)
+                        .FirstOrDefault(t => t.name == "Pose Page Indicator");
+                    Need(posePageLbl != null && posePageLbl.text == "2 / 6",
+                        "Pose Next Page must advance to 2 / 6.");
+                    var helpBtn = ui.GetComponentsInChildren<UnityEngine.UI.Button>(true)
+                        .FirstOrDefault(b => b.name == "Pose Help Toggle");
+                    helpBtn.onClick.Invoke();
+                    Need(ui.GetComponentsInChildren<UnityEngine.UI.Text>(true).Any(t => t.name == "Pose Help Text"),
+                        "Pose Help Toggle must show floating description overlay (p5).");
+
+                    // Return to Shutter (p3), trigger Sample Photo -> p6 Save Confirmation -> save to 100-slot album
+                    ui.GetComponentsInChildren<UnityEngine.UI.Button>(true).First(b => b.name == "确定").onClick.Invoke();
+                    ui.GetComponentsInChildren<UnityEngine.UI.Button>(true).First(b => b.name == "Sample Photo").onClick.Invoke();
+                    var saveConfirm = ui.GetComponentInChildren<LovePlusInformationDialog>(true);
+                    Need(saveConfirm != null && saveConfirm.ConfirmButton != null,
+                        "Capturing a photo must display save confirmation dialog (p6).");
+                    saveConfirm.ConfirmButton.onClick.Invoke();
+                    Need(store.GetSpotAlbum().Count == 1, "Confirming save dialog must add photo to SpotAlbum.");
+                    var albumSpotId = store.GetSpotAlbum()[0].SpotId;
+                    Need(store.DeleteSpotFromAlbum(albumSpotId) && store.GetSpotAlbum().Count == 0,
+                        "DeleteSpotFromAlbum must remove album entry.");
+
+                    // 4c. Play Date Category -> Self Course Scrollable List (6+ courses)
+                    ui.ShowHub();
+                    ui.GetComponentsInChildren<LovePlusOptionMenuItem>(true).First(m => m.name == "Menu Play Date").onClick.Invoke();
+                    ui.GetComponentsInChildren<LovePlusOptionMenuItem>(true).First(m => m.name == "Play Self Courses").onClick.Invoke();
+                    var slotItems = ui.GetComponentsInChildren<LovePlusOptionMenuItem>(true)
+                        .Where(m => m.name.StartsWith("Course Slot ", StringComparison.Ordinal))
+                        .ToArray();
+                    Need(slotItems.Length >= 6, $"Scrollable self course list must render all >=6 courses, got {slotItems.Length}.");
                 }
                 finally
                 {
