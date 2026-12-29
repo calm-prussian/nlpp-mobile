@@ -284,6 +284,8 @@ namespace LovePlus.Demo
             }
 
             if (command == 1152) host.FinishTouchPresentation();
+            if (command == 1154 && host.TotalResult == 0)
+                loverRenewalFeedback.FinishNativeRomanticSuccessInterlude();
             host.PublishNativeKissInterludeResult();
             if (command == 1177) FinishRenewalInterludeLayout();
             do
