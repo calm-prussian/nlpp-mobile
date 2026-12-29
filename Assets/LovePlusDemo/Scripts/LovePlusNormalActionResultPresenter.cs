@@ -1341,23 +1341,65 @@ namespace LovePlus.Demo
             }
         }
 
-        private void CreateSdStage()
+        private int lastRenderedSdFrame = int.MinValue;
+        private Texture2D lastSdBaseTexture;
+        private Texture2D lastSdDetailTexture;
+
+        private void RefreshSdRenderTarget()
         {
-            sdRenderTexture = new RenderTexture(512, 512, 24, RenderTextureFormat.ARGB32)
+            if (sdImage == null) return;
+            var scale = LovePlusWorldResolution.CurrentResolutionPercent / 100f;
+            var side = Mathf.Clamp(Mathf.RoundToInt(512f * scale), 256, 512);
+            var probeDesc = new RenderTextureDescriptor(side, side, RenderTextureFormat.ARGB32, 24);
+            var requestedSamples = LovePlusWorldResolution.CurrentWorldSamples > 1
+                ? LovePlusWorldResolution.CurrentWorldSamples
+                : (LovePlusWorldResolution.CurrentResolutionPercent < 100 ? 1 : 2);
+            var msaa = LovePlusWorldResolution.SupportedSamples(probeDesc, requestedSamples);
+            if (sdRenderTexture != null && sdRenderTexture.width == side &&
+                sdRenderTexture.height == side && sdRenderTexture.antiAliasing == msaa)
+            {
+                return;
+            }
+            var previous = sdRenderTexture;
+            sdRenderTexture = new RenderTexture(side, side, 24, RenderTextureFormat.ARGB32)
             {
                 name = "Story Result SD",
-                antiAliasing = 2,
+                antiAliasing = msaa,
                 filterMode = FilterMode.Bilinear,
                 wrapMode = TextureWrapMode.Clamp
             };
             sdRenderTexture.Create();
             sdImage.texture = sdRenderTexture;
+            if (sdCamera != null)
+            {
+                sdCamera.allowHDR = false;
+                sdCamera.allowMSAA = msaa > 1;
+                sdCamera.targetTexture = sdRenderTexture;
+                lastRenderedSdFrame = int.MinValue;
+                if (sdWorldRoot != null && sdWorldRoot.activeInHierarchy && sdModelRoot != null)
+                    sdCamera.Render();
+            }
+            if (previous != null)
+            {
+                previous.Release();
+                Destroy(previous);
+            }
+        }
+
+        private void CreateSdStage()
+        {
+            LovePlusWorldResolution.GraphicsScaleChanged -= RefreshSdRenderTarget;
+            LovePlusWorldResolution.GraphicsScaleChanged += RefreshSdRenderTarget;
+            RefreshSdRenderTarget();
 
             sdWorldRoot = new GameObject("Story Result SD Stage");
             sdWorldRoot.SetActive(false);
             var cameraObject = new GameObject("Camera");
             cameraObject.transform.SetParent(sdWorldRoot.transform, false);
             sdCamera = cameraObject.AddComponent<Camera>();
+            sdCamera.enabled = false;
+            sdCamera.allowHDR = false;
+            sdCamera.allowMSAA = sdRenderTexture != null && sdRenderTexture.antiAliasing > 1;
             sdCamera.clearFlags = CameraClearFlags.SolidColor;
             sdCamera.backgroundColor = Color.clear;
             sdCamera.orthographic = true;
@@ -1502,10 +1544,15 @@ namespace LovePlus.Demo
             nextSdSound = 0;
             activeSdFace = null;
             evaluationSoundPlayed = false;
+            lastRenderedSdFrame = int.MinValue;
+            lastSdBaseTexture = null;
+            lastSdDetailTexture = null;
             sdAnimation.Play(sdActionClip);
             sdAnimation[sdActionClip].time = 0f;
             sdAnimation.Sample();
             FrameSdModel();
+            if (sdCamera != null && sdWorldRoot != null && sdWorldRoot.activeInHierarchy)
+                sdCamera.Render();
             Debug.Log($"LOVEPLUS_STORY_RESULT_SD_READY: heroine={loadedHeroine}, model={loadedSdModel}, motion={sdActionClip}");
         }
 
@@ -1516,14 +1563,21 @@ namespace LovePlus.Demo
                 return;
             }
             var frame = nativeElapsedSeconds * NativeDocument.framesPerSecond;
-            sdAnimation[sdActionClip].time = Mathf.Min(frame, nativeSelection.durationFrames) /
-                NativeDocument.framesPerSecond;
-            sdAnimation.Sample();
+            var clampedFrame = Mathf.Min(frame, nativeSelection.durationFrames);
+            var quantizedFrame = Mathf.FloorToInt(clampedFrame);
+            var frameChanged = quantizedFrame != lastRenderedSdFrame;
+            if (frameChanged)
+            {
+                sdAnimation[sdActionClip].time = clampedFrame / NativeDocument.framesPerSecond;
+                sdAnimation.Sample();
+            }
+            var faceChanged = false;
             while (nextSdFace < nativeSelection.faces.Length &&
                 nativeSelection.faces[nextSdFace].frame <= frame)
             {
                 activeSdFace = nativeSelection.faces[nextSdFace++];
                 ScheduleNextBlink();
+                faceChanged = true;
             }
             if (activeSdFace != null)
             {
@@ -1532,12 +1586,25 @@ namespace LovePlus.Demo
                     ScheduleNextBlink();
                 }
                 var closed = nativeElapsedSeconds >= nextBlinkTime;
-                foreach (var material in sdFaceMaterials)
+                var baseTex = LoadNativeTexture(activeSdFace.baseTexture);
+                var detailTex = LoadNativeTexture(closed
+                    ? activeSdFace.closedTexture : activeSdFace.openTexture);
+                if (faceChanged || !ReferenceEquals(baseTex, lastSdBaseTexture) || !ReferenceEquals(detailTex, lastSdDetailTexture))
                 {
-                    material.SetTexture("_BaseTex", LoadNativeTexture(activeSdFace.baseTexture));
-                    material.SetTexture("_DetailTex", LoadNativeTexture(closed
-                        ? activeSdFace.closedTexture : activeSdFace.openTexture));
+                    lastSdBaseTexture = baseTex;
+                    lastSdDetailTexture = detailTex;
+                    faceChanged = true;
+                    foreach (var material in sdFaceMaterials)
+                    {
+                        material.SetTexture("_BaseTex", baseTex);
+                        material.SetTexture("_DetailTex", detailTex);
+                    }
                 }
+            }
+            if ((frameChanged || faceChanged) && sdCamera != null)
+            {
+                lastRenderedSdFrame = quantizedFrame;
+                sdCamera.Render();
             }
             while (nextSdSound < nativeSelection.sounds.Length &&
                 nativeSelection.sounds[nextSdSound].frame <= frame)
@@ -1690,6 +1757,7 @@ namespace LovePlus.Demo
 
         private void OnDestroy()
         {
+            LovePlusWorldResolution.GraphicsScaleChanged -= RefreshSdRenderTarget;
             loadingHold?.Dispose();
             loadingHold = null;
             foreach (var sprite in ownedUiSprites) Destroy(sprite);

@@ -42,8 +42,10 @@ namespace LovePlus.Demo
 
         internal static LovePlusPerformanceModelCache SharedModelCacheInstance => SharedModelCache;
         internal static LovePlusOriginalTextureCache SharedTextureCacheInstance => SharedTextureCache;
+        private const long SharedObjectTextureCacheByteBudget = 32L * 1024L * 1024L;
         private static readonly LovePlusPerformanceModelCache SharedModelCache = new LovePlusPerformanceModelCache(12);
-        private static readonly LovePlusOriginalTextureCache SharedTextureCache = new LovePlusOriginalTextureCache(48);
+        private static readonly LovePlusOriginalTextureCache SharedTextureCache =
+            new LovePlusOriginalTextureCache(SharedObjectTextureCacheByteBudget);
 
         public static void ReleaseSharedCaches()
         {
@@ -63,9 +65,16 @@ namespace LovePlus.Demo
             {
                 if(models==null)
                 {
-                    var available=scan??await Task.Run(()=>LovePlusExternalContentScanner.ScanFast(LovePlusExternalContentRoot.DefaultPath),token);
-                    if(!LovePlusModelDebugLibrary.TryCreate(available,out models,out var error))throw new InvalidDataException(error);
-                    textures=await Task.Run(()=>new LovePlusFashionTextureLibrary(available.RootPath),token);
+                    var (loadedModels, loadedTextures, error) = await Task.Run(() =>
+                    {
+                        var available = scan ?? LovePlusExternalContentScanner.ScanFast(LovePlusExternalContentRoot.DefaultPath);
+                        if (!LovePlusModelDebugLibrary.TryAcquireShared(available, out var sharedModels, out var modelError))
+                            return ((LovePlusModelDebugLibrary)null, (LovePlusFashionTextureLibrary)null, modelError);
+                        return (sharedModels, LovePlusFashionTextureLibrary.AcquireShared(available.RootPath), (string)null);
+                    }, token);
+                    if (loadedModels == null) throw new InvalidDataException(error);
+                    models = loadedModels;
+                    textures = loadedTextures;
                 }
                 token.ThrowIfCancellationRequested();
                 var asset=models.Find(model);
@@ -78,6 +87,8 @@ namespace LovePlus.Demo
                 staged.Container.transform.localPosition=localPosition();
                 staged.Container.transform.localRotation=Quaternion.identity;
                 staged.Container.transform.localScale=Vector3.one;
+                await LovePlusNativeShaderPreparation.PrepareAsync(staged.Renderers, token);
+                token.ThrowIfCancellationRequested();
                 LovePlusNativeShaderPreparation.WarmupOffscreenRender(staged.Renderers);
                 surfaceSubmission=registerSurface?.Invoke(staged.Container);
                 loaded=staged;staged=null;CurrentResource=resource;loaded.Container.SetActive(visible?.Invoke() ?? true);

@@ -49,8 +49,9 @@ namespace LovePlus.Demo.Editor
             SetStringKey(dict, "NSPhotoLibraryUsageDescription", PhotoUsageDescription);
             SetStringKey(dict, "NSMicrophoneUsageDescription", MicrophoneUsageDescription);
 
-            // Enable 120Hz ProMotion frame rates when TargetFps > 60 on iPhone Pro hardware.
+            // Enable 120Hz ProMotion frame rates when TargetFps > 60 on iPhone Pro and iPad Pro hardware.
             SetBooleanKey(dict, "CADisableMinimumFrameDurationOnPhone", true);
+            SetBooleanKey(dict, "CADisableMinimumFrameDuration", true);
 
             // Expose Documents/ in iOS Files ("On My iPhone -> NLPP") and Finder/iTunes File Sharing,
             // while forcing copy-into-sandbox semantics for external "Open In" / AirDrop transfers.

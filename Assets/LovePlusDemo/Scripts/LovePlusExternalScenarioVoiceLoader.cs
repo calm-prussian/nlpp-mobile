@@ -85,11 +85,37 @@ namespace LovePlus.Demo
             StartCoroutine(Preload());
         }
 
+        private sealed class ShardStreamHandle : IDisposable
+        {
+            public readonly object Sync = new object();
+            public readonly FileStream Stream;
+            public readonly long Length;
+
+            public ShardStreamHandle(string path)
+            {
+                Stream = new FileStream(
+                    path,
+                    FileMode.Open,
+                    FileAccess.Read,
+                    FileShare.Read,
+                    bufferSize: 4096,
+                    FileOptions.RandomAccess);
+                Length = Stream.Length;
+            }
+
+            public void Dispose() => Stream.Dispose();
+        }
+
         private readonly object predecodedPcmLock = new object();
         private readonly Dictionary<uint, LovePlusVorbisDecoder.DecodedPcm> predecodedVorbisPcm =
             new Dictionary<uint, LovePlusVorbisDecoder.DecodedPcm>();
         private readonly Queue<uint> predecodedVorbisOrder = new Queue<uint>();
-        private readonly HashSet<uint> predecodingVoiceIds = new HashSet<uint>();
+        private readonly Dictionary<uint, Task<LovePlusVorbisDecoder.DecodedPcm>> predecodingTasks =
+            new Dictionary<uint, Task<LovePlusVorbisDecoder.DecodedPcm>>();
+        private readonly object shardStreamsLock = new object();
+        private readonly Dictionary<string, ShardStreamHandle> openShardStreams =
+            new Dictionary<string, ShardStreamHandle>(StringComparer.Ordinal);
+        private bool destroyed;
         private const int MaxPredecodedVoices = 4;
 
         /// <summary>
@@ -100,41 +126,45 @@ namespace LovePlus.Demo
         {
             if (voiceId == 0 || clips.ContainsKey(voiceId)) return;
             if (!packedVoices.TryGetValue(voiceId, out var entry) || entry.codec != "vorbis") return;
+            var dir = packedVoiceDirectory;
             lock (predecodedPcmLock)
             {
-                if (predecodedVorbisPcm.ContainsKey(voiceId) || !predecodingVoiceIds.Add(voiceId))
+                if (predecodedVorbisPcm.ContainsKey(voiceId) || predecodingTasks.ContainsKey(voiceId))
                     return;
-            }
-            var dir = packedVoiceDirectory;
-            _ = Task.Run(() =>
-            {
-                try
+
+                Task<LovePlusVorbisDecoder.DecodedPcm> decodeTask = null;
+                decodeTask = Task.Run(() =>
                 {
-                    var bytes = ReadPackedVoiceBytes(dir, entry);
-                    var pcm = LovePlusVorbisDecoder.DecodeToPcm(bytes, entry.frames, entry.channels, entry.sampleRate);
-                    lock (predecodedPcmLock)
+                    try
                     {
-                        if (!predecodedVorbisPcm.ContainsKey(voiceId))
+                        var bytes = ReadPackedVoiceBytesPooled(dir, entry);
+                        var pcm = LovePlusVorbisDecoder.DecodeToPcm(bytes, entry.frames, entry.channels, entry.sampleRate);
+                        lock (predecodedPcmLock)
                         {
-                            predecodedVorbisPcm[voiceId] = pcm;
-                            predecodedVorbisOrder.Enqueue(voiceId);
-                            while (predecodedVorbisOrder.Count > MaxPredecodedVoices)
+                            if (!predecodedVorbisPcm.ContainsKey(voiceId))
                             {
-                                var evicted = predecodedVorbisOrder.Dequeue();
-                                predecodedVorbisPcm.Remove(evicted);
+                                predecodedVorbisPcm[voiceId] = pcm;
+                                predecodedVorbisOrder.Enqueue(voiceId);
+                                while (predecodedVorbisOrder.Count > MaxPredecodedVoices)
+                                {
+                                    var evicted = predecodedVorbisOrder.Dequeue();
+                                    predecodedVorbisPcm.Remove(evicted);
+                                }
                             }
                         }
+                        return pcm;
                     }
-                }
-                catch
-                {
-                    // Preload failure is silent; foreground Resolve() handles fallback/reporting.
-                }
-                finally
-                {
-                    lock (predecodedPcmLock) predecodingVoiceIds.Remove(voiceId);
-                }
-            });
+                    finally
+                    {
+                        lock (predecodedPcmLock)
+                        {
+                            if (predecodingTasks.TryGetValue(voiceId, out var registered) && ReferenceEquals(registered, decodeTask))
+                                predecodingTasks.Remove(voiceId);
+                        }
+                    }
+                });
+                predecodingTasks[voiceId] = decodeTask;
+            }
         }
 
         internal AudioClip ResolveCompanionVoice(uint voiceId)
@@ -158,6 +188,7 @@ namespace LovePlus.Demo
             {
                 var hasPredecoded = false;
                 LovePlusVorbisDecoder.DecodedPcm predecoded = default;
+                Task<LovePlusVorbisDecoder.DecodedPcm> inflightTask = null;
                 lock (predecodedPcmLock)
                 {
                     if (predecodedVorbisPcm.TryGetValue(voiceId, out predecoded))
@@ -165,7 +196,27 @@ namespace LovePlus.Demo
                         predecodedVorbisPcm.Remove(voiceId);
                         hasPredecoded = true;
                     }
+                    else
+                    {
+                        predecodingTasks.TryGetValue(voiceId, out inflightTask);
+                    }
                 }
+
+                if (!hasPredecoded && inflightTask != null)
+                {
+                    try
+                    {
+                        predecoded = inflightTask.GetAwaiter().GetResult();
+                        hasPredecoded = true;
+                        lock (predecodedPcmLock)
+                            predecodedVorbisPcm.Remove(voiceId);
+                    }
+                    catch
+                    {
+                        hasPredecoded = false;
+                    }
+                }
+
                 clip = hasPredecoded
                     ? LovePlusVorbisDecoder.CreateClip($"voice_{voiceId:D6}", predecoded)
                     : LoadPackedVoice(voiceId, entry);
@@ -252,9 +303,72 @@ namespace LovePlus.Demo
             return bytes;
         }
 
+        private ShardStreamHandle AcquireShardStream(string packPath)
+        {
+            lock (shardStreamsLock)
+            {
+                if (destroyed)
+                    return null;
+                if (!openShardStreams.TryGetValue(packPath, out var handle))
+                {
+                    handle = new ShardStreamHandle(packPath);
+                    openShardStreams[packPath] = handle;
+                }
+                return handle;
+            }
+        }
+
+        private void CloseAllShardStreams()
+        {
+            List<ShardStreamHandle> toClose = null;
+            lock (shardStreamsLock)
+            {
+                if (openShardStreams.Count > 0)
+                {
+                    toClose = new List<ShardStreamHandle>(openShardStreams.Values);
+                    openShardStreams.Clear();
+                }
+            }
+            if (toClose == null)
+                return;
+            for (var i = 0; i < toClose.Count; i++)
+            {
+                var handle = toClose[i];
+                lock (handle.Sync)
+                    handle.Dispose();
+            }
+        }
+
+        private byte[] ReadPackedVoiceBytesPooled(string directory, FullVoiceEntry entry)
+        {
+            if (entry.length > int.MaxValue)
+                throw new FormatException("Packed voice is too large.");
+            var packPath = Path.Combine(directory, entry.pack);
+            var handle = AcquireShardStream(packPath);
+            if (handle == null)
+                return ReadPackedVoiceBytes(directory, entry);
+
+            var bytes = new byte[checked((int)entry.length)];
+            lock (handle.Sync)
+            {
+                if (entry.offset > handle.Length || entry.length > handle.Length - entry.offset)
+                    throw new EndOfStreamException("Packed voice lies outside its shard.");
+                handle.Stream.Seek(entry.offset, SeekOrigin.Begin);
+                var position = 0;
+                while (position < bytes.Length)
+                {
+                    var read = handle.Stream.Read(bytes, position, bytes.Length - position);
+                    if (read <= 0)
+                        throw new EndOfStreamException("Packed voice data is truncated.");
+                    position += read;
+                }
+            }
+            return bytes;
+        }
+
         private AudioClip LoadPackedVoice(uint voiceId, FullVoiceEntry entry)
         {
-            var bytes = ReadPackedVoiceBytes(packedVoiceDirectory, entry);
+            var bytes = ReadPackedVoiceBytesPooled(packedVoiceDirectory, entry);
             return entry.codec == "vorbis"
                 ? LovePlusVorbisDecoder.Decode(bytes, $"voice_{voiceId:D6}", entry.frames, entry.channels, entry.sampleRate)
                 : DecodePcm16Wave(bytes, $"voice_{voiceId:D6}");
@@ -443,11 +557,28 @@ namespace LovePlus.Demo
 
         private void OnDestroy()
         {
+            lock (shardStreamsLock)
+                destroyed = true;
             if (presentation != null)
             {
                 presentation.RetireVoicePlayback();
                 presentation.VoiceResolver = null;
             }
+            Task<LovePlusVorbisDecoder.DecodedPcm>[] pendingTasks;
+            lock (predecodedPcmLock)
+            {
+                pendingTasks = new Task<LovePlusVorbisDecoder.DecodedPcm>[predecodingTasks.Count];
+                predecodingTasks.Values.CopyTo(pendingTasks, 0);
+                predecodingTasks.Clear();
+                predecodedVorbisPcm.Clear();
+                predecodedVorbisOrder.Clear();
+            }
+            if (pendingTasks.Length > 0)
+            {
+                try { Task.WaitAll(pendingTasks, millisecondsTimeout: 250); }
+                catch { }
+            }
+            CloseAllShardStreams();
             foreach (var clip in clips.Values)
             {
                 ReleaseClip(clip);

@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using UnityEngine;
 
 namespace LovePlus.Content
@@ -82,6 +83,7 @@ namespace LovePlus.Content
 
         public const int MaxPendingUtterances = 3;
         private readonly object contextGate = new object();
+        private readonly object loadGate = new object();
         private readonly object pendingQueueGate = new object();
         private readonly Queue<PendingRequest> pendingQueue = new Queue<PendingRequest>(MaxPendingUtterances);
         private readonly AutoResetEvent workSignal = new AutoResetEvent(false);
@@ -92,9 +94,13 @@ namespace LovePlus.Content
         private volatile bool hasLoadedContext;
         private volatile bool workerBusy;
         private Thread workerThread;
+        private Task<bool> asyncLoadTask;
         private volatile bool stopping;
         private int sequenceCounter;
         private long nextDiscoveryAttemptTimestamp;
+        private volatile bool modelDiscoveryExhausted;
+        private volatile string cachedDiscoveredModelPath = string.Empty;
+        private long cachedDiscoveryTimestamp;
         private string customModelPath;
 
         public int PendingUtteranceCount
@@ -111,6 +117,14 @@ namespace LovePlus.Content
         public string LastTranscriptSummary { get; private set; } = string.Empty;
         public bool IsMultilingualModel { get; private set; }
         public bool IsBusy => workerBusy || PendingUtteranceCount > 0;
+        public bool IsLoading
+        {
+            get
+            {
+                lock (loadGate)
+                    return asyncLoadTask != null && !asyncLoadTask.IsCompleted;
+            }
+        }
 
         public string CustomModelPath
         {
@@ -120,9 +134,17 @@ namespace LovePlus.Content
                 if (!string.Equals(customModelPath, value, StringComparison.Ordinal))
                 {
                     customModelPath = value;
-                    Interlocked.Exchange(ref nextDiscoveryAttemptTimestamp, 0L);
+                    InvalidateModelDiscovery();
                 }
             }
+        }
+
+        public void InvalidateModelDiscovery()
+        {
+            modelDiscoveryExhausted = false;
+            cachedDiscoveredModelPath = string.Empty;
+            Interlocked.Exchange(ref cachedDiscoveryTimestamp, 0L);
+            Interlocked.Exchange(ref nextDiscoveryAttemptTimestamp, 0L);
         }
 
         public void ClearLastTranscriptSummary() => LastTranscriptSummary = string.Empty;
@@ -160,10 +182,35 @@ namespace LovePlus.Content
         public static string PersistentImportedModelPath =>
             Path.Combine(PersistentAsrDirectory, ImportedModelFileName);
 
+        public string PeekDiscoveredModelPath()
+        {
+            if (hasLoadedContext && !string.IsNullOrEmpty(ActiveModelPath))
+                return ActiveModelPath;
+            if (modelDiscoveryExhausted)
+                return string.Empty;
+
+            var nowTicks = Stopwatch.GetTimestamp();
+            var cachedAt = Interlocked.Read(ref cachedDiscoveryTimestamp);
+            var cachedPath = cachedDiscoveredModelPath;
+            if (!string.IsNullOrEmpty(cachedPath) && cachedAt > 0 && nowTicks - cachedAt < Stopwatch.Frequency * 5L)
+                return cachedPath;
+
+            var discovered = DiscoverModelPath();
+            if (string.IsNullOrEmpty(discovered))
+                modelDiscoveryExhausted = true;
+            return discovered;
+        }
+
         public string DiscoverModelPath()
         {
             if (!string.IsNullOrWhiteSpace(CustomModelPath) && IsCandidateModelFile(CustomModelPath))
-                return Path.GetFullPath(CustomModelPath);
+            {
+                var fullCustom = Path.GetFullPath(CustomModelPath);
+                cachedDiscoveredModelPath = fullCustom;
+                modelDiscoveryExhausted = false;
+                Interlocked.Exchange(ref cachedDiscoveryTimestamp, Stopwatch.GetTimestamp());
+                return fullCustom;
+            }
 
             var candidateDirs = new List<string>();
             if (!string.IsNullOrWhiteSpace(Application.persistentDataPath))
@@ -174,7 +221,13 @@ namespace LovePlus.Content
                 {
                     var rootCandidate = Path.Combine(Application.persistentDataPath, preferred);
                     if (IsCandidateModelFile(rootCandidate))
-                        return Path.GetFullPath(rootCandidate);
+                    {
+                        var foundRoot = Path.GetFullPath(rootCandidate);
+                        cachedDiscoveredModelPath = foundRoot;
+                        modelDiscoveryExhausted = false;
+                        Interlocked.Exchange(ref cachedDiscoveryTimestamp, Stopwatch.GetTimestamp());
+                        return foundRoot;
+                    }
                 }
                 try
                 {
@@ -184,7 +237,13 @@ namespace LovePlus.Content
                             .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
                             .FirstOrDefault(IsCandidateModelFile);
                         if (!string.IsNullOrEmpty(rootGgml))
-                            return Path.GetFullPath(rootGgml);
+                        {
+                            var foundGgml = Path.GetFullPath(rootGgml);
+                            cachedDiscoveredModelPath = foundGgml;
+                            modelDiscoveryExhausted = false;
+                            Interlocked.Exchange(ref cachedDiscoveryTimestamp, Stopwatch.GetTimestamp());
+                            return foundGgml;
+                        }
                     }
                 }
                 catch
@@ -212,7 +271,13 @@ namespace LovePlus.Content
                 {
                     var full = Path.Combine(dir, preferred);
                     if (IsCandidateModelFile(full))
-                        return Path.GetFullPath(full);
+                    {
+                        var foundPreferred = Path.GetFullPath(full);
+                        cachedDiscoveredModelPath = foundPreferred;
+                        modelDiscoveryExhausted = false;
+                        Interlocked.Exchange(ref cachedDiscoveryTimestamp, Stopwatch.GetTimestamp());
+                        return foundPreferred;
+                    }
                 }
 
                 try
@@ -221,7 +286,13 @@ namespace LovePlus.Content
                         .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
                         .FirstOrDefault(IsCandidateModelFile);
                     if (!string.IsNullOrEmpty(anyBin))
-                        return Path.GetFullPath(anyBin);
+                    {
+                        var foundAny = Path.GetFullPath(anyBin);
+                        cachedDiscoveredModelPath = foundAny;
+                        modelDiscoveryExhausted = false;
+                        Interlocked.Exchange(ref cachedDiscoveryTimestamp, Stopwatch.GetTimestamp());
+                        return foundAny;
+                    }
                 }
                 catch (IOException)
                 {
@@ -231,6 +302,8 @@ namespace LovePlus.Content
                 }
             }
 
+            cachedDiscoveredModelPath = string.Empty;
+            Interlocked.Exchange(ref cachedDiscoveryTimestamp, Stopwatch.GetTimestamp());
             return string.Empty;
         }
 
@@ -249,6 +322,62 @@ namespace LovePlus.Content
             }
         }
 
+        /// <summary>
+        /// Non-blocking model loader for main-thread gameplay and UI ticks.
+        /// Caches "no model installed" without periodic main-thread Directory.GetFiles polling,
+        /// and loads discovered GGML weights on a background worker thread.
+        /// </summary>
+        public bool RequestAsyncLoad()
+        {
+            if (TestTranscriberOverride != null)
+            {
+                LastStatusMessage = "已启用测试语音识别器";
+                return true;
+            }
+
+            if (hasLoadedContext)
+                return true;
+
+            if (stopping)
+                return false;
+
+            if (!LovePlusOfflineAsrNative.IsLibraryAvailable())
+            {
+                var reason = LovePlusOfflineAsrNative.GetLastError();
+                LastStatusMessage = string.IsNullOrWhiteSpace(reason)
+                    ? "未检测到原生离线语音插件 (loveplus_asr)"
+                    : reason;
+                return false;
+            }
+
+            lock (loadGate)
+            {
+                if (hasLoadedContext)
+                    return true;
+                if (asyncLoadTask != null && !asyncLoadTask.IsCompleted)
+                    return false;
+            }
+
+            var discovered = PeekDiscoveredModelPath();
+            if (string.IsNullOrEmpty(discovered))
+            {
+                LastStatusMessage = "未安装离线语音模型 (.bin)";
+                return false;
+            }
+
+            lock (loadGate)
+            {
+                if (hasLoadedContext)
+                    return true;
+                if (asyncLoadTask == null || asyncLoadTask.IsCompleted)
+                {
+                    LastStatusMessage = "正在后台加载离线语音模型…";
+                    asyncLoadTask = Task.Run(() => ReloadFromFile(discovered));
+                }
+            }
+            return hasLoadedContext;
+        }
+
         public bool EnsureLoaded()
         {
             if (TestTranscriberOverride != null)
@@ -259,6 +388,15 @@ namespace LovePlus.Content
 
             if (hasLoadedContext)
                 return true;
+
+            Task<bool> inflight = null;
+            lock (loadGate)
+            {
+                if (asyncLoadTask != null && !asyncLoadTask.IsCompleted)
+                    inflight = asyncLoadTask;
+            }
+            if (inflight != null)
+                return inflight.GetAwaiter().GetResult();
 
             if (!LovePlusOfflineAsrNative.IsLibraryAvailable())
             {
@@ -277,6 +415,7 @@ namespace LovePlus.Content
             var discovered = DiscoverModelPath();
             if (string.IsNullOrEmpty(discovered))
             {
+                modelDiscoveryExhausted = true;
                 Interlocked.Exchange(ref nextDiscoveryAttemptTimestamp, nowTicks + Stopwatch.Frequency * 3L);
                 LastStatusMessage = "未安装离线语音模型 (.bin)";
                 return false;
@@ -318,12 +457,20 @@ namespace LovePlus.Content
 
             lock (contextGate)
             {
+                if (stopping)
+                {
+                    LovePlusOfflineAsrNative.Free(loaded);
+                    return false;
+                }
                 if (nativeContext != IntPtr.Zero)
                     LovePlusOfflineAsrNative.Free(nativeContext);
                 nativeContext = loaded;
                 hasLoadedContext = true;
+                modelDiscoveryExhausted = false;
+                cachedDiscoveredModelPath = Path.GetFullPath(modelPath);
+                Interlocked.Exchange(ref cachedDiscoveryTimestamp, Stopwatch.GetTimestamp());
                 Interlocked.Exchange(ref nextDiscoveryAttemptTimestamp, 0L);
-                ActiveModelPath = Path.GetFullPath(modelPath);
+                ActiveModelPath = cachedDiscoveredModelPath;
                 IsMultilingualModel = true;
                 LastStatusMessage = "已就绪 (" + Path.GetFileName(ActiveModelPath) + ")";
                 EnsureWorkerStartedLocked();
@@ -381,6 +528,7 @@ namespace LovePlus.Content
             }
 
             CustomModelPath = null;
+            InvalidateModelDiscovery();
             if (LovePlusOfflineAsrNative.IsLibraryAvailable())
             {
                 if (!ReloadFromFile(finalTarget))
@@ -503,6 +651,7 @@ namespace LovePlus.Content
             {
                 Name = "LovePlusOfflineAsrWorker",
                 IsBackground = true,
+                Priority = System.Threading.ThreadPriority.BelowNormal,
             };
             workerThread.Start();
         }
@@ -657,6 +806,17 @@ namespace LovePlus.Content
         public void Dispose()
         {
             stopping = true;
+            Task<bool> inflight = null;
+            lock (loadGate)
+            {
+                if (asyncLoadTask != null && !asyncLoadTask.IsCompleted)
+                    inflight = asyncLoadTask;
+            }
+            if (inflight != null)
+            {
+                try { inflight.Wait(1000); }
+                catch { }
+            }
             lock (pendingQueueGate)
                 pendingQueue.Clear();
             workSignal.Set();

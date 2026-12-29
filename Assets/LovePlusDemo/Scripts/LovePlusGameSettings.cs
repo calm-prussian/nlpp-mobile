@@ -47,13 +47,65 @@ namespace LovePlus.Demo
         public Optimization Optimizations;
         public const int DefaultTargetFps = 60;
         private static readonly int[] FrameRates = { 30, 45, 48, 60, 72, 90, 120, 144 };
+        private static readonly int[] Ios60HzFrameRates = { 30, 60 };
+        private static readonly int[] IosProMotionFrameRates = { 30, 48, 60, 120 };
         public int TargetFps = DefaultTargetFps;
+
+        private static int[] GetSelectableFrameRates()
+        {
+            if (Application.isEditor || !Application.isMobilePlatform)
+                return FrameRates;
+
+            double maxHz = 60.0;
+            try
+            {
+                var currentHz = Screen.currentResolution.refreshRateRatio.value;
+                if (currentHz > maxHz) maxHz = currentHz;
+                var modes = Screen.resolutions;
+                if (modes != null)
+                {
+                    for (var i = 0; i < modes.Length; i++)
+                    {
+                        var hz = modes[i].refreshRateRatio.value;
+                        if (hz > maxHz) maxHz = hz;
+                    }
+                }
+            }
+            catch
+            {
+            }
+
+            if (Application.platform == RuntimePlatform.IPhonePlayer)
+                return maxHz >= 118.0 ? IosProMotionFrameRates : Ios60HzFrameRates;
+
+            var valid = new System.Collections.Generic.List<int>(FrameRates.Length);
+            for (var i = 0; i < FrameRates.Length; i++)
+            {
+                var candidate = FrameRates[i];
+                if (candidate <= 60 || candidate <= maxHz + 1.5)
+                    valid.Add(candidate);
+            }
+            return valid.Count > 0 ? valid.ToArray() : Ios60HzFrameRates;
+        }
 
         public int StepFrameRate(int direction)
         {
-            var index = Array.IndexOf(FrameRates, TargetFps);
-            if (index < 0) return DefaultTargetFps;
-            return FrameRates[(index + Math.Sign(direction) + FrameRates.Length) % FrameRates.Length];
+            var choices = GetSelectableFrameRates();
+            var step = Math.Sign(direction);
+            if (step == 0) return TargetFps;
+            var index = Array.IndexOf(choices, TargetFps);
+            if (index >= 0)
+                return choices[(index + step + choices.Length) % choices.Length];
+
+            if (step > 0)
+            {
+                for (var i = 0; i < choices.Length; i++)
+                    if (choices[i] > TargetFps) return choices[i];
+                return choices[0];
+            }
+            for (var i = choices.Length - 1; i >= 0; i--)
+                if (choices[i] < TargetFps) return choices[i];
+            return choices[choices.Length - 1];
         }
         public bool? DebugModeOverride;
         public bool ShowDebugFps = true;

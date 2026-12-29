@@ -87,7 +87,7 @@ namespace LovePlus.Scenario
             public float SweepSemitones;
         }
 
-        private const double ChainedScheduleLookaheadSeconds = 0.015;
+        private const double ChainedScheduleLookaheadSeconds = 0.055;
         private readonly Dictionary<string, (LovePlusSoundFontPcm Pcm, Dictionary<(int, int, int), LovePlusRandomSampleBindingData> Bindings)> cachedSoundFonts =
             new Dictionary<string, (LovePlusSoundFontPcm, Dictionary<(int, int, int), LovePlusRandomSampleBindingData>)>(StringComparer.Ordinal);
 

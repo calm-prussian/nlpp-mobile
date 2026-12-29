@@ -439,17 +439,31 @@ namespace LovePlus.Content
 
         private const int ClipLengthSeconds = 4;
         private const int MaxCatchupSamples = LovePlus3dsMicProcessor.TargetSampleRate / 2;
+        public const double HardwareCaptureGraceSeconds = 15.0;
+        private const double PlaybackVoiceHoldoffSeconds = 2.0;
+        private const double LoudspeakerEchoTailSeconds = 0.18;
+        private const double SystemMicrophoneCacheSeconds = 5.0;
+
+        private static bool cachedHasSystemMicrophone;
+        private static double nextSystemMicrophoneCheckAt = -1.0;
 
         private readonly List<Lease> leases = new List<Lease>();
         // Keep GetData scratch compact (1024 floats = 4 KB instead of 64 KB) because
         // Unity AudioClip.GetData always copies the entire array length from FMOD.
         private readonly float[] readScratch = new float[1024];
+        private readonly float[] resampleScratch = new float[1024];
 
         private AudioClip recordingClip;
         private string activeDeviceName;
         private int lastSamplePosition;
         private int lastPolledFrame = -1;
         private bool hardwareCapturing;
+        private bool hadActiveProcessingDemand;
+        private double hardwareReleaseDeadline;
+        private double lastPlaybackVoiceBusyAt = -100.0;
+        private double resamplePhase;
+        private float lastMonoSample;
+        private bool hasLastMonoSample;
         private bool applicationPaused;
         private bool androidPermissionRequested;
         private int? syntheticBlowOverride;
@@ -458,9 +472,36 @@ namespace LovePlus.Content
         public LovePlusSpeechVadSegmenter Vad { get; } = new LovePlusSpeechVadSegmenter();
         public LovePlusOfflineAsrEngine Asr { get; } = new LovePlusOfflineAsrEngine();
 
+        /// <summary>
+        /// Optional callback reporting whether heroine voice audio is currently playing out of the loudspeaker.
+        /// Used both to gate VAD against loudspeaker self-echo and to defer Microphone.End teardown until speech ends.
+        /// </summary>
+        public Func<bool> IsPlaybackVoiceBusy { get; set; }
+
         public bool EnableBlowSetting { get; set; } = true;
         public bool EnableVoiceSetting { get; set; } = true;
         public bool DisableHardwareMicrophoneForTests { get; set; }
+
+        public static bool HasCachedSystemMicrophone(bool forceRefresh = false)
+        {
+            var now = Time.realtimeSinceStartupAsDouble;
+            if (!forceRefresh && nextSystemMicrophoneCheckAt >= 0.0 && now < nextSystemMicrophoneCheckAt)
+                return cachedHasSystemMicrophone;
+
+            try
+            {
+                var devices = Microphone.devices;
+                cachedHasSystemMicrophone = devices != null && devices.Length > 0;
+            }
+            catch
+            {
+                cachedHasSystemMicrophone = false;
+            }
+            nextSystemMicrophoneCheckAt = now + SystemMicrophoneCacheSeconds;
+            return cachedHasSystemMicrophone;
+        }
+
+        public static void InvalidateSystemMicrophoneCache() => nextSystemMicrophoneCheckAt = -1.0;
 
         public bool IsHardwareCapturing => hardwareCapturing;
 
@@ -511,7 +552,7 @@ namespace LovePlus.Content
             var lease = new Lease(this, tag, needBlow, needSpeech, japanesePrompt, chinesePrompt);
             leases.Add(lease);
             if (needSpeech && EnableVoiceSetting)
-                Asr.EnsureLoaded();
+                Asr.RequestAsyncLoad();
             RefreshHardwareState();
             return lease;
         }
@@ -527,6 +568,11 @@ namespace LovePlus.Content
             if (applicationPaused == paused)
                 return;
             applicationPaused = paused;
+            if (!paused)
+            {
+                InvalidateSystemMicrophoneCache();
+                Asr.InvalidateModelDiscovery();
+            }
             RefreshHardwareState();
         }
 
@@ -598,6 +644,17 @@ namespace LovePlus.Content
             if (currentPos < 0 || currentPos == lastSamplePosition)
                 return;
 
+            // During the hardware keep-alive grace window (no active lease wants blow/speech/meter),
+            // advance the read cursor without copying FMOD buffers or running VAD.
+            if (!hadActiveProcessingDemand)
+            {
+                lastSamplePosition = currentPos;
+                return;
+            }
+
+            if (IsPlaybackVoiceBusy?.Invoke() == true)
+                lastPlaybackVoiceBusyAt = Time.realtimeSinceStartupAsDouble;
+
             var clipSamples = recordingClip.samples;
             if (clipSamples <= 0)
                 return;
@@ -606,8 +663,12 @@ namespace LovePlus.Content
                 ? currentPos - lastSamplePosition
                 : (clipSamples - lastSamplePosition) + currentPos;
 
-            // Cap per-tick catchup to 0.5s to avoid stalls after frame hitches.
-            var maxRead = Math.Min(available, MaxCatchupSamples);
+            var clipFreq = recordingClip.frequency > 0
+                ? recordingClip.frequency
+                : LovePlus3dsMicProcessor.TargetSampleRate;
+            // Cap per-tick catchup to 0.5s at the actual hardware clip sample rate to avoid stalls after frame hitches.
+            var maxCatchup = Math.Max(MaxCatchupSamples, clipFreq / 2);
+            var maxRead = Math.Min(available, maxCatchup);
             if (available > maxRead)
                 lastSamplePosition = (currentPos - maxRead + clipSamples) % clipSamples;
 
@@ -620,20 +681,62 @@ namespace LovePlus.Content
                 if (!recordingClip.GetData(readScratch, lastSamplePosition))
                     break;
 
-                if (channels == 1)
-                {
-                    Processor.PushSamples(readScratch, 0, chunk);
-                }
-                else
+                if (channels > 1)
                 {
                     for (var i = 0; i < chunk; i++)
                         readScratch[i] = readScratch[i * channels];
-                    Processor.PushSamples(readScratch, 0, chunk);
                 }
+
+                PushMonoChunkAtTargetRate(readScratch, chunk, clipFreq);
 
                 lastSamplePosition = (lastSamplePosition + chunk) % clipSamples;
                 remaining -= chunk;
             }
+        }
+
+        private void PushMonoChunkAtTargetRate(float[] monoSamples, int count, int sourceRate)
+        {
+            if (count <= 0)
+                return;
+            if (sourceRate <= 0 || sourceRate == LovePlus3dsMicProcessor.TargetSampleRate)
+            {
+                Processor.PushSamples(monoSamples, 0, count);
+                return;
+            }
+
+            var step = (double)sourceRate / LovePlus3dsMicProcessor.TargetSampleRate;
+            var outCount = 0;
+            while (resamplePhase < count)
+            {
+                var baseIdx = (int)resamplePhase;
+                var frac = (float)(resamplePhase - baseIdx);
+                float s0;
+                float s1;
+                if (baseIdx < 0)
+                {
+                    s0 = hasLastMonoSample ? lastMonoSample : monoSamples[0];
+                    s1 = monoSamples[0];
+                }
+                else
+                {
+                    s0 = monoSamples[baseIdx];
+                    s1 = baseIdx + 1 < count ? monoSamples[baseIdx + 1] : s0;
+                }
+
+                resampleScratch[outCount++] = s0 + (s1 - s0) * frac;
+                if (outCount == resampleScratch.Length)
+                {
+                    Processor.PushSamples(resampleScratch, 0, outCount);
+                    outCount = 0;
+                }
+                resamplePhase += step;
+            }
+
+            resamplePhase -= count;
+            lastMonoSample = monoSamples[count - 1];
+            hasLastMonoSample = true;
+            if (outCount > 0)
+                Processor.PushSamples(resampleScratch, 0, outCount);
         }
 
         public void RefreshHardwareState()
@@ -649,17 +752,62 @@ namespace LovePlus.Content
                 if (l.NeedSpeech) hasSpeechLease = true;
             }
             var wantBlow = hasBlowLease && (EnableBlowSetting || wantMeter);
-            var wantSpeech = hasSpeechLease && EnableVoiceSetting && Asr.IsReady;
-            var shouldCapture = !DisableHardwareMicrophoneForTests && !applicationPaused && (wantBlow || wantSpeech || wantMeter);
+            var wantSpeech = hasSpeechLease && EnableVoiceSetting && (Asr.IsReady || Asr.IsLoading);
+            var activeDemand = !DisableHardwareMicrophoneForTests && !applicationPaused && (wantBlow || wantSpeech || wantMeter);
+            var now = Time.realtimeSinceStartupAsDouble;
 
-            if (!shouldCapture)
+            if (!activeDemand)
             {
-                StopHardwareCapture();
+                if (hadActiveProcessingDemand)
+                {
+                    hadActiveProcessingDemand = false;
+                    Processor.Reset();
+                    Vad.Reset();
+                }
+
+                var forceImmediateStop = DisableHardwareMicrophoneForTests ||
+                                         applicationPaused ||
+                                         (!EnableBlowSetting && !EnableVoiceSetting);
+                if (forceImmediateStop)
+                {
+                    StopHardwareCapture();
+                    return;
+                }
+
+                if (hardwareCapturing)
+                {
+                    if (IsPlaybackVoiceBusy?.Invoke() == true)
+                    {
+                        lastPlaybackVoiceBusyAt = now;
+                        if (hardwareReleaseDeadline < now + PlaybackVoiceHoldoffSeconds)
+                            hardwareReleaseDeadline = now + PlaybackVoiceHoldoffSeconds;
+                    }
+
+                    if (now >= hardwareReleaseDeadline)
+                        StopHardwareCapture();
+                }
                 return;
             }
 
+            hardwareReleaseDeadline = now + HardwareCaptureGraceSeconds;
             if (hardwareCapturing)
+            {
+                if (!hadActiveProcessingDemand)
+                {
+                    hadActiveProcessingDemand = true;
+                    Processor.Reset();
+                    Vad.Reset();
+                    resamplePhase = 0.0;
+                    hasLastMonoSample = false;
+                    if (recordingClip != null)
+                    {
+                        var pos = Microphone.GetPosition(activeDeviceName);
+                        if (pos >= 0)
+                            lastSamplePosition = pos;
+                    }
+                }
                 return;
+            }
 
             RequestMicrophonePermissionIfNeeded();
 #if UNITY_ANDROID && !UNITY_EDITOR
@@ -667,17 +815,7 @@ namespace LovePlus.Content
                 return;
 #endif
 
-            string[] devices;
-            try
-            {
-                devices = Microphone.devices;
-            }
-            catch
-            {
-                return;
-            }
-
-            if (devices == null || devices.Length == 0)
+            if (!HasCachedSystemMicrophone())
                 return;
 
             activeDeviceName = null; // Default system microphone
@@ -687,9 +825,12 @@ namespace LovePlus.Content
                 if (recordingClip != null)
                 {
                     lastSamplePosition = 0;
+                    resamplePhase = 0.0;
+                    hasLastMonoSample = false;
                     Processor.Reset();
                     Vad.Reset();
                     hardwareCapturing = true;
+                    hadActiveProcessingDemand = true;
                 }
             }
             catch (Exception ex)
@@ -718,14 +859,35 @@ namespace LovePlus.Content
                 recordingClip = null;
             }
             hardwareCapturing = false;
+            hadActiveProcessingDemand = false;
+            hardwareReleaseDeadline = 0.0;
+            resamplePhase = 0.0;
+            hasLastMonoSample = false;
             lastSamplePosition = 0;
             Processor.Reset();
             Vad.Reset();
         }
 
+        private bool IsLoudspeakerVoiceEchoActive()
+        {
+            var now = Time.realtimeSinceStartupAsDouble;
+            if (IsPlaybackVoiceBusy?.Invoke() == true)
+            {
+                lastPlaybackVoiceBusyAt = now;
+                return true;
+            }
+            return now - lastPlaybackVoiceBusyAt < LoudspeakerEchoTailSeconds;
+        }
+
         private void OnProcessorFrame(float[] frame, int count, int rawTickVolume)
         {
             if (!HasAnySpeechLease)
+            {
+                if (Vad.IsInSpeech)
+                    Vad.Reset();
+                return;
+            }
+            if (hardwareCapturing && IsLoudspeakerVoiceEchoActive())
             {
                 if (Vad.IsInSpeech)
                     Vad.Reset();

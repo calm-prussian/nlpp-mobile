@@ -2999,6 +2999,17 @@ namespace LovePlus.Demo.Editor
             PlayerSettings.iOS.targetOSVersionString = "13.0";
             PlayerSettings.iOS.sdkVersion = iOSSdkVersion.DeviceSDK;
             PlayerSettings.iOS.appleEnableAutomaticSigning = true;
+            var projectSettingsAssets = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/ProjectSettings.asset");
+            if (projectSettingsAssets != null && projectSettingsAssets.Length > 0 && projectSettingsAssets[0] != null)
+            {
+                using var serializedProjectSettings = new SerializedObject(projectSettingsAssets[0]);
+                var proMotionProp = serializedProjectSettings.FindProperty("appleEnableProMotion");
+                if (proMotionProp != null && proMotionProp.intValue != 1)
+                {
+                    proMotionProp.intValue = 1;
+                    serializedProjectSettings.ApplyModifiedPropertiesWithoutUndo();
+                }
+            }
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.iOS, false);
             PlayerSettings.SetGraphicsAPIs(BuildTarget.iOS, new[] { UnityEngine.Rendering.GraphicsDeviceType.Metal });
             PlayerSettings.stripEngineCode = true;

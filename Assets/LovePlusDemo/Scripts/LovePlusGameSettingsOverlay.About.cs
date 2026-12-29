@@ -1005,6 +1005,9 @@ namespace LovePlus.Demo
             {
                 aboutDebugModeItem.Selected = debugEnabled;
             }
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
+            RefreshDeveloperToolsVisibility();
+#endif
             if (aboutDebugPillBg != null && aboutDebugPillLabel != null)
             {
                 if (debugEnabled)

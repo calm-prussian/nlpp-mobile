@@ -120,6 +120,7 @@ namespace LovePlus.Demo
             sb.AppendLine($"设备硬件: {SystemInfo.deviceModel} | CPU: {SystemInfo.processorType} ({SystemInfo.processorCount}核) | RAM: {SystemInfo.systemMemorySize} MB");
             sb.AppendLine($"图形显示: {SystemInfo.graphicsDeviceName} ({SystemInfo.graphicsDeviceType}, {SystemInfo.graphicsMemorySize} MB) | 分辨率: {Screen.width}x{Screen.height} | SafeArea: {Screen.safeArea.x:0},{Screen.safeArea.y:0},{Screen.safeArea.width:0}x{Screen.safeArea.height:0}");
             sb.AppendLine($"显示设置: 高清CG={(settingsSnapshot.UseHighDefinitionCg ? "开" : "关")} | 高清背景={(settingsSnapshot.UseHighDefinitionBackgrounds ? "开" : "关")} | 背景虚化={(settingsSnapshot.BlurSceneBackgrounds ? "开" : "关")} | UI字体={settingsSnapshot.InterfaceFontId} | 剧情字体={settingsSnapshot.StoryFontId} | 扩展资源={DescribeExtraResourceState()}");
+            sb.AppendLine($"3D画质设置: 目标帧率={settingsSnapshot.TargetFps} FPS (刷新率={Screen.currentResolution.refreshRateRatio.value:0.#}Hz) | 3D分辨率={settingsSnapshot.ResolutionPercent}% | 抗锯齿={(settingsSnapshot.WorldSamples > 1 ? $"MSAA {settingsSnapshot.WorldSamples}x" : "关")} | 头发画质={settingsSnapshot.HairQuality} | 角色描边={(settingsSnapshot.EnableCharacterOutline ? "开" : "关")} | 实验性优化={settingsSnapshot.Optimizations}");
 
             sb.AppendLine();
             sb.AppendLine("=== 当前上下文与存档信息 ===");

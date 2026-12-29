@@ -27,8 +27,76 @@ namespace LovePlus.Models
             public string sha256;
         }
 
+        private sealed class CachedLibrary
+        {
+            public string IndexFullPath;
+            public long Length;
+            public long LastWriteTicks;
+            public LovePlusFashionTextureLibrary Instance;
+        }
+
+        private static readonly object SharedCacheLock = new object();
+        private static readonly List<CachedLibrary> SharedCache = new List<CachedLibrary>(2);
+
+        public static LovePlusFashionTextureLibrary AcquireShared(string contentRoot)
+        {
+            if (string.IsNullOrWhiteSpace(contentRoot))
+                throw new ArgumentException("Content root is required.", nameof(contentRoot));
+            var indexPath = Path.GetFullPath(Path.Combine(contentRoot, "images", "all", "index.json"));
+            var info = new FileInfo(indexPath);
+            var length = info.Exists ? info.Length : -1L;
+            var ticks = info.Exists ? info.LastWriteTimeUtc.Ticks : -1L;
+            if (info.Exists)
+            {
+                lock (SharedCacheLock)
+                {
+                    for (var i = 0; i < SharedCache.Count; i++)
+                    {
+                        var cached = SharedCache[i];
+                        if (string.Equals(cached.IndexFullPath, indexPath, StringComparison.Ordinal) &&
+                            cached.Length == length &&
+                            cached.LastWriteTicks == ticks)
+                        {
+                            return cached.Instance;
+                        }
+                    }
+                }
+            }
+            var created = new LovePlusFashionTextureLibrary(contentRoot);
+            if (info.Exists)
+            {
+                lock (SharedCacheLock)
+                {
+                    for (var i = SharedCache.Count - 1; i >= 0; i--)
+                    {
+                        if (string.Equals(SharedCache[i].IndexFullPath, indexPath, StringComparison.Ordinal))
+                            SharedCache.RemoveAt(i);
+                    }
+                    if (SharedCache.Count >= 2)
+                        SharedCache.RemoveAt(0);
+                    SharedCache.Add(new CachedLibrary
+                    {
+                        IndexFullPath = indexPath,
+                        Length = length,
+                        LastWriteTicks = ticks,
+                        Instance = created,
+                    });
+                }
+            }
+            return created;
+        }
+
+        public static void ClearSharedCache()
+        {
+            lock (SharedCacheLock)
+                SharedCache.Clear();
+        }
+
         private readonly string directory;
         private readonly Dictionary<string, Entry> entries;
+        private readonly object packIdentityLock = new object();
+        private readonly Dictionary<string, (string IdentityPrefix, long ExpiresAtTicks)> packIdentityCache =
+            new Dictionary<string, (string, long)>(StringComparer.Ordinal);
 
         public LovePlusFashionTextureLibrary(string contentRoot)
         {
@@ -91,12 +159,26 @@ namespace LovePlus.Models
         {
             // Resource edits invalidate cached uploads without rebuilding APKs.
             // Include the whole mip chain and source name (used by tex_change).
+            var nowTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+            var ttlTicks = System.Diagnostics.Stopwatch.Frequency * 2L;
             return name + "\n" + string.Join("\n", paths.Select(path =>
             {
                 if (!entries.TryGetValue(path, out var entry))
                     throw new InvalidDataException("Fashion texture is missing: " + path);
-                var file = new FileInfo(Path.Combine(directory, entry.pack));
-                return $"{file.FullName}:{file.Length}:{file.LastWriteTimeUtc.Ticks}:{entry.offset}:{entry.length}:{entry.sha256}:{path}";
+                string packPrefix = null;
+                lock (packIdentityLock)
+                {
+                    if (packIdentityCache.TryGetValue(entry.pack, out var cached) && nowTicks < cached.ExpiresAtTicks)
+                        packPrefix = cached.IdentityPrefix;
+                }
+                if (packPrefix == null)
+                {
+                    var file = new FileInfo(Path.Combine(directory, entry.pack));
+                    packPrefix = $"{file.FullName}:{file.Length}:{file.LastWriteTimeUtc.Ticks}";
+                    lock (packIdentityLock)
+                        packIdentityCache[entry.pack] = (packPrefix, nowTicks + ttlTicks);
+                }
+                return $"{packPrefix}:{entry.offset}:{entry.length}:{entry.sha256}:{path}";
             }));
         }
 

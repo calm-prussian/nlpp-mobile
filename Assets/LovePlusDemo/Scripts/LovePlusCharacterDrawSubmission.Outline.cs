@@ -15,6 +15,14 @@ namespace LovePlus.Demo
         private static readonly int OutlinePhotoNativeDepthOffsetId = Shader.PropertyToID("_PhotoNativeDepthOffset");
         private static readonly int OutlineNativeCharacterClipRangeId = Shader.PropertyToID("_NativeCharacterClipRange");
         private static readonly int OutlineNativeDepthAttachmentId = Shader.PropertyToID("_NativeDepthAttachment");
+        private static readonly int OutlineNativeColorMaskId = Shader.PropertyToID("_NativeColorMask");
+
+        private sealed class CachedOutlineDepthMaterial
+        {
+            public Material Material;
+            public int SyncedGeneration;
+            public int SyncedLightingPreset;
+        }
 
         private bool regularOutlineEnabled = true;
         private Func<bool> regularOutlineSuspended;
@@ -26,9 +34,16 @@ namespace LovePlus.Demo
         private Vector2Int regularOutlineVisibleExtent;
         private Material regularOutlineDepthCopy;
         private LovePlusPhotographyNativeOutline.Submission regularOutlineSubmission;
-        private readonly Dictionary<Material, Material> regularOutlineDepthMaterials =
-            new Dictionary<Material, Material>();
+        private readonly Dictionary<Material, CachedOutlineDepthMaterial> regularOutlineDepthMaterials =
+            new Dictionary<Material, CachedOutlineDepthMaterial>();
+        private readonly List<Material> regularOutlineSharedMaterialsScratch = new List<Material>(4);
+        private int regularOutlineSyncGeneration = 1;
         private bool regularOutlineUnsupportedDevice;
+
+        private void InvalidateRegularOutlineMaterialSync()
+        {
+            unchecked { regularOutlineSyncGeneration++; }
+        }
 
         public bool RegularOutlineEnabled => regularOutlineEnabled;
         public bool IsRegularOutlineAttached => regularOutlineAttached;
@@ -160,22 +175,44 @@ namespace LovePlus.Demo
                 return 0;
             }
 
-            var shared = renderer.sharedMaterials;
-            if (shared == null || shared.Length == 0) return 0;
+            regularOutlineSharedMaterialsScratch.Clear();
+            renderer.GetSharedMaterials(regularOutlineSharedMaterialsScratch);
+            if (regularOutlineSharedMaterialsScratch.Count == 0) return 0;
+            var currentPreset = LovePlus.Models.LovePlusNativeLighting.ScenePreset;
             var count = 0;
-            for (var submesh = 0; submesh < shared.Length; submesh++)
+            for (var submesh = 0; submesh < regularOutlineSharedMaterialsScratch.Count; submesh++)
             {
-                var sourceMat = shared[submesh];
+                var sourceMat = regularOutlineSharedMaterialsScratch[submesh];
                 if (sourceMat == null || !TryGetDepthShader(sourceMat.shader, out var depthVariant))
                     continue;
-                if (!regularOutlineDepthMaterials.TryGetValue(sourceMat, out var depthMat) || depthMat == null)
+                Material depthMat;
+                if (!regularOutlineDepthMaterials.TryGetValue(sourceMat, out var cached) || cached?.Material == null)
                 {
                     depthMat = LovePlusPhotographyMaterialCopy.Clone(sourceMat, depthVariant);
-                    regularOutlineDepthMaterials[sourceMat] = depthMat;
+                    // Regular outline only reads RenderTextureSubElement.Depth from regularOutlineSceneRt;
+                    // masking off color writes saves mobile RGBA color blend/store bandwidth.
+                    depthMat.SetFloat(OutlineNativeColorMaskId, 0f);
+                    regularOutlineDepthMaterials[sourceMat] = new CachedOutlineDepthMaterial
+                    {
+                        Material = depthMat,
+                        SyncedGeneration = regularOutlineSyncGeneration,
+                        SyncedLightingPreset = currentPreset,
+                    };
+                }
+                else if (cached.SyncedGeneration != regularOutlineSyncGeneration ||
+                         cached.SyncedLightingPreset != currentPreset ||
+                         cached.Material.shader != depthVariant)
+                {
+                    depthMat = cached.Material;
+                    LovePlusPhotographyMaterialCopy.Copy(sourceMat, depthMat, depthVariant);
+                    depthMat.SetFloat(OutlineNativeColorMaskId, 0f);
+                    cached.SyncedGeneration = regularOutlineSyncGeneration;
+                    cached.SyncedLightingPreset = currentPreset;
                 }
                 else
                 {
-                    LovePlusPhotographyMaterialCopy.Copy(sourceMat, depthMat, depthVariant);
+                    depthMat = cached.Material;
+                    LovePlusPhotographyMaterialCopy.SyncOutlineDepthDynamicState(sourceMat, depthMat);
                 }
 
                 if (clearCharacterClip)
@@ -188,6 +225,7 @@ namespace LovePlus.Demo
                 regularOutlineCommands.DrawRenderer(renderer, depthMat, submesh, 0);
                 count++;
             }
+            regularOutlineSharedMaterialsScratch.Clear();
             return count;
         }
 
@@ -270,12 +308,13 @@ namespace LovePlus.Demo
             ReleaseRegularOutlineTargets();
             regularOutlineCommands?.Release();
             regularOutlineCommands = null;
-            foreach (var mat in regularOutlineDepthMaterials.Values)
+            foreach (var entry in regularOutlineDepthMaterials.Values)
             {
-                if (mat != null)
-                    UnityEngine.Object.DestroyImmediate(mat);
+                if (entry?.Material != null)
+                    UnityEngine.Object.DestroyImmediate(entry.Material);
             }
             regularOutlineDepthMaterials.Clear();
+            regularOutlineSharedMaterialsScratch.Clear();
         }
     }
 }

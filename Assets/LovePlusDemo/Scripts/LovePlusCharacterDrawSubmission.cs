@@ -66,6 +66,7 @@ namespace LovePlus.Demo
             if (root == null) throw new ArgumentNullException(nameof(root));
             var surface = new SceneSurface(this, sceneSurfaces, root.GetComponentsInChildren<Renderer>(true));
             sceneSurfaces.Add(surface);
+            InvalidateRegularOutlineMaterialSync();
             return surface;
         }
 
@@ -163,6 +164,7 @@ namespace LovePlus.Demo
             lightingOrder = Array.Empty<int>();
             clipReference = null;
             clipMatrices = null;
+            InvalidateRegularOutlineMaterialSync();
         }
 
         private static readonly int[] SingleOwnerOrder = { 0 };
@@ -292,6 +294,7 @@ namespace LovePlus.Demo
                     }
                     foreach (var item in pendingLighting) LovePlusNativeLighting.ConfigureInherited(item.material, item.binding);
                     lightingOrder = order;
+                    InvalidateRegularOutlineMaterialSync();
                 }
                 var sequence = 1;
                 SubmitSurfaceList(floorShadowSurfaces, current.cullingMask, ref sequence);
@@ -480,6 +483,7 @@ namespace LovePlus.Demo
             lightingOrder = Array.Empty<int>();
             clipReference = null;
             clipMatrices = null;
+            InvalidateRegularOutlineMaterialSync();
         }
 
         public void Dispose()

@@ -1118,7 +1118,7 @@ namespace LovePlus.Demo
             if (textureLibrary == null)
             {
                 var root = LovePlusExternalContentRoot.DefaultPath;
-                textureLibrary = await Task.Run(() => new LovePlusFashionTextureLibrary(root), token);
+                textureLibrary = await Task.Run(() => LovePlusFashionTextureLibrary.AcquireShared(root), token);
             }
             foreach (var texture in selected.Values)
             {
@@ -1148,7 +1148,10 @@ namespace LovePlus.Demo
             {
                 if (!hasTexture(texture)) continue;
                 if (textureLibrary == null)
-                    textureLibrary = new LovePlusFashionTextureLibrary(LovePlusExternalContentRoot.DefaultPath);
+                {
+                    var root = LovePlusExternalContentRoot.DefaultPath;
+                    textureLibrary = await Task.Run(() => LovePlusFashionTextureLibrary.AcquireShared(root), token);
+                }
                 var png = await Task.Run(() => textureLibrary.ReadMipChain(texture), token);
                 token.ThrowIfCancellationRequested();
                 if (applyTexture(texture, png) > 0 &&
@@ -2673,12 +2676,12 @@ namespace LovePlus.Demo
             }, "catalog/animation");
             var modelTask = MeasureCatalogPreparationAsync(() =>
             {
-                LovePlusModelDebugLibrary.TryCreate(scan, out var models, out var modelError);
+                LovePlusModelDebugLibrary.TryAcquireShared(scan, out var models, out var modelError);
                 return (models, modelError);
             }, "catalog/models");
             var textureTask = LovePlusCatalogPreparation.CompleteOptionalAsync(performanceTask,
                 () => MeasureCatalogPreparationAsync(
-                    () => new LovePlusFashionTextureLibrary(textureRoot), "catalog/images"),
+                    () => LovePlusFashionTextureLibrary.AcquireShared(textureRoot), "catalog/images"),
                 result => result.performance != null);
             Task physicsPreparation, upperPreparation;
             using (PhysicsKickoffMarker.Auto()) physicsPreparation = LovePlusNativePhysicsController.PrepareAsync();

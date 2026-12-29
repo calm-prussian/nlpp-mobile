@@ -76,6 +76,7 @@ namespace LovePlus.Demo
         private RawImage portraitImage;
         private Texture2D portraitTexture;
         private bool gesture;
+        private bool mapRenderDirty = true;
         private float suppressClickUntil;
         private Coroutine focusMotion;
         private float lastBlankTap = -10;
@@ -85,6 +86,23 @@ namespace LovePlus.Demo
         public bool IsReady => cameraOwner != null;
         public bool IsFocusing => focusMotion != null;
         public bool CanActivate => !gesture && pointers.Count < 2 && Time.unscaledTime >= suppressClickUntil;
+
+        private void RequestMapRender()
+        {
+            mapRenderDirty = true;
+            if (cameraOwner != null && portraitTexture == null)
+                cameraOwner.enabled = true;
+        }
+
+        private void OnGraphicsQualityChanged()
+        {
+            if (cameraOwner == null) return;
+            if (ResizeTarget())
+            {
+                SetFitLimits();
+            }
+            RequestMapRender();
+        }
 
         public void ApplyAtmosphere(DateTime clock, bool rainy = false)
         {
@@ -138,6 +156,7 @@ namespace LovePlus.Demo
             }
             if (portraitImage != null) portraitImage.color = tint;
             RefreshMovingObjectTints();
+            RequestMapRender();
         }
 
         public void SetUseHighDefinitionBackgrounds(bool enabled)
@@ -166,6 +185,7 @@ namespace LovePlus.Demo
             }
             var cameraObject = new GameObject("Town Map Camera"); cameraObject.transform.SetParent(scene.transform, false);
             cameraOwner = cameraObject.AddComponent<Camera>(); cameraOwner.cullingMask = 1 << 31;
+            cameraOwner.allowHDR = false;
             cameraOwner.clearFlags = CameraClearFlags.SolidColor; cameraOwner.backgroundColor = Color.black;
             if (isOverview)
             {
@@ -253,14 +273,26 @@ namespace LovePlus.Demo
             var pixels = rect.size * (canvas == null ? 1 : canvas.scaleFactor);
             var scale = Mathf.Min(Mathf.Max(1, 256 / Mathf.Max(1, Mathf.Min(pixels.x, pixels.y))),
                 2560 / Mathf.Max(1, Mathf.Max(pixels.x, pixels.y)));
-            var width = Mathf.Max(256, Mathf.RoundToInt(pixels.x * scale));
-            var height = Mathf.Max(256, Mathf.RoundToInt(pixels.y * scale));
-            if (target != null && target.width == width && target.height == height) return false;
+            var qualityScale = LovePlusWorldResolution.CurrentResolutionPercent / 100f;
+            var width = Mathf.Max(256, Mathf.RoundToInt(pixels.x * scale * qualityScale));
+            var height = Mathf.Max(256, Mathf.RoundToInt(pixels.y * scale * qualityScale));
+            var probeDesc = new RenderTextureDescriptor(width, height, RenderTextureFormat.Default, 24);
+            var msaa = LovePlusWorldResolution.SupportedSamples(probeDesc, LovePlusWorldResolution.CurrentWorldSamples);
+            if (target != null && target.width == width && target.height == height && target.antiAliasing == msaa) return false;
             cameraOwner.targetTexture = null;
             if (target != null) { target.Release(); Destroy(target); }
-            target = new RenderTexture(width, height, 24) { name = "Full Screen Town Map", filterMode = FilterMode.Bilinear };
-            target.Create(); cameraOwner.targetTexture = target; cameraOwner.aspect = (float)width / height;
+            target = new RenderTexture(width, height, 24)
+            {
+                name = "Full Screen Town Map",
+                antiAliasing = msaa,
+                filterMode = FilterMode.Bilinear
+            };
+            target.Create();
+            cameraOwner.allowMSAA = msaa > 1;
+            cameraOwner.targetTexture = target;
+            cameraOwner.aspect = (float)width / height;
             GetComponent<RawImage>().texture = target;
+            RequestMapRender();
             return true;
         }
 
@@ -373,7 +405,15 @@ namespace LovePlus.Demo
             if (cameraOwner == null) return;
             var raw = GetComponent<RawImage>();
             var active = portraitTexture != null;
-            cameraOwner.enabled = !active;
+            if (active)
+            {
+                cameraOwner.enabled = false;
+                mapRenderDirty = false;
+            }
+            else
+            {
+                RequestMapRender();
+            }
             raw.color = active ? Color.black : Color.white;
             if (!active)
             {
@@ -551,13 +591,16 @@ namespace LovePlus.Demo
         private void OnEnable()
         {
             LovePlusHighDefinitionUi.Changed += RefreshMaterials;
+            LovePlusWorldResolution.GraphicsScaleChanged += OnGraphicsQualityChanged;
             if (scene != null) scene.SetActive(true);
             RefreshMaterials();
         }
         private void OnDisable()
         {
             StopFocus();
-            LovePlusHighDefinitionUi.Changed -= RefreshMaterials; pointers.Clear(); gesture = false;
+            LovePlusHighDefinitionUi.Changed -= RefreshMaterials;
+            LovePlusWorldResolution.GraphicsScaleChanged -= OnGraphicsQualityChanged;
+            pointers.Clear(); gesture = false;
             if (scene != null) scene.SetActive(false);
         }
         private void OnRectTransformDimensionsChange()

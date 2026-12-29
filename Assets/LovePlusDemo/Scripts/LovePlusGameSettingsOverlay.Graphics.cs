@@ -67,6 +67,8 @@ namespace LovePlus.Demo
         private LovePlusTexturedButton hairQualityButton;
         private LovePlusTexturedButton characterOutlineToggle;
         private LovePlusTexturedButton graphicsBackendButton;
+        private LovePlusTexturedButton developerToolsButton;
+        private LovePlusTexturedButton resetGraphicsButton;
         private readonly LovePlusOptionMenuItem[] backendOptionItems = new LovePlusOptionMenuItem[3];
         private int pendingBackendChoice;
         private int editorBackendChoice;
@@ -168,11 +170,47 @@ namespace LovePlus.Demo
                     backendOptionItems[i].Selected = i == pendingBackendChoice;
         }
 
+        private static string GetActualGraphicsBackendLabel() =>
+            SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.OpenGLES3
+                ? "OpenGL ES 3"
+                : SystemInfo.graphicsDeviceType.ToString();
+
+        private void RefreshGraphicsBackendButtonLabel()
+        {
+            if (graphicsBackendButton == null) return;
+            var actual = GetActualGraphicsBackendLabel();
+            if (!CanSwitchGraphicsBackendOnPlatform)
+            {
+                graphicsBackendButton.Label.text = actual;
+                return;
+            }
+            var choice = ReadGraphicsBackendChoice();
+            var label = actual;
+            if (choice == 1 && SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Vulkan)
+                label = actual + "→Vulkan";
+            else if (choice == 2 && SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.OpenGLES3)
+                label = actual + "→GLES3";
+            graphicsBackendButton.Label.text = label + "  ›";
+        }
+
+        private void RefreshDeveloperToolsVisibility()
+        {
+            var defaultDebug = DefaultDebugEnvironmentProvider?.Invoke() ??
+                               LovePlusGameSettingsState.IsDefaultDebugEnvironment();
+            var debugVisible = settings != null && settings.IsDebugModeEnabled(defaultDebug);
+            if (developerToolsButton != null)
+                developerToolsButton.gameObject.SetActive(debugVisible);
+            if (resetGraphicsButton != null)
+                ((RectTransform)resetGraphicsButton.transform).anchoredPosition =
+                    new Vector2(0f, debugVisible ? -150f : -116f);
+        }
+
         private void ConfirmGraphicsBackendSelection()
         {
             var chosen = Mathf.Clamp(pendingBackendChoice, 0, BackendChoices.Length - 1);
             var ok = WriteGraphicsBackendChoice(chosen);
             if (graphicsModalRoot != null) graphicsModalRoot.SetActive(false);
+            RefreshGraphicsBackendButtonLabel();
             Play(confirmSound);
             ShowGraphicsNotice(ok
                 ? "下次启动使用：\n" + BackendChoices[chosen] + "\n\n完全退出并重新打开游戏后生效。"
@@ -269,12 +307,15 @@ namespace LovePlus.Demo
                     RefreshPictureQualityButtons();
                     CommitChange();
                 }, fontSize: 11);
-            var actual = SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.OpenGLES3
-                ? "OpenGL ES 3" : SystemInfo.graphicsDeviceType.ToString();
+            var actual = GetActualGraphicsBackendLabel();
             RowLabel("Graphics Backend Label", "图形接口", 44);
             graphicsBackendButton = LovePlusTexturedButton.Create(panel, font, "Graphics Backend",
                 CanSwitchGraphicsBackendOnPlatform ? actual + "  ›" : actual,
                 new Vector2(32, 44), new Vector2(134, 25), OpenGraphicsBackendDialog, fontSize: 11);
+            graphicsBackendButton.Label.resizeTextForBestFit = true;
+            graphicsBackendButton.Label.resizeTextMinSize = 8;
+            graphicsBackendButton.Label.resizeTextMaxSize = 11;
+            RefreshGraphicsBackendButtonLabel();
             RowLabel("Hair Quality Label", "头发画质", 9);
             hairQualityButton = LovePlusTexturedButton.Create(panel, font, "Hair Quality", "原版",
                 new Vector2(32, 9), new Vector2(134, 25), () =>
@@ -296,14 +337,15 @@ namespace LovePlus.Demo
             Rule("Test Divider", -54);
             LovePlusTexturedButton.Create(panel, font, "Experimental Optimizations", "实验性优化  ›",
                 new Vector2(0, -80), new Vector2(198, 29), OpenOptimizations, fontSize: 11);
-            LovePlusTexturedButton.Create(panel, font, "Developer Tools", "开发者工具  ›",
+            developerToolsButton = LovePlusTexturedButton.Create(panel, font, "Developer Tools", "开发者工具  ›",
                 new Vector2(0, -116), new Vector2(198, 29), OpenTools, fontSize: 11);
-            LovePlusTexturedButton.Create(panel, font, "Reset Graphics", "恢复默认画质",
+            resetGraphicsButton = LovePlusTexturedButton.Create(panel, font, "Reset Graphics", "恢复默认画质",
                 new Vector2(0, -150), new Vector2(198, 25), () =>
                 {
                     var backendReset = ResetGraphicsBackendChoice();
                     settings.ResetGraphics();
                     Shader.SetGlobalFloat(DiagnosticKey, 0);
+                    RefreshGraphicsBackendButtonLabel();
                     RefreshPictureQualityButtons();
                     RefreshOptimizations();
                     CommitChange();
@@ -311,6 +353,7 @@ namespace LovePlus.Demo
                     if (backendReset)
                         ShowGraphicsNotice("已恢复默认画质。\n下次启动将自动选择图形接口。");
                 }, fontSize: 11);
+            RefreshDeveloperToolsVisibility();
             void Rule(string id, int y) => AddSolidImage(id, panel, new Color32(204, 210, 211, 255),
                 new Vector2(0, y), new Vector2(198, 1));
             void RowLabel(string id, string text, int y) => SettingsLabel(panel, id, text, 11,

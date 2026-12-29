@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace LovePlus.Scenario
@@ -6,6 +7,7 @@ namespace LovePlus.Scenario
     public sealed class LovePlusBgmOutputGain : MonoBehaviour
     {
         public const float Gain = 1.2589254f; // +2 dB, applied to music only.
+        private static readonly HashSet<int> PrebakedClipIds = new HashSet<int>();
 
         public static AudioSource CreateSource(Transform parent)
         {
@@ -37,6 +39,33 @@ namespace LovePlus.Scenario
             if (samples == null) return;
             for (var index = 0; index < samples.Length; index++)
                 samples[index] = ProcessSample(samples[index]);
+        }
+
+        /// <summary>
+        /// Pre-applies +2 dB soft-knee BGM gain directly onto an uncompressed AudioClip once,
+        /// allowing mobile Title/FileSelect BGM to run with zero managed OnAudioFilterRead callbacks.
+        /// </summary>
+        public static bool TryPrebakeClipInPlace(AudioClip clip)
+        {
+            if (clip == null || clip.samples <= 0 || clip.channels <= 0)
+                return false;
+            var instanceId = clip.GetInstanceID();
+            if (PrebakedClipIds.Contains(instanceId))
+                return true;
+            if (clip.loadState == AudioDataLoadState.Unloaded && !clip.LoadAudioData())
+                return false;
+            if (clip.loadState != AudioDataLoadState.Loaded)
+                return false;
+
+            var totalSamples = checked(clip.samples * clip.channels);
+            var samples = new float[totalSamples];
+            if (!clip.GetData(samples, 0))
+                return false;
+            ProcessSamplesInPlace(samples);
+            if (!clip.SetData(samples, 0))
+                return false;
+            PrebakedClipIds.Add(instanceId);
+            return true;
         }
 
         public static float ProcessSample(float sample)
@@ -75,8 +104,15 @@ namespace LovePlus.Scenario
         public bool BoostActive
         {
             get => boostActive;
-            set => boostActive = value;
+            set
+            {
+                boostActive = value;
+                if (this != null)
+                    enabled = value;
+            }
         }
+
+        private void Awake() => enabled = boostActive;
 
         public static float ProcessSample(float sample, float gain)
         {

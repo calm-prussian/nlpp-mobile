@@ -69,11 +69,18 @@ namespace LovePlus.Demo
         private async Task EnsureLibraries(CancellationToken token)
         {
             if (models != null) return;
-            var available = scan ?? await Task.Run(() => LovePlusExternalContentScanner.ScanFast(
-                LovePlusExternalContentRoot.DefaultPath), token);
-            if (!LovePlusModelDebugLibrary.TryCreate(available, out models, out var error))
+            var (loadedModels, loadedTextures, error) = await Task.Run(() =>
+            {
+                var available = scan ?? LovePlusExternalContentScanner.ScanFast(
+                    LovePlusExternalContentRoot.DefaultPath);
+                if (!LovePlusModelDebugLibrary.TryAcquireShared(available, out var sharedModels, out var modelError))
+                    return ((LovePlusModelDebugLibrary)null, (LovePlusFashionTextureLibrary)null, modelError);
+                return (sharedModels, LovePlusFashionTextureLibrary.AcquireShared(available.RootPath), (string)null);
+            }, token);
+            if (loadedModels == null)
                 throw new InvalidDataException(error);
-            textures = await Task.Run(() => new LovePlusFashionTextureLibrary(available.RootPath), token);
+            models = loadedModels;
+            textures = loadedTextures;
         }
 
         private void Bind(LovePlusLoverFoodManagerState value)

@@ -768,7 +768,10 @@ namespace LovePlus.Demo
             {
                 return;
             }
-            bgmLoopSource = LovePlusBgmOutputGain.CreateSource(bgmSource.transform.parent);
+            var prebaked = bgmSource.GetComponent<LovePlusPrebakedBgmSource>() != null;
+            bgmLoopSource = prebaked
+                ? LovePlusBgmOutputGain.CreatePrebakedSource(bgmSource.transform.parent)
+                : LovePlusBgmOutputGain.CreateSource(bgmSource.transform.parent);
             bgmLoopSource.name = "Title BGM Loop Source";
             bgmLoopSource.playOnAwake = false;
             bgmLoopSource.spatialBlend = bgmSource.spatialBlend;

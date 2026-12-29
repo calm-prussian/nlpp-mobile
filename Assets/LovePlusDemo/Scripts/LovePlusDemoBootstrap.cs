@@ -759,21 +759,34 @@ namespace LovePlus.Demo
         }
 
 #if UNITY_ANDROID && !UNITY_EDITOR
+        private IEnumerator ConfirmGraphicsStartupAfterRenderedFrames()
+        {
+            yield return new WaitForEndOfFrame();
+            yield return new WaitForEndOfFrame();
+            ConfirmGraphicsStartup();
+        }
+
         private void ConfirmGraphicsStartup()
         {
             using var unity = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
             using var activity = unity.GetStatic<AndroidJavaObject>("currentActivity");
-            activity.Call("graphicsReady");
+            activity?.Call("graphicsReady");
         }
 #endif
 
         private void Awake()
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
-            Invoke(nameof(ConfirmGraphicsStartup), 3f);
+            StartCoroutine(ConfirmGraphicsStartupAfterRenderedFrames());
 #endif
             EnableStartupTiming();
 #if (UNITY_ANDROID || UNITY_IOS || UNITY_STANDALONE_WIN) && !UNITY_EDITOR
+            QualitySettings.vSyncCount = 0;
+            var startupTargetFps = PlayerPrefs.GetInt("LovePlus.Settings.TargetFps", LovePlusGameSettingsState.DefaultTargetFps);
+            Application.targetFrameRate = startupTargetFps > 0 ? startupTargetFps : LovePlusGameSettingsState.DefaultTargetFps;
+#if UNITY_ANDROID && !UNITY_EDITOR
+            ApplyAndroidDisplayRefreshRate(Application.targetFrameRate);
+#endif
             CreateCanvas();
             startupSequence = gameObject.AddComponent<LovePlusStartupSequenceController>();
             startupSequence.Initialize(canvas.transform);
@@ -10575,7 +10588,16 @@ namespace LovePlus.Demo
                 new Color(0.25f, 0.48f, 0.49f), new Vector2(0f, -140f),
                 new Vector2(220f, 16f), TextAnchor.MiddleCenter);
 
-            var bgmSource = LovePlusBgmOutputGain.CreateSource(transform);
+            var titleBgmIntroClip = LovePlus.Content.LovePlusResources.Load<AudioClip>(
+                "LovePlusDemo/Audio/Title/STRM_BGM_NLPP_001_intro");
+            var titleBgmLoopClip = LovePlus.Content.LovePlusResources.Load<AudioClip>(
+                "LovePlusDemo/Audio/Title/STRM_BGM_NLPP_001_loop");
+            var usePrebakedTitleBgm = Application.isMobilePlatform && !Application.isEditor &&
+                LovePlusBgmOutputGain.TryPrebakeClipInPlace(titleBgmIntroClip) &&
+                LovePlusBgmOutputGain.TryPrebakeClipInPlace(titleBgmLoopClip);
+            var bgmSource = usePrebakedTitleBgm
+                ? LovePlusBgmOutputGain.CreatePrebakedSource(transform)
+                : LovePlusBgmOutputGain.CreateSource(transform);
             bgmSource.playOnAwake = false;
             // Title calls the native BGM player with volume 127 (the recovered
             // 0..127 maximum) at code.bin 0x003c9884.
@@ -10595,10 +10617,8 @@ namespace LovePlus.Demo
                 characterRoot,
                 originalCharacterCoordinateRoot,
                 bgmSource,
-                LovePlus.Content.LovePlusResources.Load<AudioClip>(
-                    "LovePlusDemo/Audio/Title/STRM_BGM_NLPP_001_intro"),
-                LovePlus.Content.LovePlusResources.Load<AudioClip>(
-                    "LovePlusDemo/Audio/Title/STRM_BGM_NLPP_001_loop"),
+                titleBgmIntroClip,
+                titleBgmLoopClip,
                 PlayUiSoundEffect,
                 DispatchTitleSelection);
             // STRM_BGM_NLPP_001 (0x01000021) carries BCSAR archive_volume=140 (140/255)
@@ -12374,6 +12394,12 @@ namespace LovePlus.Demo
             };
             settingsOverlay.BugReportProvider = BuildApplicationBugReport;
             settingsOverlay.DefaultDebugEnvironmentProvider = () => IsDefaultDebugBuild;
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
+            settingsOverlay.ActiveWorldSamplesProvider = () =>
+                worldResolution != null && worldResolution.ActiveSize != Vector2Int.zero
+                    ? worldResolution.ActiveSamples
+                    : (gameSettings?.WorldSamples ?? 1);
+#endif
             CreateTitleOptions();
             ApplyGameSettings();
         }
@@ -12402,6 +12428,7 @@ namespace LovePlus.Demo
 
         private void ApplyWorldResolution()
         {
+            LovePlusWorldResolution.SetGlobalQuality(gameSettings.ResolutionPercent, gameSettings.WorldSamples);
             if (worldCamera == null) return;
             if (worldResolution == null && (gameSettings.ResolutionPercent < 100 || gameSettings.WorldSamples > 1))
             {
@@ -12496,6 +12523,8 @@ namespace LovePlus.Demo
             SetOption("_LovePlusFastBackgrounds", LovePlusGameSettingsState.Optimization.Background);
             SetOption("_LovePlusNearestMip", LovePlusGameSettingsState.Optimization.NearestMip);
             SetOption("_LovePlusSkipSpecular", LovePlusGameSettingsState.Optimization.SkipSpecular);
+            LovePlus.Models.LovePlusNativeMaterialState.SetSimplifiedHardwareMipFilter(
+                (gameSettings.Optimizations & LovePlusGameSettingsState.Optimization.NearestMip) != 0);
 #endif
             LovePlusFonts.Configure(gameSettings);
             SyncMicrophoneSettings();
@@ -16102,6 +16131,8 @@ namespace LovePlus.Demo
         {
             LovePlusScenarioPlayerLoader.ClearPreparedContent();
             LovePlusEmbeddedNativeMaterials.ClearPreparedTextures();
+            LovePlusFashionTextureLibrary.ClearSharedCache();
+            LovePlusModelDebugLibrary.ClearSharedCache();
             scenarioFashionSession?.ReleasePreparedResources();
             dynamicBackgroundPresentation?.ReleasePreparedResources();
             LovePlusLplusSceneObjectPresenter.ReleaseSharedCaches();

@@ -29,33 +29,70 @@ namespace LovePlus.Models
         private static readonly List<WeakReference<Material>> materials = new List<WeakReference<Material>>();
         private static readonly ConditionalWeakTable<Camera, Transform> cameraCoordinateRoots =
             new ConditionalWeakTable<Camera, Transform>();
+        private static readonly ConditionalWeakTable<Camera, object> ignoredCameras =
+            new ConditionalWeakTable<Camera, object>();
+        private static readonly object IgnoredCameraMarker = new object();
         public static int ScenePreset { get; private set; }
         private static Matrix4x4 cameraView = Matrix4x4.identity;
         private static readonly Vector4[] cameraDirections = new Vector4[2];
+        private static readonly Vector4[] scratchDirections = new Vector4[2];
+        private static bool hasUploadedCameraDirections;
 
         static LovePlusNativeLighting()
         {
             Camera.onPreCull += camera =>
             {
+                if (camera == null || ignoredCameras.TryGetValue(camera, out _))
+                    return;
                 var view = camera.worldToCameraMatrix;
                 // Lighting directions start in the same game space as the camera presets.
                 // Carry them through the presentation rotation without its framing scale.
                 if (cameraCoordinateRoots.TryGetValue(camera, out var coordinateRoot) && coordinateRoot != null)
                     view *= Matrix4x4.Rotate(coordinateRoot.rotation);
-                SetCameraView(view);
+                UpdateCameraViewFromPreCull(view);
             };
+        }
+
+        public static void IgnoreCamera(Camera camera)
+        {
+            if (camera == null) return;
+            ignoredCameras.Remove(camera);
+            ignoredCameras.Add(camera, IgnoredCameraMarker);
         }
 
         public static void BindCameraCoordinateRoot(Camera camera, Transform coordinateRoot)
         {
             cameraCoordinateRoots.Remove(camera);
             cameraCoordinateRoots.Add(camera, coordinateRoot);
+            hasUploadedCameraDirections = false;
+        }
+
+        private static void UpdateCameraViewFromPreCull(Matrix4x4 view)
+        {
+            cameraView = view;
+            WriteViewDirections(view, scratchDirections);
+            if (hasUploadedCameraDirections &&
+                scratchDirections[0] == cameraDirections[0] &&
+                scratchDirections[1] == cameraDirections[1])
+            {
+                return;
+            }
+            cameraDirections[0] = scratchDirections[0];
+            cameraDirections[1] = scratchDirections[1];
+            hasUploadedCameraDirections = true;
+            PublishCameraDirections();
         }
 
         public static void SetCameraView(Matrix4x4 view)
         {
             cameraView = view;
             WriteViewDirections(view, cameraDirections);
+            hasUploadedCameraDirections = true;
+            PublishCameraDirections();
+        }
+
+        private static void PublishCameraDirections()
+        {
             for (var index = materials.Count - 1; index >= 0; index--)
             {
                 if (!materials[index].TryGetTarget(out var material) || material == null)

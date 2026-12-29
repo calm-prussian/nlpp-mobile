@@ -179,12 +179,32 @@ namespace LovePlus.Models
         private static int Scale(int raw) => raw < 3 ? 1 << raw : 1;
 
         private static bool UseHardwareSampler => Application.isMobilePlatform && !Application.isEditor;
+        private static bool preferSimplifiedHardwareMipFilter;
 
-        private static FilterMode ResolveHardwareFilterMode(int minFilter, int magFilter, int mipCount)
+        public static bool PreferSimplifiedHardwareMipFilter => preferSimplifiedHardwareMipFilter;
+
+        public static void SetSimplifiedHardwareMipFilter(bool enabled)
+        {
+            if (preferSimplifiedHardwareMipFilter == enabled)
+                return;
+            preferSimplifiedHardwareMipFilter = enabled;
+            if (UseHardwareSampler)
+                LovePlusOriginalTextureCache.SetSimplifiedMipFilterAll(enabled);
+        }
+
+        private static FilterMode ResolveCanonicalHardwareFilterMode(int minFilter, int magFilter, int mipCount)
         {
             if (mipCount > 1 && (minFilter == 2 || minFilter == 5)) return FilterMode.Trilinear;
             if (magFilter != 0 || minFilter >= 3) return FilterMode.Bilinear;
             return FilterMode.Point;
+        }
+
+        private static FilterMode ResolveHardwareFilterMode(int minFilter, int magFilter, int mipCount)
+        {
+            var canonical = ResolveCanonicalHardwareFilterMode(minFilter, magFilter, mipCount);
+            if (canonical == FilterMode.Trilinear && preferSimplifiedHardwareMipFilter)
+                return FilterMode.Bilinear;
+            return canonical;
         }
 
         public static void BindComplexTextures(Material material, Func<string, string, string[], Texture2D> load)
@@ -326,7 +346,7 @@ namespace LovePlus.Models
             if (sources.Count > 0 && library == null)
             {
                 var contentRoot = LovePlusExternalContentRoot.DefaultPath;
-                library = await Task.Run(() => new LovePlusFashionTextureLibrary(contentRoot), cancellationToken);
+                library = await Task.Run(() => LovePlusFashionTextureLibrary.AcquireShared(contentRoot), cancellationToken);
             }
             if (textureCache != null)
             {
@@ -383,7 +403,7 @@ namespace LovePlus.Models
             var cacheKey = library.MipChainIdentity(source.name, paths);
             if (UseHardwareSampler && source.native_sampler != null)
             {
-                var hwFilter = ResolveHardwareFilterMode(
+                var hwFilter = ResolveCanonicalHardwareFilterMode(
                     source.native_sampler.min_filter, source.native_sampler.mag_filter, source.mips.Length + 1);
                 cacheKey = $"{cacheKey}|hw={(int)hwFilter}:{source.native_sampler.lod_bias:F4}";
             }
@@ -456,8 +476,10 @@ namespace LovePlus.Models
                     if (!level.LoadImage(mipBytes[mip], false)) throw new InvalidDataException("Invalid native mip: " + paths[mip]);
                 }
                 var useHardware = UseHardwareSampler && source.native_sampler != null;
+                // Upload with canonical filterMode so LovePlusOriginalTextureCache can identify
+                // Trilinear-capable mip chains and dynamically toggle Bilinear when NearestMip is enabled.
                 var filterMode = useHardware
-                    ? ResolveHardwareFilterMode(source.native_sampler.min_filter, source.native_sampler.mag_filter, decoded.Count)
+                    ? ResolveCanonicalHardwareFilterMode(source.native_sampler.min_filter, source.native_sampler.mag_filter, decoded.Count)
                     : FilterMode.Point;
                 var texture = new Texture2D(decoded[0].width, decoded[0].height, TextureFormat.RGBA32, decoded.Count, false)
                 {

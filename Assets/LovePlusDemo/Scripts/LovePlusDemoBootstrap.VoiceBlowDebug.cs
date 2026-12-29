@@ -159,7 +159,8 @@ namespace LovePlus.Demo
                 new Color32(28, 108, 104, 255), new Vector2(0f, 171f), new Vector2(232f, 18f), TextAnchor.MiddleCenter);
 
             var mic = EnsureMicrophoneService();
-            mic.Asr.EnsureLoaded();
+            mic.Asr.InvalidateModelDiscovery();
+            mic.Asr.RequestAsyncLoad();
             if (gameSettings != null && gameSettings.EnableMicrophoneBlow)
                 voiceBlowPageMeterLease = mic.AcquireLease("voice-blow-debug-page", needBlow: true, needSpeech: false);
 
@@ -230,7 +231,7 @@ namespace LovePlus.Demo
             var voiceOn = settings == null || settings.EnableVoiceRecognition;
             var sens = settings?.MicrophoneSensitivity ?? 2;
             var vol = mic != null && blowOn ? mic.Processor.ReadVolume3() : 0;
-            var hasMicDevice = Microphone.devices != null && Microphone.devices.Length > 0;
+            var hasMicDevice = LovePlusMicrophoneService.HasCachedSystemMicrophone();
             var blowPart = !blowOn
                 ? "吹气:已关"
                 : !hasMicDevice
@@ -238,14 +239,19 @@ namespace LovePlus.Demo
                     : $"实时吹气:{vol:00}(敏{sens}·阈值20)";
 
             string voicePart;
+            var discoveredPath = mic?.Asr.PeekDiscoveredModelPath() ?? string.Empty;
             if (!voiceOn)
             {
                 voicePart = "语音:已关";
             }
-            else if (mic != null && (mic.Asr.IsReady || !string.IsNullOrEmpty(mic.Asr.DiscoverModelPath())))
+            else if (mic != null && mic.Asr.IsLoading)
+            {
+                voicePart = "语音:加载中…";
+            }
+            else if (mic != null && (mic.Asr.IsReady || !string.IsNullOrEmpty(discoveredPath)))
             {
                 var modelName = Path.GetFileNameWithoutExtension(
-                    !string.IsNullOrEmpty(mic.Asr.ActiveModelPath) ? mic.Asr.ActiveModelPath : mic.Asr.DiscoverModelPath());
+                    !string.IsNullOrEmpty(mic.Asr.ActiveModelPath) ? mic.Asr.ActiveModelPath : discoveredPath);
                 if (modelName.StartsWith("ggml-", StringComparison.OrdinalIgnoreCase))
                     modelName = modelName.Substring(5);
                 voicePart = $"语音:就绪({modelName})";

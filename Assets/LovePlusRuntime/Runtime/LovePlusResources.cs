@@ -463,6 +463,8 @@ namespace LovePlus.Content
         public static void UnmountForReload()
         {
             UnmountForTests();
+            LovePlus.Models.LovePlusFashionTextureLibrary.ClearSharedCache();
+            LovePlus.Models.LovePlusModelDebugLibrary.ClearSharedCache();
             string fallbackSbinirRoot = null;
             try { fallbackSbinirRoot = Path.Combine(UnityEngine.Application.temporaryCachePath, "loveplus-sbinir-v1"); }
             catch { }

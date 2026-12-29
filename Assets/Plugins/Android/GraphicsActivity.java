@@ -21,6 +21,7 @@ public final class GraphicsActivity extends UnityPlayerActivity {
     private static final int BACKEND_COUNT = 3;
     private SharedPreferences prefs;
     private volatile int requestedFps = 60;
+    private volatile float activeRefreshRateHz = 60f;
     private SurfaceView hookedSurfaceView;
     private static volatile boolean activityResumed = false;
     private static volatile boolean lplusForegroundActive = false;
@@ -219,21 +220,22 @@ public final class GraphicsActivity extends UnityPlayerActivity {
         }
 
         if (Build.VERSION.SDK_INT >= 30 && mUnityPlayer != null) {
+            final float chosenHz = chosen.getRefreshRate();
+            activeRefreshRateHz = chosenHz;
             SurfaceView surfaceView = findSurfaceView(mUnityPlayer);
             if (surfaceView != null) {
                 if (hookedSurfaceView != surfaceView) {
                     hookedSurfaceView = surfaceView;
                     surfaceView.getHolder().addCallback(new SurfaceHolder.Callback() {
                         @Override public void surfaceCreated(SurfaceHolder holder) {
-                            applySurfaceFrameRate(holder.getSurface(), requestedFps);
+                            applySurfaceFrameRate(holder.getSurface(), activeRefreshRateHz);
                         }
                         @Override public void surfaceChanged(SurfaceHolder holder, int format, int w, int h) {
-                            applySurfaceFrameRate(holder.getSurface(), requestedFps);
+                            applySurfaceFrameRate(holder.getSurface(), activeRefreshRateHz);
                         }
                         @Override public void surfaceDestroyed(SurfaceHolder holder) {}
                     });
                 }
-                final float chosenHz = chosen.getRefreshRate();
                 applySurfaceFrameRate(surfaceView.getHolder().getSurface(), chosenHz);
                 surfaceView.postDelayed(() ->
                     applySurfaceFrameRate(surfaceView.getHolder().getSurface(), chosenHz), 250L);

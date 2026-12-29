@@ -23,6 +23,7 @@ namespace LovePlus.Demo
         private Text storyFontName;
         private Text interfaceFontName;
         private GameObject directAboutButton;
+        public Func<int> ActiveWorldSamplesProvider { get; set; }
 
         private void BuildSoundDisplay()
         {
@@ -302,12 +303,24 @@ namespace LovePlus.Demo
             scaleDown.interactable = settings.ResolutionPercent > 50;
             scaleUp.interactable = settings.ResolutionPercent < 100;
             aaToggle.Selected = settings.WorldSamples > 1;
-            aaToggle.Label.text = settings.WorldSamples > 1 ? $"MSAA {settings.WorldSamples}×" : "关闭";
+            if (settings.WorldSamples <= 1)
+            {
+                aaToggle.Label.text = "关闭";
+            }
+            else
+            {
+                var activeSamples = ActiveWorldSamplesProvider?.Invoke() ?? settings.WorldSamples;
+                aaToggle.Label.text = activeSamples > 0 && activeSamples < settings.WorldSamples
+                    ? $"MSAA {settings.WorldSamples}×→{activeSamples}×"
+                    : $"MSAA {settings.WorldSamples}×";
+            }
             if (characterOutlineToggle != null)
             {
                 characterOutlineToggle.Selected = settings.EnableCharacterOutline;
                 characterOutlineToggle.Label.text = settings.EnableCharacterOutline ? "原版开启" : "关闭";
             }
+            RefreshGraphicsBackendButtonLabel();
+            RefreshDeveloperToolsVisibility();
 #endif
             cgHd.Selected = settings.UseHighDefinitionCg;
             cgOriginal.Selected = !settings.UseHighDefinitionCg;

@@ -65,35 +65,52 @@ namespace LovePlus.Demo
         {
             depthShader = null;
             if (original == null) return false;
-            string asset;
-            switch (original.name)
-            {
-                case "LovePlus/Character Unlit Cutout": asset = "CharacterUnlitPhotographyDepth"; break;
-                case "LovePlus/Character Unlit Eye": asset = "CharacterUnlitEyePhotographyDepth"; break;
-                case "LovePlus/Character Unlit Hair": asset = "CharacterUnlitHairPhotographyDepth"; break;
-                case "LovePlus/Character Unlit Face Overlay": asset = "CharacterUnlitFaceOverlayPhotographyDepth"; break;
-                default: return false;
-            }
-            var shader = LovePlusResources.Load<Shader>("LovePlusDemo/Shaders/" + asset);
+            var shader = ResolveCachedDepthShader(original.name);
             if (shader == null || !shader.isSupported) return false;
             depthShader = shader;
             return true;
         }
 
+        private static Shader cachedCutoutDepthShader;
+        private static Shader cachedEyeDepthShader;
+        private static Shader cachedHairDepthShader;
+        private static Shader cachedFaceOverlayDepthShader;
+
+        private static Shader ResolveCachedDepthShader(string originalName)
+        {
+            switch (originalName)
+            {
+                case "LovePlus/Character Unlit Cutout":
+                    return cachedCutoutDepthShader ??= LovePlusResources.Load<Shader>("LovePlusDemo/Shaders/CharacterUnlitPhotographyDepth");
+                case "LovePlus/Character Unlit Eye":
+                    return cachedEyeDepthShader ??= LovePlusResources.Load<Shader>("LovePlusDemo/Shaders/CharacterUnlitEyePhotographyDepth");
+                case "LovePlus/Character Unlit Hair":
+                    return cachedHairDepthShader ??= LovePlusResources.Load<Shader>("LovePlusDemo/Shaders/CharacterUnlitHairPhotographyDepth");
+                case "LovePlus/Character Unlit Face Overlay":
+                    return cachedFaceOverlayDepthShader ??= LovePlusResources.Load<Shader>("LovePlusDemo/Shaders/CharacterUnlitFaceOverlayPhotographyDepth");
+                default:
+                    return null;
+            }
+        }
+
         private static Shader DepthShader(string original)
         {
-            string asset;
-            switch (original)
+            var shader = ResolveCachedDepthShader(original);
+            if (shader == null)
             {
-                case "LovePlus/Character Unlit Cutout": asset = "CharacterUnlitPhotographyDepth"; break;
-                case "LovePlus/Character Unlit Eye": asset = "CharacterUnlitEyePhotographyDepth"; break;
-                case "LovePlus/Character Unlit Hair": asset = "CharacterUnlitHairPhotographyDepth"; break;
-                case "LovePlus/Character Unlit Face Overlay": asset = "CharacterUnlitFaceOverlayPhotographyDepth"; break;
-                default: throw new InvalidDataException("摄影未恢复此原材质的深度通道：" + original);
+                switch (original)
+                {
+                    case "LovePlus/Character Unlit Cutout":
+                    case "LovePlus/Character Unlit Eye":
+                    case "LovePlus/Character Unlit Hair":
+                    case "LovePlus/Character Unlit Face Overlay":
+                        throw new InvalidDataException("摄影深度着色器不可用：" + original);
+                    default:
+                        throw new InvalidDataException("摄影未恢复此原材质的深度通道：" + original);
+                }
             }
-            var shader = LovePlusResources.Load<Shader>("LovePlusDemo/Shaders/" + asset);
-            if (shader == null || !shader.isSupported)
-                throw new InvalidDataException("摄影深度着色器不可用：" + asset);
+            if (!shader.isSupported)
+                throw new InvalidDataException("摄影深度着色器不可用：" + original);
             return shader;
         }
     }

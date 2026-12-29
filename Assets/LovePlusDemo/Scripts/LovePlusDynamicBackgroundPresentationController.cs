@@ -33,6 +33,7 @@ namespace LovePlus.Demo
             private readonly List<Mesh> ownedMeshes;
             private readonly List<IDisposable> textureLeases;
             private readonly Dictionary<int, Material> animationMaterials = new Dictionary<int, Material>();
+            private bool hasUploadedInitialManm;
             public LovePlusNativeManmPlayer Animation { get; private set; }
             public int NativeSlot { get; }
 
@@ -105,6 +106,8 @@ namespace LovePlus.Demo
             public void StepMaterials(float frames)
             {
                 if (Animation == null) return;
+                if (frames == 0f && hasUploadedInitialManm) return;
+                hasUploadedInitialManm = true;
                 Animation.StepFrames(frames);
                 foreach (var pair in Animation.Targets)
                 {
@@ -145,10 +148,12 @@ namespace LovePlus.Demo
         }
 
         private const int MaxCachedBackgroundTemplates = 8;
+        private const long BackgroundTextureCacheByteBudget = 64L * 1024L * 1024L;
         private readonly Dictionary<string, (GltfImport importer, LinkedListNode<string> node)> modelTemplateCache =
             new Dictionary<string, (GltfImport importer, LinkedListNode<string> node)>(StringComparer.Ordinal);
         private readonly LinkedList<string> modelTemplateLru = new LinkedList<string>();
-        private readonly LovePlusOriginalTextureCache originalTextureCache = new LovePlusOriginalTextureCache(96);
+        private readonly LovePlusOriginalTextureCache originalTextureCache =
+            new LovePlusOriginalTextureCache(BackgroundTextureCacheByteBudget);
 
         private Camera worldCamera;
         private Transform coordinateRoot;
@@ -350,7 +355,7 @@ namespace LovePlus.Demo
                 if (synchronous)
                 {
                     resolvedScan = injectedScan ?? LovePlusExternalContentScanner.ScanFast(root);
-                    textureLibrary = new LovePlusFashionTextureLibrary(resolvedScan.RootPath);
+                    textureLibrary = LovePlusFashionTextureLibrary.AcquireShared(resolvedScan.RootPath);
                     resourcePreparation = Task.CompletedTask;
                 }
                 else
@@ -366,7 +371,7 @@ namespace LovePlus.Demo
             resolvedScan = injectedScan ?? await Task.Run(() =>
                 LovePlusExternalContentScanner.ScanFast(root)).ConfigureAwait(false);
             textureLibrary = await Task.Run(() =>
-                new LovePlusFashionTextureLibrary(resolvedScan.RootPath)).ConfigureAwait(false);
+                LovePlusFashionTextureLibrary.AcquireShared(resolvedScan.RootPath)).ConfigureAwait(false);
         }
 
         public bool Present(uint backgroundId, uint contextMask, int previousWeather = 0,
@@ -646,8 +651,16 @@ namespace LovePlus.Demo
                 bytes = await Task.Run(() => File.ReadAllBytes(file.FullPath), cancellationToken);
             else
             {
-                if (modelLibrary == null && !LovePlusModelDebugLibrary.TryCreate(scan, out modelLibrary, out var error))
-                    throw new InvalidDataException(error);
+                if (modelLibrary == null)
+                {
+                    var (acquired, error) = await Task.Run(() =>
+                    {
+                        var ok = LovePlusModelDebugLibrary.TryAcquireShared(scan, out var lib, out var err);
+                        return (ok ? lib : null, err);
+                    }, cancellationToken);
+                    if (acquired == null) throw new InvalidDataException(error);
+                    modelLibrary = acquired;
+                }
                 var asset = modelLibrary.Find(model);
                 if (asset == null) throw new InvalidDataException("Missing dynamic model: " + model);
                 bytes = await Task.Run(asset.ReadModelBytes, cancellationToken);

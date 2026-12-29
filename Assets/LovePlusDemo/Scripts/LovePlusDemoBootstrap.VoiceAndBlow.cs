@@ -35,7 +35,13 @@ namespace LovePlus.Demo
             if (microphoneService != null)
                 return microphoneService;
 
-            microphoneService = new LovePlusMicrophoneService();
+            microphoneService = new LovePlusMicrophoneService
+            {
+                IsPlaybackVoiceBusy = () =>
+                    (scenarioPresentation != null && scenarioPresentation.IsVoiceSequencePlaying) ||
+                    (dialogueAudioSource != null && dialogueAudioSource.isPlaying) ||
+                    (UnityScenarioVoicePlayback.Find(dialogueAudioSource)?.IsBusy == true),
+            };
             if (Application.isBatchMode)
                 microphoneService.DisableHardwareMicrophoneForTests = true;
             SyncMicrophoneSettings();
@@ -50,7 +56,7 @@ namespace LovePlus.Demo
             microphoneService.EnableBlowSetting = gameSettings.EnableMicrophoneBlow;
             microphoneService.EnableVoiceSetting = gameSettings.EnableVoiceRecognition;
             if (gameSettings.EnableVoiceRecognition)
-                microphoneService.Asr.EnsureLoaded();
+                microphoneService.Asr.RequestAsyncLoad();
             microphoneService.RefreshHardwareState();
         }
 
@@ -78,25 +84,16 @@ namespace LovePlus.Demo
             microphoneService = null;
         }
 
-        private static bool HasSystemMicrophoneDevice()
-        {
-            try
-            {
-                var devices = Microphone.devices;
-                return devices != null && devices.Length > 0;
-            }
-            catch
-            {
-                return false;
-            }
-        }
+        private static bool HasSystemMicrophoneDevice() =>
+            LovePlusMicrophoneService.HasCachedSystemMicrophone();
 
         internal bool CanRunPureLiveVoiceRecognition()
         {
             if (gameSettings == null || !gameSettings.EnableVoiceRecognition)
                 return false;
             var mic = EnsureMicrophoneService();
-            if (!mic.Asr.EnsureLoaded())
+            mic.Asr.RequestAsyncLoad();
+            if (!mic.Asr.IsReady)
                 return false;
             if (mic.Asr.TestTranscriberOverride != null)
                 return true;
@@ -209,11 +206,11 @@ namespace LovePlus.Demo
                 return true;
             if (canvasRect == null)
                 return false;
-            var skipButtons = canvasRect.GetComponentsInChildren<LovePlusGallerySkipButton>(false);
-            for (var i = 0; i < skipButtons.Length; i++)
+            var skipButtons = LovePlusGallerySkipButton.EnabledInstances;
+            for (var i = 0; i < skipButtons.Count; i++)
             {
                 var btn = skipButtons[i];
-                if (btn == null || !btn.gameObject.activeInHierarchy)
+                if (btn == null || !btn.gameObject.activeInHierarchy || !btn.transform.IsChildOf(canvasRect))
                     continue;
                 var localX = canvasRect.InverseTransformPoint(btn.transform.position).x;
                 if (localX > 20f)
@@ -246,7 +243,8 @@ namespace LovePlus.Demo
             }
 
             var mic = EnsureMicrophoneService();
-            if (!mic.Asr.EnsureLoaded() || !session.CanListenVoiceKeywords)
+            mic.Asr.RequestAsyncLoad();
+            if (!mic.Asr.IsReady || !session.CanListenVoiceKeywords)
             {
                 ReleaseLplusVoiceLease();
                 return;
@@ -313,7 +311,7 @@ namespace LovePlus.Demo
             if (gameSettings == null || !gameSettings.EnableVoiceRecognition)
                 return;
             var mic = EnsureMicrophoneService();
-            if (!mic.Asr.EnsureLoaded())
+            if (!mic.Asr.RequestAsyncLoad() && !mic.Asr.IsLoading)
                 return;
             storyRecoveryVoiceCoroutine = StartCoroutine(RunStoryRecoveryVoiceListener(mic, girl, (int)dictMode, finish));
         }
@@ -335,6 +333,14 @@ namespace LovePlus.Demo
             int dictMode,
             Action<uint> finish)
         {
+            while (mic.Asr.IsLoading && activePlayMode == DemoPlayMode.StoryRecovery)
+                yield return null;
+            if (!mic.Asr.IsReady || activePlayMode != DemoPlayMode.StoryRecovery)
+            {
+                storyRecoveryVoiceCoroutine = null;
+                yield break;
+            }
+
             var candidates = LovePlusScriptRecognitionVoiceSession.BuildStaticModeCandidates(
                 girl, dictMode, null, null, out var outcomeMap, out _, out var jaHint, out var zhHint);
             mic.Asr.ClearPendingTranscripts();
@@ -387,7 +393,8 @@ namespace LovePlus.Demo
                 return false;
             if (gameSettings == null || !gameSettings.EnableVoiceRecognition)
                 return false;
-            return EnsureMicrophoneService().Asr.EnsureLoaded();
+            var asr = EnsureMicrophoneService().Asr;
+            return asr.RequestAsyncLoad() || asr.IsLoading;
         }
 
         private void TickKonamiCommandInput()
@@ -579,6 +586,9 @@ namespace LovePlus.Demo
                 yield break;
 
             var mic = EnsureMicrophoneService();
+            while (mic.Asr.IsLoading && ReferenceEquals(scenarioDriver, driver) && ReferenceEquals(driver.Runtime?.PendingTicket, ticket))
+                yield return null;
+
             ReadActivePlayerNames(out var playerFull, out var playerKana);
             var candidates = recSession.BuildCandidates(
                 playerFull, playerKana,

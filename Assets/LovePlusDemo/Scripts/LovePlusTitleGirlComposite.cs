@@ -46,19 +46,24 @@ namespace LovePlus.Demo
             if (portraitCamera == null || image == null) return;
             var rect = image.rectTransform.rect;
             if (rect.width <= 0f || rect.height <= 0f) return;
-            const int renderWidth = 720;
+            var scale = LovePlusWorldResolution.CurrentResolutionPercent / 100f;
+            var renderWidth = Mathf.Clamp(Mathf.RoundToInt(720f * scale), 240, 720);
             var renderHeight = Mathf.Clamp(Mathf.RoundToInt(renderWidth * rect.height / rect.width),
                 1, SystemInfo.maxTextureSize);
-            if (target == null || target.width != renderWidth || target.height != renderHeight)
+            var probeDesc = new RenderTextureDescriptor(renderWidth, renderHeight, RenderTextureFormat.ARGB32, 24);
+            var msaa = LovePlusWorldResolution.SupportedSamples(probeDesc, LovePlusWorldResolution.CurrentWorldSamples);
+            if (target == null || target.width != renderWidth || target.height != renderHeight || target.antiAliasing != msaa)
             {
                 var previous = target;
                 target = new RenderTexture(renderWidth, renderHeight, 24, RenderTextureFormat.ARGB32)
                 {
                     name = "TitleGirl Transparent Portrait",
+                    antiAliasing = msaa,
                     filterMode = FilterMode.Bilinear,
                     wrapMode = TextureWrapMode.Clamp
                 };
                 target.Create();
+                portraitCamera.allowMSAA = msaa > 1;
                 portraitCamera.targetTexture = target;
                 image.texture = target;
                 if (previous != null)
@@ -211,10 +216,20 @@ namespace LovePlus.Demo
             originalCoverage.Clear();
         }
 
-        private void OnDisable() => ReleaseCharacter();
+        private void OnEnable()
+        {
+            LovePlusWorldResolution.GraphicsScaleChanged += RefreshViewport;
+        }
+
+        private void OnDisable()
+        {
+            LovePlusWorldResolution.GraphicsScaleChanged -= RefreshViewport;
+            ReleaseCharacter();
+        }
 
         private void OnDestroy()
         {
+            LovePlusWorldResolution.GraphicsScaleChanged -= RefreshViewport;
             ReleaseCharacter();
             if (portraitCamera != null)
             {

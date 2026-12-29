@@ -185,7 +185,8 @@ namespace LovePlus.Demo
             var mic = MicrophoneServiceProvider?.Invoke();
             if (mic != null)
             {
-                mic.Asr.EnsureLoaded();
+                mic.Asr.InvalidateModelDiscovery();
+                mic.Asr.RequestAsyncLoad();
                 settingsMeterLease = mic.AcquireLease("settings-meter", needBlow: true, needSpeech: false);
             }
             RefreshVoiceMicControls();
@@ -221,6 +222,7 @@ namespace LovePlus.Demo
 
             var mic = MicrophoneServiceProvider?.Invoke();
             var modelReady = false;
+            var modelLoading = false;
             var modelPath = string.Empty;
             if (mic != null)
             {
@@ -231,10 +233,11 @@ namespace LovePlus.Demo
                 }
                 else
                 {
-                    var discovered = mic.Asr.DiscoverModelPath();
+                    modelLoading = mic.Asr.IsLoading;
+                    var discovered = mic.Asr.PeekDiscoveredModelPath();
                     if (!string.IsNullOrEmpty(discovered))
                     {
-                        modelReady = true;
+                        modelReady = !modelLoading;
                         modelPath = discovered;
                     }
                 }
@@ -266,7 +269,12 @@ namespace LovePlus.Demo
 
             if (voiceModelStatusText != null && !importingVoiceModel)
             {
-                if (modelReady)
+                if (modelLoading)
+                {
+                    var loadingFile = string.IsNullOrEmpty(modelPath) ? "ggml-model.bin" : Path.GetFileName(modelPath);
+                    voiceModelStatusText.text = "当前状态：正在后台加载模型…\n模型文件：" + loadingFile;
+                }
+                else if (modelReady)
                 {
                     var fileName = string.IsNullOrEmpty(modelPath) ? "测试识别器" : Path.GetFileName(modelPath);
                     voiceModelStatusText.text = "当前状态：已就绪\n模型文件：" + fileName;

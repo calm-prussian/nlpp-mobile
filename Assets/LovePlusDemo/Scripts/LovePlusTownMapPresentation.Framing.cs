@@ -76,6 +76,7 @@ namespace LovePlus.Demo
             var near = cameraOwner.nearClipPlane;
             cameraOwner.projectionMatrix = Matrix4x4.Frustum((centre.x - halfWidth) * near, (centre.x + halfWidth) * near,
                 (centre.y - halfHeight) * near, (centre.y + halfHeight) * near, near, cameraOwner.farClipPlane);
+            RequestMapRender();
         }
 
         // The static district meshes have continuous ground but irregular outer edges.

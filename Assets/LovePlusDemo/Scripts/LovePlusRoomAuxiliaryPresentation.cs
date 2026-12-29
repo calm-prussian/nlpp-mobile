@@ -82,9 +82,16 @@ namespace LovePlus.Demo
             var source=LovePlusRoomAuxiliaryData.Sources[sceneType];
             if(models==null)
             {
-                var available=scan ?? await Task.Run(()=>LovePlusExternalContentScanner.ScanFast(LovePlusExternalContentRoot.DefaultPath),token);
-                if(!LovePlusModelDebugLibrary.TryCreate(available,out models,out var error))throw new InvalidDataException(error);
-                textures=await Task.Run(()=>new LovePlusFashionTextureLibrary(available.RootPath),token);
+                var (loadedModels, loadedTextures, error) = await Task.Run(() =>
+                {
+                    var available = scan ?? LovePlusExternalContentScanner.ScanFast(LovePlusExternalContentRoot.DefaultPath);
+                    if (!LovePlusModelDebugLibrary.TryAcquireShared(available, out var sharedModels, out var modelError))
+                        return ((LovePlusModelDebugLibrary)null, (LovePlusFashionTextureLibrary)null, modelError);
+                    return (sharedModels, LovePlusFashionTextureLibrary.AcquireShared(available.RootPath), (string)null);
+                }, token);
+                if (loadedModels == null) throw new InvalidDataException(error);
+                models = loadedModels;
+                textures = loadedTextures;
             }
             var asset=models.Find(source.Model);
             if(asset?.IsAvailable!=true)throw new InvalidDataException("Missing original room scene9 model: "+source.Model);
@@ -115,6 +122,8 @@ namespace LovePlus.Demo
                         foreach(var material in clone.Renderers.SelectMany(r=>r.sharedMaterials).Distinct())
                             if(material!=null)material.renderQueue=(int)UnityEngine.Rendering.RenderQueue.Transparent;
                     }
+                    await LovePlusNativeShaderPreparation.PrepareAsync(clone.Renderers, token);
+                    token.ThrowIfCancellationRequested();
                     LovePlusNativeShaderPreparation.WarmupOffscreenRender(clone.Renderers);
                     ordered[route]=Ordered(clone,source.Model);
                     CopyTransform(firstStationaryModel,route);
