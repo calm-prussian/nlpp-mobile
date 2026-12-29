@@ -108,7 +108,7 @@ namespace LovePlus.Demo.Editor
                 Need(panel.Root.GetComponentsInChildren<LovePlusTitleBar>(true).Length == 1,
                     "L+ must use the shared title bar rather than a floating activity label.");
                 var footer = panel.Root.GetComponentsInChildren<LovePlusTexturedButton>(true);
-                Need(footer.Any(x => x.name == "Lplus Exit" && x.Label.text == "结束对话" &&
+                Need(footer.Any(x => x.name == "Lplus Exit" &&
                         x.GetComponent<LovePlusArcButtonGraphic>() != null) &&
                     footer.Any(x => x.name == "Lplus Tools" && x.Label.text == "菜单" &&
                         x.GetComponent<LovePlusArcButtonGraphic>() != null),
@@ -118,6 +118,8 @@ namespace LovePlus.Demo.Editor
                 for (var i = 0; i < 80 && session.NativeState != 9; i++) session.Tick(0);
                 Need(session.NativeState == 9 && session.ScriptState.Status.IsKnown, "Actual task did not reach its initial status producer.");
                 panel.Refresh(session);
+                Need(footer.Single(x => x.name == "Lplus Exit").Label.text == "返回",
+                    "Idle activity state 9 must display Pos_LPM_Btn_MOD ('返回'), not '结束对话'.");
                 var dateLabel = panel.Root.GetComponentsInChildren<Text>(true).Single(x => x.name == "Lplus Date");
                 Need(dateLabel.text == "11/16（一） PM 12:00", "L+ title did not show its live date, weekday and 12-hour clock.");
                 Need(label.text == statuses.ResolveItem(session.Current.ActivityLabel), "Base InfoPlate is not actual TRB4000 text.");
@@ -242,8 +244,8 @@ namespace LovePlus.Demo.Editor
                 for (var i = 0; i < 40 && session.NativeState != 9; i++) session.Tick(0);
                 panel.Refresh(session);
                 Need(host.StoppedObjects == 1 && session.NativeState == 9 && session.CanExit &&
-                    exitBtn.gameObject.activeSelf && exitBtn.Label.text == "结束对话" && toolsBtn.gameObject.activeSelf,
-                    "Interrupting state 11 did not stop object script and restore state 9 footer.");
+                    exitBtn.gameObject.activeSelf && exitBtn.Label.text == "返回" && toolsBtn.gameObject.activeSelf,
+                    "Interrupting state 11 did not stop object script and restore state 9 ('返回' + '菜单') footer.");
 
                 // Native 0x5bda4c..0x5bdac8: actorShadow tracks bone 12 (hip) X/Z + ShadowOffsets[girl], Y=0.
                 var rootObj = new GameObject("Shadow Coordinate Check");
