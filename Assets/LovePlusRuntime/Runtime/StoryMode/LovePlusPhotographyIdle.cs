@@ -10,6 +10,7 @@ namespace LovePlus.Scenario
         public sealed class State
         {
             public int NextAction, CurrentAction, HeadState, EyeState, BodyState, BodyTurn;
+            public int CloseFadePhase, CloseFadeTicks;
             public bool TurnSide;
             public uint Counter;
             public short PreviousMotion;
@@ -20,6 +21,8 @@ namespace LovePlus.Scenario
         {
             public int Voice = -1, Face = -1, FaceSecondary = -1;
             public bool TemporaryFace, ReleaseMotion, PollReleaseMotion;
+            public bool? SetSuspended, WhiteFadeOut;
+            public int WhiteFadeMilliseconds;
             public readonly List<LovePlusPhotographySpeechPlan.Motion> BeforeVoiceMotions = new List<LovePlusPhotographySpeechPlan.Motion>();
             public readonly List<LovePlusPhotographySpeechPlan.Motion> Motions = new List<LovePlusPhotographySpeechPlan.Motion>();
         }
@@ -98,6 +101,7 @@ namespace LovePlus.Scenario
             if (post.Heads[3] >= 0) state.BodyTurn = post.Heads[3];
             state.NextAction = post.NextAction;
             state.ActionTimer = post.Timer;
+            if (post.NextAction - bias == 500) state.SpeechCooldown = 60f;
             if (post.ModuloTimer)
             {
                 state.ActionTimer = state.Counter % 3 + 2;

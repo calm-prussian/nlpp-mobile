@@ -57,7 +57,7 @@ namespace LovePlus.Demo
         private void OnDisable()
         {
             StopSettingsMeterLease();
-#if UNITY_ANDROID || UNITY_EDITOR
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
             StopLab();
 #endif
             LovePlusFonts.Changed -= RefreshFontControls;
@@ -74,7 +74,7 @@ namespace LovePlus.Demo
             FitSettingsPanel(graphicsPanel, graphicsArea);
             if (graphicsBackendDialogPanel != null && graphicsModalArea != null)
                 FitSettingsPanel(graphicsBackendDialogPanel, graphicsModalArea);
-#if UNITY_ANDROID || UNITY_EDITOR
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
             FitSettingsPanel(optimizationPanel, optimizationArea);
             FitSettingsPanel(diagnosticPanel, diagnosticArea);
 #endif
@@ -119,7 +119,7 @@ namespace LovePlus.Demo
             foreach (var (child, _) in subpageSiblings) child.SetActive(false);
             currentSubpage = page;
             page.SetActive(true);
-#if UNITY_ANDROID || UNITY_EDITOR
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
             if (page == labPage) StartLab();
 #endif
             page.transform.SetAsLastSibling();
@@ -240,7 +240,7 @@ namespace LovePlus.Demo
             {
                 DismissAboutDialogImmediately();
             }
-#if UNITY_ANDROID || UNITY_EDITOR
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
             if (currentSubpage == labPage) StopLab();
 #endif
             currentSubpage.SetActive(false);

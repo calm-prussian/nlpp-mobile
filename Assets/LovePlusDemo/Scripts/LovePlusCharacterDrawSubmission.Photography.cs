@@ -18,6 +18,7 @@ namespace LovePlus.Demo
         {
             if (camera == null || owners.Length == 0)
                 throw new InvalidOperationException("摄影缺少已发布的人物绘制状态。");
+            suppressRegularOutline = true;
             BeforeCamera(camera);
             try
             {
@@ -57,7 +58,7 @@ namespace LovePlus.Demo
                 }
                 return result;
             }
-            finally { Restore(); }
+            finally { suppressRegularOutline = false; Restore(); }
         }
 
         internal static bool TryGetDepthShader(Shader original, out Shader depthShader)

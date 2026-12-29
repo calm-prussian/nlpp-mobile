@@ -18,6 +18,7 @@ namespace LovePlus.Demo
                 activePlayMode == DemoPlayMode.LoverTravel ? loverTravelSession?.Progression :
                 activePlayMode == DemoPlayMode.LoverDate ? loverDateSession?.Progression :
                 activePlayMode == DemoPlayMode.CallingDate ? callingDateSession?.Progression :
+                activePlayMode == DemoPlayMode.DokodemoDate ? dokodemoDateSession?.Progression :
                 activePlayMode == DemoPlayMode.LoverArchiveReplay ? loverArchiveEvent?.Progression ?? loverArchiveDate?.Progression :
                 ScheduledLoverProgression;
             if (gallery == null && progression == null) throw new InvalidOperationException("The current script has no actual progression owner.");
@@ -25,6 +26,8 @@ namespace LovePlus.Demo
             var profile = gallery?.Profile
                 ?? (activePlayMode == DemoPlayMode.LoverTravel && loverTravelSession?.IsReplay == true
                     ? loverTravelSession.ReplayProfile : null)
+                ?? (activePlayMode == DemoPlayMode.DokodemoDate && dokodemoDateSession != null
+                    ? dokodemoDateSession.Profile : null)
                 ?? (activePlayMode == DemoPlayMode.LoverArchiveReplay && loverArchiveEvent != null
                     ? loverArchiveEvent.Profile : ScheduledLoverStory.Profile);
             var calendar = gallery != null ? null : activePlayMode == DemoPlayMode.LoverDate ? loverDateSession.Calendar :
@@ -224,6 +227,7 @@ namespace LovePlus.Demo
             //proved Home/Skip/Trip contexts use this activity's working Master.
             var nameRootsKnown = gallery != null || IsScheduledLoverScene ||
                 activePlayMode == DemoPlayMode.LoverDate || activePlayMode == DemoPlayMode.CallingDate ||
+                activePlayMode == DemoPlayMode.DokodemoDate ||
                 activePlayMode == DemoPlayMode.Skip || activePlayMode == DemoPlayMode.LoverTravel ||
                 activePlayMode == DemoPlayMode.LoverArchiveReplay;
             var nameRootsPresent = nameRootsKnown ? (bool?)(gallery == null) : null;

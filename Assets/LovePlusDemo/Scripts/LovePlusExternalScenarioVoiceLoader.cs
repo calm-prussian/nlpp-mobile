@@ -62,14 +62,16 @@ namespace LovePlus.Demo
 
         private Task<Dictionary<uint, FullVoiceEntry>> indexPreparation;
 
-        public Task PrepareIndexAsync(string contentRoot = null)
+        public Task PrepareIndexAsync(string contentRoot = null, bool synchronous = false)
         {
             if (indexPreparation == null)
             {
                 packedVoiceDirectory = Path.Combine(contentRoot ?? LovePlusExternalContentRoot.DefaultPath,
                     "audio", "voice", "all");
                 var path = Path.Combine(packedVoiceDirectory, "index.json");
-                indexPreparation = Task.Run(() => ReadFullVoiceIndex(path));
+                indexPreparation = synchronous
+                    ? Task.FromResult(ReadFullVoiceIndex(path))
+                    : Task.Run(() => ReadFullVoiceIndex(path));
             }
             return indexPreparation;
         }

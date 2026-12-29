@@ -299,6 +299,24 @@ namespace LovePlus.Demo
             }
         }
 
+        internal static bool TryReadPicture(string root, string key, out byte[] bytes)
+        {
+            bytes = null;
+            if (string.IsNullOrEmpty(root) || string.IsNullOrEmpty(key)) return false;
+            root = LovePlusResources.ResolveRomRoot(root);
+            if (!File.Exists(Path.Combine(root, "images/all/index.json"))) return false;
+            try
+            {
+                bytes = ReadPicture(root, key);
+                return bytes != null && bytes.Length > 0;
+            }
+            catch
+            {
+                bytes = null;
+                return false;
+            }
+        }
+
         internal static byte[] ReadPicture(string root, string key)
         {
             root = LovePlusResources.ResolveRomRoot(root);

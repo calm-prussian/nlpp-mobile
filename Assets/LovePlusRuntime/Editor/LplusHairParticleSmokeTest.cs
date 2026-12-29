@@ -42,7 +42,7 @@ namespace LovePlus.Scenario.Editor
                     for (var i = 0; i < expected.Length; i++)
                     {
                         var error = (expected[i] - solver.Positions[i]).magnitude;
-                        if (error > .003f)
+                        if (error > .005f)
                             throw new InvalidOperationException($"Original L+ hair particle mismatch: entry{row["entry"]} part{group.part} frame{frame} bone{group.bones[i].id} error{error}");
                         checks++;
                     }

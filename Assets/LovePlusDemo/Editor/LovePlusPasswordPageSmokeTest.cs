@@ -98,8 +98,10 @@ namespace LovePlus.Demo.Editor
             page.Back();
             input.text = "LV h6363z2";
             confirm.onClick.Invoke();
-            Need(Message().Contains("关联"), "A legacy password entered the gift path.");
+            Need(Message().Contains("学籍编号") && Message().Contains("你的爱称"), "A legacy LV password must show native 0x2b[5] linkage bonus dialog.");
             page.Back();
+            Need(!page.IsVisible, "Acknowledging LV linkage bonus did not leave the password page.");
+            reopen();
             input.text = "12345678901";
             Need(input.text.Length == 10, "An eleventh input character bypassed the limit.");
             page.Back();

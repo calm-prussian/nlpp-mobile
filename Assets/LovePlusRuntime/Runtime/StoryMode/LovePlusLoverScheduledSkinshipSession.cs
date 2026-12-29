@@ -168,7 +168,8 @@ namespace LovePlus.Scenario
         {
             Legacy.Configure(commands, runtime);
             Legacy.ConfigureKiss(commands);
-            GuardSceneCommands(commands, 242, 243, 244, 245, 247, 248, 249, 252, 275, 225,
+            GuardSceneCommands(commands, 217, 218, 219, 220, 235, 862, 863,
+                242, 243, 244, 245, 247, 248, 249, 252, 275, 225,
                 1042, 1043, 239, 1041, 260, 250, 261, 266, 265, 254, 255, 259, 270, 267, 268);
         }
 

@@ -124,9 +124,64 @@ namespace LovePlus.Scenario
                 context.Runtime.LoverScriptProcess?.Situation == 1 ? 1u : 0u), replace: true);
             LovePlusLoverScriptProcessState Process(NativeCommandContext context) =>
                 context.Runtime.LoverScriptProcess ?? context.Runtime.LoverDateStageContext?.Process;
+            commands.Register(217, context =>
+            {
+                var process = Process(context);
+                if (process?.HasInteractionOwner != true) return ScenarioCommandResult.Completed((uint)context.Arguments.Count);
+                process.InteractionLegacyState?.InitializeNativeIdleStartMode();
+                return ScenarioCommandResult.Completed(1u);
+            }, replace: true);
+            commands.Register(218, context =>
+            {
+                var process = Process(context);
+                if (process?.HasInteractionOwner != true) return ScenarioCommandResult.Completed((uint)context.Arguments.Count);
+                process.InteractionLegacyState?.InitializeNativeIdleStartMode();
+                return ScenarioCommandResult.Completed(1u);
+            }, replace: true);
+            commands.Register(219, context =>
+            {
+                var process = Process(context);
+                return ScenarioCommandResult.Completed(process?.HasInteractionOwner == true
+                    ? process.InteractionLegacyState?.SkinshipPhase ?? 0u
+                    : (uint)context.Arguments.Count);
+            }, replace: true);
+            commands.Register(220, context =>
+            {
+                var process = Process(context);
+                return ScenarioCommandResult.Completed(process?.HasInteractionOwner == true &&
+                    process.InteractionLegacyState?.CheckNaughtyTouchFinished() == true ? 1u : 0u);
+            }, replace: true);
             commands.Register(223, context => ScenarioCommandResult.Completed(
                 Process(context)?.InteractionLegacyState?.StartMode ?? 0u), replace: true);
             commands.Register(229, CheckLegacyPersonToStart, replace: true);
+            commands.Register(235, context =>
+            {
+                var process = Process(context);
+                return ScenarioCommandResult.Completed(process?.HasInteractionOwner == true
+                    ? process.InteractionLegacyState?.Success ?? 0u
+                    : (uint)context.Arguments.Count);
+            }, replace: true);
+            commands.Register(862, context =>
+            {
+                var process = Process(context);
+                if (process?.HasInteractionOwner != true) return ScenarioCommandResult.Completed((uint)context.Arguments.Count);
+                var child = process.InteractionLegacyState;
+                if (child != null)
+                {
+                    if (child.Mode != 1 && child.Mode != 2)
+                        child.Mode = (byte)((context.Arguments.Count > 0 ? context.Arguments[0] : 0u) == 0u ? 1 : 2);
+                    child.Success = 0;
+                    child.SkinshipPhase = 9;
+                    if (child.Mode == 2) child.SecondControllerState = 35;
+                    else child.FirstControllerState = 8;
+                }
+                return ScenarioCommandResult.Completed(1u);
+            }, replace: true);
+            commands.Register(863, context =>
+            {
+                var process = Process(context);
+                return ScenarioCommandResult.Completed(process?.HasInteractionOwner == true ? 1u : (uint)context.Arguments.Count);
+            }, replace: true);
             commands.Register(865, ExecuteNaughtyStatus, replace: true);
             commands.Register(237, context => ScenarioCommandResult.Completed(
                 unchecked((uint)(Process(context)?.InteractionLegacyState?.SkinshipSituation ?? 0))), replace: true);

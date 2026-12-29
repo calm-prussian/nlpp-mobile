@@ -29,6 +29,16 @@ namespace LovePlus.Scenario
             Alive(); if (!CanRecognizeVoiceAnswer(index)) return false;
             return SelectAnswer(index);
         }
+        // code.bin 0x1f9a30..0x1f9a88: when speech fails to match a Kind == 0 answer reading,
+        // selects the first Kind == 2 (Reading == -100, +4 == NULL) fallback answer group if present.
+        public bool CanRecognizeUnrecognizedVoiceAnswer() => !disposed && !playing && CurrentId == -1 &&
+            !RecognitionDisabled && answers.Any(row => row.Kind == 2);
+        public bool ChooseUnrecognizedVoiceAnswer()
+        {
+            Alive(); if (!CanRecognizeUnrecognizedVoiceAnswer()) return false;
+            var fallbackIndex = answers.FindIndex(row => row.Kind == 2);
+            return fallbackIndex >= 0 && SelectAnswer(fallbackIndex);
+        }
         //1f9144: the category-response phase is distinct from keyword links.
         //Its short answer script has no feedback/ordinary-successor commit.
         public bool BuildCategorySuccessors(bool reset = true)

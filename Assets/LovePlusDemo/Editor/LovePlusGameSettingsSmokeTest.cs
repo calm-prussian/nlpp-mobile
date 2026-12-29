@@ -1409,6 +1409,7 @@ namespace LovePlus.Demo.Editor
             {
                 OpenComponentPreview(root, overlay, fromRoom);
                 Require(page.activeInHierarchy && !settingsPanel.activeInHierarchy, "Preview did not isolate settings controls.");
+                RequireTransform(root, "Standard Button Preview Tab").GetComponent<Button>().onClick.Invoke();
                 Require(RequireTransform(root, "Pressed Sample").GetComponent<Image>().sprite.name == "StandardButtonPressed",
                     "The comparison sample did not keep its pressed skin after opening.");
                 var button = RequireTransform(root, "Wide Sample").GetComponent<LovePlusStandardButton>();
@@ -1464,6 +1465,7 @@ namespace LovePlus.Demo.Editor
                 Require(feedback.text == "已点击 · 继续查看组件", "An enabled sample did not report its click.");
                 VerifyTexturedButtonPreview(root);
                 VerifyLoadingPreview(root);
+                RequireTransform(root, "Component Detail Back").GetComponent<Button>().onClick.Invoke();
                 RequireTransform(root, "Component Preview Back").GetComponent<Button>().onClick.Invoke();
                 Require(RequireTransform(root, "UI Debug Menu").gameObject.activeInHierarchy,
                     "Returning from UI Components must restore the debug menu.");
@@ -1695,11 +1697,12 @@ namespace LovePlus.Demo.Editor
         {
             var toggle = RequireTransform(root, "Information Dialog Toggle").GetComponent<Button>();
             toggle.onClick.Invoke();
-            var title = RequireTransform(root, "Information Title").GetComponent<Text>();
-            var body = RequireTransform(root, "Information Message").GetComponent<Text>();
-            var cancel = RequireTransform(root, "Information Cancel").GetComponent<Button>();
-            var confirm = RequireTransform(root, "Information Confirm").GetComponent<Button>();
-            var spinner = RequireTransform(root, "Information Loading").GetComponent<LovePlusLoadingSpinner>();
+            var preview = RequireTransform(root, "Information Preview").gameObject;
+            var title = RequireTransform(preview, "Information Title").GetComponent<Text>();
+            var body = RequireTransform(preview, "Information Message").GetComponent<Text>();
+            var cancel = RequireTransform(preview, "Information Cancel").GetComponent<Button>();
+            var confirm = RequireTransform(preview, "Information Confirm").GetComponent<Button>();
+            var spinner = RequireTransform(preview, "Information Loading").GetComponent<LovePlusLoadingSpinner>();
             Require(title.isActiveAndEnabled && title.alignment == TextAnchor.MiddleCenter &&
                     body.alignment == TextAnchor.MiddleCenter && confirm.isActiveAndEnabled &&
                     cancel.isActiveAndEnabled && !spinner.gameObject.activeSelf,

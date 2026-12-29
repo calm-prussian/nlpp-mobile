@@ -141,7 +141,9 @@ namespace LovePlus.Demo
             var album = ActivePhotoAlbum;
             AlbumConfirm("删除所有未收藏的照片？\n收藏的照片将保留。\n删除后无法恢复。", () =>
             {
-                album.DeleteUnfavorited(); RefreshAlbumPage(0);
+                album.DeleteUnfavorited();
+                SyncRoomWallpaperAfterPhotoDeletion();
+                RefreshAlbumPage(0);
             });
         }
 
@@ -248,7 +250,9 @@ namespace LovePlus.Demo
                         try
                         {
                             var texture = entry.ResourcePath == null ? albumFullscreenTexture : LovePlusResources.Load<Texture2D>(entry.ResourcePath);
-                            SetRoomWallpaper(texture); AlbumMessage("已设置为壁纸。");
+                            var sourcePhotoId = entry.ResourcePath == null ? entry.Record?.id : null;
+                            SetRoomWallpaper(texture, sourcePhotoId);
+                            AlbumMessage("已设置为壁纸。");
                         }
                         catch (Exception error) { AlbumMessage("壁纸未能设置：" + error.Message); }
                     }, new Vector2(90, 30));
@@ -295,14 +299,23 @@ namespace LovePlus.Demo
                     {
                         if (entry.Record != null && entry.Record.source != "3ds-photo-mail")
                         {
-                            ActivePhotoAlbum.SetPhotoMail(entry.Record.id, !isPhotoMail);
-                            RefreshAlbumPage(albumPage);
-                            AlbumMessage(!isPhotoMail ? "已加入照片邮件分类。" : "已移出照片邮件分类。");
+                            try
+                            {
+                                ActivePhotoAlbum.SetPhotoMail(entry.Record.id, !isPhotoMail);
+                                RefreshAlbumPage(albumPage);
+                                AlbumMessage(!isPhotoMail ? "已加入照片邮件分类。" : "已移出照片邮件分类。");
+                            }
+                            catch (InvalidOperationException limitError)
+                            {
+                                AlbumMessage(limitError.Message);
+                            }
                         }
                     }
                     else AlbumConfirm("删除这张照片？\n删除后无法恢复。", () =>
                     {
-                        ActivePhotoAlbum.Delete(entry.Record?.id ?? Path.GetFileName(Path.GetDirectoryName(entry.ImagePath)));
+                        var deletedId = entry.Record?.id ?? Path.GetFileName(Path.GetDirectoryName(entry.ImagePath));
+                        ActivePhotoAlbum.Delete(deletedId);
+                        SyncRoomWallpaperAfterPhotoDeletion(deletedId);
                         CloseAlbumDialog(); RefreshAlbumPage(albumPage);
                     });
                 });

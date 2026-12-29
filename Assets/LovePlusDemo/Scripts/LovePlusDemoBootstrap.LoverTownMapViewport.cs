@@ -66,66 +66,6 @@ namespace LovePlus.Demo
             BindRoomSubmenuPressSound(button);
         }
 
-        // Native 0x49 TownMapReputation (offline local ranking + daily programmes).
-        private void ShowLoverTownMapReputation()
-        {
-            HideLoverTownMap();
-            loverTownMapRoot = CreateLoverRoomPage("Town Map Reputation", "人气地点");
-            var today = storyModeSession?.LoverCurrentDay?.Date ?? LoverLocalNow.Date;
-            var entries = TownMapBrowsableAreas
-                .SelectMany(area => loverTownMap.OpenArea(area))
-                .Where(row => row.IsKnown)
-                .OrderByDescending(row => row.Level)
-                .ThenBy(row => row.Area)
-                .ThenBy(row => row.Spot)
-                .Take(6)
-                .ToArray();
-            AddText("Reputation Subtitle", loverTownMapRoot.transform,
-                entries.Length == 0 ? "尚未发现任何约会地点。\n多和女友外出即可积累地点熟悉度。" : "当前熟悉度最高的约会地点：",
-                11, Ink, new Vector2(0, 146), new Vector2(232, 34), TextAnchor.MiddleCenter);
-            for (var i = 0; i < entries.Length; i++)
-            {
-                var row = entries[i];
-                var label = $"Lv.{row.Level}  {loverTownMapText.Resolve(0x301, row.NameIndex)}";
-                CreateSizedTextButton(loverTownMapRoot.transform, label,
-                    new Vector2(0, 102 - i * 38), new Vector2(226, 32), 11,
-                    () => ShowLoverTownMapDetail(row, 0), buttonOwnsVisuals: true).name = "Town Reputation Spot " + row.Spot;
-            }
-            AddTownMapReturn("返回", ShowLoverTownMapMenu, playPress: true);
-            FitCollectionPage(loverTownMapRoot);
-        }
-
-        // Native 0x4f TownGuideHome (offline local guide: weekly programmes & area discovery summary).
-        private void ShowLoverTownGuide()
-        {
-            HideLoverTownMap();
-            loverTownMapRoot = CreateLoverRoomPage("Town Guide Home", "城镇指南");
-            var now = storyModeSession?.LoverCurrentDay?.ObservedAt ?? LoverLocalNow;
-            var cinema = LovePlusLoverSpotProgrammes.Category(now, 2);
-            var show = LovePlusLoverSpotProgrammes.Category(now, 0);
-            var gallery = LovePlusLoverSpotProgrammes.Category(now, 1);
-            var lines = new List<string>
-            {
-                $"【十羽野市本周节目】({now:yyyy年M月d日})",
-                $"・电影院档期：第 {cinema + 1} 期节目上映中",
-                $"・活动舞台演出：第 {show + 1} 期公演中",
-                $"・美术馆特展：第 {gallery + 1} 期展览中",
-                "",
-                "【各区域探索进度】"
-            };
-            foreach (var area in TownMapBrowsableAreas)
-            {
-                var rows = loverTownMap.OpenArea(area);
-                var known = rows.Count(r => r.IsKnown);
-                var lv2 = rows.Count(r => r.IsKnown && r.Level >= 2);
-                lines.Add($"・{loverTownMapText.Resolve(0x300, area + 2)}：已发现 {known}/{rows.Count}（Lv.2+：{lv2}）");
-            }
-            var body = AddText("Town Guide Body", loverTownMapRoot.transform, string.Join("\n", lines),
-                10, Ink, new Vector2(0, 10), new Vector2(232, 260), TextAnchor.UpperLeft);
-            body.horizontalOverflow = HorizontalWrapMode.Wrap;
-            AddTownMapReturn("返回", ShowLoverTownMapMenu, playPress: true);
-            FitCollectionPage(loverTownMapRoot);
-        }
         private void ShowLoverTownMapAreas() => ShowLoverTownMapViewport(-1);
 
         private void ShowLoverTownMapViewport(int area)
@@ -362,9 +302,11 @@ namespace LovePlus.Demo
             if (townMapPresentation == null || !townMapPresentation.IsReady) return;
             LayoutTownMapMarkers();
             if (CurrentTownMapPicker != null) return;
+            var changed = false;
             foreach (var marker in townMapMarkers)
-                if (marker.Rect.gameObject.activeSelf && marker.Row != null)
-                    loverTownMap.ReadPresentedRow(marker.Row);
+                if (marker.Rect.gameObject.activeSelf && marker.Row != null && loverTownMap.ReadPresentedRow(marker.Row))
+                    changed = true;
+            if (changed) TryPersistBrowsingMutation("town-map-new-viewed");
         }
         private void CloseTownMapDialog()
         {
@@ -428,7 +370,10 @@ namespace LovePlus.Demo
             }, indices =>
             {
                 if (!ReferenceEquals(page, loverTownMapRoot) || CurrentTownMapPicker != null) return;
-                foreach (var index in indices) loverTownMap.ReadPresentedRow(rows[index]);
+                var changed = false;
+                foreach (var index in indices)
+                    if (loverTownMap.ReadPresentedRow(rows[index])) changed = true;
+                if (changed) TryPersistBrowsingMutation("town-map-new-viewed");
             });
         }
         private void CycleTownMapFilter()

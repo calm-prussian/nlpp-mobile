@@ -19,6 +19,8 @@ namespace LovePlus.Content
         public readonly float ChineseNoSpeech;
         public readonly double ElapsedMilliseconds;
         public readonly int UtteranceSequence;
+        public readonly float PeakAmplitude;
+        public readonly int NativePeakVolume;
 
         public LovePlusBilingualTranscript(
             string japaneseText,
@@ -28,7 +30,9 @@ namespace LovePlus.Content
             float chineseConfidence,
             float chineseNoSpeech,
             double elapsedMilliseconds,
-            int utteranceSequence)
+            int utteranceSequence,
+            float peakAmplitude = -1f,
+            int nativePeakVolume = -1)
         {
             JapaneseText = japaneseText ?? string.Empty;
             JapaneseConfidence = japaneseConfidence;
@@ -38,7 +42,11 @@ namespace LovePlus.Content
             ChineseNoSpeech = chineseNoSpeech;
             ElapsedMilliseconds = elapsedMilliseconds;
             UtteranceSequence = utteranceSequence;
+            PeakAmplitude = peakAmplitude;
+            NativePeakVolume = nativePeakVolume;
         }
+
+        public bool HasMeasuredLoudness => PeakAmplitude >= 0f || NativePeakVolume >= 0;
 
         public bool HasAnyText =>
             !string.IsNullOrWhiteSpace(JapaneseText) || !string.IsNullOrWhiteSpace(ChineseText);
@@ -72,7 +80,10 @@ namespace LovePlus.Content
             public int Sequence;
         }
 
+        public const int MaxPendingUtterances = 3;
         private readonly object contextGate = new object();
+        private readonly object pendingQueueGate = new object();
+        private readonly Queue<PendingRequest> pendingQueue = new Queue<PendingRequest>(MaxPendingUtterances);
         private readonly AutoResetEvent workSignal = new AutoResetEvent(false);
         private readonly ConcurrentQueue<LovePlusBilingualTranscript> completed =
             new ConcurrentQueue<LovePlusBilingualTranscript>();
@@ -81,17 +92,25 @@ namespace LovePlus.Content
         private volatile bool hasLoadedContext;
         private volatile bool workerBusy;
         private Thread workerThread;
-        private PendingRequest latestPending;
         private volatile bool stopping;
         private int sequenceCounter;
         private long nextDiscoveryAttemptTimestamp;
         private string customModelPath;
 
+        public int PendingUtteranceCount
+        {
+            get
+            {
+                lock (pendingQueueGate)
+                    return pendingQueue.Count;
+            }
+        }
+
         public string ActiveModelPath { get; private set; } = string.Empty;
         public string LastStatusMessage { get; private set; } = string.Empty;
         public string LastTranscriptSummary { get; private set; } = string.Empty;
         public bool IsMultilingualModel { get; private set; }
-        public bool IsBusy => workerBusy || Volatile.Read(ref latestPending) != null;
+        public bool IsBusy => workerBusy || PendingUtteranceCount > 0;
 
         public string CustomModelPath
         {
@@ -148,7 +167,30 @@ namespace LovePlus.Content
 
             var candidateDirs = new List<string>();
             if (!string.IsNullOrWhiteSpace(Application.persistentDataPath))
+            {
                 candidateDirs.Add(PersistentAsrDirectory);
+                // Also support dropping ggml-*.bin directly into iOS Files / persistentDataPath root.
+                foreach (var preferred in PreferredModelFileNames)
+                {
+                    var rootCandidate = Path.Combine(Application.persistentDataPath, preferred);
+                    if (IsCandidateModelFile(rootCandidate))
+                        return Path.GetFullPath(rootCandidate);
+                }
+                try
+                {
+                    if (Directory.Exists(Application.persistentDataPath))
+                    {
+                        var rootGgml = Directory.GetFiles(Application.persistentDataPath, "ggml*.bin", SearchOption.TopDirectoryOnly)
+                            .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+                            .FirstOrDefault(IsCandidateModelFile);
+                        if (!string.IsNullOrEmpty(rootGgml))
+                            return Path.GetFullPath(rootGgml);
+                    }
+                }
+                catch
+                {
+                }
+            }
 
             var mounted = LovePlusResources.MountedRoot;
             if (!string.IsNullOrWhiteSpace(mounted))
@@ -364,6 +406,7 @@ namespace LovePlus.Content
                 Array.Copy(pcm16kMono, copy, count);
                 var seq = Interlocked.Increment(ref sequenceCounter);
                 var result = overrideHook(copy, count, japanesePrompt, chinesePrompt);
+                ComputeUtteranceLoudness(pcm16kMono, count, out var overridePeak, out var overrideNativeVol);
                 completed.Enqueue(new LovePlusBilingualTranscript(
                     result.JapaneseText,
                     result.JapaneseConfidence,
@@ -372,7 +415,9 @@ namespace LovePlus.Content
                     result.ChineseConfidence,
                     result.ChineseNoSpeech,
                     result.ElapsedMilliseconds,
-                    seq));
+                    seq,
+                    result.PeakAmplitude >= 0f ? result.PeakAmplitude : overridePeak,
+                    result.NativePeakVolume >= 0 ? result.NativePeakVolume : overrideNativeVol));
                 return true;
             }
 
@@ -382,25 +427,37 @@ namespace LovePlus.Content
             var bufferCopy = new float[count];
             Array.Copy(pcm16kMono, bufferCopy, count);
             var nextSeq = Interlocked.Increment(ref sequenceCounter);
-            Interlocked.Exchange(ref latestPending, new PendingRequest
+            lock (pendingQueueGate)
             {
-                Pcm16k = bufferCopy,
-                SampleCount = count,
-                JapanesePrompt = japanesePrompt,
-                ChinesePrompt = chinesePrompt,
-                Sequence = nextSeq,
-            });
+                while (pendingQueue.Count >= MaxPendingUtterances)
+                    pendingQueue.Dequeue();
+                pendingQueue.Enqueue(new PendingRequest
+                {
+                    Pcm16k = bufferCopy,
+                    SampleCount = count,
+                    JapanesePrompt = japanesePrompt,
+                    ChinesePrompt = chinesePrompt,
+                    Sequence = nextSeq,
+                });
+            }
             workSignal.Set();
             return true;
         }
 
-        public void InjectTranscript(string japaneseText, string chineseText, float confidence = 0.95f)
+        public void InjectTranscript(
+            string japaneseText,
+            string chineseText,
+            float confidence = 0.95f,
+            float peakAmplitude = -1f,
+            int nativePeakVolume = -1)
         {
             var seq = Interlocked.Increment(ref sequenceCounter);
             var injected = new LovePlusBilingualTranscript(
                 japaneseText, confidence, 0f,
                 chineseText, confidence, 0f,
-                0.0, seq);
+                0.0, seq,
+                peakAmplitude,
+                nativePeakVolume);
             ObserveTranscriptSummary(injected);
             completed.Enqueue(injected);
         }
@@ -410,7 +467,8 @@ namespace LovePlus.Content
 
         public void ClearPendingTranscripts()
         {
-            Interlocked.Exchange(ref latestPending, null);
+            lock (pendingQueueGate)
+                pendingQueue.Clear();
             while (completed.TryDequeue(out _))
             {
             }
@@ -453,12 +511,25 @@ namespace LovePlus.Content
         {
             while (!stopping)
             {
-                workSignal.WaitOne(250);
-                if (stopping)
-                    break;
-                var request = Interlocked.Exchange(ref latestPending, null);
+                PendingRequest request = null;
+                lock (pendingQueueGate)
+                {
+                    if (pendingQueue.Count > 0)
+                        request = pendingQueue.Dequeue();
+                }
                 if (request == null)
-                    continue;
+                {
+                    workSignal.WaitOne(250);
+                    if (stopping)
+                        break;
+                    lock (pendingQueueGate)
+                    {
+                        if (pendingQueue.Count > 0)
+                            request = pendingQueue.Dequeue();
+                    }
+                    if (request == null)
+                        continue;
+                }
                 workerBusy = true;
                 LovePlusBilingualTranscript transcript;
                 try
@@ -481,6 +552,12 @@ namespace LovePlus.Content
                 }
             }
         }
+
+        private static bool CanShortCircuitSecondPass(string text, float avgProb, float noSpeechProb) =>
+            !string.IsNullOrWhiteSpace(text) &&
+            text.Trim().Length >= 2 &&
+            avgProb >= 0.80f &&
+            noSpeechProb <= 0.25f;
 
         private LovePlusBilingualTranscript RunNativeBilingual(
             float[] pcm16kMono,
@@ -518,6 +595,7 @@ namespace LovePlus.Content
             }
 
             watch.Stop();
+            ComputeUtteranceLoudness(pcm16kMono, sampleCount, out var peakAmplitude, out var nativePeakVolume);
             return new LovePlusBilingualTranscript(
                 jaText,
                 jaProb,
@@ -526,7 +604,42 @@ namespace LovePlus.Content
                 zhProb,
                 zhNoSpeech,
                 watch.Elapsed.TotalMilliseconds,
-                sequence);
+                sequence,
+                peakAmplitude,
+                nativePeakVolume);
+        }
+
+        public static void ComputeUtteranceLoudness(
+            float[] pcm16kMono,
+            int sampleCount,
+            out float peakAmplitude,
+            out int nativePeakVolume)
+        {
+            peakAmplitude = 0f;
+            nativePeakVolume = 0;
+            if (pcm16kMono == null || sampleCount <= 0)
+                return;
+            var end = Math.Min(sampleCount, pcm16kMono.Length);
+            const int frameSize = LovePlus3dsMicProcessor.FrameSamples16k;
+            for (var start = 0; start < end; start += frameSize)
+            {
+                var count = Math.Min(frameSize, end - start);
+                long absQuotientSum = 0;
+                for (var i = 0; i < count; i++)
+                {
+                    var sample = pcm16kMono[start + i];
+                    var abs = sample >= 0f ? sample : -sample;
+                    if (abs > peakAmplitude)
+                        peakAmplitude = abs;
+                    var scaled = sample * 32767f;
+                    var pcm16 = scaled >= 32767f ? 32767 : (scaled <= -32768f ? -32768 : (int)Math.Round(scaled));
+                    var q = pcm16 / 96;
+                    absQuotientSum += q >= 0 ? q : -q;
+                }
+                var frameTick = (int)(absQuotientSum / count);
+                if (frameTick > nativePeakVolume)
+                    nativePeakVolume = Math.Min(LovePlus3dsMicProcessor.MaxNativeVolume, frameTick);
+            }
         }
 
         private static void TryDeleteFile(string path)
@@ -544,7 +657,8 @@ namespace LovePlus.Content
         public void Dispose()
         {
             stopping = true;
-            Interlocked.Exchange(ref latestPending, null);
+            lock (pendingQueueGate)
+                pendingQueue.Clear();
             workSignal.Set();
             if (workerThread != null && workerThread.IsAlive)
                 workerThread.Join(500);

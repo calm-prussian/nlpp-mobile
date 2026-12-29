@@ -265,6 +265,8 @@ namespace LovePlus.Demo
                 {
                     if (legacyDateTick == null) legacyDateTick = StartCoroutine(TickLegacyDateSkinship());
                 };
+                legacyDateSkinship.LingeringDialogueReenableRequested += () =>
+                    HandleLingeringDialogueReenable(legacyDateRuntime);
             }
             legacyDateRuntime = scenarioDriver.Runtime;
             legacyDateSkinship.Configure(commands, legacyDateRuntime);
@@ -314,6 +316,8 @@ namespace LovePlus.Demo
                 if (scheduledLegacyTick == null)
                     scheduledLegacyTick = StartCoroutine(TickScheduledLegacySkinship(owner, runtime, scheduledLegacyPresentation));
             };
+            legacy.LingeringDialogueReenableRequested += () =>
+                HandleLingeringDialogueReenable(runtime);
         }
 
         private IEnumerator TickScheduledLegacySkinship(LovePlusLoverScheduledSkinshipSession owner,
@@ -380,6 +384,15 @@ namespace LovePlus.Demo
                 if (travelLegacyTick == null)
                     travelLegacyTick = StartCoroutine(TickTravelLegacySkinship(ownerSession, runtime, travelLegacyPresentation));
             };
+            travelLegacySession.LingeringDialogueReenableRequested += () =>
+                HandleLingeringDialogueReenable(runtime);
+        }
+
+        private void HandleLingeringDialogueReenable(ScenarioRuntime runtime)
+        {
+            if (runtime == null || !ReferenceEquals(scenarioDriver?.Runtime, runtime)) return;
+            if (loverRenewalHost != null && !loverRenewalHost.Tutorial && loverRenewalHost.InterruptEnabled)
+                SetOrdinaryDialogueInput(true);
         }
 
         private IEnumerator TickTravelLegacySkinship(LovePlusLegacySkinshipSession owner,

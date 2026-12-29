@@ -266,7 +266,7 @@ namespace LovePlus.Demo.Editor
                     Capture("town-map-city-voice");
                     if (!ClickNamed("Town Voice Back")) return;
                     break;
-                default:
+                case 14:
                     foreach (var spot in townMapDisplayed)
                         if (LovePlusFriendSpotHistory.TryReadRecord(townMapExpected, LovePlusFriendSpotHistoryTable.SpotIndices[spot], out _))
                             LovePlusFriendSpotHistory.ClearNewMarker(townMapExpected, spot);

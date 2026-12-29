@@ -167,6 +167,20 @@ namespace LovePlus.Scenario
             normal.Clear(); answers.Clear(); ChoiceRevision++;
             return CurrentId != -1;
         }
+        // code.bin 0x1f828c..0x1f832c: when speech matches the 6-entry garbage/unrecognized sink,
+        // the recognizer searches normal[] for the first group with Reading == NULL (Kind == 2, string index -1).
+        public bool CanRecognizeUnrecognizedVoiceChoice() => !disposed && !playing && CurrentId == -1 &&
+            !RecognitionDisabled && normal.Any(group => group.Kind == 2);
+        public bool ChooseUnrecognizedVoice()
+        {
+            Alive(); if (!CanRecognizeUnrecognizedVoiceChoice()) return false;
+            var fallback = normal.FirstOrDefault(group => group.Kind == 2);
+            if (fallback == null) return false;
+            CurrentId = SelectHighest(fallback);
+            if (CurrentId == -1) return false;
+            normal.Clear(); answers.Clear(); ChoiceRevision++;
+            return true;
+        }
         public IReadOnlyList<LovePlus.Content.LovePlusSpeechCandidate> BuildVoiceCandidates(
             bool answerPhase,
             out string japaneseHint,
@@ -203,6 +217,8 @@ namespace LovePlus.Scenario
             }
             else
             {
+                var primaryNameReadingKey = catalog.ReadingKey(1);
+                var callingAliases = input.ReadCallingNameAliases?.Invoke() ?? (null, null);
                 for (var i = 0; i < normal.Count; i++)
                 {
                     var row = normal[i];
@@ -213,11 +229,32 @@ namespace LovePlus.Scenario
                         list.Add(new LovePlus.Content.LovePlusSpeechCandidate(i, new[] { row.DecodedReading }, null, isGarbageSink: true));
                         continue;
                     }
-                    var ja = VisibleTouchCaption(row.JapaneseCaption) && row.JapaneseCaption != row.DecodedReading
-                        ? new[] { row.DecodedReading, row.JapaneseCaption }
-                        : new[] { row.DecodedReading };
+                    var jaList = new List<string> { row.DecodedReading };
+                    if (VisibleTouchCaption(row.JapaneseCaption) && row.JapaneseCaption != row.DecodedReading)
+                        jaList.Add(row.JapaneseCaption);
                     var normalizedCaption = NormalizeLocalizedCaption(row.DecodedReading, row.JapaneseCaption, row.Caption);
-                    var zh = BuildChineseVoicePhrases(row.DecodedReading, normalizedCaption);
+                    var zhList = new List<string>(BuildChineseVoicePhrases(row.DecodedReading, normalizedCaption));
+
+                    // Enrich the primary heroine calling-name group (string index 1: マナカ / リンコ / ネネ)
+                    // with the player's currently configured Lover calling name (HerName).
+                    if (row.ReadingKey == primaryNameReadingKey)
+                    {
+                        if (callingAliases.JapaneseAliases != null)
+                        {
+                            foreach (var alias in callingAliases.JapaneseAliases)
+                                if (!string.IsNullOrWhiteSpace(alias) && !jaList.Contains(alias))
+                                    jaList.Add(alias.Trim());
+                        }
+                        if (callingAliases.ChineseAliases != null)
+                        {
+                            foreach (var alias in callingAliases.ChineseAliases)
+                                if (!string.IsNullOrWhiteSpace(alias) && !zhList.Contains(alias))
+                                    zhList.Add(alias.Trim());
+                        }
+                    }
+
+                    var ja = jaList.ToArray();
+                    var zh = zhList.ToArray();
                     list.Add(new LovePlus.Content.LovePlusSpeechCandidate(i, ja, zh));
                     if (row.DecodedReading == "ハイ") hasHaiAffirmative = true;
                     if (VisibleTouchCaption(row.JapaneseCaption) && jaHints.Count < 14) jaHints.Add(ja[ja.Length - 1]);

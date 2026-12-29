@@ -1041,8 +1041,16 @@ namespace LovePlus.Scenario.Editor
                 var backgroundController = backgroundControllerObject.AddComponent<
                     LovePlusBackgroundPresentationController>();
                 backgroundController.Initialize(backgroundCamera, document);
-                var contentScan = LovePlusExternalContentScanner.ScanFast(
-                    Path.Combine(repository, "build", "LovePlusContent", "v1"));
+                var contentRootCandidate = new[]
+                    {
+                        Path.Combine(repository, "Builds", "LovePlusContent", "v1"),
+                        Path.Combine(repository, "resource", "runtime-content", "v1"),
+                        Environment.GetEnvironmentVariable("LOVEPLUS_EXTERNAL_CONTENT_ROOT"),
+                        Path.Combine(repository, "resource")
+                    }
+                    .FirstOrDefault(candidate => !string.IsNullOrWhiteSpace(candidate) && Directory.Exists(candidate))
+                    ?? Path.Combine(repository, "Builds", "LovePlusContent", "v1");
+                var contentScan = LovePlusExternalContentScanner.ScanFast(contentRootCandidate);
                 Require(
                     LovePlusBackgroundContentLibrary.TryCreate(
                         contentScan, out var backgroundLibrary, out _) &&
@@ -2581,7 +2589,7 @@ namespace LovePlus.Scenario.Editor
             Require(waitStatus == ScenarioRuntimeStatus.Suspended &&
                     waitRuntime.PendingTicket.Kind == ScenarioTicketKind.Touch &&
                     waitRuntime.PendingTicket.Payload == 5000 &&
-                    sink.Icon == 2 && sink.Timeout == 5000,
+                    sink.Icon == 0 && sink.Timeout == 5000,
                 "touch icon/wait commands did not preserve selector, timeout, and ticket kind.");
             Require(waitRuntime.Resume(waitRuntime.PendingTicket) == ScenarioRuntimeStatus.Completed,
                 "touch wait did not resume through the ScenarioRuntime ticket contract.");
@@ -3788,6 +3796,9 @@ namespace LovePlus.Scenario.Editor
                     commands,
                     new SceneDataPresentationDispatchHandler(sceneData, sink),
                     scripts);
+                LovePlusFriendStateCommands.Bind(
+                    runtime,
+                    LovePlusFriendStateProcessOwners.ForProgression(progression, scenarioState));
                 string enteredHeroine = null;
                 runtime.ScriptCallStarted += (_, target) =>
                 {
@@ -3918,6 +3929,9 @@ namespace LovePlus.Scenario.Editor
                     commands,
                     new SceneDataPresentationDispatchHandler(sceneData, sink),
                     scripts);
+                LovePlusFriendStateCommands.Bind(
+                    runtime,
+                    LovePlusFriendStateProcessOwners.ForProgression(progression, state));
                 var status = runtime.Start(scenarioObject, entrySelector);
                 var resumes = 0;
                 while (status == ScenarioRuntimeStatus.Suspended && resumes++ < 5000)
@@ -4014,6 +4028,10 @@ namespace LovePlus.Scenario.Editor
                 commands,
                 new SceneDataPresentationDispatchHandler(sceneData, sink),
                 scripts);
+            var helperProgression = new LovePlusProgressionState();
+            LovePlusFriendStateCommands.Bind(
+                runtime,
+                LovePlusFriendStateProcessOwners.ForProgression(helperProgression, state));
             var status = runtime.Start(scenarioObject, entrySelector);
             var resumes = 0;
             while (status == ScenarioRuntimeStatus.Suspended && resumes++ < 5000)

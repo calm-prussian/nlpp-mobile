@@ -24,8 +24,36 @@ namespace LovePlus.Demo.Editor
             for (var category = 0; category < 3; category++)
                 Require(stock.CountOwned(category) == 1 && stock.IsOwned(category, category + 1),
                     "Viewing an inventory category changed its actual ownership.");
+            if (stage == 109)
+            {
+                var todo = Get<GameObject>("todoRoot");
+                if (todo == null || !todo.activeInHierarchy || LovePlusMenuSlide.IsPlaying(todo.transform)) return;
+                if (!ClickCollection(todo, "Inventory Button")) return;
+                stage = 110;
+                return;
+            }
+            if (stage == 117)
+            {
+                var todo = Get<GameObject>("todoRoot");
+                if (todo == null || !todo.activeInHierarchy || LovePlusMenuSlide.IsPlaying(todo.transform)) return;
+                if (!ClickCollection(todo, "Back Button")) return;
+                stage = 118;
+                return;
+            }
+            if (stage == 118)
+            {
+                if (Get<GameObject>("loverHomeRoot")?.activeInHierarchy != true) return;
+                Require(persistent.TryLoad(), "Inventory checkpoint could not reload.");
+                var restored = new LovePlusLoverSharedStock(persistent.ScenarioState, persistent.Progression.LoverMode.Inventory);
+                for (var category = 0; category < 3; category++)
+                    Require(restored.ReadRecord(category, category + 1) == stock.ReadRecord(category, category + 1),
+                        "Viewing stock changed the saved acquisition/ownership record.");
+                Debug.Log("LOVEPLUS_SHARED_INVENTORY_UI_OK: Home, three actual stock categories, original names/descriptions/footer visibility, actual CD audio start/stop/back/BGM restore and disk reload.");
+                Finish();
+                return;
+            }
             var panel = Get<GameObject>("loverInventoryRoot");
-            Require(panel != null && panel.activeInHierarchy, "Inventory panel disappeared.");
+            if (panel == null || !panel.activeInHierarchy || LovePlusMenuSlide.IsPlaying(panel.transform)) return;
             bool ClickNamed(string name)
             {
                 var button = panel.GetComponentsInChildren<Button>().SingleOrDefault(value => value.name == name);
@@ -34,12 +62,11 @@ namespace LovePlus.Demo.Editor
             }
             if (stage == 110 || stage == 111)
             {
-                var tab=sharedInventoryCategory==0?3:sharedInventoryCategory==1?5:4;
-                var control=panel.GetComponentsInChildren<Button>().FirstOrDefault(b=>b.transform.parent.name=="Inventory Tab "+tab);
-                if(control==null) control=panel.GetComponentsInChildren<Button>().Single(b=>b.transform.parent.name=="Inventory Tab Next");
-                if(!TryClick(control)) return;
-                var opened=Get<GameObject>("loverInventoryRoot");
-                if(opened.GetComponentsInChildren<Button>().Any(b=>b.name=="Inventory Stock "+sharedInventoryCategory+" "+(sharedInventoryCategory+1))) stage=112;
+                var arrowName = sharedInventoryCategory == 2 ? "Inventory Tab Previous" : "Inventory Tab Next";
+                var control = panel.GetComponentsInChildren<Button>().Single(b => b.transform.parent.name == arrowName);
+                if (!TryClick(control)) return;
+                var opened = Get<GameObject>("loverInventoryRoot");
+                if (opened.GetComponentsInChildren<Button>().Any(b => b.name == "Inventory Stock " + sharedInventoryCategory + " " + (sharedInventoryCategory + 1))) stage = 112;
             }
             else if (stage == 112)
             {
@@ -105,22 +132,14 @@ namespace LovePlus.Demo.Editor
             }
             else if (stage == 115)
             {
-                var tab=panel.GetComponentsInChildren<Button>().FirstOrDefault(b=>b.transform.parent.name=="Inventory Tab 1");
-                if(tab==null) { Call("SelectInventoryTab",1); return; }
-                if(!TryClick(tab)) return;
-                stage = 116;
+                if (panel.name == "Lover Inventory") { stage = 116; return; }
+                var prev = panel.GetComponentsInChildren<Button>().Single(b => b.transform.parent.name == "Inventory Tab Previous");
+                if (!TryClick(prev)) return;
             }
             else
             {
                 if (!ClickNamed("Back Button")) return;
-                Require(Get<GameObject>("loverHomeRoot").activeInHierarchy, "Inventory did not return to Home.");
-                Require(persistent.TryLoad(), "Inventory checkpoint could not reload.");
-                var restored = new LovePlusLoverSharedStock(persistent.ScenarioState, persistent.Progression.LoverMode.Inventory);
-                for (var category = 0; category < 3; category++)
-                    Require(restored.ReadRecord(category, category + 1) == stock.ReadRecord(category, category + 1),
-                        "Viewing stock changed the saved acquisition/ownership record.");
-                Debug.Log("LOVEPLUS_SHARED_INVENTORY_UI_OK: Home, three actual stock categories, original names/descriptions/footer visibility, actual CD audio start/stop/back/BGM restore and disk reload.");
-                Finish();
+                stage = 117;
             }
         }
     }

@@ -82,6 +82,16 @@ namespace LovePlus.Demo
                     LovePlusRoomAuxiliaryPresentation.ApplyMaterialPalette(material, palette);
             }
 
+            public void ApplyBackgroundFade(Color color, float amount)
+            {
+                foreach (var material in ownedMaterials)
+                {
+                    if (material == null) continue;
+                    material.SetColor("_FadeColor", color);
+                    material.SetFloat("_FadeAmount", amount);
+                }
+            }
+
             public void TrackAttachmentResources(
                 List<Material> materials,
                 List<Texture2D> textures,
@@ -160,6 +170,8 @@ namespace LovePlus.Demo
         private bool loading;
         private bool presentationVisible = true;
         private bool movementEnabled = true;
+        private Color backgroundFadeColor = Color.black;
+        private float backgroundFadeAmount;
         private Transform previousPresentationRoot;
         private readonly List<LoadedPart> previousParts = new List<LoadedPart>();
 
@@ -296,6 +308,16 @@ namespace LovePlus.Demo
                 previousPresentationRoot.gameObject.SetActive(visible);
         }
 
+        public void SetBackgroundFade(Color color, float amount)
+        {
+            backgroundFadeColor = color;
+            backgroundFadeAmount = Mathf.Clamp01(amount);
+            foreach (var part in loadedParts)
+                part?.ApplyBackgroundFade(backgroundFadeColor, backgroundFadeAmount);
+            foreach (var part in previousParts)
+                part?.ApplyBackgroundFade(backgroundFadeColor, backgroundFadeAmount);
+        }
+
         public void Initialize(
             Camera camera,
             Transform originalCoordinateRoot,
@@ -319,13 +341,22 @@ namespace LovePlus.Demo
         }
 
         // Prepare only immutable catalogs; do not create or display a scene.
-        public Task PrepareResourcesAsync()
+        public Task PrepareResourcesAsync(bool synchronous = false)
         {
             RequireInitialized();
             if (resourcePreparation == null)
             {
                 var root = injectedScan?.RootPath ?? LovePlusExternalContentRoot.DefaultPath;
-                resourcePreparation = PrepareResourceCatalogsAsync(root);
+                if (synchronous)
+                {
+                    resolvedScan = injectedScan ?? LovePlusExternalContentScanner.ScanFast(root);
+                    textureLibrary = new LovePlusFashionTextureLibrary(resolvedScan.RootPath);
+                    resourcePreparation = Task.CompletedTask;
+                }
+                else
+                {
+                    resourcePreparation = PrepareResourceCatalogsAsync(root);
+                }
             }
             return resourcePreparation;
         }
@@ -482,6 +513,8 @@ namespace LovePlus.Demo
                     }
                     staged.Add(part);
                     if (palette.HasValue) part.SetPalette(palette.Value);
+                    if (backgroundFadeAmount > 0f)
+                        part.ApplyBackgroundFade(backgroundFadeColor, backgroundFadeAmount);
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();

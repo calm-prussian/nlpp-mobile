@@ -77,22 +77,14 @@ namespace LovePlus.Demo
             var description = loverInventoryText.Resolve((ushort)metadata.DescriptionTable, metadata.DescriptionEntry);
             var music = category == 1 && LovePlusLoverMediaPlayback.IsMusic(item);
             var footerEntry = LovePlusInventoryDetailRules.SharedFooter(category, item);
-            var panel = ShowInventoryDetail(loverInventoryText.Resolve(SharedInventoryText[category], item),
+            var title = loverInventoryText.Resolve(SharedInventoryText[category], item);
+            var panel = ShowInventoryDetail(title,
                 description, footerEntry < 0 ? "" : loverInventoryText.Resolve(0x040d, footerEntry), metadata.Artwork);
             if (music) AddLoverMediaPlaybackButton(stock, item, panel, new Vector2(0, -91), true);
             else if (category == 1)
             {
                 LovePlusMyroomListStyle.TextButton(panel, uiFont, "Inventory Movie Play", "播放影片", new Vector2(0, -91),
-                    new Vector2(160, 24), () =>
-                    {
-                        var message = loverInventoryRoot.GetComponent<LovePlusMyroomSaveDialog>();
-                        if (message == null)
-                        {
-                            message = loverInventoryRoot.AddComponent<LovePlusMyroomSaveDialog>();
-                            message.Initialize(loverInventoryRoot.transform, uiFont, () => false, null, null);
-                        }
-                        message.ShowMessage("原版 3DS 影片文件未包含在离线资源包中，暂不支持播放。");
-                    });
+                    new Vector2(160, 24), () => OpenLoverFilmPlayer(stock, item, title, description, metadata.Artwork));
             }
         }
 

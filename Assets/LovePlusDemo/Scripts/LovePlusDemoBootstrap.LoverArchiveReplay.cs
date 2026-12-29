@@ -231,6 +231,7 @@ namespace LovePlus.Demo
             LovePlusLoverDateMailRequests.ConfigureForGameState(commands, scenarioDriver.Runtime);
             ConfigureLoverDateRuntime(commands);
             ConfigureCallingDateRuntime(commands);
+            ConfigureDokodemoDateRuntime(commands);
             ConfigureSkipRuntime(commands);
             ConfigureTravelRuntime(commands);
             ConfigureLoverOutingRuntime(commands);
@@ -254,10 +255,28 @@ namespace LovePlus.Demo
             }
             ConfigureReviewedStateQueryOwners(commands);
             if (!eventGalleryReplay)
+            {
                 ConfigureLiveScriptVoiceRecognition(commands);
+                ConfigureBookMonthRuntime(commands);
+            }
             ConfigureLoverEventArchive(commands);
             ConfigureSceneScriptTextCommands(commands);
             BindLoverYouthCapture(commands);
+        }
+
+        private LovePlusBookMonthSession activeBookMonthSession;
+
+        internal void ConfigureBookMonthRuntime(NativeCommandRegistry commands)
+        {
+            var runtime = scenarioDriver?.Runtime;
+            if (commands == null || runtime == null)
+                return;
+            activeBookMonthSession = new LovePlusBookMonthSession();
+            activeBookMonthSession.Configure(
+                commands,
+                runtime,
+                readClock: () => storyModeSession?.LoverCurrentDay?.ObservedAt ?? LoverLocalNow,
+                onReadingMonthUpdated: updated => lplusReadingMonth = updated);
         }
 
         private void ConfigureLoverArchiveReplayRuntime(NativeCommandRegistry commands)

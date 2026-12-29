@@ -22,6 +22,8 @@ namespace LovePlus.Scenario
         public byte FirstRequest { get; private set; }
         public byte SecondRequest { get; private set; }
         public byte Depth { get; private set; }
+        public bool AnytimeOverrideActive { get; private set; }
+        private Quaternion? anytimeReference;
         public bool ChannelEnabled(int channel) => channels[channel];
 
         public LovePlusNativeGyroInputState(IScenarioGyroInputSource hardware, Func<Quaternion?> attitude = null)
@@ -65,7 +67,7 @@ namespace LovePlus.Scenario
                 Refresh();
             }
             PresentationMode=mode;
-            hardware?.SetEnabled(channels[0]||channels[1]);
+            hardware?.SetEnabled(channels[0]||channels[1]||AnytimeOverrideActive);
         }
 
         public void ObservePresentation(object scope, byte? mode)
@@ -85,6 +87,8 @@ namespace LovePlus.Scenario
                 presentationScope = scope;
                 PresentationMode = mode.HasValue ? (byte?)0 : null;
                 FirstRequest = SecondRequest = 0;
+                AnytimeOverrideActive = false;
+                anytimeReference = null;
                 activeScope = null;
                 PresentationRefreshRequested = false;
                 if (scope is LovePlusNativeCameraUiInputOwner cameraUi)
@@ -149,7 +153,17 @@ namespace LovePlus.Scenario
             }
             else if (enabled) Enable(0, true);
             else { Disable(1); Disable(0); }
-            hardware?.SetEnabled(channels[0] || channels[1]);
+            hardware?.SetEnabled(channels[0] || channels[1] || AnytimeOverrideActive);
+        }
+
+        // Mobile [L] Anytime Gyro (0x22d3ac / 0x16fb58 PAD_L 0x200): recalibrates
+        // current attitude on activation and releases cleanly when toggled off.
+        public void SetAnytimeOverride(bool enabled)
+        {
+            if (AnytimeOverrideActive == enabled) return;
+            AnytimeOverrideActive = enabled;
+            anytimeReference = enabled ? attitude?.Invoke() : null;
+            hardware?.SetEnabled(channels[0] || channels[1] || AnytimeOverrideActive);
         }
 
         public IScenarioGyroInputSource ForScope(object scope, Func<bool> isAlive = null)
@@ -161,17 +175,26 @@ namespace LovePlus.Scenario
         {
             if (!ReferenceEquals(scope, activeScope)) return;
             channels[0] = channels[1] = false; Depth = FirstRequest = SecondRequest = 0;
+            AnytimeOverrideActive = false; anytimeReference = null;
             activeScope = null; hardware?.SetEnabled(false);
         }
         public bool TryReadDelta(out Quaternion delta)
         {
             delta = Quaternion.identity;
             var channel = channels[1] ? 1 : 0;
-            if (!channels[channel]) return false;
-            var sample = attitude?.Invoke();
-            if (!sample.HasValue) return false;
-            if (!reference[channel].HasValue) reference[channel] = sample;
-            delta = Quaternion.Inverse(reference[channel].Value) * sample.Value;
+            if (channels[channel])
+            {
+                var sample = attitude?.Invoke();
+                if (!sample.HasValue) return false;
+                if (!reference[channel].HasValue) reference[channel] = sample;
+                delta = Quaternion.Inverse(reference[channel].Value) * sample.Value;
+                return true;
+            }
+            if (!AnytimeOverrideActive) return false;
+            var overrideSample = attitude?.Invoke();
+            if (!overrideSample.HasValue) return false;
+            if (!anytimeReference.HasValue) anytimeReference = overrideSample;
+            delta = Quaternion.Inverse(anytimeReference.Value) * overrideSample.Value;
             return true;
         }
 

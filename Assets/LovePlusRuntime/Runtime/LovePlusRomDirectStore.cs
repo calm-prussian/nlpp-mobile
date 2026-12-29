@@ -91,6 +91,7 @@ namespace LovePlus.Content
         private readonly Dictionary<string, AnimationClip[]> animationClipCache = new Dictionary<string, AnimationClip[]>(StringComparer.Ordinal);
         private readonly Dictionary<string, Task<Object>> inFlightPrefabs = new Dictionary<string, Task<Object>>(StringComparer.Ordinal);
         private readonly Dictionary<string, Task<Object>> inFlightAudio = new Dictionary<string, Task<Object>>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Task<byte[]>> inFlightBytes = new Dictionary<string, Task<byte[]>>(StringComparer.Ordinal);
         private readonly List<GltfImport> gltfImporters = new List<GltfImport>();
         private GameObject prefabContainer;
         private bool disposed;
@@ -611,9 +612,98 @@ namespace LovePlus.Content
                 }
                 return new LovePlusResourceRequest(audioTask);
             }
-            // Textures, sprites, and text decode quickly on demand.
-            var loaded = LoadEntry<T>(entry);
-            return new LovePlusResourceRequest(null, () => loaded);
+            if (TryGetCachedEntry<T>(entry, out var cachedImmediate))
+                return new LovePlusResourceRequest(null, () => cachedImmediate);
+            if (!Application.isPlaying)
+            {
+                var loaded = LoadEntry<T>(entry);
+                return new LovePlusResourceRequest(null, () => loaded);
+            }
+            return new LovePlusResourceRequest(LoadEntryFromBackgroundBytesAsync<T>(entry));
+        }
+
+        private bool TryGetCachedEntry<T>(LovePlusRomEntry entry, out T cached) where T : Object
+        {
+            cached = null;
+            var type = typeof(T);
+            if ((type == typeof(Texture2D) || type == typeof(Texture) || (type == typeof(Object) && entry.kind == "texture")) &&
+                textureCache.TryGetValue(entry.resource, out var tex) && tex != null)
+            {
+                if (textureLruNodes.TryGetValue(entry.resource, out var existing))
+                {
+                    textureLru.Remove(existing.Node);
+                    textureLru.AddFirst(existing.Node);
+                }
+                cached = tex as T;
+                return cached != null;
+            }
+            if (type == typeof(Sprite) && spriteCache.TryGetValue(entry.resource, out var spr) && spr != null)
+            {
+                if (textureLruNodes.TryGetValue(entry.resource, out var existing))
+                {
+                    textureLru.Remove(existing.Node);
+                    textureLru.AddFirst(existing.Node);
+                }
+                cached = spr as T;
+                return cached != null;
+            }
+            if ((type == typeof(TextAsset) || (type == typeof(Object) && entry.kind != "texture" && entry.kind != "audio" && entry.kind != "gltf")) &&
+                textCache.TryGetValue(entry.resource, out var txt) && txt != null)
+            {
+                TouchLru(textLru, textLruNodes, entry.resource);
+                cached = txt as T;
+                return cached != null;
+            }
+            return false;
+        }
+
+        private async Task<Object> LoadEntryFromBackgroundBytesAsync<T>(LovePlusRomEntry entry) where T : Object
+        {
+            if (disposed) return null;
+            if (TryGetCachedEntry<T>(entry, out var cached))
+                return cached;
+
+            var type = typeof(T);
+            var canDecodeFromBytes =
+                type == typeof(Texture2D) ||
+                type == typeof(Texture) ||
+                type == typeof(Sprite) ||
+                type == typeof(TextAsset) ||
+                (type == typeof(Object) && entry.kind != "audio" && entry.kind != "gltf");
+            if (!canDecodeFromBytes)
+                return LoadEntry<T>(entry);
+
+            if (!inFlightBytes.TryGetValue(entry.resource, out var byteTask))
+            {
+                byteTask = Task.Run(() => ReadEntryBytes(entry));
+                inFlightBytes[entry.resource] = byteTask;
+            }
+
+            byte[] bytes;
+            try
+            {
+                bytes = await byteTask;
+            }
+            finally
+            {
+                if (inFlightBytes.TryGetValue(entry.resource, out var current) && ReferenceEquals(current, byteTask))
+                    inFlightBytes.Remove(entry.resource);
+            }
+
+            if (disposed || bytes == null) return null;
+            if (TryGetCachedEntry<T>(entry, out cached))
+                return cached;
+
+            if (type == typeof(Texture2D) || type == typeof(Texture) || (type == typeof(Object) && entry.kind == "texture"))
+                return DecodeTexture2DFromBytes(entry, bytes);
+            if (type == typeof(Sprite))
+            {
+                var texture = DecodeTexture2DFromBytes(entry, bytes);
+                return texture != null ? CreateAndCacheSprite(entry, texture) : null;
+            }
+            if (type == typeof(TextAsset) || type == typeof(Object))
+                return DecodeTextAssetFromBytes(entry, bytes);
+            return LoadEntry<T>(entry);
         }
 
         private T LoadEntry<T>(LovePlusRomEntry entry) where T : Object
@@ -654,6 +744,20 @@ namespace LovePlus.Content
                 return cached;
             }
             var bytes = ReadEntryBytes(entry);
+            return DecodeTexture2DFromBytes(entry, bytes);
+        }
+
+        private Texture2D DecodeTexture2DFromBytes(LovePlusRomEntry entry, byte[] bytes)
+        {
+            if (textureCache.TryGetValue(entry.resource, out var already) && already != null)
+            {
+                if (textureLruNodes.TryGetValue(entry.resource, out var existing))
+                {
+                    textureLru.Remove(existing.Node);
+                    textureLru.AddFirst(existing.Node);
+                }
+                return already;
+            }
             var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false, false)
             {
                 name = AssetName(entry.resource),
@@ -712,7 +816,13 @@ namespace LovePlus.Content
                 return cached;
             }
             var texture = LoadTexture2D(entry);
-            if (texture == null) return null;
+            return texture != null ? CreateAndCacheSprite(entry, texture) : null;
+        }
+
+        private Sprite CreateAndCacheSprite(LovePlusRomEntry entry, Texture2D texture)
+        {
+            if (spriteCache.TryGetValue(entry.resource, out var already) && already != null)
+                return already;
             var ppu = entry.pixelsPerUnit > 0f ? entry.pixelsPerUnit : 100f;
             var sprite = Sprite.Create(texture, new Rect(0f, 0f, texture.width, texture.height),
                 new Vector2(0.5f, 0.5f), ppu);
@@ -729,6 +839,16 @@ namespace LovePlus.Content
                 return cached;
             }
             var bytes = ReadEntryBytes(entry);
+            return DecodeTextAssetFromBytes(entry, bytes);
+        }
+
+        private TextAsset DecodeTextAssetFromBytes(LovePlusRomEntry entry, byte[] bytes)
+        {
+            if (textCache.TryGetValue(entry.resource, out var already) && already != null)
+            {
+                TouchLru(textLru, textLruNodes, entry.resource);
+                return already;
+            }
             var text = entry.kind == "bytes"
                 ? string.Empty
                 : Encoding.UTF8.GetString(bytes);

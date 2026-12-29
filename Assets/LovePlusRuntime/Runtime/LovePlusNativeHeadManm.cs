@@ -96,6 +96,8 @@ namespace LovePlus.Models
                 if (player.material == null) continue;
                 player.material.GetVectorArray("_NativeTevConstants", constants);
                 if (constants.Count < 6) continue;
+                var dirty0 = false;
+                var dirty1 = false;
                 foreach (var track in player.binding.tracks)
                 {
                     var index = (track.parameter - 1) / 4;
@@ -108,8 +110,29 @@ namespace LovePlus.Models
                     var value = constants[index];
                     value[channel] = Mathf.Floor(player.values[index][channel] * 255) / 255;
                     constants[index] = value;
+                    if (index == 0) dirty0 = true;
+                    else if (index == 1) dirty1 = true;
                 }
                 player.material.SetVectorArray("_NativeTevConstants", constants);
+                // FaceOverlay (_FaceConstant0/_FaceConstant1), Hair (_NativeConstant0/_HairColor)
+                // and CharacterUnlit (_NativeConstant0) pass dedicated uniform properties into
+                // EvaluateNativeTev*; mirror animated Constant 0/1 tracks to those properties.
+                if (dirty0)
+                {
+                    var c0 = (Color)constants[0];
+                    if (player.material.HasProperty("_FaceConstant0"))
+                        player.material.SetColor("_FaceConstant0", c0);
+                    if (player.material.HasProperty("_NativeConstant0"))
+                        player.material.SetColor("_NativeConstant0", c0);
+                }
+                if (dirty1)
+                {
+                    var c1 = (Color)constants[1];
+                    if (player.material.HasProperty("_FaceConstant1"))
+                        player.material.SetColor("_FaceConstant1", c1);
+                    if (player.material.HasProperty("_HairColor"))
+                        player.material.SetColor("_HairColor", c1);
+                }
                 player.frame += Mathf.Max(0, frames);
                 if (player.frame > player.binding.duration)
                 {

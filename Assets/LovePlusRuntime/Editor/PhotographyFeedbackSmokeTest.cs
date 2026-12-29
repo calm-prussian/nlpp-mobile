@@ -26,6 +26,7 @@ namespace LovePlus.Scenario.Editor
             VerifyFinish(root);
             VerifyAim(root);
             VerifyLifecycle();
+            VerifyCloseRangeAndPose67SpecialBody();
         }
         private static void VerifyGaze(string root)
         {

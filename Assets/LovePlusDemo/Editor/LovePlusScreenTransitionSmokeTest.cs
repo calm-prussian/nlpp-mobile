@@ -164,6 +164,14 @@ namespace LovePlus.Demo.Editor
             }
             Need(scriptScreen.OverlayAlpha == 0, "Script reveal retained its mask after readiness.");
 
+            // Uncovered FadeIn while revealBlocked is true must NEVER snap OverlayAlpha from 0 to 1 (no flash).
+            assetsReady = false;
+            scriptScreen.Fade(false, 1, 500);
+            yield return null;
+            Need(scriptScreen.OverlayAlpha == 0f, "Uncovered FadeIn flashed opaque while revealBlocked was true.");
+            assetsReady = true;
+            while (scriptScreen.IsFading) yield return null;
+
             // Verify HUD bar slide animator has been removed per user request (#55 follow-up).
             Need(typeof(LovePlusDemoBootstrap).Assembly.GetType("LovePlus.Demo.LovePlusScenarioHudBarSlide") == null,
                 "LovePlusScenarioHudBarSlide must be removed so top/bottom bars show/hide immediately without slide animation.");

@@ -30,6 +30,8 @@ namespace LovePlus.Scenario
             public bool RestoreBaselineFace;
             public int BaselineFace;
             public float? FaceColor;
+            public bool? WhiteFadeOut;
+            public int WhiteFadeMilliseconds;
         }
         public readonly LovePlusPhotographyIdle.State Action = new LovePlusPhotographyIdle.State();
         public readonly LovePlusPhotographyFrameClock Clock = new LovePlusPhotographyFrameClock();
@@ -79,7 +81,6 @@ namespace LovePlus.Scenario
         public Output Step(Input input)
         {
             if (input == null || input.Seconds < 0 || float.IsNaN(input.Seconds)) throw new ArgumentException("Invalid original photography frame.");
-            if (pose == 6 || pose == 7) throw new NotSupportedException("摄影的近距离500动作链尚未完成。");
             //The independent body-region turn owner is still required for3D poses.
             if (pose < 6 && !input.LoadedDateRecordCount.HasValue) throw new InvalidOperationException("Photography body turn requires actual Date+32a.");
             var output = new Output();
@@ -190,6 +191,8 @@ namespace LovePlus.Scenario
             output.BeforeMotions.AddRange(response.BeforeVoiceMotions); output.AfterMotions.AddRange(response.Motions);
             output.Face = response.Face; output.FaceSecondary = response.FaceSecondary;
             output.ReleaseMotion = response.ReleaseMotion; output.PollReleaseMotion = response.PollReleaseMotion;
+            output.WhiteFadeOut = response.WhiteFadeOut; output.WhiteFadeMilliseconds = response.WhiteFadeMilliseconds;
+            if (response.SetSuspended.HasValue) Suspended = response.SetSuspended.Value;
             if (response.TemporaryFace && response.Face >= 0)
             { Clock.SavedFace = response.Face; Clock.SavedFaceSecondary = response.FaceSecondary; }
             if (response.Voice >= 0) Voices.Enqueue(response.Voice,Clock.Elapsed);

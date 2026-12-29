@@ -83,6 +83,14 @@ namespace LovePlus.Models
                 Vector3.Distance(Positions[springA[index]], Positions[springB[index]])).ToArray();
         }
 
+        public void RecomputeRestLengths(Vector3[] referencePositions)
+        {
+            if (referencePositions == null || referencePositions.Length != Positions.Length)
+                throw new ArgumentException("Reference positions must match particle count.", nameof(referencePositions));
+            for (var index = 0; index < group.springs.Length; index++)
+                lengths[index] = Vector3.Distance(referencePositions[springA[index]], referencePositions[springB[index]]);
+        }
+
         // The controller has already performed 70bdc8's reference-relative
         // bone reconstruction. These are its resulting positions, not the
         // unmodified animation targets. Preserve binding spring rest lengths.
@@ -156,7 +164,8 @@ namespace LovePlus.Models
         }
 
         public void Advance(float seconds, Vector3[] animatedTargets, Vector3[] spheres,
-            Vector3[][] capsules, int substeps, Vector3 externalAcceleration = default)
+            Vector3[][] capsules, int substeps, Vector3 externalAcceleration = default,
+            bool enforcePostSpringCollision = false)
         {
             if (seconds <= 0 || substeps <= 0) return;
             if (spherePositions == null)
@@ -241,16 +250,7 @@ namespace LovePlus.Models
                     capsulePositions[index][0] += capsuleIncrement[index][0];
                     capsulePositions[index][1] += capsuleIncrement[index][1];
                 }
-                for (var index = 0; index < Positions.Length; index++)
-                {
-                    var bone = group.bones[index];
-                    if (bone.@lock || bone.radius <= 0) continue;
-                    for (var collider = 0; collider < spheres.Length; collider++)
-                        Positions[index] = Sphere(Positions[index], spherePositions[collider], bone.radius, group.spheres[collider].radius);
-                    for (var collider = 0; collider < capsules.Length; collider++)
-                        Positions[index] = Capsule(Positions[index], capsulePositions[collider][0], capsulePositions[collider][1],
-                            bone.radius, group.capsules[collider].radius);
-                }
+                ResolveCollisions(spheres.Length, capsules.Length);
                 for (var index = 0; index < group.springs.Length; index++)
                 {
                     var a = springA[index];
@@ -276,8 +276,26 @@ namespace LovePlus.Models
                         Positions[b] = Positions[b] * (1f - blend) + (center - offset) * blend;
                     }
                 }
+                // Prevent spring distance bind constraints from pulling particles
+                // back inside head/bust/leg colliders during live character playback.
+                if (enforcePostSpringCollision)
+                    ResolveCollisions(spheres.Length, capsules.Length);
             }
             previousSubstepDt = seconds / substeps;
+        }
+
+        private void ResolveCollisions(int sphereCount, int capsuleCount)
+        {
+            for (var index = 0; index < Positions.Length; index++)
+            {
+                var bone = group.bones[index];
+                if (bone.@lock || bone.radius <= 0) continue;
+                for (var collider = 0; collider < sphereCount; collider++)
+                    Positions[index] = Sphere(Positions[index], spherePositions[collider], bone.radius, group.spheres[collider].radius);
+                for (var collider = 0; collider < capsuleCount; collider++)
+                    Positions[index] = Capsule(Positions[index], capsulePositions[collider][0], capsulePositions[collider][1],
+                        bone.radius, group.capsules[collider].radius);
+            }
         }
 
         private static bool Near(Vector3 a, Vector3 b)

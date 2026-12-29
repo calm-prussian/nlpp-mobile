@@ -224,8 +224,10 @@ namespace LovePlus.Content
         private const int FrameSize = LovePlus3dsMicProcessor.FrameSamples16k; // 256 samples = 16 ms
         private const int PreRollFrames = 15;       // 240 ms pre-roll so initial plosives are kept
         private const int OnsetConfirmFrames = 3;   // 48 ms above threshold to enter speech
-        private const int MinSpeechFrames = 14;     // 224 ms minimum voiced duration
-        private const int TrailingSilenceFrames = 22; // 352 ms silence closes utterance
+        private const int MinSpeechFrames = 14;             // 224 ms minimum voiced duration
+        private const int ShortCommandSilenceFrames = 14;   // 224 ms adaptive tail silence for <= 1.04 s commands
+        private const int TrailingSilenceFrames = 22;       // 352 ms silence closes longer utterances
+        private const int MaxShortCommandVoicedFrames = 65; // ~1.04 s voiced command ceiling
         private const int MaxUtteranceFrames = 220; // 3.52 s maximum utterance window
         private const int PostUtteranceCooldownFrames = 20; // 320 ms anti-echo/BGM cooldown
 
@@ -327,7 +329,13 @@ namespace LovePlus.Content
                 consecutiveQuiet++;
             }
 
-            if (consecutiveQuiet >= TrailingSilenceFrames || totalFramesInUtterance >= MaxUtteranceFrames)
+            var requiredSilence =
+                voicedFramesInUtterance >= MinSpeechFrames &&
+                voicedFramesInUtterance <= MaxShortCommandVoicedFrames &&
+                rawTickVolume <= adaptiveNoiseFloor * 1.4f
+                    ? ShortCommandSilenceFrames
+                    : TrailingSilenceFrames;
+            if (consecutiveQuiet >= requiredSilence || totalFramesInUtterance >= MaxUtteranceFrames)
             {
                 FinishUtterance();
             }
@@ -368,9 +376,10 @@ namespace LovePlus.Content
             float[] payload = null;
             if (valid)
             {
-                // Pad 0.25s silence on front and 0.35s silence on tail so Whisper has clean word boundaries.
-                const int frontPad = 4000;
-                const int backPad = 5600;
+                // Pre-roll (240 ms) and trailing silence (224-352 ms) are already inside activeUtterance;
+                // add a compact 100 ms digital-zero guard without diluting utterance RMS energy.
+                const int frontPad = 1600;
+                const int backPad = 1600;
                 payload = new float[frontPad + activeUtterance.Count + backPad];
                 activeUtterance.CopyTo(0, payload, frontPad, activeUtterance.Count);
                 cooldownFramesRemaining = PostUtteranceCooldownFrames;

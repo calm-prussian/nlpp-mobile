@@ -35,7 +35,7 @@ namespace LovePlus.Demo
                 new Vector2(0, 0), () =>
                     NavigateTitleSettings(() => settingsOverlay.ShowGraphics(LovePlusGameSettingsHost.Title, null, titleOptionsRoot)),
                 alignment: TextAnchor.MiddleCenter);
-#if !(UNITY_ANDROID || UNITY_EDITOR)
+#if !(UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR)
             titleGraphicsOption.gameObject.SetActive(false);
 #endif
             titlePasswordOption = LovePlusOptionMenuItem.Create(content, uiFont, "Title Password Input", "密码输入",
@@ -97,7 +97,7 @@ namespace LovePlus.Demo
 
             var showDebug = IsDebugModeEnabled;
             titleDebugMenuOption.gameObject.SetActive(showDebug);
-#if UNITY_ANDROID || UNITY_EDITOR
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
             var visible = showDebug
                 ? new[] { titleSoundDisplayOption, titleGraphicsOption, titlePasswordOption, titleDebugMenuOption, titleAboutOption }
                 : new[] { titleSoundDisplayOption, titleGraphicsOption, titlePasswordOption, titleAboutOption };
@@ -148,6 +148,7 @@ namespace LovePlus.Demo
 
         private RectTransform[] TitleSettingsMotionTargets()
         {
+            if (dokodemoDateUi?.IsVisible == true) return dokodemoDateUi.TitleMotionTargets;
             if (dataManagementUi?.IsVisible == true) return dataManagementUi.TitleMotionTargets;
             if (eventGalleryUi?.IsVisible == true) return eventGalleryUi.TitleMotionTargets;
             if (settingsOverlay.IsVisible) return settingsOverlay.TitleMotionTargets;

@@ -64,7 +64,8 @@ namespace LovePlus.Demo
             var receiver = new LovePlusLoverResultMailDelivery(persistentSession.ScenarioState, persistentSession.Progression, loverMailNativeCatalog);
             var day = storyModeSession?.LoverCurrentDay;
             var result = receiver.Poll(now, holiday, busy, calendar, day?.Date == now.Date ? day.Plan : null);
-            if ((receiver.LastPollChangedDelivery || result.Count > 0) && !profilePreviewOnly)
+            var attachedPhotoMail = result.Count > 0 && !profilePreviewOnly && TryAttachGeneratedPhotoMailToDeliveredLetters(result, now);
+            if ((receiver.LastPollChangedDelivery || result.Count > 0 || attachedPhotoMail) && !profilePreviewOnly)
                 TryPersistBrowsingMutation("lover-mail-poll");
             if (result.Count > 0)
             {
@@ -179,13 +180,13 @@ namespace LovePlus.Demo
                 var all = PhotoAlbum?.Read();
                 entries = all == null || all.Count == 0
                     ? Array.Empty<LovePlusPhotoAlbumEntry>()
-                    : all.Where(e => e.IsAvailable && e.Record?.source == "3ds-photo-mail").ToArray();
+                    : all.Where(e => e.IsAvailable && LovePlusPhotoAlbum.IsPhotoMailSource(e.Record?.source)).ToArray();
                 loverMailPhotoAttachmentCache = entries;
             }
             if (entries.Count == 0) return null;
 
             LovePlusPhotoAlbumEntry bySlot = entries.FirstOrDefault(e =>
-                e.IsAvailable && e.Record?.source == "3ds-photo-mail" && e.Record.mail_slot_index == mail.NativeSlotIndex);
+                e.IsAvailable && LovePlusPhotoAlbum.IsPhotoMailSource(e.Record?.source) && e.Record.mail_slot_index == mail.NativeSlotIndex);
             if (bySlot != null) return bySlot;
 
             var month = mail.HasNativeTimestamp ? mail.NativeMonth.Value : (hasMeta ? meta.Month : (byte)0);
@@ -196,9 +197,112 @@ namespace LovePlus.Demo
                 ? $"照片邮件 {month:D2}/{day:D2} {hour:D2}:{minute:D2}" : null;
             var slotTitle = "照片邮件 " + (mail.NativeSlotIndex + 1).ToString("D3");
             return entries.FirstOrDefault(e =>
-                e.IsAvailable && e.Record?.source == "3ds-photo-mail" &&
+                e.IsAvailable && LovePlusPhotoAlbum.IsPhotoMailSource(e.Record?.source) &&
                 (e.Record.girl < 0 || e.Record.girl == mail.GirlSelector) &&
                 ((dateTitle != null && e.Record.title == dateTitle) || e.Record.title == slotTitle));
+        }
+
+        private bool TryAttachGeneratedPhotoMailToDeliveredLetters(
+            System.Collections.Generic.IReadOnlyList<LovePlusFriendMail> delivered,
+            DateTime now)
+        {
+            var album = PhotoAlbum;
+            var girl = persistentSession?.Progression?.LoverMode?.GirlId ?? -1;
+            if (album == null || delivered == null || delivered.Count == 0 || girl < 0 || girl > 2)
+                return false;
+
+            var changed = false;
+            for (var i = 0; i < delivered.Count; i++)
+            {
+                var mail = delivered[i];
+                if (mail == null || mail.Direction != LovePlusFriendMailDirection.Incoming || mail.GirlSelector != girl)
+                    continue;
+
+                // Eligible incoming letters: native attachment flag already set, or special stationery (bodyStyle >= 14).
+                var eligible = mail.NativeHasAttachment || mail.NativeBodyStyle >= 14;
+                if (!eligible || album.CountPhotoMailEntries() >= LovePlusPhotoAlbum.MaxPhotoMailEntries)
+                    continue;
+
+                loverMailPhotoAttachmentCache = null;
+                if (mail.NativeHasAttachment && ResolveLoverMailPhotoAttachment(mail) != null)
+                    continue;
+
+                var png = CaptureHeroinePhotoMailPng(girl, out var width, out var height);
+                if (png == null || png.Length == 0)
+                    continue;
+
+                var month = mail.HasNativeTimestamp ? mail.NativeMonth.Value : (byte)now.Month;
+                var day = mail.HasNativeTimestamp ? mail.NativeDay.Value : (byte)now.Day;
+                var hour = mail.HasNativeTimestamp ? mail.NativeHour.Value : (byte)now.Hour;
+                var minute = mail.HasNativeTimestamp ? mail.NativeMinute.Value : (byte)now.Minute;
+                var title = $"照片邮件 {month:D2}/{day:D2} {hour:D2}:{minute:D2}";
+                var saved = album.SaveGeneratedPhotoMail(
+                    png,
+                    now,
+                    girl,
+                    width,
+                    height,
+                    mail.NativeSlotIndex,
+                    title,
+                    backgroundPresentation?.Current != null ? (int?)backgroundPresentation.CurrentScriptBackground : null);
+                if (saved != null)
+                {
+                    mail.ObserveNativeAttachment(true);
+                    loverMailPhotoAttachmentCache = null;
+                    changed = true;
+                }
+            }
+            return changed;
+        }
+
+        internal byte[] CaptureHeroinePhotoMailPng(int girl, out int width, out int height)
+        {
+            width = 240;
+            height = 320;
+            var rt = RenderTexture.GetTemporary(width, height, 24, RenderTextureFormat.ARGB32);
+            var previousActive = RenderTexture.active;
+            Texture2D tex = null;
+            try
+            {
+                if (worldCamera != null && characterRoot != null && characterRoot.activeInHierarchy)
+                {
+                    var prevTarget = worldCamera.targetTexture;
+                    try
+                    {
+                        worldCamera.targetTexture = rt;
+                        worldCamera.Render();
+                    }
+                    finally
+                    {
+                        worldCamera.targetTexture = prevTarget;
+                    }
+                }
+                else
+                {
+                    RenderTexture.active = rt;
+                    GL.Clear(true, true, new Color32(252, 242, 245, 255));
+                    var portrait = LovePlus.Content.LovePlusResources.Load<Texture2D>(
+                        "LovePlusDemo/UI/Gallery/Gallery_icon_" + new[] { "m", "r", "n" }[Mathf.Clamp(girl, 0, 2)]);
+                    if (portrait != null)
+                        Graphics.Blit(portrait, rt);
+                }
+
+                RenderTexture.active = rt;
+                tex = new Texture2D(width, height, TextureFormat.RGB24, false);
+                tex.ReadPixels(new Rect(0, 0, width, height), 0, 0, false);
+                tex.Apply(false, false);
+                return ImageConversion.EncodeToPNG(tex);
+            }
+            finally
+            {
+                RenderTexture.active = previousActive;
+                if (tex != null)
+                {
+                    if (Application.isPlaying) Destroy(tex);
+                    else DestroyImmediate(tex);
+                }
+                RenderTexture.ReleaseTemporary(rt);
+            }
         }
 
         private void PlayLoverMailRingtone(int tone)

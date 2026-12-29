@@ -94,6 +94,35 @@ namespace LovePlus.Scenario
         // would invent unlocks: native CG state is separate from command 76 history.
         public bool MergeFrom(ScenarioGameState state, bool isReplay = false) => false;
 
+        /// <summary>
+        /// Merges 3DS savedata3 SpecialGallery bitmaps (+0x35e, 3 x 192 unlocked + NEW bits).
+        /// Existing Unity unlocks retain their local read/NEW state; newly imported unlocks
+        /// adopt the 3DS NEW marker so previously viewed 3DS CGs do not falsely reappear as NEW.
+        /// </summary>
+        public bool MergeNativeBitmaps(bool[,] unlockedBits, bool[,] newBits)
+        {
+            if (unlockedBits == null || newBits == null ||
+                unlockedBits.GetLength(0) < 3 || newBits.GetLength(0) < 3)
+                return false;
+            var maxIndex = Math.Min(unlockedBits.GetLength(1), newBits.GetLength(1));
+            var changed = false;
+            for (var girl = 0; girl < 3; girl++)
+            {
+                for (var index = 0; index < maxIndex; index++)
+                {
+                    if (!unlockedBits[girl, index] || !catalog.TryGetEntry(girl, index, out var entry))
+                        continue;
+                    if (unlocked.Add(entry.Id))
+                    {
+                        changed = true;
+                        if (!newBits[girl, index])
+                            read.Add(entry.Id);
+                    }
+                }
+            }
+            return changed;
+        }
+
         private bool ObserveMapping(LovePlusSpecialGalleryCgMapping row, int girl) =>
             row != null && row.index >= 0 && ObserveEntryIndex(girl, row.index);
 

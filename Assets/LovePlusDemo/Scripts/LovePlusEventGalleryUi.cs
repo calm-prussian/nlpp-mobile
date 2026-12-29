@@ -10,7 +10,7 @@ namespace LovePlus.Demo
 {
     public sealed partial class LovePlusEventGalleryUi : MonoBehaviour
     {
-        public enum Page { Home, Events, Girls, Entries, Illustrations, DreamGirls, DreamGrid, Special, SpecialGrid, SpecialPreview, Slideshow, CapsuleGirls, CapsuleEntries, TravelGirls, TravelTrips, TravelEntries }
+        public enum Page { Home, Events, Girls, Entries, Illustrations, DreamGirls, DreamGrid, Special, SpecialGrid, SpecialPreview, Slideshow, CapsuleGirls, CapsuleEntries, TravelGirls, TravelTrips, TravelEntries, BonusGrid, BonusPreview }
         private enum ListTransition { None, Enter, Confirm, Back, ReplayReturn }
         private LovePlusEventGalleryCatalog catalog;
         private LovePlusEventGalleryProgress progress;
@@ -170,6 +170,8 @@ namespace LovePlus.Demo
                 case Page.Special: ShowIllustrations(); break;
                 case Page.SpecialGrid: ShowSpecial(); break;
                 case Page.SpecialPreview: Show(Page.SpecialGrid, immediate: true); break;
+                case Page.BonusGrid: ShowIllustrations(); break;
+                case Page.BonusPreview: Show(Page.BonusGrid, immediate: true); break;
                 case Page.Slideshow:
                     if (SlideshowOptionsVisible) ToggleSlideshowOptions();
                     else ShowSpecial();
@@ -256,6 +258,7 @@ namespace LovePlus.Demo
             newMarkerAnimation = null;
             if (pageRoot != null) Remove(pageRoot.gameObject);
             ReleaseCg();
+            ReleaseBonusTextures();
             pageRoot = Rect("Gallery " + CurrentPage, transform, Vector2.zero, Vector2.zero);
             pageRoot.anchorMin = Vector2.zero;
             pageRoot.anchorMax = Vector2.one;
@@ -263,7 +266,7 @@ namespace LovePlus.Demo
             var white = pageRoot.gameObject.AddComponent<Image>();
             // Thumbnail browsers own a quiet white surface. Category and
             // list navigation still exposes the continuously running Title.
-            white.color = UsesTitleHost && CurrentPage != Page.DreamGrid && CurrentPage != Page.SpecialGrid
+            white.color = UsesTitleHost && CurrentPage != Page.DreamGrid && CurrentPage != Page.SpecialGrid && CurrentPage != Page.BonusGrid
                 ? Color.clear : Color.white;
             if (CurrentPage == Page.DreamGrid)
             {
@@ -271,6 +274,8 @@ namespace LovePlus.Demo
                 return;
             }
             if (CurrentPage == Page.SpecialGrid) { RenderSpecialGrid(); return; }
+            if (CurrentPage == Page.BonusGrid) { RenderBonusGrid(); return; }
+            if (CurrentPage == Page.BonusPreview) { RenderBonusPreview(); return; }
             if (CurrentPage == Page.SpecialPreview || CurrentPage == Page.Slideshow) { RenderCg(); return; }
             if (!UsesTitleHost)
             {
@@ -324,8 +329,17 @@ namespace LovePlus.Demo
                     break;
                 case Page.Illustrations:
                     categoryBack = back;
-                    AddCategoryButton("梦境画廊", 35, ShowDreamGirls);
-                    AddCategoryButton("特别画廊", -13, ShowSpecial);
+                    if (bonusCatalog != null)
+                    {
+                        AddCategoryButton("梦境画廊", 52, ShowDreamGirls);
+                        AddCategoryButton("特别画廊", 4, ShowSpecial);
+                        AddCategoryButton("奖励图库", -44, ShowBonusGrid);
+                    }
+                    else
+                    {
+                        AddCategoryButton("梦境画廊", 35, ShowDreamGirls);
+                        AddCategoryButton("特别画廊", -13, ShowSpecial);
+                    }
                     break;
                 case Page.Girls:
                 case Page.CapsuleGirls:
@@ -357,7 +371,7 @@ namespace LovePlus.Demo
         {
             var count = CurrentPage == Page.Events
                 ? 2 + (capsuleSelection != null ? 1 : 0) + (TravelGalleryVisible ? 1 : 0)
-                : 2;
+                : CurrentPage == Page.Illustrations && bonusCatalog != null ? 3 : 2;
             Button button = null;
             button = UsesTitleHost
                 ? LovePlusOptionMenuItem.Create(pageRoot, sharedFont, label, label,
@@ -711,6 +725,7 @@ namespace LovePlus.Demo
         private RectTransform BuildHeader()
         {
             var title = CurrentPage is Page.TravelGirls or Page.TravelTrips or Page.TravelEntries ? "旅行回忆" :
+                CurrentPage is Page.BonusGrid or Page.BonusPreview ? "奖励图库" :
                 CurrentPage == Page.Slideshow ? "幻灯片播放" :
                 CurrentPage == Page.CapsuleGirls || CurrentPage == Page.CapsuleEntries ? "青春的第1页" :
                 CurrentPage == Page.Special || CurrentPage == Page.SpecialGrid || CurrentPage == Page.SpecialPreview ? "特别画廊" :

@@ -120,6 +120,7 @@ namespace LovePlus.Demo
                 activePlayMode == DemoPlayMode.LoverTravel ? loverTravelSession.Progression :
                 activePlayMode == DemoPlayMode.Skip ? skipSession.Progression :
                 activePlayMode == DemoPlayMode.CallingDate ? callingDateSession.Progression :
+                activePlayMode == DemoPlayMode.DokodemoDate && dokodemoDateSession != null ? dokodemoDateSession.Progression :
                 persistentSession.Progression;
             ConfigureScenarioBackgroundPersonality(progression);
             var season = ResolveScenarioSeason();

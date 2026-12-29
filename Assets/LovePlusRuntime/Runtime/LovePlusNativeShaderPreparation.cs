@@ -73,6 +73,7 @@ namespace LovePlus.Models
                     }
                 }
             }
+            WarmupOffscreenRender(renderers);
             return warmed;
         }
 
@@ -92,7 +93,7 @@ namespace LovePlus.Models
                 if (mesh == null || mesh.vertexCount == 0 || mesh.subMeshCount == 0) continue;
                 var materials = renderer.sharedMaterials;
                 if (materials == null || materials.Length == 0) continue;
-                var meshId = mesh.GetInstanceID();
+                var layoutKey = $"{mesh.vertexAttributeCount}:{(int)mesh.indexFormat}";
                 for (var submesh = 0; submesh < materials.Length && submesh < mesh.subMeshCount; submesh++)
                 {
                     var material = materials[submesh];
@@ -101,7 +102,9 @@ namespace LovePlus.Models
                     var keywordKey = keywords != null && keywords.Length > 0
                         ? string.Join(";", keywords.OrderBy(value => value, StringComparer.Ordinal))
                         : string.Empty;
-                    var pipelineKey = $"{meshId}:{submesh}:{material.shader.GetInstanceID()}:{material.renderQueue}:{keywordKey}";
+                    // GPU PSO state depends on vertex layout + shader + renderQueue + keywords,
+                    // never on per-outfit Mesh instance IDs.
+                    var pipelineKey = $"{layoutKey}:{material.shader.GetInstanceID()}:{material.renderQueue}:{keywordKey}";
                     if (OffscreenWarmedPipelines.Add(pipelineKey))
                     {
                         pendingDraws.Add((mesh, material, submesh));

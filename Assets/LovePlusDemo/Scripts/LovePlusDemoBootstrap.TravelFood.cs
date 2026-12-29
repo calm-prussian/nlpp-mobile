@@ -28,7 +28,8 @@ namespace LovePlus.Demo
                     travelFoodPresenter = new LovePlusLoverFoodPresenter(originalCharacterCoordinateRoot,
                         startupContentScan?.Status == TaskStatus.RanToCompletion ? startupContentScan.Result : null, importBudget,
                         () => cameraPresentation.AcquireFullActivityFraming(
-                            LovePlusCameraPresentationController.FullActivityFramingSource.LunchBoxPresentation));
+                            LovePlusCameraPresentationController.FullActivityFramingSource.LunchBoxPresentation),
+                        collector => scenarioFashionSession?.RegisterCharacterFoodSource(collector));
                     travelFoodPresenter.BindCharacter(() => scenarioFashionSession?.ActiveVisual);
                 }
                 if (initialize) await travelFoodPresenter.InitializeAsync(value, ticket);

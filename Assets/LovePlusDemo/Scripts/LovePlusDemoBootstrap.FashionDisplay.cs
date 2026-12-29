@@ -271,6 +271,7 @@ namespace LovePlus.Demo
             if (lover.NativeMode != 2) return uint.MaxValue;
             if (activePlayMode != DemoPlayMode.Skip && activePlayMode != DemoPlayMode.ScheduledEvent && activePlayMode != DemoPlayMode.LplusHome &&
                 activePlayMode != DemoPlayMode.LoverDate && activePlayMode != DemoPlayMode.CallingDate &&
+                activePlayMode != DemoPlayMode.DokodemoDate &&
                 activePlayMode != DemoPlayMode.LoverTravel &&
                 !(activePlayMode == DemoPlayMode.LoverArchiveReplay && loverArchiveDate != null))
                 throw new NotSupportedException("This host's Process+e4 has not been observed.");

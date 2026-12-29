@@ -85,12 +85,18 @@ namespace LovePlus.Demo
                 switch (result.Status)
                 {
                     case LovePlusPasswordStatus.Success:
-                        // Native dialog group 0x2b, entries 8..12. Money is
-                        // classified before the generic (girl-independent) gift.
-                        var girl = result.Girl == 0 ? "爱花" : result.Girl == 1 ? "凛子" : result.Girl == 2 ? "宁宁" : "女朋友";
-                        ShowResult("B O N U S !", result.RewardKind == LovePlusPasswordRewardKind.Money
-                            ? "密码已确认。\n获得了 LP币（リッチ）奖励\n「100 LP币」！\n可在恋人篇中使用。"
-                            : "已确认密码。\n已获得送给" + girl + "的礼物。", closePage: true);
+                        // Native dialog group 0x2b: entry 5 for LV legacy linkage, entries 8..12 for ordinary/FEC rewards.
+                        if (result.RewardKind == LovePlusPasswordRewardKind.LegacyLinkage)
+                        {
+                            ShowResult("B O N U S !", "已确认学籍编号。\n女朋友在对话中\n可能会提议用「你的爱称」\n来称呼你。", closePage: true);
+                        }
+                        else
+                        {
+                            var girl = result.Girl == 0 ? "爱花" : result.Girl == 1 ? "凛子" : result.Girl == 2 ? "宁宁" : "女朋友";
+                            ShowResult("B O N U S !", result.RewardKind == LovePlusPasswordRewardKind.Money
+                                ? "密码已确认。\n获得了 LP币（リッチ）奖励\n「100 LP币」！\n可在恋人篇中使用。"
+                                : "已确认密码。\n已获得送给" + girl + "的礼物。", closePage: true);
+                        }
                         break;
                     case LovePlusPasswordStatus.Duplicate:
                         // Native ordinary duplicate uses entry 7; FEC uses 6.

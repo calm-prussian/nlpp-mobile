@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading.Tasks;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -85,6 +86,7 @@ namespace LovePlus.Content
         private readonly Dictionary<string, TextAsset> textCache = new Dictionary<string, TextAsset>(StringComparer.Ordinal);
         private readonly Dictionary<string, Font> fontCache = new Dictionary<string, Font>(StringComparer.Ordinal);
         private readonly HashSet<string> unsupportedFonts = new HashSet<string>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Task<byte[]>> inFlightByteReads = new Dictionary<string, Task<byte[]>>(StringComparer.Ordinal);
         private bool disposed;
 
         private LovePlusLooseExtraStore(string extraRoot, Dictionary<string, LooseEntry> entries)
@@ -98,11 +100,22 @@ namespace LovePlus.Content
 
         public static bool HasLooseFiles(string contentRoot)
         {
-            var store = TryMount(contentRoot);
-            if (store == null) return false;
-            var any = store.Count > 0;
-            store.Dispose();
-            return any;
+            if (string.IsNullOrEmpty(contentRoot)) return false;
+            return DirectoryHasRecognizedLooseFile(Path.Combine(contentRoot, "extra")) ||
+                   DirectoryHasRecognizedLooseFile(Path.Combine(contentRoot, "other"));
+        }
+
+        private static bool DirectoryHasRecognizedLooseFile(string rootDir)
+        {
+            if (!Directory.Exists(rootDir)) return false;
+            foreach (var file in Directory.EnumerateFiles(rootDir, "*", SearchOption.AllDirectories))
+            {
+                var ext = Path.GetExtension(file);
+                if (string.IsNullOrEmpty(ext)) continue;
+                if (ImageExtensions.Contains(ext) || FontExtensions.Contains(ext) || TextExtensions.Contains(ext))
+                    return true;
+            }
+            return false;
         }
 
         public static LovePlusLooseExtraStore TryMount(string contentRoot)
@@ -365,24 +378,129 @@ namespace LovePlus.Content
 
         public LovePlusResourceRequest LoadAsync<T>(string resource) where T : Object
         {
-            if (!Contains(resource)) return null;
-            var loaded = Load<T>(resource);
-            return loaded != null ? new LovePlusResourceRequest(null, () => loaded) : null;
+            if (disposed || string.IsNullOrEmpty(resource) || !entries.TryGetValue(resource, out var entry))
+                return null;
+            if (TryGetCached<T>(entry, out var cached))
+                return new LovePlusResourceRequest(null, () => cached);
+            if (!Application.isPlaying || entry.Kind == LooseKind.Font)
+            {
+                var loaded = Load<T>(resource);
+                return loaded != null ? new LovePlusResourceRequest(null, () => loaded) : null;
+            }
+            return new LovePlusResourceRequest(LoadEntryAsync<T>(entry));
+        }
+
+        private bool TryGetCached<T>(LooseEntry entry, out T value) where T : Object
+        {
+            value = null;
+            var requested = typeof(T);
+            if ((requested == typeof(Texture2D) || requested == typeof(Object)) &&
+                entry.Kind == LooseKind.Texture &&
+                textureCache.TryGetValue(entry.Resource, out var tex) && tex != null)
+            {
+                TouchTextureLru(entry.Resource);
+                value = tex as T;
+                return value != null;
+            }
+            if (requested == typeof(Sprite) &&
+                entry.Kind == LooseKind.Texture &&
+                spriteCache.TryGetValue(entry.Resource, out var spr) && spr != null)
+            {
+                TouchTextureLru(entry.Resource);
+                value = spr as T;
+                return value != null;
+            }
+            if ((requested == typeof(TextAsset) || requested == typeof(Object)) &&
+                (entry.Kind == LooseKind.Text || entry.Kind == LooseKind.Bytes) &&
+                textCache.TryGetValue(entry.Resource, out var txt) && txt != null)
+            {
+                value = txt as T;
+                return value != null;
+            }
+            if ((requested == typeof(Font) || requested == typeof(Object)) &&
+                entry.Kind == LooseKind.Font &&
+                fontCache.TryGetValue(entry.Resource, out var fnt) && fnt != null)
+            {
+                value = fnt as T;
+                return value != null;
+            }
+            return false;
+        }
+
+        private void TouchTextureLru(string resource)
+        {
+            if (textureLruNodes.TryGetValue(resource, out var existing))
+            {
+                textureLru.Remove(existing.Node);
+                textureLru.AddFirst(existing.Node);
+            }
+        }
+
+        private async Task<Object> LoadEntryAsync<T>(LooseEntry entry) where T : Object
+        {
+            if (disposed) return null;
+            if (TryGetCached<T>(entry, out var cached))
+                return cached;
+
+            if (!inFlightByteReads.TryGetValue(entry.Resource, out var readTask))
+            {
+                var fullPath = entry.FullPath;
+                readTask = Task.Run(() => File.Exists(fullPath) ? File.ReadAllBytes(fullPath) : null);
+                inFlightByteReads[entry.Resource] = readTask;
+            }
+
+            byte[] bytes;
+            try
+            {
+                bytes = await readTask;
+            }
+            finally
+            {
+                if (inFlightByteReads.TryGetValue(entry.Resource, out var active) && ReferenceEquals(active, readTask))
+                    inFlightByteReads.Remove(entry.Resource);
+            }
+
+            if (disposed || bytes == null) return null;
+            if (TryGetCached<T>(entry, out cached))
+                return cached;
+
+            var requested = typeof(T);
+            if (requested == typeof(Texture2D) || (requested == typeof(Object) && entry.Kind == LooseKind.Texture))
+                return DecodeTexture2DFromBytes(entry, bytes);
+            if (requested == typeof(Sprite) && entry.Kind == LooseKind.Texture)
+            {
+                var tex = DecodeTexture2DFromBytes(entry, bytes);
+                return tex != null ? CreateAndCacheSprite(entry.Resource, tex) : null;
+            }
+            if (requested == typeof(TextAsset) || requested == typeof(Object))
+            {
+                var text = System.Text.Encoding.UTF8.GetString(bytes);
+                var asset = new TextAsset(text) { name = AssetName(entry.Resource) };
+                textCache[entry.Resource] = asset;
+                return asset;
+            }
+            return null;
         }
 
         private Texture2D LoadTexture2D(LooseEntry entry)
         {
             if (textureCache.TryGetValue(entry.Resource, out var cached) && cached != null)
             {
-                if (textureLruNodes.TryGetValue(entry.Resource, out var existing))
-                {
-                    textureLru.Remove(existing.Node);
-                    textureLru.AddFirst(existing.Node);
-                }
+                TouchTextureLru(entry.Resource);
                 return cached;
             }
             if (!File.Exists(entry.FullPath)) return null;
             var bytes = File.ReadAllBytes(entry.FullPath);
+            return DecodeTexture2DFromBytes(entry, bytes);
+        }
+
+        private Texture2D DecodeTexture2DFromBytes(LooseEntry entry, byte[] bytes)
+        {
+            if (textureCache.TryGetValue(entry.Resource, out var cached) && cached != null)
+            {
+                TouchTextureLru(entry.Resource);
+                return cached;
+            }
             var useMipMaps = entry.Resource.StartsWith("LovePlusDemo/UI/", StringComparison.Ordinal) ||
                              entry.Resource.StartsWith("LovePlusDemo/HighDefinition/UI/", StringComparison.Ordinal);
             var texture = new Texture2D(2, 2, TextureFormat.RGBA32, useMipMaps, false)
@@ -433,22 +551,24 @@ namespace LovePlus.Content
         {
             if (spriteCache.TryGetValue(entry.Resource, out var cached) && cached != null)
             {
-                if (textureLruNodes.TryGetValue(entry.Resource, out var existing))
-                {
-                    textureLru.Remove(existing.Node);
-                    textureLru.AddFirst(existing.Node);
-                }
+                TouchTextureLru(entry.Resource);
                 return cached;
             }
             var texture = LoadTexture2D(entry);
-            if (texture == null) return null;
+            return texture != null ? CreateAndCacheSprite(entry.Resource, texture) : null;
+        }
+
+        private Sprite CreateAndCacheSprite(string resource, Texture2D texture)
+        {
+            if (spriteCache.TryGetValue(resource, out var existing) && existing != null)
+                return existing;
             var sprite = Sprite.Create(
                 texture,
                 new Rect(0f, 0f, texture.width, texture.height),
                 new Vector2(0.5f, 0.5f),
                 100f);
             sprite.name = texture.name;
-            spriteCache[entry.Resource] = sprite;
+            spriteCache[resource] = sprite;
             return sprite;
         }
 

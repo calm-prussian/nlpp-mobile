@@ -147,9 +147,11 @@ namespace LovePlus.Models
         private readonly int[] palette;
         private readonly Matrix4x4[] bindposes;
         private readonly Vector4[] rows = new Vector4[PaletteCapacity * 3];
+        private readonly Vector4[] lastUploadedRows = new Vector4[PaletteCapacity * 3];
         private readonly MaterialPropertyBlock properties = new MaterialPropertyBlock();
         private Transform[] bones;
         private readonly LovePlusNativePresentationSpace presentationSpace;
+        private bool hasUploadedRows;
         private bool disposed;
         public int VertexCount => expanded.vertexCount;
         public int BoneCount => palette.Length;
@@ -174,28 +176,24 @@ namespace LovePlus.Models
             var bindposesHash = HashBindposes(bindposes);
 
             CachedExpandedMesh cached = null;
+            CachedExpandedMesh anyTopologyTemplate = null;
             for (var i = 0; i < ExpandedEntries.Count; i++)
             {
                 var candidate = ExpandedEntries[i];
-                if (!candidate.Retired &&
-                    candidate.SourceMesh == cacheSourceMesh &&
-                    candidate.BindposesHash == bindposesHash &&
-                    candidate.Expanded != null &&
+                if (candidate.Retired || candidate.SourceMesh != cacheSourceMesh || candidate.Expanded == null)
+                    continue;
+                if (candidate.BindposesHash == bindposesHash &&
                     BindposesEqual(candidate.Bindposes, bindposes))
                 {
                     cached = candidate;
                     break;
                 }
+                anyTopologyTemplate ??= candidate;
             }
 
             if (cached != null)
             {
-                for (var i = 0; i < cached.Palette.Length; i++)
-                {
-                    var boneIndex = cached.Palette[i];
-                    if (boneIndex >= bones.Length || boneIndex >= bindposes.Length || bones[boneIndex] == null)
-                        throw new InvalidOperationException("Original lighting palette references an unbound bone");
-                }
+                ValidatePaletteBounds(cached.Palette, bones, bindposes);
                 cachedEntry = cached;
                 cachedEntry.ActiveUsers++;
                 cachedEntry.LastUsed = ++cacheClock;
@@ -206,24 +204,83 @@ namespace LovePlus.Models
                 return;
             }
 
+            // All unindexed geometry streams (positions, normals, weights, colors, UV0..UV6,
+            // submesh indices, and palette remap) depend ONLY on cacheSourceMesh, never on bindposes.
+            // On hairstyle/controller swaps where only bindposes change, clone the already-expanded
+            // mesh natively without re-running CPU triangle unindexing or aliasing distinct bindposes.
+            if (anyTopologyTemplate != null)
+            {
+                ValidatePaletteBounds(anyTopologyTemplate.Palette, bones, bindposes);
+                expanded = UnityEngine.Object.Instantiate(anyTopologyTemplate.Expanded);
+                expanded.name = original.name + " (native lighting)";
+                expanded.bindposes = bindposes;
+                palette = anyTopologyTemplate.Palette;
+                cachedEntry = new CachedExpandedMesh
+                {
+                    SourceMesh = cacheSourceMesh,
+                    Bindposes = bindposes,
+                    BindposesHash = bindposesHash,
+                    Expanded = expanded,
+                    Palette = palette,
+                    EstimatedBytes = anyTopologyTemplate.EstimatedBytes,
+                    LastUsed = ++cacheClock,
+                    ActiveUsers = 1
+                };
+                ExpandedEntries.Add(cachedEntry);
+                TrimCache();
+                renderer.sharedMesh = expanded;
+                LovePlusModelLoadTiming.Mark(timing, "native-vertex/topology-clone-hit");
+                return;
+            }
+
             var normals = original.normals;
             var weights = original.boneWeights;
             if (normals.Length != original.vertexCount || weights.Length != original.vertexCount)
                 throw new InvalidOperationException("Original lighting requires complete normal and skin streams");
-            var used = new SortedSet<int>();
-            foreach (var weight in weights)
-                for (var i = 0; i < 4; i++)
-                    if (Weight(weight, i) != 0) used.Add(Index(weight, i));
-            if (used.Count == 0 || used.Count > PaletteCapacity)
-                throw new InvalidOperationException("Original lighting palette exceeds the supported draw capacity");
-            palette = new int[used.Count];
-            used.CopyTo(palette);
-            var remap = new Dictionary<int, int>();
-            for (var i = 0; i < palette.Length; i++)
+            var maxBoneSlot = Math.Max(bones.Length, bindposes.Length);
+            var usedFlags = new bool[maxBoneSlot];
+            var usedCount = 0;
+            for (var v = 0; v < weights.Length; v++)
             {
-                if (palette[i] >= bones.Length || palette[i] >= bindposes.Length || bones[palette[i]] == null)
+                var weight = weights[v];
+                if (weight.weight0 != 0f)
+                {
+                    if ((uint)weight.boneIndex0 >= (uint)maxBoneSlot)
+                        throw new InvalidOperationException("Original lighting palette references an unbound bone");
+                    if (!usedFlags[weight.boneIndex0]) { usedFlags[weight.boneIndex0] = true; usedCount++; }
+                }
+                if (weight.weight1 != 0f)
+                {
+                    if ((uint)weight.boneIndex1 >= (uint)maxBoneSlot)
+                        throw new InvalidOperationException("Original lighting palette references an unbound bone");
+                    if (!usedFlags[weight.boneIndex1]) { usedFlags[weight.boneIndex1] = true; usedCount++; }
+                }
+                if (weight.weight2 != 0f)
+                {
+                    if ((uint)weight.boneIndex2 >= (uint)maxBoneSlot)
+                        throw new InvalidOperationException("Original lighting palette references an unbound bone");
+                    if (!usedFlags[weight.boneIndex2]) { usedFlags[weight.boneIndex2] = true; usedCount++; }
+                }
+                if (weight.weight3 != 0f)
+                {
+                    if ((uint)weight.boneIndex3 >= (uint)maxBoneSlot)
+                        throw new InvalidOperationException("Original lighting palette references an unbound bone");
+                    if (!usedFlags[weight.boneIndex3]) { usedFlags[weight.boneIndex3] = true; usedCount++; }
+                }
+            }
+            if (usedCount == 0 || usedCount > PaletteCapacity)
+                throw new InvalidOperationException("Original lighting palette exceeds the supported draw capacity");
+            palette = new int[usedCount];
+            var remap = new int[maxBoneSlot];
+            var cursor = 0;
+            for (var b = 0; b < maxBoneSlot; b++)
+            {
+                if (!usedFlags[b]) continue;
+                if (b >= bones.Length || b >= bindposes.Length || bones[b] == null)
                     throw new InvalidOperationException("Original lighting palette references an unbound bone");
-                remap.Add(palette[i], i);
+                palette[cursor] = b;
+                remap[b] = cursor;
+                cursor++;
             }
             var corners = new List<int>();
             var submeshes = new List<int[]>();
@@ -308,21 +365,38 @@ namespace LovePlus.Models
             LovePlusModelLoadTiming.Mark(timing, "native-vertex/prepare");
         }
 
-        public void Rebind() => bones = renderer.bones;
+        public void Rebind()
+        {
+            bones = renderer.bones;
+            hasUploadedRows = false;
+        }
 
         public void Publish(LovePlusNativeBoneMatrices matrices = null)
         {
             if (renderer == null) return;
             var ownerWorld = matrices == null ? Matrix4x4.identity : presentationSpace == null ?
                 matrices.transform.localToWorldMatrix : presentationSpace.LightingWorld(matrices.transform);
+            var activeRowCount = palette.Length * 3;
+            var changed = !hasUploadedRows;
             for (var i = 0; i < palette.Length; i++)
             {
                 var index = palette[i];
                 var world = matrices != null ? matrices.SkinWorld(bones[index], ownerWorld, presentationSpace) :
                     presentationSpace == null ? bones[index].localToWorldMatrix : presentationSpace.LightingWorld(bones[index]);
                 var matrix = world * bindposes[index];
-                for (var r = 0; r < 3; r++) rows[i * 3 + r] = matrix.GetRow(r);
+                var baseRow = i * 3;
+                for (var r = 0; r < 3; r++)
+                {
+                    var row = matrix.GetRow(r);
+                    rows[baseRow + r] = row;
+                    if (!changed && row != lastUploadedRows[baseRow + r])
+                        changed = true;
+                }
             }
+            if (!changed)
+                return;
+            Array.Copy(rows, 0, lastUploadedRows, 0, activeRowCount);
+            hasUploadedRows = true;
             renderer.GetPropertyBlock(properties);
             properties.SetFloat(EnabledId, 1);
             properties.SetVectorArray(RowsId, rows);
@@ -350,6 +424,16 @@ namespace LovePlus.Models
                     DestroyMesh(cachedEntry.Expanded);
                 }
                 TrimCache();
+            }
+        }
+
+        private static void ValidatePaletteBounds(int[] candidatePalette, Transform[] candidateBones, Matrix4x4[] candidateBindposes)
+        {
+            for (var i = 0; i < candidatePalette.Length; i++)
+            {
+                var boneIndex = candidatePalette[i];
+                if (boneIndex >= candidateBones.Length || boneIndex >= candidateBindposes.Length || candidateBones[boneIndex] == null)
+                    throw new InvalidOperationException("Original lighting palette references an unbound bone");
             }
         }
 

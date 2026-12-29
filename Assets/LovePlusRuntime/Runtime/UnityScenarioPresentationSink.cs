@@ -22,6 +22,7 @@ namespace LovePlus.Scenario
         IScenarioMotionQueuePresentationSink,
         IScenarioFaceColorSink,
         IScenarioMessageAutoSink,
+        IScenarioFaceWindowSink,
         IScenarioMessageVisibilitySink,
         IScenarioGyroInputProvider,
         IScenarioDialogueCacheSink,
@@ -63,6 +64,10 @@ namespace LovePlus.Scenario
         public event Action<uint> BackgroundRequested;
         public event Action<SceneDialogueLine> DialogueRequested;
         public event Action<bool> ForceAutoMessageChanged;
+        public event Action<ScenarioRuntime, ScenarioGameState, uint> FaceWindowRequested;
+
+        public void SetFaceWindow(ScenarioRuntime runtime, ScenarioGameState state, uint selector) =>
+            FaceWindowRequested?.Invoke(runtime, state, selector);
         private sealed class NativeGyroBinding
         {
             public LovePlusPhotographySession Camera;

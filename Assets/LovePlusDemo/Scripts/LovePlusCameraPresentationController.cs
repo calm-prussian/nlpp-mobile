@@ -10,6 +10,9 @@ namespace LovePlus.Demo
     public sealed partial class LovePlusCameraPresentationController : MonoBehaviour, IScenarioCameraSink, IScenarioCameraSelectorSource
     {
         private const float OriginalTopScreenAspect = 400f / 240f;
+        // LunchBox and handheld activities originate on the horizontal 320x240 touch screen.
+        public const float OriginalLandscapeActivityAspect = 320f / 240f;
+        public const float MinFullActivityPortraitAspect = 0.50f;
         // The original character view is the rotated 240x320 lower screen.
         // Preserve that aperture when adapting its camera to a narrower phone.
         public const float OriginalCharacterScreenAspect = 240f / 320f;
@@ -61,7 +64,12 @@ namespace LovePlus.Demo
         private float appliedPhotographyOpticalScale = 1f;
         private bool appliedNativeReflection;
         private bool fullActivityFraming;
-        private bool RequiresStoryFraming => !EffectiveFullActivityFraming && storyFramingRequired?.Invoke() == true;
+        private bool RequiresStoryFraming => !EffectiveFullActivityFraming &&
+            !IsDokodemoDateCameraSelector(CurrentSelector) &&
+            storyFramingRequired?.Invoke() == true;
+
+        public static bool IsDokodemoDateCameraSelector(uint selector) =>
+            selector >= 251u && selector <= 421u;
         internal bool UsesPortraitStoryFraming => RequiresStoryFraming && worldCamera.aspect < OriginalCharacterScreenAspect;
         private bool RequiresTableDialogueFraming => RequiresStoryFraming &&
             worldCamera.aspect < OriginalCharacterScreenAspect && tableDialogueFramingRequired?.Invoke() == true;
@@ -98,6 +106,7 @@ namespace LovePlus.Demo
         public bool IsScriptTransitioning => (transition != null && transitionIsScriptTask) || nativeEffect != CameraEffect.None;
         public bool IsScriptCameraTaskBusy => worldCamera == null || database == null || IsScriptTransitioning;
         public Vector2 CurrentViewportEffectOffset { get; private set; }
+        public Vector2 AppliedSeatedTableViewportShift { get; private set; }
         public event Action<Vector2> ViewportEffectOffsetChanged;
         public event Action<uint> SelectorChanged;
         public event Action PoseRendered;
@@ -172,8 +181,13 @@ namespace LovePlus.Demo
         {
             if(originalVerticalFieldOfView<=0 || originalVerticalFieldOfView>=180 || runtimeAspect<=0)
                 throw new ArgumentOutOfRangeException();
-            return 2f*Mathf.Atan(Mathf.Tan(originalVerticalFieldOfView*Mathf.Deg2Rad*.5f)*
-                OriginalTopScreenAspect/runtimeAspect)*Mathf.Rad2Deg;
+            var referenceAspect = runtimeAspect < 1f ? OriginalLandscapeActivityAspect : OriginalTopScreenAspect;
+            var clampedAspect = runtimeAspect < 1f ? Mathf.Max(runtimeAspect, MinFullActivityPortraitAspect) : runtimeAspect;
+            return Mathf.Clamp(
+                2f*Mathf.Atan(Mathf.Tan(originalVerticalFieldOfView*Mathf.Deg2Rad*.5f)*
+                    referenceAspect/clampedAspect)*Mathf.Rad2Deg,
+                1f,
+                179f);
         }
 
         private void LateUpdate()
@@ -550,6 +564,7 @@ namespace LovePlus.Demo
 
         private void RenderPose(OriginalCameraPose pose)
         {
+            AppliedSeatedTableViewportShift = Vector2.zero;
             GetWorldPosePoints(pose, out var position, out var lookAt);
             ApplyLegacyInteractionDistance(ref position, lookAt);
             appliedStreetFraming = streetFramingRequired?.Invoke() == true;
@@ -703,6 +718,13 @@ namespace LovePlus.Demo
                 position += sideShift;
                 lookAt += sideShift;
             }
+
+            if (rearDepth > 0.01f && halfTan > 1e-6f && (shiftUp > 0f || target.SideOffset != 0f))
+            {
+                AppliedSeatedTableViewportShift = new Vector2(
+                    target.SideOffset * 0.5f,
+                    shiftUp / (2f * rearDepth * halfTan));
+            }
         }
 
         private void FrameOneSidedStreet(ref Vector3 position, ref Vector3 lookAt, float nativeFov)
@@ -843,6 +865,15 @@ namespace LovePlus.Demo
             //   Renewal mouth-contact cameras (63, 146, 230 = cam_*_ui_camera_b_0.cdb)
             //   only author row 0 (Z=83cm, FOV=14.1 deg) while rows 1/2 are unauthored
             //   Z=150cm waist-up stubs that pull the lips away from a held finger.
+            // - Dokodemo Date (どこでもデート) selectors 251..421 (Manaka 251..307,
+            //   Rinko 308..364, Nene 365..421 = cam_*_d_edit_*_1.cdb) ONLY author
+            //   horizontal-hold row 1 (Y=153/133cm for stand_01, seated heights for
+            //   sitting/squatting guides). Looking them up under Manaka axis 0 or
+            //   Rinko axis 2 falls back to selector 0 (cam_tkn_normal_mid_0/2.cdb).
+            if (IsDokodemoDateCameraSelector(selector))
+            {
+                return 1;
+            }
             if ((selector >= 422u && selector <= 451u) ||
                 (selector >= 15u && selector <= 18u) || selector == 63u ||
                 (selector >= 100u && selector <= 103u) || selector == 146u ||

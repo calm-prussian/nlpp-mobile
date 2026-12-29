@@ -51,6 +51,7 @@ namespace LovePlus.Demo.Editor
             VerifyLplusConversationVoiceSelection();
             VerifyScriptRecognitionVoiceAllNineModes();
             VerifySettingsUiAndIosPlistPostprocessor();
+            VerifyStage1QuickWinContracts();
             var nativeNote = VerifyNativeAsrLibraryIfPresent();
             return $"LOVEPLUS_VOICE_AND_BLOW_SMOKE_PASS checks={checks} {nativeNote}";
         }
@@ -761,10 +762,162 @@ namespace LovePlus.Demo.Editor
                      plistContent.Contains("UIInterfaceOrientationLandscapeLeft") &&
                      plistContent.Contains("UIInterfaceOrientationLandscapeRight"),
                     "iOS Info.plist postprocessor did not inject Portrait + Landscape supported orientations.");
+                Need(plistContent.Contains("CADisableMinimumFrameDurationOnPhone"),
+                    "iOS Info.plist postprocessor did not inject CADisableMinimumFrameDurationOnPhone for 120Hz ProMotion.");
             }
             finally
             {
                 if (File.Exists(tempPlist)) File.Delete(tempPlist);
+            }
+        }
+
+        private static void VerifyStage1QuickWinContracts()
+        {
+            // 1. ScriptRecognitionVoice MinScore scaling & modes 4..8 loudness gating + Mode 2 full 9 touch options
+            var rec = new LovePlusScriptRecognitionVoiceSession();
+            rec.Initialize();
+            rec.ConfigureDictionary(girlSelector: 0, dictMode: 2, minScore: 20);
+            _ = rec.BuildCandidates("", "", out _, out var mode2Touches, out _, out _);
+            Need(mode2Touches.Count == 9 && mode2Touches[8].Outcome.RecVoiceWordIndex == 8u,
+                "Mode 2 touch options did not expose all 9 calling names (0..8).");
+
+            rec.ConfigureDictionary(girlSelector: 0, dictMode: 4, minScore: 20);
+            var quietConfession = new LovePlusBilingualTranscript("", 0f, 1f, "爱花我爱你", 0.95f, 0f, 5.0, 1, peakAmplitude: 0.02f, nativePeakVolume: 8);
+            Need(!rec.TryMatchTranscript(quietConfession, "", "", out _, out var rejectedLowVol) && rejectedLowVol,
+                "Confession mode 4 did not reject quiet whisper below loudness threshold.");
+
+            var loudConfession = new LovePlusBilingualTranscript("", 0f, 1f, "爱花我爱你", 0.95f, 0f, 5.0, 2, peakAmplitude: 0.16f, nativePeakVolume: 42);
+            Need(rec.TryMatchTranscript(loudConfession, "", "", out var loudOut, out rejectedLowVol) && !rejectedLowVol && loudOut.RecVoiceIndex == 1u,
+                "Confession mode 4 rejected a sufficiently loud utterance.");
+
+            rec.ConfigureDictionary(girlSelector: 0, dictMode: 0, minScore: 20);
+            var quietNormalCall = new LovePlusBilingualTranscript("", 0f, 1f, "爱花", 0.95f, 0f, 5.0, 3, peakAmplitude: 0.02f, nativePeakVolume: 8);
+            Need(rec.TryMatchTranscript(quietNormalCall, "", "", out var quietCallOut) && quietCallOut.RecVoiceIndex == 2u,
+                "Normal calling mode 0 should not require shouting loudness.");
+
+            rec.ConfigureDictionary(girlSelector: 0, dictMode: 0, minScore: 60);
+            Need(rec.EffectiveMatchThreshold > 0.84f,
+                "High script MinScore=60 did not raise EffectiveMatchThreshold.");
+
+            // 2. L+ dynamic Lover calling name (HerName) & Kind==2 unrecognized voice fallback
+            var lplusCat = LovePlusLplusKeywordCatalog.ForGirl(0);
+            var callAndFallbackIds = lplusCat.Keywords
+                .Where(k => k.StringIndices.Contains((short)1) || k.StringIndices.Contains((short)-1))
+                .Take(16)
+                .Select(k => unchecked((ushort)k.Id))
+                .ToArray();
+            using (var kw = new LovePlusLplusKeywordSession(lplusCat, new LovePlusLplusKeywordSession.Inputs
+            {
+                ReadMode = () => 0,
+                ReadChannel = () => 0,
+                ReadSharedFlags = () => 0u,
+                Clock = () => new DateTime(2026, 6, 1, 12, 0, 0),
+                NextRandom = _ => 0,
+                Query = (_, _) => callAndFallbackIds,
+                ReadCallingNameAliases = () => (new[] { "マナチャン" }, new[] { "爱酱", "小爱花" }),
+            }))
+            {
+                Need(kw.Prepare(), "L+ keyword session failed to prepare calling/fallback fixture.");
+                var cands = kw.BuildVoiceCandidates(false, out _, out _);
+                var nickTr = new LovePlusBilingualTranscript("", 0f, 1f, "爱酱", 0.95f, 0.01f, 5.0, 10);
+                Need(LovePlusBilingualSpeechMatcher.TryMatchBilingual(nickTr, cands, out var nickMatch, minScore: 0.69f) &&
+                     nickMatch.CandidateId >= 0 && kw.CanRecognizeVoiceChoice(nickMatch.CandidateId),
+                    "L+ dynamic Lover calling name ('爱酱') did not match heroine calling-name group.");
+
+                if (kw.CanRecognizeUnrecognizedVoiceChoice())
+                {
+                    Need(kw.ChooseUnrecognizedVoice() && kw.CurrentId != -1,
+                        "L+ Kind==2 ChooseUnrecognizedVoice fallback did not select a keyword.");
+                }
+            }
+
+            // 3. SoundFontPcm verified buffer SHA-256 caching
+            var pcmBytes = new byte[32];
+            for (var i = 0; i < pcmBytes.Length; i++) pcmBytes[i] = (byte)(i * 7 + 3);
+            string Sha(byte[] b, int off, int len)
+            {
+                using var d = System.Security.Cryptography.SHA256.Create();
+                return BitConverter.ToString(d.ComputeHash(b, off, len)).Replace("-", "").ToLowerInvariant();
+            }
+            var fontMeta = new LovePlusRandomSoundFontData
+            {
+                bytes = pcmBytes.Length,
+                sample_data_offset = 8,
+                sample_data_bytes = 16,
+                sample_frame_count = 8,
+                sha256 = Sha(pcmBytes, 0, pcmBytes.Length),
+                sample_pcm_sha256 = Sha(pcmBytes, 8, 16),
+            };
+            var beforeHashes = LovePlusSoundFontPcm.LastHashComputationCountForTests;
+            using (var sf1 = new LovePlusSoundFontPcm(fontMeta, pcmBytes))
+            {
+                var afterFirst = LovePlusSoundFontPcm.LastHashComputationCountForTests;
+                Need(afterFirst == beforeHashes + 2, "First SoundFontPcm construction must compute 2 SHA-256 digests.");
+                using var sf2 = new LovePlusSoundFontPcm(fontMeta, pcmBytes);
+                Need(LovePlusSoundFontPcm.LastHashComputationCountForTests == afterFirst,
+                    "Second SoundFontPcm construction on same verified buffer recomputed SHA-256.");
+            }
+
+            // 4. Per-slot wallpaper isolation, source photo auto-reset, 200/120 photo separation & gallery clear guard
+            var tempRoot = Path.Combine(Path.GetTempPath(), "loveplus-stage1-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempRoot);
+            try
+            {
+                var tinyPng = new Texture2D(2, 2, TextureFormat.RGB24, false);
+                byte[] pngBytes;
+                try
+                {
+                    tinyPng.SetPixels(new[] { Color.white, Color.cyan, Color.magenta, Color.yellow });
+                    tinyPng.Apply();
+                    pngBytes = tinyPng.EncodeToPNG();
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(tinyPng);
+                }
+
+                var wp1 = LovePlusRoomWallpaperStore.ForSlot(tempRoot, "save01");
+                var wp2 = LovePlusRoomWallpaperStore.ForSlot(tempRoot, "save02");
+                var photoId = Guid.NewGuid().ToString("N");
+                wp1.Save(pngBytes, photoId);
+                Need(wp1.HasWallpaper && !wp2.HasWallpaper && wp1.ReadSourcePhotoId() == photoId,
+                    "RoomWallpaperStore failed to isolate save01 from save02 or record sourcePhotoId.");
+                Need(!wp1.DeleteIfSourcePhoto(Guid.NewGuid().ToString("N")) && wp1.HasWallpaper,
+                    "DeleteIfSourcePhoto deleted wallpaper on non-matching photo ID.");
+                Need(wp1.DeleteIfSourcePhoto(photoId) && !wp1.HasWallpaper,
+                    "DeleteIfSourcePhoto failed to clear wallpaper when its source photo was deleted.");
+
+                var albumDir = Path.Combine(tempRoot, "album");
+                var album = new LovePlusPhotoAlbum(albumDir);
+                var camRec = album.Save(pngBytes, new DateTime(2026, 6, 1, 10, 0, 0), 0, 2, 2, "original-story-camera");
+                var mailRec = album.Save(pngBytes, new DateTime(2026, 6, 1, 10, 5, 0), 0, 2, 2, "original-story-camera");
+                album.SetPhotoMail(mailRec.id, true);
+                Need(album.CountEntries() == 2 && album.CountCameraPhotographs() == 1 && album.CountPhotoMailEntries() == 1,
+                    $"Camera/PhotoMail independent counting failed: total={album.CountEntries()}, cam={album.CountCameraPhotographs()}, mail={album.CountPhotoMailEntries()}");
+                Need(camRec.id != mailRec.id, "Distinct photo IDs expected.");
+
+                var store = new LovePlusJsonSaveStore(tempRoot);
+                var sess = new LovePlusPersistentSession(store, "save01");
+                sess.StartNewGame();
+                sess.Save();
+                wp1.Save(pngBytes, photoId);
+                File.WriteAllText(Path.Combine(tempRoot, "event-gallery.json"), "{}");
+                var blockedWhileOccupied = false;
+                try { store.DeleteCommonGalleryData(); }
+                catch (InvalidOperationException) { blockedWhileOccupied = true; }
+                Need(blockedWhileOccupied && File.Exists(Path.Combine(tempRoot, "event-gallery.json")),
+                    "DeleteCommonGalleryData must refuse deletion while any story save slot exists.");
+
+                store.Delete("save01");
+                Need(!wp1.HasWallpaper && !store.HasAnyStorySlotData(),
+                    "Deleting save01 did not clean up save01's isolated wallpaper.");
+                store.DeleteCommonGalleryData();
+                Need(!File.Exists(Path.Combine(tempRoot, "event-gallery.json")),
+                    "DeleteCommonGalleryData did not delete common gallery files when all slots were empty.");
+            }
+            finally
+            {
+                if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, true);
             }
         }
 
