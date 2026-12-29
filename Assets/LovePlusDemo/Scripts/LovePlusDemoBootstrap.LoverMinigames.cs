@@ -224,7 +224,7 @@ namespace LovePlus.Demo
                 AutoPortraitDown = Screen.autorotateToPortraitUpsideDown,
             };
 
-        private static void PrepareAndroidInstantOrientationSwitch()
+        private static void InvokeAndroidOrientationMethod(string methodName, params object[] args)
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
             try
@@ -232,30 +232,45 @@ namespace LovePlus.Demo
                 using (var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
                 using (var activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity"))
                 {
-                    activity?.Call("prepareInstantOrientationSwitch");
+                    if (args == null || args.Length == 0)
+                        activity?.Call(methodName);
+                    else
+                        activity?.Call(methodName, args);
                 }
             }
             catch { /* non-GraphicsActivity fallback */ }
 #endif
         }
 
-        private static void SwitchMobileOrientationToLandscapeUnderWhite()
+        internal static void RequestMobileLandscapeOrientation(bool preferRight)
         {
             if (!Application.isMobilePlatform) return;
-            PrepareAndroidInstantOrientationSwitch();
+            InvokeAndroidOrientationMethod("requestLandscapeOrientation", preferRight);
             Screen.autorotateToPortrait = false;
             Screen.autorotateToPortraitUpsideDown = false;
             Screen.autorotateToLandscapeLeft = false;
             Screen.autorotateToLandscapeRight = false;
+            Screen.orientation = preferRight ? ScreenOrientation.LandscapeRight : ScreenOrientation.LandscapeLeft;
+        }
+
+        internal static void RequestMobilePortraitOrientation()
+        {
+            if (!Application.isMobilePlatform) return;
+            InvokeAndroidOrientationMethod("requestPortraitOrientation");
+        }
+
+        private static void SwitchMobileOrientationToLandscapeUnderWhite()
+        {
+            if (!Application.isMobilePlatform) return;
             bool preferRight = Screen.orientation == ScreenOrientation.LandscapeRight ||
                                Input.deviceOrientation == DeviceOrientation.LandscapeRight;
-            Screen.orientation = preferRight ? ScreenOrientation.LandscapeRight : ScreenOrientation.LandscapeLeft;
+            RequestMobileLandscapeOrientation(preferRight);
         }
 
         private static void RestoreMobileOrientationToPortraitUnderWhite(SavedMobileOrientationState saved)
         {
             if (!Application.isMobilePlatform) return;
-            PrepareAndroidInstantOrientationSwitch();
+            RequestMobilePortraitOrientation();
             Screen.autorotateToLandscapeLeft = saved.AutoLeft;
             Screen.autorotateToLandscapeRight = saved.AutoRight;
             Screen.autorotateToPortrait = saved.AutoPortrait;
@@ -272,9 +287,17 @@ namespace LovePlus.Demo
             if (Application.isMobilePlatform)
             {
                 float waitStart = Time.realtimeSinceStartup;
+                bool retriedUserLandscape = false;
+                float timeoutSeconds = expectLandscape ? 1.15f : 2.0f;
                 while ((expectLandscape ? (Screen.width < Screen.height) : (Screen.width > Screen.height)) &&
-                       Time.realtimeSinceStartup - waitStart < 3.0f)
+                       Time.realtimeSinceStartup - waitStart < timeoutSeconds)
                 {
+                    if (expectLandscape && !retriedUserLandscape && Time.realtimeSinceStartup - waitStart >= 0.50f)
+                    {
+                        retriedUserLandscape = true;
+                        InvokeAndroidOrientationMethod("requestUserLandscapeOrientation");
+                        Screen.orientation = ScreenOrientation.LandscapeLeft;
+                    }
                     yield return null;
                 }
             }

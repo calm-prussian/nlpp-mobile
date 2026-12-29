@@ -755,6 +755,12 @@ namespace LovePlus.Demo.Editor
                 var plistContent = File.ReadAllText(tempPlist);
                 Need(plistContent.Contains("NSMicrophoneUsageDescription"),
                     "iOS Info.plist postprocessor did not inject NSMicrophoneUsageDescription.");
+                Need(plistContent.Contains("UISupportedInterfaceOrientations") &&
+                     plistContent.Contains("UISupportedInterfaceOrientations~ipad") &&
+                     plistContent.Contains("UIInterfaceOrientationPortrait") &&
+                     plistContent.Contains("UIInterfaceOrientationLandscapeLeft") &&
+                     plistContent.Contains("UIInterfaceOrientationLandscapeRight"),
+                    "iOS Info.plist postprocessor did not inject Portrait + Landscape supported orientations.");
             }
             finally
             {

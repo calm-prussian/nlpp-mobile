@@ -34,6 +34,7 @@ namespace LovePlus.Demo.Experiments
         bool closingWithTransition;
         Func<Action, bool> customExitHandler;
         int lastScreenW, lastScreenH;
+        float openedAt;
         float transitionFade = 1f;
         PrismDuelView view;
         Font font;
@@ -197,6 +198,7 @@ namespace LovePlus.Demo.Experiments
             prevAutoPortraitDown = Screen.autorotateToPortraitUpsideDown;
             lastScreenW = Screen.width;
             lastScreenH = Screen.height;
+            openedAt = Time.realtimeSinceStartup;
             transitionFade = (suppressEntryFade || managedByWhiteTransition) ? 0f : 1f;
             ApplyOrientation();
             Load(initialZip);
@@ -221,15 +223,11 @@ namespace LovePlus.Demo.Experiments
         {
             transitionFade = (suppressEntryFade || managedByWhiteTransition) ? 0f : 1f;
             if (managedByWhiteTransition || !Application.isMobilePlatform) return;
-            Screen.autorotateToPortrait = false;
-            Screen.autorotateToPortraitUpsideDown = false;
-            Screen.autorotateToLandscapeLeft = false;
-            Screen.autorotateToLandscapeRight = false;
             // Lock deterministically to one landscape side (respecting if the device is already held in LandscapeRight)
             // without switching to AutoRotation afterward, preventing any secondary 180-degree flip after entering.
             bool preferRight = Screen.orientation == ScreenOrientation.LandscapeRight ||
                                Input.deviceOrientation == DeviceOrientation.LandscapeRight;
-            Screen.orientation = preferRight ? ScreenOrientation.LandscapeRight : ScreenOrientation.LandscapeLeft;
+            LovePlusDemoBootstrap.RequestMobileLandscapeOrientation(preferRight);
         }
 
         void SyncCompanionMode()
@@ -343,6 +341,12 @@ namespace LovePlus.Demo.Experiments
             catch (Exception ex) { Debug.LogWarning(ex.Message); FinishImport("error"); }
         }
 
+        bool IsOrientationReadyOrFallback =>
+            Screen.width >= Screen.height ||
+            !Application.isMobilePlatform ||
+            managedByWhiteTransition ||
+            (Time.realtimeSinceStartup - openedAt >= 0.85f);
+
         void Update()
         {
             if (closingWithTransition) return;
@@ -355,7 +359,7 @@ namespace LovePlus.Demo.Experiments
                 partner = view.PartnerMode ? (partner >= 0 ? partner : activeHeroine) : -1;
                 SyncCompanionMode();
             }
-            bool readyOrientation = Screen.width >= Screen.height || !Application.isMobilePlatform;
+            bool readyOrientation = IsOrientationReadyOrFallback;
             UpdateOverlayUi(readyOrientation);
             if (Screen.width != lastScreenW || Screen.height != lastScreenH)
             {
@@ -388,7 +392,7 @@ namespace LovePlus.Demo.Experiments
                 GUI.color = Color.white;
                 var safe = PrismDuelView.Safe(Screen.width, Screen.height, Screen.safeArea);
                 if (safe.width <= 0 || safe.height <= 0) return;
-                bool readyOrientation = view != null && (Screen.width >= Screen.height || !Application.isMobilePlatform);
+                bool readyOrientation = view != null && IsOrientationReadyOrFallback;
                 if (view != null && readyOrientation)
                 {
                     if (view.DrawMobile(safe)) RequestClose();
@@ -452,6 +456,7 @@ namespace LovePlus.Demo.Experiments
             closed = true;
             if (!managedByWhiteTransition && Application.isMobilePlatform)
             {
+                LovePlusDemoBootstrap.RequestMobilePortraitOrientation();
                 Screen.autorotateToLandscapeLeft = prevAutoLeft;
                 Screen.autorotateToLandscapeRight = prevAutoRight;
                 Screen.autorotateToPortrait = prevAutoPortrait;

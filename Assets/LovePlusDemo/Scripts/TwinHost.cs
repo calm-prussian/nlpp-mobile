@@ -50,6 +50,7 @@ namespace LovePlus.Demo.Bee
         bool PortraitIntro=>false;
         bool Vertical=>kung ? duel!=null && partner>=0 : game!=null && game.Pair;
         bool PortraitLayout=>false;
+        static bool IsPortraitWindow=>Screen.height>Screen.width;
         bool ShowPartnerPip=>partner>=0 && (!testing || previewIntro || InRound);
         int firstStage=1;
         static readonly string[] TestPilots={"单人","爱花","凛子","宁宁"};
@@ -371,7 +372,9 @@ namespace LovePlus.Demo.Bee
             // Match A/B button size (29x29) and place Pause on the same row to the right of Exit with a clean gap.
             const float btnSize = 29f, gapX = 7f;
             float leftX = -halfW + sideMargin;
-            const float topY = -111f;
+            float topY = -111f;
+            if (IsPortraitWindow)
+                ArcadeCompanion.ComputePortraitFallbackLayout(sw, sh, Screen.safeArea, 1f, out topY, out _, out _, out _);
             exitRect = new Rect(leftX, topY, btnSize, btnSize);
             pauseRect = new Rect(leftX + btnSize + gapX, topY, btnSize, btnSize);
         }
@@ -405,7 +408,9 @@ namespace LovePlus.Demo.Bee
             const float ldSize = 29f, ldStep = 25f;
             float dHalfSpan = ldStep + ldSize * .5f; // 39.5u
             float dCx = -halfW + sideMargin + dHalfSpan;
-            const float centerY = 46f;
+            float centerY = 46f;
+            if (IsPortraitWindow)
+                ArcadeCompanion.ComputePortraitFallbackLayout(sw, sh, Screen.safeArea, 1f, out _, out _, out centerY, out _);
             dCenter = new Vector2(dCx, centerY);
             rLeft = new Rect(dCx - ldStep - ldSize * .5f, centerY - ldSize * .5f, ldSize, ldSize);
             rRight = new Rect(dCx + ldStep - ldSize * .5f, centerY - ldSize * .5f, ldSize, ldSize);
@@ -415,8 +420,8 @@ namespace LovePlus.Demo.Bee
             const float labSize = 29f;
             float ax = halfW - sideMargin - labSize * .5f;
             float bx = ax - 31f;
-            const float ay = centerY - 17f; // 29f
-            const float by = centerY + 17f; // 63f -> (29 + 63) / 2 == 46f == dCy
+            float ay = centerY - 17f;
+            float by = centerY + 17f;
             rA = new Rect(ax - labSize * .5f, ay - labSize * .5f, labSize, labSize);
             rB = new Rect(bx - labSize * .5f, by - labSize * .5f, labSize, labSize);
         }
@@ -446,17 +451,21 @@ namespace LovePlus.Demo.Bee
             return false;
         }
 
-        Rect GetPartnerPipRect240() =>
-            ArcadeCompanion.ComputeTopRightPipRect(
-                Mathf.Max(1f, Screen.width),
-                Mathf.Max(1f, Screen.height),
-                1f,
-                GetPartnerCompanionMaxBottom240());
+        Rect GetPartnerPipRect240()
+        {
+            float sw = Mathf.Max(1f, Screen.width), sh = Mathf.Max(1f, Screen.height);
+            if (IsPortraitWindow)
+            {
+                ArcadeCompanion.ComputePortraitFallbackLayout(sw, sh, Screen.safeArea, 1f, out _, out _, out _, out var pip);
+                return pip;
+            }
+            return ArcadeCompanion.ComputeTopRightPipRect(sw, sh, 1f, GetPartnerCompanionMaxBottom240());
+        }
 
         float GetPartnerCompanionMaxBottom240()
         {
-            GetPadRects(out _, out _, out _, out _, out var rA, out _, out _);
-            return rA.yMin - 3f;
+            GetPadRects(out _, out _, out var rUp, out _, out var rA, out _, out _);
+            return IsPortraitWindow ? (Mathf.Min(rUp.yMin, rA.yMin) - 4f) : (rA.yMin - 3f);
         }
 
         Rect GetPartnerPipZone240()
@@ -540,13 +549,9 @@ namespace LovePlus.Demo.Bee
         {
             transitionFade=(suppressEntryFade || managedByWhiteTransition)?0f:1f;
             if(managedByWhiteTransition || !Application.isMobilePlatform) return;
-            Screen.autorotateToPortrait=false;
-            Screen.autorotateToPortraitUpsideDown=false;
-            Screen.autorotateToLandscapeLeft=false;
-            Screen.autorotateToLandscapeRight=false;
             bool preferRight=Screen.orientation==ScreenOrientation.LandscapeRight ||
                              Input.deviceOrientation==DeviceOrientation.LandscapeRight;
-            Screen.orientation=preferRight?ScreenOrientation.LandscapeRight:ScreenOrientation.LandscapeLeft;
+            LovePlusDemoBootstrap.RequestMobileLandscapeOrientation(preferRight);
         }
 
         void ToggleFloatingStick()
@@ -887,6 +892,7 @@ namespace LovePlus.Demo.Bee
                 if(canvas) canvas.enabled=true;
                 if(!managedByWhiteTransition && Application.isMobilePlatform)
                 {
+                    LovePlusDemoBootstrap.RequestMobilePortraitOrientation();
                     Screen.autorotateToLandscapeLeft=prevAutoLeft;
                     Screen.autorotateToLandscapeRight=prevAutoRight;
                     Screen.autorotateToPortrait=prevAutoPortrait;
