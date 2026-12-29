@@ -216,9 +216,6 @@ namespace LovePlus.Demo
             KeepStoryCameraExitReachable(visible);
         }
 
-        private Button storyAnytimeGyroButton;
-        private Image storyAnytimeGyroBackground;
-        private Text storyAnytimeGyroLabel;
         private bool storyAnytimeGyroActive;
 
         private void UpdateStoryAnytimeGyroHud(bool visible, bool interactable)
@@ -227,37 +224,6 @@ namespace LovePlus.Demo
                 SetStoryAnytimeGyroActive(false, playSound: false);
             if (visible && interactable && (Input.GetKeyDown(KeyCode.L) || Input.GetKeyDown(KeyCode.JoystickButton4)))
                 SetStoryAnytimeGyroActive(!storyAnytimeGyroActive, playSound: true);
-            if (visible && storyAnytimeGyroButton == null && dialogueRoot != null)
-            {
-                var root = new GameObject("Story Anytime Gyro", typeof(RectTransform), typeof(Image), typeof(Button));
-                root.transform.SetParent(dialogueRoot.transform.parent, false);
-                var rect = (RectTransform)root.transform;
-                rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(1f, 1f);
-                rect.sizeDelta = new Vector2(46f, 22f);
-                rect.anchoredPosition = new Vector2(-2f, -ScenarioTopBarHeight - 46f);
-                storyAnytimeGyroBackground = root.GetComponent<Image>();
-                storyAnytimeGyroButton = root.GetComponent<Button>();
-                storyAnytimeGyroButton.targetGraphic = storyAnytimeGyroBackground;
-                storyAnytimeGyroButton.onClick.AddListener(() => SetStoryAnytimeGyroActive(!storyAnytimeGyroActive, playSound: true));
-                var labelObj = new GameObject("Label", typeof(RectTransform), typeof(Text));
-                labelObj.transform.SetParent(root.transform, false);
-                var labelRect = (RectTransform)labelObj.transform;
-                labelRect.anchorMin = Vector2.zero;
-                labelRect.anchorMax = Vector2.one;
-                labelRect.offsetMin = labelRect.offsetMax = Vector2.zero;
-                storyAnytimeGyroLabel = labelObj.GetComponent<Text>();
-                LovePlusFonts.Bind(storyAnytimeGyroLabel, uiFont);
-                storyAnytimeGyroLabel.fontSize = 10;
-                storyAnytimeGyroLabel.fontStyle = FontStyle.Bold;
-                storyAnytimeGyroLabel.alignment = TextAnchor.MiddleCenter;
-                storyAnytimeGyroLabel.raycastTarget = false;
-                root.transform.SetSiblingIndex(dialogueRoot.transform.GetSiblingIndex() + 1);
-                RefreshStoryAnytimeGyroVisual();
-            }
-            if (storyAnytimeGyroButton != null && storyAnytimeGyroButton.gameObject.activeSelf != visible)
-                storyAnytimeGyroButton.gameObject.SetActive(visible);
-            if (storyAnytimeGyroBackground != null)
-                storyAnytimeGyroBackground.raycastTarget = interactable;
         }
 
         private void SetStoryAnytimeGyroActive(bool active, bool playSound)
@@ -269,24 +235,6 @@ namespace LovePlus.Demo
             ActiveStoryCamera?.AdvanceNativeGyroIdle(active);
             if (playSound)
                 audioPresentation?.PlayFrameSynchronizedEffect(active ? 0x01000328u : 0x0100031bu);
-            RefreshStoryAnytimeGyroVisual();
-        }
-
-        private void RefreshStoryAnytimeGyroVisual()
-        {
-            if (storyAnytimeGyroBackground != null)
-            {
-                storyAnytimeGyroBackground.color = storyAnytimeGyroActive
-                    ? new Color32(47, 179, 186, 232)
-                    : new Color32(255, 252, 246, 214);
-            }
-            if (storyAnytimeGyroLabel != null)
-            {
-                storyAnytimeGyroLabel.text = storyAnytimeGyroActive ? "L 陀螺开" : "L 陀螺";
-                storyAnytimeGyroLabel.color = storyAnytimeGyroActive
-                    ? Color.white
-                    : new Color32(46, 69, 74, 255);
-            }
         }
 
         // Preserve existing positions unless the actual visible camera overlaps

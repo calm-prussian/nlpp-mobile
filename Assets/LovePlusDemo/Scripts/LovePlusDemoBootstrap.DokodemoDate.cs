@@ -40,8 +40,6 @@ namespace LovePlus.Demo
             StopOriginalScenario();
             RetireStoryPhotography();
             SetStoryAnytimeGyroActive(false, playSound: false);
-            if (storyAnytimeGyroButton != null)
-                storyAnytimeGyroButton.gameObject.SetActive(false);
             if (dialogueRoot != null)
                 dialogueRoot.SetActive(false);
             SetPrimaryPanelsInactiveCore(true, preserveTitlePresentation: true);

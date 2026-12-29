@@ -14711,8 +14711,6 @@ namespace LovePlus.Demo
             faceWindowPresenter.RegisterObstruction(
                 () => storyPhotographyButton != null ? storyPhotographyButton.transform as RectTransform : null);
             faceWindowPresenter.RegisterObstruction(
-                () => storyAnytimeGyroButton != null ? storyAnytimeGyroButton.transform as RectTransform : null);
-            faceWindowPresenter.RegisterObstruction(
                 () => eventGallerySkipButton != null ? eventGallerySkipButton.transform as RectTransform : null);
             faceWindowPresenter.RegisterObstruction(
                 () => scenarioDebugToggleRoot != null ? scenarioDebugToggleRoot.transform as RectTransform : null);
