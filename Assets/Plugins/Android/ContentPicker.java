@@ -25,23 +25,27 @@ public class ContentPicker extends Fragment {
     private boolean patchArchive;
     private boolean modelBinary;
     private boolean imageFile;
+    private boolean datePackage;
     public static void cancel() { cancelled = true; }
     public static void choose(final String receiver, final String cachePath) {
-        chooseFile(receiver, cachePath, false, false, false, false);
+        chooseFile(receiver, cachePath, false, false, false, false, false);
     }
     public static void chooseSave(final String receiver, final String cachePath) {
-        chooseFile(receiver, cachePath, true, false, false, false);
+        chooseFile(receiver, cachePath, true, false, false, false, false);
     }
     public static void choosePatch(final String receiver, final String cachePath) {
-        chooseFile(receiver, cachePath, false, true, false, false);
+        chooseFile(receiver, cachePath, false, true, false, false, false);
     }
     public static void chooseModel(final String receiver, final String cachePath) {
-        chooseFile(receiver, cachePath, false, false, true, false);
+        chooseFile(receiver, cachePath, false, false, true, false, false);
     }
     public static void chooseImage(final String receiver, final String cachePath) {
-        chooseFile(receiver, cachePath, false, false, false, true);
+        chooseFile(receiver, cachePath, false, false, false, true, false);
     }
-    private static void chooseFile(final String receiver, final String cachePath, final boolean saveArchive, final boolean patchArchive, final boolean modelBinary, final boolean imageFile) {
+    public static void chooseDatePackage(final String receiver, final String cachePath) {
+        chooseFile(receiver, cachePath, false, false, false, false, true);
+    }
+    private static void chooseFile(final String receiver, final String cachePath, final boolean saveArchive, final boolean patchArchive, final boolean modelBinary, final boolean imageFile, final boolean datePackage) {
         cancelled = false;
         final Activity activity = UnityPlayer.currentActivity;
         if (activity == null) {
@@ -56,6 +60,7 @@ public class ContentPicker extends Fragment {
             fragment.patchArchive = patchArchive;
             fragment.modelBinary = modelBinary;
             fragment.imageFile = imageFile;
+            fragment.datePackage = datePackage;
             activity.getFragmentManager().beginTransaction().add(fragment, "LovePlusContentPicker").commit();
             activity.getFragmentManager().executePendingTransactions();
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -99,7 +104,7 @@ public class ContentPicker extends Fragment {
                 if (patchArchive) {
                     destination = createPatchDestinationFile(activity, uri, directory);
                 } else {
-                    String suffix = modelBinary ? ".bin" : (saveArchive ? ".zip" : ".lpk");
+                    String suffix = datePackage ? ".lpdate" : (modelBinary ? ".bin" : (saveArchive ? ".zip" : ".lpk"));
                     destination = File.createTempFile("selected-", suffix, directory);
                 }
                 long copied = 0, lastReport = 0;
@@ -110,6 +115,8 @@ public class ContentPicker extends Fragment {
                     int length;
                     while ((length = input.read(buffer)) != -1) {
                         if (cancelled) throw new java.io.IOException("Import cancelled");
+                        if (datePackage && copied + length > 256L * 1024 * 1024)
+                            throw new java.io.IOException("约会路线文件超过 256 MB，请确认选择的是有效的 .lpdate 文件。");
                         if (saveArchive && copied + length > 1024L * 1024 * 1024)
                             throw new java.io.IOException("存档 ZIP 超过 1 GB，请仅打包该游戏的主档和 ExtData。");
                         if (modelBinary && copied + length > 512L * 1024 * 1024)

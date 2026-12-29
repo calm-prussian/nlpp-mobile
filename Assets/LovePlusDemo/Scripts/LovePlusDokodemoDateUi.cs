@@ -41,10 +41,9 @@ namespace LovePlus.Demo
             EditDateMenu = 5,
             CourseTimeline = 6,
             CourseMetaEditor = 7,
-            PlayDateCategory = 8,
-            CourseList = 9,
-            SlotSelect = 10,
-            ShareMenu = 11,
+            CourseList = 8,
+            SlotSelect = 9,
+            ShareMenu = 10,
         }
 
         // Native 3DS portrait logical canvas is 240 units wide. Designing at 240x388 keeps native 1:1 scale
@@ -134,6 +133,15 @@ namespace LovePlus.Demo
         private volatile string pendingPickedPhotoPath;
         private volatile string pendingPickedPhotoError;
         private volatile bool pendingPickedPhotoCancelled;
+        private bool waitingForDateFileIo;
+        private DokodemoDateFileIoReceiver dateFileIoReceiver;
+        private string pendingDateExportTempPath;
+        private int pendingDateExportCount;
+        private volatile string pendingDateImportPath;
+        private volatile string pendingDateImportError;
+        private volatile bool pendingDateImportCancelled;
+        private volatile string pendingDateExportStatus;
+        private volatile string pendingDateExportError;
 
         // Photo Album state (拍照 p1..p5)
         private bool albumPickerMode;
@@ -172,8 +180,7 @@ namespace LovePlus.Demo
         private bool timelineSlotPopupOpen;
         private int metaPreviewSpotIndex;
 
-        // Course List & Play state (游玩约会 p1..p4)
-        private bool courseListReceived;
+        // Course List & Play state (unified course list — no Self/Received split!)
         private bool courseListEditMode;
         private int selectedCourseIndex;
         private LovePlusDokodemoCourse pendingPlayCourse;
@@ -234,7 +241,7 @@ namespace LovePlus.Demo
             if (store != null && !store.HasSeenIntro && string.IsNullOrWhiteSpace(initialStatus))
             {
                 var introMsg = LovePlusDokodemoOriginalArt.GetSystemText(220,
-                    "通过「拍照」「编辑约会」可以\n制作属于你自己的约会。\n在「通信菜单」中，还可以\n与朋友交换各种约会来一起游玩。");
+                    "通过「拍照」「编辑约会」可以\n制作属于你自己的约会。\n在「导入导出」中，还可以\n分享或导入他人的约会路线。");
                 ShowInfoDialog(introMsg, () =>
                 {
                     store.MarkIntroSeen();
@@ -248,6 +255,7 @@ namespace LovePlus.Demo
             CancelWhiteTransition();
             StopWebCam();
             CloseModal();
+            CleanupPendingDateExportTemp();
             ClearDynamicTextures();
             ClearSpotThumbCache();
             DestroyPreviewTextures();
@@ -259,12 +267,14 @@ namespace LovePlus.Demo
             CancelWhiteTransition();
             StopWebCam();
             waitingForPhotoPicker = false;
+            waitingForDateFileIo = false;
         }
 
         private void OnDestroy()
         {
             CancelWhiteTransition();
             StopWebCam();
+            CleanupPendingDateExportTemp();
             ClearDynamicTextures();
             ClearSpotThumbCache();
             DestroyPreviewTextures();
@@ -322,6 +332,51 @@ namespace LovePlus.Demo
                 ConsumePickedPhotoFile(pickedPath, deleteAfterRead: true);
             }
 
+            if (pendingDateImportCancelled)
+            {
+                pendingDateImportCancelled = false;
+                waitingForDateFileIo = false;
+                CloseModal();
+            }
+
+            var dateImportErr = pendingDateImportError;
+            if (dateImportErr != null)
+            {
+                pendingDateImportError = null;
+                waitingForDateFileIo = false;
+                ShowInfoDialog("导入失败：" + dateImportErr, CloseModal);
+            }
+
+            var dateImportPath = pendingDateImportPath;
+            if (dateImportPath != null)
+            {
+                pendingDateImportPath = null;
+                waitingForDateFileIo = false;
+                ConsumeImportedDatePackageFile(dateImportPath, deleteAfterRead: true);
+            }
+
+            var dateExportErr = pendingDateExportError;
+            if (dateExportErr != null)
+            {
+                pendingDateExportError = null;
+                waitingForDateFileIo = false;
+                CleanupPendingDateExportTemp();
+                ShowInfoDialog("导出失败：" + dateExportErr, CloseModal);
+            }
+
+            var dateExportStatus = pendingDateExportStatus;
+            if (dateExportStatus != null)
+            {
+                pendingDateExportStatus = null;
+                waitingForDateFileIo = false;
+                var exportedCount = pendingDateExportCount;
+                CleanupPendingDateExportTemp();
+                if (!string.IsNullOrEmpty(dateExportStatus))
+                    ShowInfoDialog($"已将全部 {exportedCount} 条约会路线\n导出为 .lpdate 文件。", CloseModal);
+                else
+                    CloseModal();
+            }
+
             if (activeWebCam != null && activeWebCam.isPlaying && capturePhotoImage != null && capturePhotoRect != null)
             {
                 var cw = activeWebCam.width;
@@ -362,12 +417,9 @@ namespace LovePlus.Demo
             Page.EditDateMenu => "编辑约会",
             Page.CourseTimeline => editingExistingCourse ? "再编辑约会" : "创建新约会",
             Page.CourseMetaEditor => editingExistingCourse ? "再编辑约会" : "创建新约会",
-            Page.PlayDateCategory => "游玩约会",
-            Page.CourseList => courseListEditMode
-                ? "再编辑约会"
-                : (courseListReceived ? "收到的约会" : "制作约会"),
+            Page.CourseList => courseListEditMode ? "再编辑约会" : "游玩约会",
             Page.SlotSelect => "游玩约会",
-            Page.ShareMenu => "通信菜单",
+            Page.ShareMenu => "导入导出",
             _ => "随时随地约会",
         };
 
@@ -397,14 +449,9 @@ namespace LovePlus.Demo
 
             pageRoot = FullScreenRect("Dokodemo Page Root", transform);
 
-            // Optional wider pure-white center vertical band seamlessly widening the Title dot-grid center stripe
+            // Uniform wide pure-white center vertical band across ALL Dokodemo Date pages (180u on PhotoAlbum matching gridCard, 186u everywhere else!)
             whiteBackdropStrip = null;
-            whiteBackdropStripBaseWidth = currentPage switch
-            {
-                Page.CameraCapture => 186f,
-                Page.PhotoAlbum => 180f,
-                _ => 0f,
-            };
+            whiteBackdropStripBaseWidth = currentPage == Page.PhotoAlbum ? 180f : 186f;
             if (whiteBackdropStripBaseWidth > 0f)
             {
                 whiteBackdropStrip = CreateRect("Dokodemo White Center Strip", pageRoot, Vector2.zero, new Vector2(whiteBackdropStripBaseWidth, 0f));
@@ -457,7 +504,6 @@ namespace LovePlus.Demo
                 case Page.EditDateMenu: RenderEditDateMenu(); break;
                 case Page.CourseTimeline: RenderCourseTimeline(); break;
                 case Page.CourseMetaEditor: RenderCourseMetaEditor(); break;
-                case Page.PlayDateCategory: RenderPlayDateCategory(); break;
                 case Page.CourseList: RenderCourseList(); break;
                 case Page.SlotSelect: RenderSlotSelect(); break;
                 case Page.ShareMenu: RenderShareMenu(); break;
@@ -586,8 +632,8 @@ namespace LovePlus.Demo
                 ("Menu Camera", "拍照", OpenCameraCapture),
                 ("Menu View Photos", "查看照片", () => OpenPhotoAlbum(pickerMode: false)),
                 ("Menu Edit Date", "编辑约会", OpenEditDateMenu),
-                ("Menu Play Date", "游玩约会", OpenPlayDateCategory),
-                ("Menu Share", "通信菜单", OpenShareMenu),
+                ("Menu Play Date", "游玩约会", () => OpenCourseList(editMode: false)),
+                ("Menu Share", "导入导出", OpenShareMenu),
             };
 
             // Exact same LovePlusOptionMenuItem default height (44), width (218), font & fontSize (14) as Event Gallery (图集)!
@@ -784,12 +830,12 @@ namespace LovePlus.Demo
                 new Vector2(0f, -100f), new Vector2(218f, 14f), 8);
             cameraStatusLabel.color = new Color32(110, 114, 120, 255);
 
-            // 3. Compact "拍摄花絮" label + smaller ON | OFF toggle + Pose Grid Icon cleanly inside the 186u white band!
-            var guideLbl = CreateLabel(layout, "Guide Label", "拍摄花絮", new Vector2(-20f, -112f), new Vector2(84f, 13f), 9, FontStyle.Bold);
+            // 3. Horizontally centered "拍摄花絮" label + centered ON | OFF toggle, with Pose Grid Icon on the right inside the 186u white band!
+            var guideLbl = CreateLabel(layout, "Guide Label", "拍摄花絮", new Vector2(0f, -112f), new Vector2(84f, 13f), 9, FontStyle.Bold);
             guideLbl.color = LovePlusTitleBar.TitleColor;
 
             var toggleBtn = LovePlusDokodemoOriginalArt.CreateGuideToggle(
-                layout, uiFont, "Guide Toggle", new Vector2(-20f, -133f), new Vector2(80f, 22f),
+                layout, uiFont, "Guide Toggle", new Vector2(0f, -133f), new Vector2(80f, 22f),
                 cameraSilhouetteVisible,
                 () =>
                 {
@@ -800,7 +846,7 @@ namespace LovePlus.Demo
             BindPressSound(toggleBtn);
 
             var poseListBtn = LovePlusDokodemoOriginalArt.CreateSquareIconButton(
-                layout, uiFont, "Open Pose Picker", new Vector2(56f, -133f), 32f,
+                layout, uiFont, "Open Pose Picker", new Vector2(68f, -133f), 32f,
                 LovePlusDokodemoOriginalArt.IconPoseList, "姿势",
                 () =>
                 {
@@ -1848,7 +1894,7 @@ namespace LovePlus.Demo
                 new Vector2(0f, -60f), () =>
                 {
                     PlayConfirmSound();
-                    OpenCourseList(received: false, editMode: true);
+                    OpenCourseList(editMode: true);
                 }, width: 218f, alignment: TextAnchor.MiddleCenter, height: 44f);
             BindPressSound(createNew);
             BindPressSound(reEdit);
@@ -1917,7 +1963,7 @@ namespace LovePlus.Demo
             const float slotW = 36f;
             const float slotH = 24f;
             const float arrowW = 9f;
-            const float addW = 54f;
+            const float addW = 38f;
 
             var cursorX = -108f;
 
@@ -1988,14 +2034,14 @@ namespace LovePlus.Demo
             {
                 var addBtn = LovePlusDokodemoOriginalArt.CreateEditPillButton(
                     layout, uiFont, "Timeline Add Spot", "添加",
-                    new Vector2(cursorX + addW * 0.5f, rowY), new Vector2(addW, 24f),
+                    new Vector2(cursorX + addW * 0.5f, rowY), new Vector2(addW, 22f),
                     () =>
                     {
                         PlayConfirmSound();
                         timelineSlots.Add(null);
                         timelineSlotPopupOpen = false;
                         Render();
-                    }, fontSize: 10);
+                    }, fontSize: 9);
                 BindPressSound(addBtn);
             }
 
@@ -2284,46 +2330,12 @@ namespace LovePlus.Demo
         }
 
         // =========================================================================
-        // 7. Play Date Category (游玩约会-p1.png) + Course List (游玩约会-p2 / p3.png)
-        //    + Lover Save Slot Select (游玩约会-p4.png)
+        // 7. Unified Course List (游玩约会 / 再编辑约会) + Lover Save Slot Select
         // =========================================================================
 
-        private void OpenPlayDateCategory()
+        private void OpenCourseList(bool editMode)
         {
             StopWebCam();
-            currentPage = Page.PlayDateCategory;
-            Render();
-        }
-
-        private void RenderPlayDateCategory()
-        {
-            // Exact 4-line prompt from 游玩约会-p1.png (TRB 0xc000[211])
-            var prompt = LovePlusDokodemoOriginalArt.GetSystemText(211,
-                "通过「约会编辑」制作的\n数据保存在「已制作的约会」中，\n通过直接交换获得的\n数据则保存在「收到的约会」中。");
-            CreatePromptLabel(layout, "Play Category Prompt", prompt, new Vector2(0f, 118f), new Vector2(216f, 84f));
-
-            var selfBtn = LovePlusOptionMenuItem.Create(layout, uiFont, "Play Self Courses", "制作约会",
-                new Vector2(0f, -10f), () =>
-                {
-                    PlayConfirmSound();
-                    OpenCourseList(received: false, editMode: false);
-                }, width: 218f, alignment: TextAnchor.MiddleCenter, height: 44f);
-            var recvBtn = LovePlusOptionMenuItem.Create(layout, uiFont, "Play Received Courses", "收到的约会",
-                new Vector2(0f, -60f), () =>
-                {
-                    PlayConfirmSound();
-                    OpenCourseList(received: true, editMode: false);
-                }, width: 218f, alignment: TextAnchor.MiddleCenter, height: 44f);
-            BindPressSound(selfBtn);
-            BindPressSound(recvBtn);
-
-            CreateBottomLeftBack(() => { PlayConfirmSound(); currentPage = Page.MainMenu; Render(); });
-        }
-
-        private void OpenCourseList(bool received, bool editMode)
-        {
-            StopWebCam();
-            courseListReceived = received;
             courseListEditMode = editMode;
             selectedCourseIndex = 0;
             currentPage = Page.CourseList;
@@ -2332,7 +2344,7 @@ namespace LovePlus.Demo
 
         private void RenderCourseList()
         {
-            var courses = courseListReceived ? store.GetReceivedCourses() : store.GetSelfCourses();
+            var courses = store.GetAllCourses();
             if (courses.Count > 0)
                 selectedCourseIndex = Math.Clamp(selectedCourseIndex, 0, courses.Count - 1);
             else
@@ -2361,49 +2373,27 @@ namespace LovePlus.Demo
             CreateInfoPillRow(detailCard, "推荐评论", string.IsNullOrWhiteSpace(selected?.Catchphrase) ? string.Empty : selected.Catchphrase,
                 new Vector2(2f, -54f), 206f, 44f, 20f);
 
-            // Left "删除" soft rounded white button (matches 游玩约会-p2.png!)
-            var delHost = CreateCleanWhitePanel(layout, "Course Delete Card", new Vector2(-98f, 2f), new Vector2(32f, 34f), withShadow: true);
-            var delLbl = CreateLabel(delHost, "Label", "删除", Vector2.zero, new Vector2(28f, 26f), 10);
-            delLbl.color = selected != null ? LovePlusTitleBar.TitleColor : new Color32(158, 162, 168, 255);
-            var deleteBtn = delHost.gameObject.AddComponent<Button>();
-            deleteBtn.transition = Selectable.Transition.None;
-            deleteBtn.targetGraphic = delHost.Find("CardFace").GetComponent<Graphic>();
+            // Compact shared UI "删除" button (LovePlusTexturedButton.Create compact sizing)
+            var deleteBtn = LovePlusTexturedButton.Create(
+                layout, uiFont, "Course Delete", "删除",
+                new Vector2(-97f, 6f), new Vector2(34f, 26f),
+                () =>
+                {
+                    if (selected == null) return;
+                    PlayConfirmSound();
+                    PromptDeleteCourse(selected);
+                }, padding: new RectOffset(2, 2, 1, 1), fontSize: 10);
             deleteBtn.interactable = selected != null;
-            deleteBtn.onClick.AddListener(() =>
-            {
-                if (selected == null) return;
-                PlayConfirmSound();
-                PromptDeleteCourse(selected);
-            });
             BindPressSound(deleteBtn);
 
-            // Lower Scrollable Course List Frame fitting 6 rows cleanly with subtle scrollbar (matches 游玩约会-p2.png!)
+            // Lower Scrollable Course List Frame — uses LovePlusWindowFrame's single built-in scrollbar (no duplicate!)
             var listFrame = LovePlusWindowFrame.Create(layout, "Course List Frame",
                 LovePlusWindowStyle.InventoryPatternRounded, new Vector2(18f, -64f), new Vector2(186f, 166f));
 
-            var maxCap = courseListReceived ? LovePlusDokodemoDateStore.MaxReceivedCourses : LovePlusDokodemoDateStore.MaxSelfCourses;
-            var visibleSlots = Math.Max(6, Math.Min(maxCap, courses.Count + 5));
+            var visibleSlots = Math.Max(6, Math.Min(LovePlusDokodemoDateStore.MaxCourses, courses.Count + 5));
             const float rowH = 22.5f;
             const float rowStep = 24.5f;
             var scroll = listFrame.CreateVerticalScroll(visibleSlots * rowStep + 6f);
-
-            // Subtle vertical scrollbar thumb on the right edge matching 游玩约会-p2.png
-            var sbTrack = CreateRect("List Scrollbar", listFrame.transform, new Vector2(82f, 0f), new Vector2(4f, 146f));
-            var sbBg = sbTrack.gameObject.AddComponent<LovePlusRoundedRectGraphic>();
-            sbBg.color = new Color32(210, 216, 222, 120);
-            sbBg.Configure(2f);
-            sbBg.raycastTarget = false;
-            var sbArea = FullScreenRect("Sliding Area", sbTrack);
-            var sbHandle = FullScreenRect("Handle", sbArea);
-            var sbThumb = sbHandle.gameObject.AddComponent<LovePlusRoundedRectGraphic>();
-            sbThumb.color = new Color32(124, 134, 142, 220);
-            sbThumb.Configure(2f);
-            var sb = sbTrack.gameObject.AddComponent<Scrollbar>();
-            sb.direction = Scrollbar.Direction.BottomToTop;
-            sb.handleRect = sbHandle;
-            sb.targetGraphic = sbThumb;
-            scroll.verticalScrollbar = sb;
-            scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.Permanent;
 
             for (var i = 0; i < visibleSlots; i++)
             {
@@ -2420,10 +2410,10 @@ namespace LovePlus.Demo
                         selectedCourseIndex = idx;
                         Render();
                     },
-                    width: 152f, alignment: TextAnchor.MiddleLeft, height: rowH);
+                    width: 158f, alignment: TextAnchor.MiddleLeft, height: rowH);
                 var rr = (RectTransform)row.transform;
                 rr.anchorMin = rr.anchorMax = new Vector2(0.5f, 1f);
-                rr.anchoredPosition = new Vector2(-4f, -(4f + rowH * 0.5f + i * rowStep));
+                rr.anchoredPosition = new Vector2(-2f, -(4f + rowH * 0.5f + i * rowStep));
                 row.Label.fontSize = 10;
                 row.Selected = isSel;
                 if (course == null) row.Label.color = new Color32(132, 136, 142, 255);
@@ -2433,7 +2423,7 @@ namespace LovePlus.Demo
             CreateBottomLeftBack(() =>
             {
                 PlayConfirmSound();
-                currentPage = courseListEditMode ? Page.EditDateMenu : Page.PlayDateCategory;
+                currentPage = courseListEditMode ? Page.EditDateMenu : Page.MainMenu;
                 Render();
             });
 
@@ -2574,7 +2564,7 @@ namespace LovePlus.Demo
         }
 
         // =========================================================================
-        // 8. Share Menu (通信菜单)
+        // 8. Import / Export Menu (导入导出 — Phone SAF .lpdate Export & Free-Slot Import)
         // =========================================================================
 
         private void OpenShareMenu()
@@ -2586,102 +2576,210 @@ namespace LovePlus.Demo
 
         private void RenderShareMenu()
         {
+            var used = store != null ? store.CourseCount : 0;
+            var total = LovePlusDokodemoDateStore.MaxCourses;
             CreatePromptLabel(layout, "Share Prompt",
-                "在此可导入他人分享的 .lpdate 路线或\n3DS 约会数据，也可导出自制约会路线。",
-                new Vector2(0f, 118f), new Vector2(216f, 64f));
+                $"导出所有约会路线为 .lpdate 文件保存，\n或导入他人的 .lpdate 文件到空槽中。\n当前路线槽位：{used} / {total}",
+                new Vector2(0f, 118f), new Vector2(216f, 76f));
 
             var importBtn = LovePlusOptionMenuItem.Create(layout, uiFont, "Share Import", "导入约会路线",
-                new Vector2(0f, -10f), () => { PlayConfirmSound(); ImportFromShareFolder(); },
-                width: 218f, alignment: TextAnchor.MiddleCenter, height: 44f);
-            var exportBtn = LovePlusOptionMenuItem.Create(layout, uiFont, "Share Export", "导出全部自制路线",
-                new Vector2(0f, -60f), () => { PlayConfirmSound(); ExportAllSelfCourses(); },
-                width: 218f, alignment: TextAnchor.MiddleCenter, height: 44f);
+                new Vector2(0f, -10f), () => { PlayConfirmSound(); StartImportDatePackage(); },
+                width: 218f, alignment: TextAnchor.MiddleCenter);
+            var exportBtn = LovePlusOptionMenuItem.Create(layout, uiFont, "Share Export", "导出全部约会路线",
+                new Vector2(0f, -60f), () => { PlayConfirmSound(); StartExportAllCourses(); },
+                width: 218f, alignment: TextAnchor.MiddleCenter);
             BindPressSound(importBtn);
             BindPressSound(exportBtn);
 
             CreateBottomLeftBack(() => { PlayConfirmSound(); currentPage = Page.MainMenu; Render(); });
         }
 
-        private void ExportAllSelfCourses()
+        private void EnsureDateFileIoReceiver()
         {
-            var self = store.GetSelfCourses();
-            if (self.Count == 0)
+            if (dateFileIoReceiver != null) return;
+            var go = new GameObject("LovePlusDokodemoDateIo_" + GetInstanceID());
+            go.transform.SetParent(transform, false);
+            dateFileIoReceiver = go.AddComponent<DokodemoDateFileIoReceiver>();
+            dateFileIoReceiver.ImportSelected = path =>
             {
-                ShowInfoDialog("当前没有可导出的自制约会路线。", CloseModal);
+                if (string.IsNullOrWhiteSpace(path))
+                    pendingDateImportCancelled = true;
+                else
+                    pendingDateImportPath = path;
+            };
+            dateFileIoReceiver.ImportError = error =>
+            {
+                pendingDateImportError = string.IsNullOrWhiteSpace(error) ? "读取路线文件失败。" : error;
+            };
+            dateFileIoReceiver.ExportCompleted = status =>
+            {
+                pendingDateExportStatus = status ?? string.Empty;
+            };
+            dateFileIoReceiver.ExportError = error =>
+            {
+                pendingDateExportError = string.IsNullOrWhiteSpace(error) ? "保存导出文件失败。" : error;
+            };
+        }
+
+        private void CleanupPendingDateExportTemp()
+        {
+            if (string.IsNullOrWhiteSpace(pendingDateExportTempPath)) return;
+            try
+            {
+                if (File.Exists(pendingDateExportTempPath))
+                    File.Delete(pendingDateExportTempPath);
+            }
+            catch { /* ignore temp cleanup errors */ }
+            pendingDateExportTempPath = null;
+        }
+
+        private void StartExportAllCourses()
+        {
+            if (waitingForDateFileIo) return;
+            var all = store.GetAllCourses();
+            if (all.Count == 0)
+            {
+                ShowInfoDialog("当前没有可导出的约会路线。", CloseModal);
                 return;
             }
             try
             {
+                var bytes = store.ExportAllCoursesPackageBytes();
+                var fileName = $"LovePlus-dates-{DateTime.Now:yyyyMMdd-HHmmss}.lpdate";
+#if UNITY_EDITOR
+                var savePath = UnityEditor.EditorUtility.SaveFilePanel("导出约会路线 (.lpdate)", "", fileName, "lpdate");
+                if (!string.IsNullOrWhiteSpace(savePath))
+                {
+                    File.WriteAllBytes(savePath, bytes);
+                    ShowInfoDialog($"已将全部 {all.Count} 条约会路线\n导出为 .lpdate 文件。", CloseModal);
+                }
+                return;
+#elif UNITY_ANDROID
+                CleanupPendingDateExportTemp();
+                var tempDir = Path.Combine(Application.temporaryCachePath, "loveplus-dokodemo-export");
+                Directory.CreateDirectory(tempDir);
+                pendingDateExportTempPath = Path.Combine(tempDir, fileName);
+                pendingDateExportCount = all.Count;
+                File.WriteAllBytes(pendingDateExportTempPath, bytes);
+                EnsureDateFileIoReceiver();
+                waitingForDateFileIo = true;
+                using (var picker = new AndroidJavaClass("dev.loveplus.content.LocalSavePicker"))
+                {
+                    picker.CallStatic(
+                        "exportFile",
+                        dateFileIoReceiver.gameObject.name,
+                        pendingDateExportTempPath,
+                        fileName,
+                        "application/octet-stream");
+                }
+                return;
+#else
                 var shareDir = Path.Combine(store.RootDirectory, "shared");
                 Directory.CreateDirectory(shareDir);
-                foreach (var course in self)
-                {
-                    var safeName = string.Concat((course.Title ?? "course").Where(ch => !Path.GetInvalidFileNameChars().Contains(ch)));
-                    if (string.IsNullOrWhiteSpace(safeName)) safeName = "course";
-                    var outPath = Path.Combine(shareDir, $"{safeName}_{course.CourseId.Substring(0, 6)}.lpdate");
-                    File.WriteAllBytes(outPath, store.ExportCoursePackageBytes(course.CourseId));
-                }
-                ShowInfoDialog($"已导出 {self.Count} 条自制路线到\ndokodemo-date/shared/ 目录。", CloseModal);
+                var outPath = Path.Combine(shareDir, fileName);
+                File.WriteAllBytes(outPath, bytes);
+                ShowInfoDialog($"已导出全部 {all.Count} 条约会路线至\ndokodemo-date/shared/{fileName}。", CloseModal);
+#endif
             }
             catch (Exception ex)
             {
+                waitingForDateFileIo = false;
+                CleanupPendingDateExportTemp();
                 ShowInfoDialog("导出失败：" + ex.Message, CloseModal);
             }
         }
 
-        private void ImportFromShareFolder()
+        private void StartImportDatePackage()
         {
-#if UNITY_EDITOR
-            var chosen = UnityEditor.EditorUtility.OpenFilePanel("导入 .lpdate 路线或 3DS LP_NET_DATEEDIT 文件", "", "lpdate,00,bin");
-            if (!string.IsNullOrWhiteSpace(chosen) && File.Exists(chosen))
+            if (waitingForDateFileIo) return;
+            if (store.FreeCourseSlots <= 0)
             {
-                ImportSinglePath(chosen);
+                ShowInfoDialog(
+                    $"约会路线槽位已满（{LovePlusDokodemoDateStore.MaxCourses} / {LovePlusDokodemoDateStore.MaxCourses}）。\n请先在「游玩约会」或「再编辑约会」中\n删除几个不需要的路线后再导入。",
+                    CloseModal);
                 return;
             }
-#endif
+#if UNITY_EDITOR
+            var chosen = UnityEditor.EditorUtility.OpenFilePanel("选择约会路线文件 (.lpdate)", "", "lpdate");
+            if (!string.IsNullOrWhiteSpace(chosen) && File.Exists(chosen))
+                ConsumeImportedDatePackageFile(chosen, deleteAfterRead: false);
+            return;
+#elif UNITY_ANDROID
+            try
+            {
+                EnsureDateFileIoReceiver();
+                waitingForDateFileIo = true;
+                using (var picker = new AndroidJavaClass("dev.loveplus.content.ContentPicker"))
+                {
+                    picker.CallStatic(
+                        "chooseDatePackage",
+                        dateFileIoReceiver.gameObject.name,
+                        Path.Combine(Application.temporaryCachePath, "loveplus-dokodemo-import"));
+                }
+                return;
+            }
+            catch (Exception ex)
+            {
+                waitingForDateFileIo = false;
+                ShowInfoDialog("无法打开系统文件选择器：" + ex.Message, CloseModal);
+                return;
+            }
+#else
             var shareDir = Path.Combine(store.RootDirectory, "shared");
             Directory.CreateDirectory(shareDir);
             var lpdateFiles = Directory.GetFiles(shareDir, "*.lpdate");
             if (lpdateFiles.Length > 0)
             {
-                var count = 0;
-                foreach (var file in lpdateFiles)
-                {
-                    store.ImportCoursePackageBytes(File.ReadAllBytes(file), markAsReceived: true);
-                    count++;
-                }
-                ShowInfoDialog($"已从 dokodemo-date/shared/ 导入\n{count} 条分享约会路线至「收到的约会」。", CloseModal);
+                ConsumeImportedDatePackageFile(lpdateFiles[0], deleteAfterRead: false);
                 return;
             }
-            if (store.TryImport3dsExtData(shareDir, out _, out _, out var extMsg))
-            {
-                ShowInfoDialog(extMsg, CloseModal);
-                return;
-            }
-            ShowInfoDialog("可将 .lpdate 路线包或 3DS 约会数据\n放入 dokodemo-date/shared/ 后点击导入。", CloseModal);
+            ShowInfoDialog("请选择有效的 .lpdate 约会路线文件进行导入。", CloseModal);
+#endif
         }
 
-        private void ImportSinglePath(string path)
+        private void ConsumeImportedDatePackageFile(string path, bool deleteAfterRead)
         {
             try
             {
-                if (path.EndsWith(".lpdate", StringComparison.OrdinalIgnoreCase))
+                if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
                 {
-                    var imported = store.ImportCoursePackageBytes(File.ReadAllBytes(path), markAsReceived: true);
-                    ShowInfoDialog($"已导入路线「{imported.Title}」\n至「收到的约会」。", CloseModal);
+                    ShowInfoDialog("未找到所选的约会路线文件。", CloseModal);
+                    return;
                 }
-                else if (store.TryImport3dsExtData(path, out _, out _, out var msg))
+                var bytes = File.ReadAllBytes(path);
+                var result = store.ImportCoursePackageBundleBytes(bytes);
+                if (result.ImportedCount == 0 && result.SlotsFull)
                 {
-                    ShowInfoDialog(msg, CloseModal);
+                    ShowInfoDialog(
+                        $"约会路线槽位已满（{LovePlusDokodemoDateStore.MaxCourses} / {LovePlusDokodemoDateStore.MaxCourses}）。\n请先删除几个不需要的路线后再导入。",
+                        CloseModal);
+                }
+                else if (result.SkippedDueToFull > 0)
+                {
+                    Render();
+                    ShowInfoDialog(
+                        $"已将 {result.ImportedCount} 条约会路线导入剩余空槽。\n因槽位已满，另有 {result.SkippedDueToFull} 条未能导入，\n请删除几个路线后再导入剩余内容。",
+                        CloseModal);
                 }
                 else
                 {
-                    ShowInfoDialog(msg, CloseModal);
+                    Render();
+                    ShowInfoDialog(
+                        $"已成功导入 {result.ImportedCount} 条约会路线至空槽，\n当前剩余空槽：{result.RemainingFreeSlots} 个。",
+                        CloseModal);
                 }
             }
             catch (Exception ex)
             {
                 ShowInfoDialog("导入失败：" + ex.Message, CloseModal);
+            }
+            finally
+            {
+                if (deleteAfterRead && !string.IsNullOrWhiteSpace(path))
+                {
+                    try { if (File.Exists(path)) File.Delete(path); }
+                    catch { /* ignore cleanup errors */ }
+                }
             }
         }
 
@@ -3500,11 +3598,11 @@ namespace LovePlus.Demo
             }
             if (highlightBorder && animateHighlight)
             {
-                // Original 3DS breathing cyan glow ring (CanvasGroup alpha pulse = zero mesh rebuilds!)
-                var glow = CreateRect("Selection Glow Border", box, Vector2.zero, new Vector2(size.x + 2f, size.y + 2f));
+                // Prominent breathing cyan selection border matching original 3DS album highlight!
+                var glow = CreateRect("Selection Glow Border", box, Vector2.zero, new Vector2(size.x + 6f, size.y + 6f));
                 var glowGraphic = glow.gameObject.AddComponent<LovePlusRoundedRectGraphic>();
                 glowGraphic.color = Color.clear;
-                glowGraphic.ConfigureBorder(3f, 2.4f, LovePlusTexturedButton.HighlightBorderColor, 0.4f);
+                glowGraphic.ConfigureBorder(4f, 4.2f, new Color32(72, 240, 255, 255), 0.55f);
                 glowGraphic.raycastTarget = false;
                 var cg = glow.gameObject.AddComponent<CanvasGroup>();
                 cg.interactable = false;
@@ -3522,7 +3620,7 @@ namespace LovePlus.Demo
                 if (group == null) return;
                 // Smooth fade-in / fade-out breathing cycle (~1.5s period matching original 3DS selection flare)
                 var wave = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 4.2f);
-                group.alpha = Mathf.Lerp(0.26f, 1f, wave);
+                group.alpha = Mathf.Lerp(0.42f, 1f, wave);
             }
         }
 
@@ -3728,9 +3826,31 @@ namespace LovePlus.Demo
             public Action<string> Selected;
             public Action<string> Error;
 
+            [UnityEngine.Scripting.Preserve]
             public void OnPackSelected(string path) => Selected?.Invoke(path ?? string.Empty);
+            [UnityEngine.Scripting.Preserve]
             public void OnPackCopyProgress(string _) { }
+            [UnityEngine.Scripting.Preserve]
             public void OnPackError(string error) => Error?.Invoke(error ?? "读取照片失败。");
+        }
+
+        private sealed class DokodemoDateFileIoReceiver : MonoBehaviour
+        {
+            public Action<string> ImportSelected;
+            public Action<string> ImportError;
+            public Action<string> ExportCompleted;
+            public Action<string> ExportError;
+
+            [UnityEngine.Scripting.Preserve]
+            public void OnPackSelected(string path) => ImportSelected?.Invoke(path ?? string.Empty);
+            [UnityEngine.Scripting.Preserve]
+            public void OnPackCopyProgress(string _) { }
+            [UnityEngine.Scripting.Preserve]
+            public void OnPackError(string error) => ImportError?.Invoke(error ?? "读取约会路线文件失败。");
+            [UnityEngine.Scripting.Preserve]
+            public void OnSaveExported(string status) => ExportCompleted?.Invoke(status ?? string.Empty);
+            [UnityEngine.Scripting.Preserve]
+            public void OnSaveExportError(string error) => ExportError?.Invoke(error ?? "保存约会路线文件失败。");
         }
 
         private sealed class MaskPointerSurface : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler

@@ -462,35 +462,52 @@ namespace LovePlus.Demo
             if (dokodemoPushWaitHud == null)
             {
                 var hudParent = canvas != null ? canvas.transform : safeAreaRoot;
-                dokodemoPushWaitHud = new GameObject("Dokodemo Spot Push Wait HUD", typeof(RectTransform), typeof(Image));
+                dokodemoPushWaitHud = new GameObject("Dokodemo Spot Push Wait HUD", typeof(RectTransform));
                 dokodemoPushWaitHud.transform.SetParent(hudParent, false);
                 var rt = (RectTransform)dokodemoPushWaitHud.transform;
-                rt.anchorMin = new Vector2(0.5f, 0f);
-                rt.anchorMax = new Vector2(0.5f, 0f);
-                rt.pivot = new Vector2(0.5f, 0f);
-                rt.anchoredPosition = new Vector2(0f, 44f);
-                rt.sizeDelta = new Vector2(226f, 34f);
-                dokodemoPushWaitHud.GetComponent<Image>().color = new Color(0.18f, 0.14f, 0.22f, 0.82f);
+                rt.anchorMin = Vector2.zero;
+                rt.anchorMax = Vector2.one;
+                rt.offsetMin = Vector2.zero;
+                rt.offsetMax = Vector2.zero;
 
-                LovePlusTexturedButton.Create(dokodemoPushWaitHud.transform, uiFont, "Dokodemo Open Camera", "撮影する",
-                    new Vector2(-72f, 0f), new Vector2(68f, 24f), () =>
-                    {
-                        OpenStoryPhotography();
-                    }, fontSize: 9);
+                // Top-right Story Photography camera icon button (identical icon & style to story mode!)
+                var topSafe = new GameObject("Dokodemo HUD Safe Area", typeof(RectTransform), typeof(LovePlusSafeArea));
+                topSafe.transform.SetParent(dokodemoPushWaitHud.transform, false);
+                var topSafeRt = (RectTransform)topSafe.transform;
+                topSafeRt.anchorMin = Vector2.zero;
+                topSafeRt.anchorMax = Vector2.one;
+                topSafeRt.offsetMin = Vector2.zero;
+                topSafeRt.offsetMax = Vector2.zero;
+                var camBtn = LovePlusStoryCameraButton.Create(
+                    topSafe.transform, uiFont, "Dokodemo Open Camera", right: true,
+                    "Open", "OpenPressed", "相机", OpenStoryPhotography, topInset: 8f);
+                LovePlusButtonPressSound.Bind(camBtn, () => PlayUiSoundEffect(0x01000319u));
 
-                LovePlusTexturedButton.Create(dokodemoPushWaitHud.transform, uiFont, "Dokodemo Next Spot", "次の場所へ ▶",
-                    new Vector2(4f, 0f), new Vector2(76f, 24f), () =>
-                    {
-                        PlayUiSoundEffect(0x0100031Au);
-                        dokodemoDateSession?.TriggerAdvanceNextSpot();
-                    }, fontSize: 9);
-
-                LovePlusTexturedButton.Create(dokodemoPushWaitHud.transform, uiFont, "Dokodemo Quit Date", "終了",
-                    new Vector2(80f, 0f), new Vector2(56f, 24f), () =>
+                // Bottom-left Arced "退出" button (LovePlusTexturedButton.CreateArced, matching original layout!)
+                var quitBtn = LovePlusTexturedButton.CreateArced(
+                    dokodemoPushWaitHud.transform, uiFont, "Dokodemo Quit Date", "退出",
+                    Vector2.zero, arcOnRight: true, onClick: () =>
                     {
                         PlayUiSoundEffect(0x0100031Au);
                         dokodemoDateSession?.TriggerAbortDate();
-                    }, fontSize: 9);
+                    });
+                var quitRt = (RectTransform)quitBtn.transform;
+                quitRt.anchorMin = quitRt.anchorMax = quitRt.pivot = Vector2.zero;
+                quitRt.anchoredPosition = Vector2.zero;
+                LovePlusButtonPressSound.Bind(quitBtn, () => PlayUiSoundEffect(0x01000319u));
+
+                // Bottom-right Arced "继续" button (LovePlusTexturedButton.CreateArced, matching original layout!)
+                var nextBtn = LovePlusTexturedButton.CreateArced(
+                    dokodemoPushWaitHud.transform, uiFont, "Dokodemo Next Spot", "继续",
+                    Vector2.zero, arcOnRight: false, onClick: () =>
+                    {
+                        PlayUiSoundEffect(0x0100031Au);
+                        dokodemoDateSession?.TriggerAdvanceNextSpot();
+                    });
+                var nextRt = (RectTransform)nextBtn.transform;
+                nextRt.anchorMin = nextRt.anchorMax = nextRt.pivot = new Vector2(1f, 0f);
+                nextRt.anchoredPosition = Vector2.zero;
+                LovePlusButtonPressSound.Bind(nextBtn, () => PlayUiSoundEffect(0x01000319u));
             }
             dokodemoPushWaitHud.SetActive(true);
             dokodemoPushWaitHud.transform.SetAsLastSibling();

@@ -314,12 +314,23 @@ namespace LovePlus.Scenario
     /// </summary>
     public sealed class LovePlusDokodemoDateStore
     {
+        public const int MaxCourses = 50;
         public const int MaxSelfCourses = 50;
         public const int MaxReceivedCourses = 50;
         public const int MaxSpotAlbumEntries = 100;
         public const int MaxSpotsPerCourse = 5;
         public const int DefaultMaskWidth = 256;
         public const int DefaultMaskHeight = 192;
+
+        public sealed class CourseImportResult
+        {
+            public int ImportedCount;
+            public int TotalInFile;
+            public int SkippedDueToFull;
+            public int RemainingFreeSlots;
+            public bool SlotsFull;
+            public List<string> ImportedTitles = new List<string>();
+        }
 
         // 3DS ExtData constants (FUN_004987d4 / FUN_00485964)
         public const int NativeCourseRecordBytes = 0xE6E00; // 945,664 bytes
@@ -343,6 +354,7 @@ namespace LovePlus.Scenario
         {
             public string Schema = "loveplus-dokodemo-course-v1";
             public LovePlusDokodemoCourse Course;
+            public List<LovePlusDokodemoCourse> Courses;
         }
 
         private readonly string rootDirectory;
@@ -363,6 +375,8 @@ namespace LovePlus.Scenario
         public string RootDirectory => rootDirectory;
         public bool HasSeenIntro => manifest.IntroSeen;
         public bool HasSeenAlbumHint => manifest.AlbumHintSeen;
+        public int CourseCount => manifest.Courses.Count;
+        public int FreeCourseSlots => Math.Max(0, MaxCourses - manifest.Courses.Count);
 
         public void MarkIntroSeen()
         {
@@ -409,15 +423,9 @@ namespace LovePlus.Scenario
 
             var existingIdx = manifest.Courses.FindIndex(c =>
                 string.Equals(c.CourseId, normalized.CourseId, StringComparison.Ordinal));
-            if (existingIdx < 0)
+            if (existingIdx < 0 && manifest.Courses.Count >= MaxCourses)
             {
-                var bucketCount = manifest.Courses.Count(c => c.IsReceived == normalized.IsReceived);
-                var limit = normalized.IsReceived ? MaxReceivedCourses : MaxSelfCourses;
-                if (bucketCount >= limit)
-                    throw new InvalidOperationException(
-                        normalized.IsReceived
-                            ? $"接收路线已达上限（{MaxReceivedCourses} 条）。"
-                            : $"自制路线已达上限（{MaxSelfCourses} 条）。");
+                throw new InvalidOperationException($"约会路线槽位已满（{MaxCourses} 条），请先删除不需要的路线。");
             }
 
             Directory.CreateDirectory(mediaDirectory);
@@ -556,11 +564,10 @@ namespace LovePlus.Scenario
             return resized;
         }
 
-        public byte[] ExportCoursePackageBytes(string courseId)
+        private LovePlusDokodemoCourse PreparePortableCourseClone(LovePlusDokodemoCourse source)
         {
-            var course = FindCourse(courseId) ??
-                throw new FileNotFoundException("找不到要导出的约会路线：" + courseId);
-            foreach (var spot in course.Spots)
+            var clone = source.Clone();
+            foreach (var spot in clone.Spots)
             {
                 var photo = ReadSpotPhotoBytes(spot);
                 if (photo != null && photo.Length > 0)
@@ -569,7 +576,12 @@ namespace LovePlus.Scenario
                 if (mask != null && mask.Any(b => b != 0))
                     spot.InlineMaskBase64 = Convert.ToBase64String(mask);
             }
-            var json = JsonConvert.SerializeObject(new PortableCoursePackage { Course = course });
+            return clone;
+        }
+
+        private static byte[] CompressPortablePackage(PortableCoursePackage pkg)
+        {
+            var json = JsonConvert.SerializeObject(pkg);
             var utf8 = Encoding.UTF8.GetBytes(json);
             using var output = new MemoryStream();
             using (var gzip = new GZipStream(output, CompressionLevel.Optimal, leaveOpen: true))
@@ -577,7 +589,7 @@ namespace LovePlus.Scenario
             return output.ToArray();
         }
 
-        public LovePlusDokodemoCourse ImportCoursePackageBytes(byte[] packageBytes, bool markAsReceived = true)
+        private static List<LovePlusDokodemoCourse> ParsePortableCourses(byte[] packageBytes)
         {
             if (packageBytes == null || packageBytes.Length == 0)
                 throw new ArgumentException("导入路线文件为空。", nameof(packageBytes));
@@ -595,10 +607,92 @@ namespace LovePlus.Scenario
             }
 
             var pkg = JsonConvert.DeserializeObject<PortableCoursePackage>(json);
-            if (pkg?.Course == null || pkg.Course.Spots == null || pkg.Course.Spots.Count == 0)
+            var result = new List<LovePlusDokodemoCourse>();
+            if (pkg?.Courses != null && pkg.Courses.Count > 0)
+            {
+                foreach (var c in pkg.Courses)
+                    if (c != null && c.Spots != null && c.Spots.Count > 0)
+                        result.Add(c);
+            }
+            else if (pkg?.Course != null && pkg.Course.Spots != null && pkg.Course.Spots.Count > 0)
+            {
+                result.Add(pkg.Course);
+            }
+            if (result.Count == 0)
                 throw new FormatException("路线文件格式无效或不包含任何景点。");
+            return result;
+        }
 
-            var imported = pkg.Course.Clone();
+        public byte[] ExportCoursePackageBytes(string courseId)
+        {
+            var course = FindCourse(courseId) ??
+                throw new FileNotFoundException("找不到要导出的约会路线：" + courseId);
+            return CompressPortablePackage(new PortableCoursePackage
+            {
+                Schema = "loveplus-dokodemo-course-v1",
+                Course = PreparePortableCourseClone(course),
+            });
+        }
+
+        /// <summary>Exports all saved courses into a single portable .lpdate archive.</summary>
+        public byte[] ExportAllCoursesPackageBytes()
+        {
+            if (manifest.Courses.Count == 0)
+                throw new InvalidOperationException("当前没有可导出的约会路线。");
+            var portableList = new List<LovePlusDokodemoCourse>(manifest.Courses.Count);
+            foreach (var course in manifest.Courses)
+                portableList.Add(PreparePortableCourseClone(course));
+            return CompressPortablePackage(new PortableCoursePackage
+            {
+                Schema = "loveplus-dokodemo-courses-v2",
+                Course = portableList[0],
+                Courses = portableList,
+            });
+        }
+
+        /// <summary>
+        /// Imports all courses from a single-course (v1) or multi-course (v2) .lpdate file into
+        /// remaining empty course slots without overwriting existing courses.
+        /// </summary>
+        public CourseImportResult ImportCoursePackageBundleBytes(byte[] packageBytes)
+        {
+            var incoming = ParsePortableCourses(packageBytes);
+            var freeSlots = FreeCourseSlots;
+            var result = new CourseImportResult
+            {
+                TotalInFile = incoming.Count,
+                RemainingFreeSlots = freeSlots,
+                SlotsFull = freeSlots <= 0,
+                SkippedDueToFull = freeSlots <= 0 ? incoming.Count : 0,
+            };
+            if (freeSlots <= 0)
+                return result;
+
+            foreach (var rawCourse in incoming)
+            {
+                if (FreeCourseSlots <= 0)
+                {
+                    result.SkippedDueToFull++;
+                    continue;
+                }
+                var saved = SaveImportedPortableCourse(rawCourse, markAsReceived: false);
+                result.ImportedCount++;
+                result.ImportedTitles.Add(saved.Title);
+            }
+            result.RemainingFreeSlots = FreeCourseSlots;
+            result.SlotsFull = result.SkippedDueToFull > 0;
+            return result;
+        }
+
+        public LovePlusDokodemoCourse ImportCoursePackageBytes(byte[] packageBytes, bool markAsReceived = true)
+        {
+            var incoming = ParsePortableCourses(packageBytes);
+            return SaveImportedPortableCourse(incoming[0], markAsReceived);
+        }
+
+        private LovePlusDokodemoCourse SaveImportedPortableCourse(LovePlusDokodemoCourse rawCourse, bool markAsReceived)
+        {
+            var imported = rawCourse.Clone();
             imported.CourseId = Guid.NewGuid().ToString("N");
             imported.IsReceived = markAsReceived;
             var photos = new Dictionary<string, byte[]>(StringComparer.Ordinal);

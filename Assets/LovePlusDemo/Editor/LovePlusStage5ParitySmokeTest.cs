@@ -241,8 +241,9 @@ namespace LovePlus.Demo.Editor
                     var menuItems = ui.GetComponentsInChildren<LovePlusOptionMenuItem>(true);
                     Need(menuItems.Length == 5, $"Main Menu must render 5 LovePlusOptionMenuItems, got {menuItems.Length}.");
                     Need(Mathf.Approximately(((RectTransform)menuItems[0].transform).sizeDelta.y, 44f) &&
-                         menuItems[0].Label.fontSize == 14,
-                        "Main Menu items must match Event Gallery height (44) and fontSize (14).");
+                         menuItems[0].Label.fontSize == 14 &&
+                         menuItems.Any(m => m.Label.text == "导入导出"),
+                        "Main Menu items must match Event Gallery height (44), fontSize (14), and rename 通信菜单 -> 导入导出.");
 
                     // 4b. Camera Capture (p3) -> Pose Picker 6 pages (p4) -> Pose Description Overlay (p5) -> Save Dialog (p6)
                     var camMenu = menuItems.FirstOrDefault(m => m.name == "Menu Camera");
@@ -315,14 +316,33 @@ namespace LovePlus.Demo.Editor
                          store.GetSpotAlbum().Count == 0,
                         "DeleteSpotFromAlbum must remove album entries.");
 
-                    // 4c. Play Date Category -> Self Course Scrollable List (6+ courses)
+                    // 4c. Play Date directly opens unified Course List (no Self/Received category screen!)
                     ui.ShowHub();
                     ui.GetComponentsInChildren<LovePlusOptionMenuItem>(true).First(m => m.name == "Menu Play Date").onClick.Invoke();
-                    ui.GetComponentsInChildren<LovePlusOptionMenuItem>(true).First(m => m.name == "Play Self Courses").onClick.Invoke();
                     var slotItems = ui.GetComponentsInChildren<LovePlusOptionMenuItem>(true)
                         .Where(m => m.name.StartsWith("Course Slot ", StringComparison.Ordinal))
                         .ToArray();
-                    Need(slotItems.Length >= 6, $"Scrollable self course list must render all >=6 courses, got {slotItems.Length}.");
+                    Need(slotItems.Length >= 6, $"Unified Play Date list must open directly with >=6 courses, got {slotItems.Length}.");
+                    Need(ui.GetComponentsInChildren<UnityEngine.UI.Scrollbar>(true).Length <= 1,
+                        "Course List must not create a duplicate manual scrollbar.");
+
+                    // 4d. Multi-course .lpdate bundle export + import into remaining empty slots + full-slot rejection
+                    var allBundle = store.ExportAllCoursesPackageBytes();
+                    var beforeImport = store.CourseCount;
+                    var importRes = store.ImportCoursePackageBundleBytes(allBundle);
+                    Need(importRes.ImportedCount == beforeImport && importRes.SkippedDueToFull == 0 &&
+                         store.CourseCount == beforeImport * 2,
+                        "Importing .lpdate bundle must add courses into remaining empty slots without overwriting.");
+
+                    // Fill up to 50 slots and verify full-slot rejection reminds user cleanly
+                    var singlePkg = store.ExportCoursePackageBytes(store.GetAllCourses()[0].CourseId);
+                    while (store.FreeCourseSlots > 0)
+                        store.ImportCoursePackageBundleBytes(singlePkg);
+                    Need(store.CourseCount == LovePlusDokodemoDateStore.MaxCourses && store.FreeCourseSlots == 0,
+                        "Course store should cap cleanly at 50 courses.");
+                    var fullRes = store.ImportCoursePackageBundleBytes(allBundle);
+                    Need(fullRes.SlotsFull && fullRes.ImportedCount == 0 && fullRes.SkippedDueToFull == fullRes.TotalInFile,
+                        "Importing when all 50 slots are full must report SlotsFull with 0 imported.");
                 }
                 finally
                 {

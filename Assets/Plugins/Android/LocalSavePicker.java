@@ -20,11 +20,16 @@ public final class LocalSavePicker extends Fragment {
     private static final String TAG = "LocalSavePicker";
 
     public static void exportZip(final String receiver, final String localPath, final String exportName) {
+        exportFile(receiver, localPath, exportName, "application/zip");
+    }
+
+    public static void exportFile(final String receiver, final String localPath, final String exportName, final String mimeType) {
         final Activity activity = UnityPlayer.currentActivity;
         if (activity == null) {
             if (receiver != null) UnityPlayer.UnitySendMessage(receiver, "OnSaveExportError", "无法获取当前界面。");
             return;
         }
+        final String resolvedMime = (mimeType != null && !mimeType.isEmpty()) ? mimeType : "application/octet-stream";
         activity.runOnUiThread(() -> {
             try {
                 FragmentManager fm = activity.getFragmentManager();
@@ -43,7 +48,7 @@ public final class LocalSavePicker extends Fragment {
 
                 Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
-                intent.setType("application/zip");
+                intent.setType(resolvedMime);
                 if (exportName != null && !exportName.isEmpty()) {
                     intent.putExtra(Intent.EXTRA_TITLE, exportName);
                 }
