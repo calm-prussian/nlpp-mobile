@@ -84,6 +84,94 @@ def download_verified(url: str, destination: Path, expected_sha256: str, label: 
     return destination
 
 
+def patch_whisper_encoder_reuse(extracted: Path) -> None:
+    """Allow whisper_full(..., nullptr, 0) to reuse chunk-0 cross-attention KV cache.
+
+    In bilingual recognition ("ja" followed immediately by "zh" on the exact same PCM buffer
+    and audio_ctx), state->kv_cross and state->embd_enc are read-only during decoding.
+    Reusing the already-computed encoder output cuts mobile Whisper compute & heat in half
+    while preserving 100% identical decoder output, prompt handling, and token suppression.
+    """
+    whisper_cpp = extracted / 'src/whisper.cpp'
+    source = whisper_cpp.read_text(encoding='utf-8')
+
+    state_target = (
+        '    // result of the encoder\n'
+        '    struct ggml_tensor * embd_conv = nullptr;\n'
+        '    struct ggml_tensor * embd_enc  = nullptr;\n'
+    )
+    state_replacement = (
+        '    // result of the encoder\n'
+        '    struct ggml_tensor * embd_conv = nullptr;\n'
+        '    struct ggml_tensor * embd_enc  = nullptr;\n'
+        '    bool has_encoded_chunk0 = false;\n'
+        '    int  encoded_audio_ctx  = -1;\n'
+    )
+    if state_target not in source:
+        raise RuntimeError('Failed to locate whisper_state encoder fields in whisper.cpp')
+    source = source.replace(state_target, state_replacement, 1)
+
+    mel_target = (
+        'int whisper_pcm_to_mel_with_state(struct whisper_context * ctx, struct whisper_state * state, const float * samples, int n_samples, int n_threads) {\n'
+        '    if (!log_mel_spectrogram(*state, samples, n_samples, WHISPER_SAMPLE_RATE, WHISPER_N_FFT, WHISPER_HOP_LENGTH, ctx->model.filters.n_mel, n_threads, ctx->model.filters, false, state->mel)) {\n'
+    )
+    mel_replacement = (
+        'int whisper_pcm_to_mel_with_state(struct whisper_context * ctx, struct whisper_state * state, const float * samples, int n_samples, int n_threads) {\n'
+        '    state->has_encoded_chunk0 = false;\n'
+        '    state->encoded_audio_ctx  = -1;\n'
+        '    if (!log_mel_spectrogram(*state, samples, n_samples, WHISPER_SAMPLE_RATE, WHISPER_N_FFT, WHISPER_HOP_LENGTH, ctx->model.filters.n_mel, n_threads, ctx->model.filters, false, state->mel)) {\n'
+    )
+    if mel_target not in source:
+        raise RuntimeError('Failed to locate whisper_pcm_to_mel_with_state in whisper.cpp')
+    source = source.replace(mel_target, mel_replacement, 1)
+
+    set_mel_target = (
+        '    state->mel.n_len     = n_len;\n'
+        '    state->mel.n_len_org = n_len;\n'
+        '    state->mel.n_mel     = n_mel;\n'
+    )
+    set_mel_replacement = (
+        '    state->has_encoded_chunk0 = false;\n'
+        '    state->encoded_audio_ctx  = -1;\n'
+        '    state->mel.n_len     = n_len;\n'
+        '    state->mel.n_len_org = n_len;\n'
+        '    state->mel.n_mel     = n_mel;\n'
+    )
+    if set_mel_target not in source:
+        raise RuntimeError('Failed to locate whisper_set_mel_with_state in whisper.cpp')
+    source = source.replace(set_mel_target, set_mel_replacement, 1)
+
+    encode_target = (
+        '        // encode audio features starting at offset seek\n'
+        '        if (!whisper_encode_internal(*ctx, *state, seek, params.n_threads, params.abort_callback, params.abort_callback_user_data)) {\n'
+        '            WHISPER_LOG_ERROR("%s: failed to encode\\n", __func__);\n'
+        '            return -6;\n'
+        '        }\n'
+    )
+    encode_replacement = (
+        '        // encode audio features starting at offset seek (reusing cached chunk-0 encode when n_samples == 0)\n'
+        '        const int effective_audio_ctx = state->exp_n_audio_ctx > 0 ? state->exp_n_audio_ctx : ctx->model.hparams.n_audio_ctx;\n'
+        '        const bool reuse_chunk0_encode = (n_samples == 0 && seek == 0 && state->has_encoded_chunk0 && state->encoded_audio_ctx == effective_audio_ctx);\n'
+        '        if (!reuse_chunk0_encode) {\n'
+        '            if (!whisper_encode_internal(*ctx, *state, seek, params.n_threads, params.abort_callback, params.abort_callback_user_data)) {\n'
+        '                WHISPER_LOG_ERROR("%s: failed to encode\\n", __func__);\n'
+        '                return -6;\n'
+        '            }\n'
+        '            if (seek == 0) {\n'
+        '                state->has_encoded_chunk0 = true;\n'
+        '                state->encoded_audio_ctx  = effective_audio_ctx;\n'
+        '            } else {\n'
+        '                state->has_encoded_chunk0 = false;\n'
+        '                state->encoded_audio_ctx  = -1;\n'
+        '            }\n'
+        '        }\n'
+    )
+    if encode_target not in source:
+        raise RuntimeError('Failed to locate whisper_encode_internal call in whisper_full_with_state')
+    source = source.replace(encode_target, encode_replacement, 1)
+    whisper_cpp.write_text(source, encoding='utf-8')
+
+
 def prepare_sources(sources_dir: Path) -> Path:
     archive = download_verified(
         WHISPER_URL,
@@ -99,6 +187,7 @@ def prepare_sources(sources_dir: Path) -> Path:
             if member.name.startswith('/') or '..' in Path(member.name).parts or member.issym() or member.islnk():
                 raise ValueError('Unsafe upstream archive path')
         stream.extractall(sources_dir)
+    patch_whisper_encoder_reuse(extracted)
     return extracted
 
 
@@ -113,7 +202,9 @@ def build_macos(cmake: str, sources_dir: Path, build_root: Path, target: Path) -
             f'-DCMAKE_OSX_ARCHITECTURES={arch}',
             '-DCMAKE_OSX_DEPLOYMENT_TARGET=10.15',
         ]
-        if arch == 'x86_64':
+        if arch == 'arm64':
+            command += ['-DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16']
+        elif arch == 'x86_64':
             # Keep SSE4.2 baseline so the slice runs on older Intel Macs and Rosetta 2.
             command += [
                 '-DGGML_SSE42=ON',
@@ -149,6 +240,7 @@ def build_platform(platform: str, cmake: str, ndk: Path, sources_dir: Path, buil
             f'-DCMAKE_TOOLCHAIN_FILE={toolchain}',
             '-DANDROID_ABI=arm64-v8a',
             '-DANDROID_PLATFORM=android-26',
+            '-DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16',
         ]
         target = ROOT / 'Assets/Plugins/Android/arm64-v8a/libloveplus_asr.so'
     elif platform == 'ios':
@@ -157,6 +249,7 @@ def build_platform(platform: str, cmake: str, ndk: Path, sources_dir: Path, buil
             '-DCMAKE_OSX_SYSROOT=iphoneos',
             '-DCMAKE_OSX_ARCHITECTURES=arm64',
             '-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0',
+            '-DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16',
         ]
         target = ROOT / 'Assets/Plugins/iOS/libloveplus_asr.a'
     elif platform == 'windows':

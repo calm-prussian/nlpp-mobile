@@ -90,11 +90,16 @@ namespace LovePlus.Scenario
                 {
                     if (normal.Count >= 100) throw Missing("safe original string-group capacity");
                     var kind = (word.Flags & 0x40) == 0 ? 1 : index == -1 ? 2 : 0;
+                    var decodedReading = kind == 0 ? catalog.DecodedReading(index) : null;
+                    var jaCaption = kind == 0 ? catalog.JapaneseCaption(index) : null;
+                    var localizedCaption = kind == 0
+                        ? NormalizeLocalizedCaption(decodedReading, jaCaption, catalog.Caption(index))
+                        : null;
                     item = new CandidateGroup { Kind = kind,
                         ReadingKey = kind == 0 ? catalog.ReadingKey(index) : null,
-                        DecodedReading = kind == 0 ? catalog.DecodedReading(index) : null,
-                        Caption = kind == 0 ? catalog.Caption(index) : null,
-                        JapaneseCaption = kind == 0 ? catalog.JapaneseCaption(index) : null };
+                        DecodedReading = decodedReading,
+                        Caption = localizedCaption,
+                        JapaneseCaption = jaCaption };
                     normal.Add(item);
                 }
                 item.Items.Add(candidate);
@@ -171,6 +176,7 @@ namespace LovePlus.Scenario
             var list = new List<LovePlus.Content.LovePlusSpeechCandidate>();
             var jaHints = new List<string>();
             var zhHints = new List<string>();
+            var hasHaiAffirmative = false;
 
             if (answerPhase)
             {
@@ -187,10 +193,12 @@ namespace LovePlus.Scenario
                     var ja = VisibleTouchCaption(row.JapaneseCaption) && row.JapaneseCaption != row.DecodedReading
                         ? new[] { row.DecodedReading, row.JapaneseCaption }
                         : new[] { row.DecodedReading };
-                    var zh = VisibleTouchCaption(row.Caption) ? new[] { row.Caption } : Array.Empty<string>();
+                    var normalizedCaption = NormalizeLocalizedCaption(row.DecodedReading, row.JapaneseCaption, row.Caption);
+                    var zh = BuildChineseVoicePhrases(row.DecodedReading, normalizedCaption);
                     list.Add(new LovePlus.Content.LovePlusSpeechCandidate(i, ja, zh));
-                    if (jaHints.Count < 14) jaHints.Add(ja[ja.Length - 1]);
-                    if (zh.Length > 0 && zhHints.Count < 14) zhHints.Add(zh[0]);
+                    if (row.DecodedReading == "ハイ") hasHaiAffirmative = true;
+                    if (VisibleTouchCaption(row.JapaneseCaption) && jaHints.Count < 14) jaHints.Add(ja[ja.Length - 1]);
+                    if (VisibleTouchCaption(normalizedCaption) && zhHints.Count < 14) zhHints.Add(normalizedCaption);
                 }
             }
             else
@@ -208,18 +216,98 @@ namespace LovePlus.Scenario
                     var ja = VisibleTouchCaption(row.JapaneseCaption) && row.JapaneseCaption != row.DecodedReading
                         ? new[] { row.DecodedReading, row.JapaneseCaption }
                         : new[] { row.DecodedReading };
-                    var zh = VisibleTouchCaption(row.Caption) ? new[] { row.Caption } : Array.Empty<string>();
+                    var normalizedCaption = NormalizeLocalizedCaption(row.DecodedReading, row.JapaneseCaption, row.Caption);
+                    var zh = BuildChineseVoicePhrases(row.DecodedReading, normalizedCaption);
                     list.Add(new LovePlus.Content.LovePlusSpeechCandidate(i, ja, zh));
-                    if (jaHints.Count < 14) jaHints.Add(ja[ja.Length - 1]);
-                    if (zh.Length > 0 && zhHints.Count < 14) zhHints.Add(zh[0]);
+                    if (row.DecodedReading == "ハイ") hasHaiAffirmative = true;
+                    if (VisibleTouchCaption(row.JapaneseCaption) && jaHints.Count < 14) jaHints.Add(ja[ja.Length - 1]);
+                    if (VisibleTouchCaption(normalizedCaption) && zhHints.Count < 14) zhHints.Add(normalizedCaption);
                 }
             }
 
+            if (hasHaiAffirmative)
+            {
+                foreach (var colloquial in new[] { "好", "可以", "行" })
+                {
+                    if (zhHints.Count < 14 && !zhHints.Contains(colloquial))
+                        zhHints.Add(colloquial);
+                }
+            }
+
+            if (jaHints.Count == 0)
+            {
+                for (var i = 0; i < list.Count && jaHints.Count < 14; i++)
+                {
+                    if (!list[i].IsGarbageSink && list[i].JapanesePhrases.Length > 0)
+                        jaHints.Add(list[i].JapanesePhrases[0]);
+                }
+            }
             list.Add(new LovePlus.Content.LovePlusSpeechCandidate(-999, new[] { "ザザザ", "ガガガ", "カカカ" }, null, isGarbageSink: true));
             japaneseHint = string.Join(" ", jaHints);
             chineseHint = string.Join(" ", zhHints);
             return list;
         }
+
+        private static string NormalizeLocalizedCaption(
+            string decodedReading,
+            string japaneseCaption,
+            string localizedCaption)
+        {
+            // Localized keyword_stringu_{0,1,2}.lmb mistranslated イイエ ("いいえ", negative "No")
+            // as "好啊" (confusing it with いいよ). Normalize display and voice caption to "不是".
+            if (decodedReading == "イイエ" && japaneseCaption == "いいえ" && localizedCaption == "好啊")
+                return "不是";
+            return localizedCaption;
+        }
+
+        private static string[] BuildChineseVoicePhrases(string decodedReading, string localizedCaption)
+        {
+            var phrases = new List<string>(10);
+            if (VisibleTouchCaption(localizedCaption))
+            {
+                phrases.Add(localizedCaption);
+            }
+
+            var extras = ColloquialChineseSynonyms(decodedReading);
+            for (var i = 0; i < extras.Length; i++)
+            {
+                if (!phrases.Contains(extras[i]))
+                    phrases.Add(extras[i]);
+            }
+            return phrases.Count == 0 ? Array.Empty<string>() : phrases.ToArray();
+        }
+
+        private static string[] ColloquialChineseSynonyms(string decodedReading)
+        {
+            switch (decodedReading)
+            {
+                case "ハイ":
+                    return new[] { "好", "好的", "好啊", "好呀", "可以", "行", "嗯", "是", "是的" };
+                case "ウン":
+                case "ハアイ":
+                    return new[] { "嗯", "好", "好的" };
+                case "イイヨ":
+                    return new[] { "好啊", "好的", "可以", "好" };
+                case "イイエ":
+                    return new[] { "不是", "不要", "不行" };
+                case "ヤラナイ":
+                case "シナイ":
+                    return new[] { "算了", "不了", "不要", "不做", "不玩了" };
+                case "ヤメル":
+                case "ストップ":
+                    return new[] { "算了", "放弃", "不玩了" };
+                case "モウイイ":
+                    return new[] { "够了", "算了", "不要了" };
+                case "ダメ":
+                case "ムリ":
+                    return new[] { "不行", "不可以" };
+                case "イヤ":
+                    return new[] { "不要", "讨厌" };
+                default:
+                    return Array.Empty<string>();
+            }
+        }
+
         private static bool VisibleTouchCaption(string caption) => !string.IsNullOrWhiteSpace(caption) &&
             !caption.StartsWith("NULL", StringComparison.Ordinal);
         //1f8484 is the non-recognition type1 default. It is still valid when

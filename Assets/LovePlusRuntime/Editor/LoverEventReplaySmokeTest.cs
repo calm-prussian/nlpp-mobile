@@ -29,9 +29,43 @@ namespace LovePlus.Scenario.Editor
                 VerifyOutingLevelReplay(girl); count++;
                 VerifyElectronicsChoice(girl); count++;
                 VerifySkippedDescriptor(girl); count++;
+                VerifySchoolHolidayQueryWithoutPrefetch(girl); count++;
             }
             return "LOVEPLUS_ORDINARY_REPLAY_COMPONENT_OK cases=" + count +
                 " three-girl/clock/Fashion/nested/native-callback/shared-prefetch/zero/cache/EOF/cancel/stale/source-isolation";
+        }
+
+        private static void VerifySchoolHolidayQueryWithoutPrefetch(int girl)
+        {
+            // Issues #26 & #27 regression: SD diary records use prefetch == 0, so CALL_NATIVE 382
+            // (isSchoolHoliday) executes the live calendar query against Process+0xe5 (Context+0x99 == 1).
+            var source = LovePlusLoverDateArchive.CreateNew();
+            var root = source.BeginRecord();
+            var writer = new LovePlusLoverEventArchiveWriter(source);
+            writer.Start(RootToken, 2, 17);
+            using (var fixture = Fixture.Create(girl, source, root, 0))
+            {
+                var commands = Commands();
+                var vm = new ScenarioRuntime(fixture.Session.State, commands);
+                fixture.Session.Bind(commands, vm, (_, __) => { }, _ => { });
+                Need(fixture.Session.Process?.ContextClockMode == 1 && vm.LoverScriptProcess?.ContextClockMode == 1,
+                    "Ordinary event replay must set Process ContextClockMode == 1 (0x4b99b4 Context+0x99 = 1).");
+                var calendar = new LovePlusLoverCalendar(fixture.Session.Profile,
+                    fixture.Session.Progression.ProfileConfessionDate, fixture.Session.Progression.LoverMode.GirlId);
+                LovePlusReviewedStateQueryCommands.Bind(vm, new LovePlusReviewedStateQueryCommands.Inputs
+                {
+                    Replay = vm.LoverScriptProcess.Replay,
+                    CalendarMode = vm.LoverScriptProcess.ContextClockMode,
+                    Clock = () => vm.ScriptInputClock,
+                    Weekday = () => vm.ScriptInputWeekday,
+                    Calendar = calendar,
+                });
+                // Fixture.Clock is 2026-10-25 (Sunday) -> isSchoolHoliday must return 1 without throwing.
+                var status = vm.Start(Object(RootToken, new[] { Call(382, 0) }, Result(0)));
+                Need(status == ScenarioRuntimeStatus.Completed && vm.ReturnValue == 1,
+                    "Ordinary replay CALL_NATIVE 382 failed on Sunday clock: status=" + status + ", err=" + vm.Error);
+                fixture.Session.Complete(vm);
+            }
         }
 
         private static void VerifyElectronicsChoice(int girl)

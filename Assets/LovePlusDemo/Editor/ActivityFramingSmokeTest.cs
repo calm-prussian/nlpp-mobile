@@ -169,7 +169,86 @@ namespace LovePlus.Demo.Editor
                 ExpectFraming(false, "failed acquisition leaves no undisclosed framing lease");
                 Need(camera.transform.position == portablePosition && camera.transform.rotation == portableRotation,
                     "request teardown failed to restore the ordinary portable camera pose");
+                VerifyLplusBedSideLyingFraming();
                 return checks;
+            }
+
+            private void VerifyLplusBedSideLyingFraming()
+            {
+                // Issue #34 regression: cam_*_love_plus_sit_on_bed (66 / 149 / 233) on portrait displays
+                // keeps upright sitting at X=0 unchanged, and smoothly pans/widens when lying sideways on the bed.
+                var bedPose = Activator.CreateInstance(typeof(LovePlusCameraPresentationController)
+                    .GetNestedType("OriginalCameraPose", BindingFlags.NonPublic));
+                bedPose.GetType().GetField("PositionCentimeters").SetValue(bedPose, new Vector3(0f, 104f, 127f));
+                bedPose.GetType().GetField("LookAtCentimeters").SetValue(bedPose, new Vector3(0f, 84f, -23f));
+                bedPose.GetType().GetField("FieldOfViewDegrees").SetValue(bedPose, 20f);
+                var selectorProp = typeof(LovePlusCameraPresentationController)
+                    .GetProperty(nameof(LovePlusCameraPresentationController.CurrentSelector));
+                var savedPose = Get("currentPose");
+                var savedSelector = controller.CurrentSelector;
+                var savedHasSelector = Get("hasCurrentSelector");
+                try
+                {
+                    Set("currentPose", bedPose);
+                    selectorProp.SetValue(controller, 66u);
+                    Set("hasCurrentSelector", true);
+                    var lplusLease = controller.AcquireFullActivityFraming(Lplus);
+                    try
+                    {
+                        controller.LplusActivityBed = null;
+                        controller.RefreshViewport();
+                        var uprightPos = camera.transform.position;
+                        var uprightFov = camera.fieldOfView;
+
+                        // Upright sitting (head near X=0 in root local space): strict no-op.
+                        var uprightHead = root.transform.TransformPoint(new Vector3(0.02f, 1.05f, -0.23f));
+                        var uprightChest = root.transform.TransformPoint(new Vector3(0.0f, 0.80f, -0.23f));
+                        controller.LplusActivityBed = () => (true, uprightHead, uprightChest);
+                        controller.RefreshViewport();
+                        Need(Vector3.Distance(camera.transform.position, uprightPos) < 1e-5f &&
+                             Mathf.Abs(camera.fieldOfView - uprightFov) < 1e-5f,
+                            "Upright sitting on bed should not shift or widen L+ bed camera.");
+
+                        // Side-lying pose (m_31593_10: head at lateral 0.58m, Y=0.53m, Z=-0.59m; chest at 0.33m, Y=0.50m, Z=-0.65m).
+                        var lyingHead = root.transform.TransformPoint(new Vector3(-0.58f, 0.53f, -0.59f));
+                        var lyingChest = root.transform.TransformPoint(new Vector3(-0.33f, 0.50f, -0.65f));
+                        controller.LplusActivityBed = () => (true, lyingHead, lyingChest);
+                        controller.RefreshViewport();
+                        Need(camera.fieldOfView > uprightFov + 5f,
+                            "Side-lying bed pose did not widen portrait FOV.");
+                        var headVp = ProjectMatrixViewport(lyingHead);
+                        var chestVp = ProjectMatrixViewport(lyingChest);
+                        Need(headVp.z > 0f && headVp.x >= 0.15f && headVp.x <= 0.85f && headVp.y >= 0.35f && headVp.y <= 0.72f,
+                            $"Side-lying head remained clipped or poorly framed in portrait viewport: {headVp}");
+                        Need(chestVp.z > 0f && chestVp.x >= 0.15f && chestVp.x <= 0.85f && chestVp.y >= 0.35f && chestVp.y <= 0.72f,
+                            $"Side-lying chest was poorly framed in portrait viewport: {chestVp}");
+
+                        // Photography coordinates must suppress L+ bed framing cleanly.
+                        controller.BeginPhotographyCoordinates();
+                        Need(Mathf.Abs(camera.fieldOfView - uprightFov) < 1e-4f,
+                            "Photography viewfinder must suppress L+ bed framing.");
+                        controller.EndPhotographyCoordinates();
+                    }
+                    finally
+                    {
+                        controller.LplusActivityBed = null;
+                        lplusLease.Dispose();
+                    }
+                }
+                finally
+                {
+                    Set("currentPose", savedPose);
+                    selectorProp.SetValue(controller, savedSelector);
+                    Set("hasCurrentSelector", savedHasSelector);
+                    controller.RefreshViewport();
+                }
+            }
+
+            private Vector3 ProjectMatrixViewport(Vector3 worldPoint)
+            {
+                var clip = camera.projectionMatrix * camera.worldToCameraMatrix *
+                    new Vector4(worldPoint.x, worldPoint.y, worldPoint.z, 1f);
+                return new Vector3(clip.x / clip.w * .5f + .5f, clip.y / clip.w * .5f + .5f, clip.w);
             }
 
             private IDisposable Acquire(LovePlusCameraPresentationController.FullActivityFramingSource source)

@@ -501,6 +501,7 @@ namespace LovePlus.Demo
         {
             ThrowIfDisposed();
             active = true;
+            visible = true;
             SetFallbackVisible(false);
             selectedGirl = storyGirl;
             var lifetime = lifetimeGeneration;
@@ -540,6 +541,7 @@ namespace LovePlus.Demo
         public void Deactivate()
         {
             playbackPaused = false;
+            visible = true;
             kissHeadMaterialOverride = null;
             currentPresentBoxAuxiliaryPackage = -1;
             gazeState = new LovePlusNativeGazeState();

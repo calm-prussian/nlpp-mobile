@@ -17,7 +17,7 @@ namespace LovePlus.Demo
         public const string ArtRoot = "LovePlusDemo/UI/RenewalArt/";
         private RectTransform touchHud, starsHud, heartHud, romanticHud;
         private LovePlusPersonEyesIndicator personEyes;
-        private RectTransform heartLiquid, heartMask, heartFrame, clock, clockFill, clockTrack, clockFrame;
+        private RectTransform heartLiquid, heartMask, heartFrame, heartFrameWakuPane, heartMaskObjPane, clock, clockFill, clockTrack, clockFrame;
         private static readonly string[] ClockFillPanes = { "time_gauge_bar00", "time_gauge_ba_01", "time_gauge_pin_0" };
         private static readonly Color32 ClockMint = new Color32(146, 234, 206, 255);
         private static readonly Color32[] ClockGold = { new Color32(255, 153, 0, 255), new Color32(255, 204, 0, 255) };
@@ -59,6 +59,7 @@ namespace LovePlus.Demo
         private RectTransform bubbles;
         private RectTransform bubbleRootPane;
         private LovePlusBclanPanePlayer leftTransitionPlayer, rightTransitionPlayer;
+        private LovePlusBclanPanePlayer gaugeExitPlayer, gaugeMaskExitPlayer;
         private RawImage[] hearts;
         private Texture2D heartTexture;
         private LovePlusOriginalLayoutUi feedbackArt;
@@ -281,6 +282,7 @@ namespace LovePlus.Demo
                     NormalizeGaugeUpOrigin(pane, rect);
                     if (pane.name == "mask00") rect.anchoredPosition = new Vector2(0, 130);
                 });
+            heartMaskObjPane = feedbackArt.Pane(heartMask, "skinship_obj");
             var mask = feedbackArt.Pane(heartMask, "mask00");
             feedbackArt.SetTexture(heartMask, "mask00", "HeartFillMask");
             mask.gameObject.AddComponent<Mask>().showMaskGraphic = false;
@@ -306,6 +308,7 @@ namespace LovePlus.Demo
 
             heartFrame = feedbackArt.Part("sk_pts_gauge_waku", heartHud, Vector2.zero,
                 configure: NormalizeGaugeUpOrigin);
+            heartFrameWakuPane = feedbackArt.Pane(heartFrame, "h_gauge_waku");
             feedbackArt.Pose(heartFrame, "sk_pts_gauge_waku_tag_act02");
 
             romanticHud = Rect("Retail Romantic HUD", root, Vector2.zero, Vector2.zero);
@@ -365,7 +368,7 @@ namespace LovePlus.Demo
                 lastAttempts = -1;
                 personEyes.Reset();
                 clockFinal = false;
-                touchHandoff = null;
+                ClearGaugeExitPlayers();
                 touchTickRemainder = touchFill = touchFillTarget = touchShakeDelay = 0;
                 touchShakeAct = 0;
                 touchDraining = false;
@@ -469,7 +472,7 @@ namespace LovePlus.Demo
             hudStage = 0;
             nativeTouchEntrance = true;
             personEyes.Reset();
-            touchHandoff = null;
+            ClearGaugeExitPlayers();
             touchTickRemainder = touchShakeDelay = 0;
             touchShakeAct = 0;
             touchDraining = false;
@@ -497,8 +500,44 @@ namespace LovePlus.Demo
 
         internal void PlayNativeGaugeExit(int act)
         {
-            feedbackArt.Play(heartMask, $"sk_pts_gauge_mask_tag_act{act:00}", playOnce: true).PlaybackSpeed = 1;
-            feedbackArt.Play(heartFrame, $"sk_pts_gauge_waku_tag_act{act:00}", playOnce: true).PlaybackSpeed = 1;
+            gaugeMaskExitPlayer = feedbackArt.Play(heartMask, $"sk_pts_gauge_mask_tag_act{act:00}", playOnce: true);
+            gaugeMaskExitPlayer.PlaybackSpeed = 1;
+            gaugeExitPlayer = feedbackArt.Play(heartFrame, $"sk_pts_gauge_waku_tag_act{act:00}", playOnce: true);
+            gaugeExitPlayer.PlaybackSpeed = 1;
+            SyncGaugeExitVisibility();
+        }
+
+        private void ClearGaugeExitPlayers()
+        {
+            gaugeExitPlayer = null;
+            gaugeMaskExitPlayer = null;
+            touchHandoff = null;
+            if (heartMaskObjPane != null && !heartMaskObjPane.gameObject.activeSelf)
+                heartMaskObjPane.gameObject.SetActive(true);
+            if (heartFrameWakuPane != null && !heartFrameWakuPane.gameObject.activeSelf)
+                heartFrameWakuPane.gameObject.SetActive(true);
+        }
+
+        private void SyncGaugeExitVisibility()
+        {
+            if ((gaugeExitPlayer == null && touchHandoff == null) || heartFrameWakuPane == null || heartMaskObjPane == null)
+                return;
+            var visible = heartFrameWakuPane.gameObject.activeSelf;
+            if (heartMaskObjPane.gameObject.activeSelf != visible)
+                heartMaskObjPane.gameObject.SetActive(visible);
+        }
+
+        internal void FinishNativeRomanticSuccessInterlude()
+        {
+            hudStage = -1;
+            ClearGaugeExitPlayers();
+            touchHud.gameObject.SetActive(false);
+            romanticHud.gameObject.SetActive(false);
+            heartHud.gameObject.SetActive(false);
+            if (bubbles != null) bubbles.gameObject.SetActive(false);
+            HideTimeBonus();
+            ClearRomanticParticles();
+            ClearNativeTransition();
         }
 
         internal void StopNativeTouchPulse() => touchShakeAct = 0;
@@ -508,6 +547,7 @@ namespace LovePlus.Demo
             nativeHeartBowlVisible = null;
             nativeTouchEntrance = false;
             hudStage = -1;
+            ClearGaugeExitPlayers();
             ResetEffects();
         }
 
@@ -516,6 +556,7 @@ namespace LovePlus.Demo
         // independent of earned hearts, stage results and voice RNG.
         public void SetNativeHeartBowlVisible(bool visible)
         {
+            ClearGaugeExitPlayers();
             nativeHeartBowlVisible = visible;
             feedbackArt.Play(heartMask, "sk_pts_gauge_mask_tag_act04");
             feedbackArt.Play(heartFrame, "sk_pts_gauge_waku_tag_act04");
@@ -562,6 +603,7 @@ namespace LovePlus.Demo
                 feedbackArt.Play(heartMask, "sk_pts_gauge_mask_tag_act07");
                 touchHandoff = feedbackArt.Play(heartFrame, "sk_pts_gauge_waku_tag_act07");
             }
+            SyncGaugeExitVisibility();
             return touchHandoff.Finished;
         }
 
@@ -706,7 +748,9 @@ namespace LovePlus.Demo
         }
 
         internal bool NativeKissTransitionReady =>
-            leftTransitionPlayer?.AtNativeFinalFrame == true && rightTransitionPlayer?.AtNativeFinalFrame == true;
+            leftTransitionPlayer?.AtNativeFinalFrame == true &&
+            rightTransitionPlayer?.AtNativeFinalFrame == true &&
+            (gaugeExitPlayer == null || gaugeExitPlayer.AtNativeFinalFrame);
 
         internal bool NativeKissLayoutReady => leftTransition != null && rightTransition != null && heartHud != null;
 
@@ -763,12 +807,15 @@ namespace LovePlus.Demo
             {
                 leftTransitionPlayer?.Advance(seconds);
                 rightTransitionPlayer?.Advance(seconds);
+                gaugeMaskExitPlayer?.Advance(seconds);
+                gaugeExitPlayer?.Advance(seconds);
                 if (nativeTouchEntrance)
                 {
                     foreach (var star in enteringStars) star?.Advance(seconds);
                     FinishStarEntrances();
                 }
             }
+            SyncGaugeExitVisibility();
             for (var i = 0; i < hearts.Length; i++)
                 if (animatedHearts[i] != null &&
                     (hudHidden && animatedHearts[i].gameObject.activeSelf ||
@@ -799,6 +846,7 @@ namespace LovePlus.Demo
             nativeHeartBowlVisible = null;
             nativeTouchEntrance = false;
             nativeKissDecline = false;
+            ClearGaugeExitPlayers();
             touchHud.gameObject.SetActive(false);
             romanticHud.gameObject.SetActive(false);
             heartHud.gameObject.SetActive(false);
@@ -1059,6 +1107,7 @@ namespace LovePlus.Demo
             if (Paused || feedbackArt == null) return;
             var seconds = Time.unscaledDeltaTime;
             feedbackArt.Advance(seconds);
+            SyncGaugeExitVisibility();
             if (romanticHud.gameObject.activeSelf) AdvanceRomanticHud(seconds);
             if (bubbles != null && bubbles.gameObject.activeSelf) FitRomanticBubbles();
             var destination = (Vector2)transform.InverseTransformPoint(heartHud.TransformPoint(new Vector3(0, -135)));

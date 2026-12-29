@@ -78,16 +78,33 @@ namespace LovePlus.Content
             new ConcurrentQueue<LovePlusBilingualTranscript>();
 
         private IntPtr nativeContext;
+        private volatile bool hasLoadedContext;
+        private volatile bool workerBusy;
         private Thread workerThread;
         private PendingRequest latestPending;
         private volatile bool stopping;
         private int sequenceCounter;
+        private long nextDiscoveryAttemptTimestamp;
+        private string customModelPath;
 
         public string ActiveModelPath { get; private set; } = string.Empty;
         public string LastStatusMessage { get; private set; } = string.Empty;
         public string LastTranscriptSummary { get; private set; } = string.Empty;
         public bool IsMultilingualModel { get; private set; }
-        public string CustomModelPath { get; set; }
+        public bool IsBusy => workerBusy || Volatile.Read(ref latestPending) != null;
+
+        public string CustomModelPath
+        {
+            get => customModelPath;
+            set
+            {
+                if (!string.Equals(customModelPath, value, StringComparison.Ordinal))
+                {
+                    customModelPath = value;
+                    Interlocked.Exchange(ref nextDiscoveryAttemptTimestamp, 0L);
+                }
+            }
+        }
 
         public void ClearLastTranscriptSummary() => LastTranscriptSummary = string.Empty;
 
@@ -116,18 +133,7 @@ namespace LovePlus.Content
 
         public bool IsNativePluginAvailable => LovePlusOfflineAsrNative.IsLibraryAvailable();
 
-        public bool IsReady
-        {
-            get
-            {
-                if (TestTranscriberOverride != null)
-                    return true;
-                lock (contextGate)
-                {
-                    return nativeContext != IntPtr.Zero;
-                }
-            }
-        }
+        public bool IsReady => TestTranscriberOverride != null || hasLoadedContext;
 
         public static string PersistentAsrDirectory =>
             Path.Combine(Application.persistentDataPath, "asr");
@@ -209,21 +215,27 @@ namespace LovePlus.Content
                 return true;
             }
 
-            lock (contextGate)
-            {
-                if (nativeContext != IntPtr.Zero)
-                    return true;
-            }
+            if (hasLoadedContext)
+                return true;
 
             if (!LovePlusOfflineAsrNative.IsLibraryAvailable())
             {
-                LastStatusMessage = "未检测到原生离线语音插件 (loveplus_asr)";
+                var reason = LovePlusOfflineAsrNative.GetLastError();
+                LastStatusMessage = string.IsNullOrWhiteSpace(reason)
+                    ? "未检测到原生离线语音插件 (loveplus_asr)"
+                    : reason;
                 return false;
             }
+
+            var nowTicks = Stopwatch.GetTimestamp();
+            var retryAt = Interlocked.Read(ref nextDiscoveryAttemptTimestamp);
+            if (retryAt > 0 && nowTicks < retryAt)
+                return false;
 
             var discovered = DiscoverModelPath();
             if (string.IsNullOrEmpty(discovered))
             {
+                Interlocked.Exchange(ref nextDiscoveryAttemptTimestamp, nowTicks + Stopwatch.Frequency * 3L);
                 LastStatusMessage = "未安装离线语音模型 (.bin)";
                 return false;
             }
@@ -240,7 +252,10 @@ namespace LovePlus.Content
             }
             if (!LovePlusOfflineAsrNative.IsLibraryAvailable())
             {
-                LastStatusMessage = "未检测到原生离线语音插件 (loveplus_asr)";
+                var reason = LovePlusOfflineAsrNative.GetLastError();
+                LastStatusMessage = string.IsNullOrWhiteSpace(reason)
+                    ? "未检测到原生离线语音插件 (loveplus_asr)"
+                    : reason;
                 return false;
             }
 
@@ -264,6 +279,8 @@ namespace LovePlus.Content
                 if (nativeContext != IntPtr.Zero)
                     LovePlusOfflineAsrNative.Free(nativeContext);
                 nativeContext = loaded;
+                hasLoadedContext = true;
+                Interlocked.Exchange(ref nextDiscoveryAttemptTimestamp, 0L);
                 ActiveModelPath = Path.GetFullPath(modelPath);
                 IsMultilingualModel = true;
                 LastStatusMessage = "已就绪 (" + Path.GetFileName(ActiveModelPath) + ")";
@@ -442,12 +459,21 @@ namespace LovePlus.Content
                 var request = Interlocked.Exchange(ref latestPending, null);
                 if (request == null)
                     continue;
-                var transcript = RunNativeBilingual(
-                    request.Pcm16k,
-                    request.SampleCount,
-                    request.JapanesePrompt,
-                    request.ChinesePrompt,
-                    request.Sequence);
+                workerBusy = true;
+                LovePlusBilingualTranscript transcript;
+                try
+                {
+                    transcript = RunNativeBilingual(
+                        request.Pcm16k,
+                        request.SampleCount,
+                        request.JapanesePrompt,
+                        request.ChinesePrompt,
+                        request.Sequence);
+                }
+                finally
+                {
+                    workerBusy = false;
+                }
                 if (!stopping && transcript.HasAnyText)
                 {
                     ObserveTranscriptSummary(transcript);
@@ -475,24 +501,16 @@ namespace LovePlus.Content
             {
                 if (nativeContext != IntPtr.Zero)
                 {
-                    LovePlusOfflineAsrNative.Transcribe(
+                    LovePlusOfflineAsrNative.TranscribeBilingual(
                         nativeContext,
                         pcm16kMono,
                         sampleCount,
-                        "ja",
                         japanesePrompt,
+                        chinesePrompt,
                         0,
                         out jaText,
                         out jaProb,
-                        out jaNoSpeech);
-
-                    LovePlusOfflineAsrNative.Transcribe(
-                        nativeContext,
-                        pcm16kMono,
-                        sampleCount,
-                        "zh",
-                        chinesePrompt,
-                        0,
+                        out jaNoSpeech,
                         out zhText,
                         out zhProb,
                         out zhNoSpeech);
@@ -534,6 +552,7 @@ namespace LovePlus.Content
 
             lock (contextGate)
             {
+                hasLoadedContext = false;
                 if (nativeContext != IntPtr.Zero)
                 {
                     LovePlusOfflineAsrNative.Free(nativeContext);

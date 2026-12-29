@@ -50,6 +50,27 @@ LP_ASR_EXPORT int lp_asr_transcribe(
     float * out_avg_prob,
     float * out_no_speech_prob);
 
+/* Single-encode bilingual ("ja" + "zh") transcription on 16 kHz mono float32 PCM [-1.0, 1.0].
+ * Computes the log-Mel spectrogram and Transformer encoder cross-attention KV cache once,
+ * then runs greedy token decoding for Japanese and Chinese sequentially.
+ * Returns 0 on success (including fast-rejected digital silence), or negative on failure.
+ */
+LP_ASR_EXPORT int lp_asr_transcribe_bilingual(
+    lp_asr_context * ctx,
+    const float * pcm_16k_mono,
+    int sample_count,
+    const char * ja_initial_prompt,
+    const char * zh_initial_prompt,
+    int n_threads,
+    char * out_ja_utf8,
+    int out_ja_capacity,
+    float * out_ja_avg_prob,
+    float * out_ja_no_speech_prob,
+    char * out_zh_utf8,
+    int out_zh_capacity,
+    float * out_zh_avg_prob,
+    float * out_zh_no_speech_prob);
+
 /* Return the most recent error message recorded by the native wrapper (UTF-8). */
 LP_ASR_EXPORT const char * lp_asr_last_error(void);
 

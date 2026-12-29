@@ -89,7 +89,7 @@ namespace LovePlus.Demo
                             var driver = gameObject.AddComponent<ScenarioRuntimeDriver>();
                             scenarioDriver = driver;
                             driver.Initialize(activeScenarioState, commands,
-                                new SceneDataPresentationDispatchHandler(loaded.Presentations, scenarioPresentation),
+                                new SceneDataPresentationDispatchHandler(loaded.Presentations, scenarioPresentation, screenPresentation),
                                 loaded.Scripts, new ScenarioTicketCompletionSet(scenarioPresentation, audioPresentation,
                                     touchPresentation, backgroundPresentation, eventSpritePresentation, screenPresentation,
                                     AllPresentationBarrier));

@@ -7,6 +7,7 @@ namespace LovePlus.Scenario
     public sealed class LovePlusLplusAppearanceCache
     {
         private LovePlusCoordinateAppearance descriptor = new LovePlusCoordinateAppearance();
+        private bool hasAccepted;
         public short Body => unchecked((short)descriptor.Cloth[0]);
         public LovePlusCoordinateAppearance Capture() => descriptor.Copy();
         public static bool ForceMainStatePublication(byte mode) => mode == 0 || mode == 2;
@@ -17,8 +18,9 @@ namespace LovePlus.Scenario
         {
             if (candidate == null) throw new ArgumentNullException(nameof(candidate));
             candidate.ToNativeDescriptor(); //Validate the complete copy before mutation.
-            if (SameIds(descriptor, candidate)) return false;
+            if (hasAccepted && SameIds(descriptor, candidate)) return false;
             descriptor = candidate.Copy();
+            hasAccepted = true;
             return true;
         }
 

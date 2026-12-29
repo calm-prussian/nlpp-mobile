@@ -210,14 +210,51 @@ namespace LovePlus.Demo.Editor
 
             var icons = view.GetComponentsInChildren<RectTransform>().Where(node => node.name == "sk_pts_kiss_icon").ToArray();
             Need(icons.Length == romantic.Kisses && icons.Length > 0, "The decline fixture has no Romantic lips.");
+
+            // Issue #37 regression: Romantic success interlude (1154, slot=6, gauge act06)
+            // must hide synthesized heart backing + liquid once h_gauge_waku hits CLVI=0 at frame 50,
+            // and FinishNativeRomanticSuccessInterlude must retire heartHud/romanticHud while keeping
+            // earned kiss-lip icons active for the subsequent choice / decline (1177).
+            var heartHud = view.GetComponentsInChildren<RectTransform>(true).Single(node => node.name == "Retail emotion gauge");
+            var romanticHud = view.GetComponentsInChildren<RectTransform>(true).Single(node => node.name == "Retail Romantic HUD");
+            var heartFrameWaku = view.GetComponentsInChildren<RectTransform>(true).Single(node => node.name == "h_gauge_waku");
+            var heartMaskObj = heartHud.GetComponentsInChildren<RectTransform>(true)
+                .Single(node => node.name == "skinship_obj" && node.parent != null && node.parent.parent != null && node.parent.parent.name == "sk_pts_gauge_mask");
+            var viewType = typeof(LovePlusRenewalFeedbackUi);
+            var playNativeGaugeExit = viewType.GetMethod("PlayNativeGaugeExit", Private);
+            var finishRomanticSuccess = viewType.GetMethod("FinishNativeRomanticSuccessInterlude", Private);
+            var syncGaugeVisibility = viewType.GetMethod("SyncGaugeExitVisibility", Private);
+            var nativeTransitionReady = viewType.GetProperty("NativeKissTransitionReady", Private);
+            var nativeDeclineReady = viewType.GetProperty("NativeKissDeclineReady", Private);
+            bool IsNativeTransitionReady() => (bool)nativeTransitionReady.GetValue(view);
+            bool IsNativeDeclineReady() => (bool)nativeDeclineReady.GetValue(view);
+            view.PlayNativeTransition(6);
+            playNativeGaugeExit.Invoke(view, new object[] { 6 });
+            Need(!IsNativeTransitionReady() && heartFrameWaku.gameObject.activeSelf && heartMaskObj.gameObject.activeSelf,
+                "Gauge exit act06 must start visible before reaching frame 50.");
+            art.Advance(52f / 60f);
+            syncGaugeVisibility.Invoke(view, null);
+            Need(!heartFrameWaku.gameObject.activeSelf && !heartMaskObj.gameObject.activeSelf,
+                "Synthesized heart backing/liquid remained visible as a thin vertical sliver after h_gauge_waku hid at frame 50.");
+            Need(!IsNativeTransitionReady(), "Transition slot 6 must wait until both screen transition (98f) and gauge exit finish.");
+            art.Advance(50f / 60f);
+            syncGaugeVisibility.Invoke(view, null);
+            Need(IsNativeTransitionReady(), "Transition slot 6 + gauge exit act06 did not become ready at final frame.");
+            finishRomanticSuccess.Invoke(view, null);
+            Need(!heartHud.gameObject.activeSelf && !romanticHud.gameObject.activeSelf,
+                "Romantic success interlude left heartHud or romanticHud active during kiss choice prompt.");
+            var postInterludeIcons = view.GetComponentsInChildren<RectTransform>().Where(node => node.name == "sk_pts_kiss_icon").ToArray();
+            Need(postInterludeIcons.Length == romantic.Kisses,
+                "FinishNativeRomanticSuccessInterlude hid earned kiss-lip icons needed for the choice prompt.");
+
             sounds.Clear();
             view.PlayNativeKissDecline();
-            Need(!view.KissTransitionReady && sounds.SequenceEqual(new[] { 0x010003c9u }),
+            Need(!view.KissTransitionReady && !IsNativeDeclineReady() && sounds.SequenceEqual(new[] { 0x010003c9u }),
                 "Decline must start the native lip acts and emit one group sound.");
             art.Advance(.15f);
             capture("kiss-decline");
             art.Advance(3f);
-            Need(view.KissTransitionReady, "The native decline acts did not release the barrier.");
+            Need(view.KissTransitionReady && IsNativeDeclineReady(), "The native decline acts did not release the barrier.");
         }
 
         private static void VerifyTouchFeedback(LovePlusRenewalFeedbackUi view, LovePlusRenewalTouchOwner touch,
@@ -330,8 +367,15 @@ namespace LovePlus.Demo.Editor
 
         internal static void VerifyQuality(Graphic[] graphics)
         {
-            var entriesField = typeof(LovePlusHighDefinitionUi).GetField("entries", BindingFlags.Static | BindingFlags.NonPublic);
+            const BindingFlags StaticPrivate = BindingFlags.Static | BindingFlags.NonPublic;
+            var entriesField = typeof(LovePlusHighDefinitionUi).GetField("entries", StaticPrivate);
+            var resourceEntriesField = typeof(LovePlusHighDefinitionUi).GetField("resourceEntries", StaticPrivate);
+            var entriesByNameField = typeof(LovePlusHighDefinitionUi).GetField("entriesByName", StaticPrivate);
+            var contentRootField = typeof(LovePlusHighDefinitionUi).GetField("contentRoot", StaticPrivate);
             var savedEntries = entriesField.GetValue(null);
+            var savedResourceEntries = resourceEntriesField.GetValue(null);
+            var savedEntriesByName = entriesByNameField.GetValue(null);
+            var savedContentRoot = contentRootField.GetValue(null);
             var synthetic = new Texture2D(4, 4);
             var originals = graphics.Select(SourceTexture).ToArray();
             var matrices = graphics.Select(graphic => graphic.rectTransform.localToWorldMatrix).ToArray();
@@ -343,6 +387,9 @@ namespace LovePlus.Demo.Editor
             {
                 // No production asset is overwritten. Only the resolver's
                 // in-memory fixture map is replaced and always restored.
+                contentRootField.SetValue(null, LovePlus.Content.LovePlusResources.MountedRoot);
+                resourceEntriesField.SetValue(null, new Dictionary<string, LovePlusHighDefinitionUi.Entry>(StringComparer.Ordinal));
+                entriesByNameField.SetValue(null, new Dictionary<string, List<LovePlusHighDefinitionUi.Entry>>(StringComparer.Ordinal));
                 entriesField.SetValue(null, mappings);
                 for (var i = 0; i < 6; i++)
                 {
@@ -358,7 +405,11 @@ namespace LovePlus.Demo.Editor
             }
             finally
             {
-                entriesField.SetValue(null, savedEntries); LovePlusHighDefinitionUi.SetEnabled(false);
+                contentRootField.SetValue(null, savedContentRoot);
+                resourceEntriesField.SetValue(null, savedResourceEntries);
+                entriesByNameField.SetValue(null, savedEntriesByName);
+                entriesField.SetValue(null, savedEntries);
+                LovePlusHighDefinitionUi.SetEnabled(false);
                 UnityEngine.Object.DestroyImmediate(synthetic);
             }
         }

@@ -94,7 +94,7 @@ namespace LovePlus.Demo
                 session.NativeState is 9 or 13 or 15;
             keywords.Refresh(session, showWords);
             exitButton.interactable = (session.CanExit || session.CanEndConversation || canInterruptObject) && pendingGuide==null;
-            ((LovePlusTexturedButton)exitButton).Label.text = canInterruptObject ||
+            ((LovePlusTexturedButton)exitButton).Label.text = session.CanExit || canInterruptObject ||
                 (session.CanEndConversation && session.NativeState == 13 && session.Conversation.KeywordMode != 0)
                     ? "返回"
                     : "结束对话";

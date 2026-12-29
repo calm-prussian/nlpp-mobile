@@ -1,8 +1,8 @@
 # Offline Bilingual Speech Recognition (`loveplus_asr`)
 
 `loveplus_asr.cpp` wraps official MIT-licensed `whisper.cpp` behind a small, bounded C ABI
-(`lp_asr_load_file`, `lp_asr_load_memory`, `lp_asr_transcribe`, `lp_asr_free`) for on-device
-Chinese (`zh`) and Japanese (`ja`) voice command recognition.
+(`lp_asr_load_file`, `lp_asr_load_memory`, `lp_asr_transcribe`, `lp_asr_transcribe_bilingual`,
+`lp_asr_free`) for on-device Chinese (`zh`) and Japanese (`ja`) voice command recognition.
 
 Key runtime properties:
 
@@ -10,11 +10,18 @@ Key runtime properties:
   thread from a quantized GGML Whisper model (`ggml-tiny-q5_1.bin` ~31 MiB or
   `ggml-base-q5_1.bin` ~57 MiB) placed in `<contentRoot>/extra/ASR/` or imported in-app to
   `<persistentDataPath>/asr/ggml-model.bin`.
-- **Bounded short-utterance latency**: greedy decoding (`temperature = 0`, `temperature_inc = 0`,
-  `max_tokens = 24`) with dynamic encoder `audio_ctx` scaling proportional to sample count
-  accelerates 1–3 second LovePlus commands by 5x–10x on mobile ARM64 CPUs.
+- **Single-encode bilingual inference & bounded short-utterance latency**:
+  `lp_asr_transcribe_bilingual` computes the log-Mel spectrogram and Transformer encoder
+  cross-attention KV cache once per utterance (`audio_ctx` floor 384 frames = 7.68 s) and
+  reuses it across greedy (`temperature = 0`, `max_tokens = 24`) Japanese and Chinese decoding,
+  capping mobile worker threads at 2 to avoid big.LITTLE thermal throttling.
+- **ARMv8.2 (`dotprod` + `fp16`) SIMD with graceful fallback**: `ggml-cpu` is compiled with
+  `-march=armv8.2-a+dotprod+fp16` on ARM64 targets (macOS Apple Silicon, Android `arm64-v8a`,
+  iOS `arm64`), while `loveplus_asr.cpp` stays on baseline ARMv8-A and probes runtime CPU
+  capabilities (`getauxval(AT_HWCAP)` on Android, `sysctlbyname` on iOS) so pre-ARMv8.2 devices
+  cleanly report `lp_asr_is_available() == 0` and fall back to touch controls without crashing.
 - **No external runtime library dependencies**: built with pure `ggml-cpu` POSIX threads and
-  architecture SIMD (ARMv8 NEON / x86 SSE4.2), avoiding runtime `libomp` or `.metallib` files.
+  architecture SIMD (ARMv8.2 DotProd/FP16 / x86 SSE4.2), avoiding runtime `libomp` or `.metallib` files.
 
 Build with `python3 -m tools.LovePlusBuildAsr` (CMake 3.14+, C/C++17 compiler, and Unity
 Android NDK). The script fetches SHA-256-pinned `whisper.cpp` 1.9.6 into ignored

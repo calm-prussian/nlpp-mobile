@@ -192,9 +192,75 @@ namespace LovePlus.Demo.Editor
                     }
                 }
                 VerifyLipSyncPreFaceAndEnableContract(ref checks);
-                Debug.Log("LOVEPLUS_LPLUS_CACHE_UI_PASS checks="+checks+" actual-controller/events/variant-suppression/forced-publication/manual-clear/staged-outfit/lipsync;GPU=separate");
+                VerifyIssue33SchoolAndFixedLplusCoordinates(controller, document, ref checks);
+                Debug.Log("LOVEPLUS_LPLUS_CACHE_UI_PASS checks="+checks+" actual-controller/events/variant-suppression/forced-publication/manual-clear/staged-outfit/lipsync/category6-fixed;GPU=separate");
             }
             finally {UnityEngine.Object.DestroyImmediate(node);}
+        }
+
+        public static void RunIssue33CoordinateChecksFromCommandLine()
+        {
+            var fashionPath = ResolveRuntimeJson("performance/unity_fashion_v1.json",
+                "unity-assets/bootstrap/LovePlusDemo/Runtime/unity_fashion_v1.json");
+            var document = LovePlusFashionDocument.FromJson(File.ReadAllText(fashionPath));
+            var node = new GameObject("Issue 33 Lplus Coordinate & Cache Checks");
+            var checks = 0;
+            try
+            {
+                var controller = node.AddComponent<LovePlusFashionPresentationController>();
+                controller.Initialize(document);
+                VerifyLipSyncPreFaceAndEnableContract(ref checks);
+                VerifyIssue33SchoolAndFixedLplusCoordinates(controller, document, ref checks);
+                Debug.Log("LOVEPLUS_ISSUE33_COORDINATE_CHECKS_PASS checks=" + checks);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(node); }
+        }
+
+        private static void VerifyIssue33SchoolAndFixedLplusCoordinates(
+            LovePlusFashionPresentationController controller,
+            LovePlusFashionDocument document,
+            ref int checks)
+        {
+            // 1. Fresh LovePlusLplusAppearanceCache must accept its first candidate even if all IDs are -1.
+            var freshCache = new LovePlusLplusAppearanceCache();
+            var empty = new LovePlusCoordinateAppearance();
+            Need(freshCache.Accept(empty) && !freshCache.Accept(empty),
+                "Fresh LovePlusLplusAppearanceCache must accept its initial candidate once and deduplicate thereafter.");
+            checks++;
+
+            // 2. Category 6 (0x41cecc: Activity 1 sleeping, Activity 2 waking, Sunday Activity 3 breakfast)
+            // and fixed L+ club/PE contexts (11, 19, 21) must resolve valid Lover clothing across all 3 heroines.
+            var expectedCategory6Bodies = new[]
+            {
+                new[] { 83, 396 },
+                new[] { 168, 412 },
+                new[] { 248, 427 },
+            };
+            var clock = new DateTime(2026, 12, 27, 2, 15, 0);
+            for (uint girl = 0; girl < 3; girl++)
+            {
+                var progression = new LovePlusProgressionState();
+                progression.LoverMode.CompleteConfession((int)girl, progression.Relationship(girl), progression.Calendar.OriginalDate);
+                var state = new ScenarioGameState();
+                controller.ResetCharacter(girl);
+                controller.InitializeCharacter(girl);
+                controller.ApplyLplusSchoolCoordinate(girl, clock, -1, progression.LoverMode, state);
+                var staged = controller.CaptureVisibleCoordinateAppearance(girl);
+                var mode3Cache = new LovePlusLplusAppearanceCache();
+                Need(expectedCategory6Bodies[girl].Contains(staged.Cloth[0]) && mode3Cache.Accept(staged),
+                    $"Issue #33 category 6 L+ coordinate failed for girl={girl}: body={staged.Cloth[0]}");
+                checks++;
+
+                foreach (byte fixedKind in new byte[] { 11, 19, 21 })
+                {
+                    controller.ResetCharacter(girl);
+                    controller.InitializeCharacter(girl);
+                    Need(controller.ApplyLplusFixedCoordinate(girl, fixedKind, clock, -1, progression.LoverMode, state) &&
+                         controller.CaptureVisibleCoordinateAppearance(girl).Cloth[0] >= 0,
+                        $"L+ fixed coordinate kind={fixedKind} failed for girl={girl}");
+                    checks++;
+                }
+            }
         }
 
         private static string ResolveRuntimeJson(string externalRelative, string bootstrapRelative)
