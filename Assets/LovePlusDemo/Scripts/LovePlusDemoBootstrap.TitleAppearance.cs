@@ -211,9 +211,10 @@ namespace LovePlus.Demo
                     fashionPresentation.AppearanceChanged -= CaptureAppearance;
                 }
                 if (committed == null) throw new InvalidOperationException("Original Title outfit has no resolved body.");
-                if (!IsCurrentTitleAppearance(input, generation)) return;
-                await actor.ActivateAsync(selection.Girl);
                 if (!IsCurrentTitleAppearance(input, generation) || actor.LifetimeGeneration != pendingTitleActorLifetime) return;
+                // Skip redundant baseline-only ActivateAsync before ApplyFashionStateAsync:
+                // ApplyFashionStateAsync activates the session, initializes libraries, and
+                // assembles baseline + outfit + hair in one pass while keeping actor hidden.
                 await actor.ApplyFashionStateAsync(committed);
                 if (!IsCurrentTitleAppearance(input, generation) || actor.LifetimeGeneration != pendingTitleActorLifetime) return;
                 if (committed.HairResolution == null && appearance != null)

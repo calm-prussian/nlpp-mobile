@@ -442,22 +442,25 @@ namespace LovePlus.Content
             if (TryGetCached<T>(entry, out var cached))
                 return cached;
 
-            if (!inFlightByteReads.TryGetValue(entry.Resource, out var readTask))
+            byte[] bytes = null;
+            if (!TryConsumePrefetchedBytes(entry.Resource, out bytes))
             {
-                var fullPath = entry.FullPath;
-                readTask = Task.Run(() => File.Exists(fullPath) ? File.ReadAllBytes(fullPath) : null);
-                inFlightByteReads[entry.Resource] = readTask;
-            }
+                if (!inFlightByteReads.TryGetValue(entry.Resource, out var readTask))
+                {
+                    var fullPath = entry.FullPath;
+                    readTask = Task.Run(() => File.Exists(fullPath) ? File.ReadAllBytes(fullPath) : null);
+                    inFlightByteReads[entry.Resource] = readTask;
+                }
 
-            byte[] bytes;
-            try
-            {
-                bytes = await readTask;
-            }
-            finally
-            {
-                if (inFlightByteReads.TryGetValue(entry.Resource, out var active) && ReferenceEquals(active, readTask))
-                    inFlightByteReads.Remove(entry.Resource);
+                try
+                {
+                    bytes = await readTask;
+                }
+                finally
+                {
+                    if (inFlightByteReads.TryGetValue(entry.Resource, out var active) && ReferenceEquals(active, readTask))
+                        inFlightByteReads.Remove(entry.Resource);
+                }
             }
 
             if (disposed || bytes == null) return null;
@@ -482,6 +485,75 @@ namespace LovePlus.Content
             return null;
         }
 
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte[]> prefetchedTextureBytes =
+            new System.Collections.Concurrent.ConcurrentDictionary<string, byte[]>(StringComparer.Ordinal);
+        private long prefetchedBytesTotal;
+        private const long MaxPrefetchedTextureBytes = 48L * 1024L * 1024L;
+
+        public System.Threading.Tasks.Task PrefetchTextureBytesAsync(IReadOnlyList<string> prefixes)
+        {
+            if (disposed || entries.Count == 0 || prefixes == null || prefixes.Count == 0)
+                return System.Threading.Tasks.Task.CompletedTask;
+
+            var candidates = new List<LooseEntry>();
+            foreach (var pair in entries)
+            {
+                var entry = pair.Value;
+                if (entry.Kind != LooseKind.Texture || textureCache.ContainsKey(entry.Resource))
+                    continue;
+                for (var i = 0; i < prefixes.Count; i++)
+                {
+                    var prefix = prefixes[i];
+                    if (!string.IsNullOrEmpty(prefix) && entry.Resource.StartsWith(prefix, StringComparison.Ordinal))
+                    {
+                        candidates.Add(entry);
+                        break;
+                    }
+                }
+            }
+            if (candidates.Count == 0)
+                return System.Threading.Tasks.Task.CompletedTask;
+
+            return System.Threading.Tasks.Task.Run(() =>
+            {
+                for (var i = 0; i < candidates.Count; i++)
+                {
+                    if (disposed || System.Threading.Interlocked.Read(ref prefetchedBytesTotal) >= MaxPrefetchedTextureBytes)
+                        break;
+                    var entry = candidates[i];
+                    if (prefetchedTextureBytes.ContainsKey(entry.Resource))
+                        continue;
+                    try
+                    {
+                        if (!File.Exists(entry.FullPath)) continue;
+                        var bytes = File.ReadAllBytes(entry.FullPath);
+                        if (prefetchedTextureBytes.TryAdd(entry.Resource, bytes))
+                            System.Threading.Interlocked.Add(ref prefetchedBytesTotal, bytes.Length);
+                    }
+                    catch
+                    {
+                    }
+                }
+            });
+        }
+
+        public void ClearPrefetchedBytes()
+        {
+            prefetchedTextureBytes.Clear();
+            System.Threading.Interlocked.Exchange(ref prefetchedBytesTotal, 0L);
+        }
+
+        private bool TryConsumePrefetchedBytes(string resource, out byte[] bytes)
+        {
+            if (prefetchedTextureBytes.TryRemove(resource, out bytes) && bytes != null)
+            {
+                System.Threading.Interlocked.Add(ref prefetchedBytesTotal, -bytes.Length);
+                return true;
+            }
+            bytes = null;
+            return false;
+        }
+
         private Texture2D LoadTexture2D(LooseEntry entry)
         {
             if (textureCache.TryGetValue(entry.Resource, out var cached) && cached != null)
@@ -489,8 +561,11 @@ namespace LovePlus.Content
                 TouchTextureLru(entry.Resource);
                 return cached;
             }
-            if (!File.Exists(entry.FullPath)) return null;
-            var bytes = File.ReadAllBytes(entry.FullPath);
+            if (!TryConsumePrefetchedBytes(entry.Resource, out var bytes))
+            {
+                if (!File.Exists(entry.FullPath)) return null;
+                bytes = File.ReadAllBytes(entry.FullPath);
+            }
             return DecodeTexture2DFromBytes(entry, bytes);
         }
 
@@ -637,6 +712,7 @@ namespace LovePlus.Content
 
         public void TrimCaches()
         {
+            ClearPrefetchedBytes();
             textureCache.Clear();
             spriteCache.Clear();
             textureLru.Clear();

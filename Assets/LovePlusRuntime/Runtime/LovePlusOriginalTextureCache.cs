@@ -124,8 +124,26 @@ namespace LovePlus.Models
             entry.SupportsTrilinearMip = entry.Texture.mipmapCount > 1 && entry.Texture.filterMode == FilterMode.Trilinear;
             if (entry.SupportsTrilinearMip && LovePlusNativeMaterialState.PreferSimplifiedHardwareMipFilter)
                 entry.Texture.filterMode = FilterMode.Bilinear;
-            entry.Bytes = 2L * entry.Texture.GetRawTextureData<byte>().Length;
+            entry.Bytes = EstimateTextureMemoryBytes(entry.Texture);
             return entry.Texture;
+        }
+
+        private static long EstimateTextureMemoryBytes(Texture2D texture)
+        {
+            if (texture == null) return 0L;
+            var mipCount = Math.Max(1, texture.mipmapCount);
+            var width = Math.Max(1, texture.width);
+            var height = Math.Max(1, texture.height);
+            var gpuBytes = 0L;
+            for (var mip = 0; mip < mipCount; mip++)
+            {
+                var mipW = Math.Max(1, width >> mip);
+                var mipH = Math.Max(1, height >> mip);
+                gpuBytes += (long)mipW * mipH * 4L;
+            }
+            // Readable textures retain both CPU system-memory copy and GPU storage;
+            // non-readable mobile textures retain only GPU storage.
+            return texture.isReadable ? 2L * gpuBytes : gpuBytes;
         }
 
         private void Retire(Entry entry)

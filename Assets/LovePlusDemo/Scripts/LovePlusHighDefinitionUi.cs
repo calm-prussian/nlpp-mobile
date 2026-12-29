@@ -191,7 +191,8 @@ namespace LovePlus.Demo
         public static System.Collections.IEnumerator PrewarmCatalogTexturesCoroutine(
             string highDefinitionPrefix,
             System.Diagnostics.Stopwatch budget,
-            long maxFrameMs = 10)
+            long maxFrameMs = 10,
+            Func<long> dynamicBudgetMs = null)
         {
             if (!Enabled || string.IsNullOrEmpty(highDefinitionPrefix)) yield break;
             if (contentRoot != LovePlus.Content.LovePlusResources.MountedRoot)
@@ -214,7 +215,8 @@ namespace LovePlus.Demo
             }
             for (var i = 0; i < candidates.Count; i++)
             {
-                if (budget != null && budget.ElapsedMilliseconds >= maxFrameMs)
+                var limitMs = dynamicBudgetMs?.Invoke() ?? maxFrameMs;
+                if (budget != null && budget.ElapsedMilliseconds >= limitMs)
                 {
                     yield return null;
                     budget.Restart();

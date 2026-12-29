@@ -287,6 +287,24 @@ namespace LovePlus.Models
 
         private const string OriginalTextureArchiveRequired = "LovePlusOriginalTextureArchiveRequired";
 
+        public static bool AllSlotsUseComplexTextures(string model, IEnumerable<int> materialSlots)
+        {
+            if (string.IsNullOrEmpty(model) || materialSlots == null) return false;
+            if (!Database.complex_programs.TryGetValue(model, out var programs) || programs == null || programs.Count == 0)
+                return false;
+            var anySlot = false;
+            foreach (var slot in materialSlots)
+            {
+                anySlot = true;
+                if (!programs.TryGetValue(slot.ToString(), out var program) ||
+                    program?.textures == null || program.textures.Length == 0)
+                {
+                    return false;
+                }
+            }
+            return anySlot;
+        }
+
         public static void RequireOriginalTextureArchive(Material material)
         {
             if (material == null) throw new ArgumentNullException(nameof(material));
@@ -495,7 +513,11 @@ namespace LovePlus.Models
                 ownedTextures.Add(texture);
                 for (var index = 0; index < decoded.Count; index++)
                     texture.SetPixels32(decoded[index].GetPixels32(), index);
-                texture.Apply(false, false); // Keep the original mip texels; never regenerate them.
+                // Keep the original mip texels; never regenerate them.
+                // Release duplicate CPU-side mip memory on mobile runtime builds while keeping
+                // textures readable in the Unity Editor for readback/diagnostic tests.
+                var makeNoLongerReadable = !Application.isEditor;
+                texture.Apply(false, makeNoLongerReadable);
                 return texture;
             }
             finally

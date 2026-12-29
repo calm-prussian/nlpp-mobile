@@ -10,6 +10,15 @@ namespace LovePlus.Demo
         Myroom
     }
 
+    public enum LovePlusGraphicsPreset
+    {
+        Custom = -1,
+        PowerSave = 0,
+        Balanced = 1,
+        HighRefreshHd = 2,
+        OriginalExact = 3
+    }
+
     [Serializable]
     public sealed class LovePlusGameSettingsState
     {
@@ -188,6 +197,93 @@ namespace LovePlus.Demo
             EnableCharacterOutline = true;
             WorldSamples = 1;
             ResolutionPercent = 100;
+        }
+
+        private static int GetRecommendedHighRefreshTargetFps()
+        {
+            var choices = GetSelectableFrameRates();
+            var best = DefaultTargetFps;
+            for (var i = 0; i < choices.Length; i++)
+            {
+                if (choices[i] > best && choices[i] <= 120)
+                    best = choices[i];
+            }
+            return best;
+        }
+
+        public LovePlusGraphicsPreset DetectGraphicsPreset()
+        {
+            if (ResolutionPercent == 100 &&
+                WorldSamples == 1 &&
+                HairQuality == 0 &&
+                EnableCharacterOutline &&
+                Optimizations == Optimization.None &&
+                TargetFps == DefaultTargetFps)
+            {
+                return LovePlusGraphicsPreset.OriginalExact;
+            }
+            if (ResolutionPercent == 75 &&
+                WorldSamples == 1 &&
+                HairQuality == 2 &&
+                !EnableCharacterOutline &&
+                Optimizations == (Optimization.Character | Optimization.Background | Optimization.NearestMip) &&
+                TargetFps <= DefaultTargetFps)
+            {
+                return LovePlusGraphicsPreset.PowerSave;
+            }
+            if (ResolutionPercent == 85 &&
+                WorldSamples == 2 &&
+                HairQuality == 1 &&
+                EnableCharacterOutline &&
+                Optimizations == (Optimization.Character | Optimization.Background) &&
+                TargetFps == DefaultTargetFps)
+            {
+                return LovePlusGraphicsPreset.Balanced;
+            }
+            if (ResolutionPercent == 100 &&
+                WorldSamples == 2 &&
+                HairQuality == 1 &&
+                EnableCharacterOutline &&
+                Optimizations == Optimization.None &&
+                TargetFps >= DefaultTargetFps)
+            {
+                return LovePlusGraphicsPreset.HighRefreshHd;
+            }
+            return LovePlusGraphicsPreset.Custom;
+        }
+
+        public void ApplyGraphicsPreset(LovePlusGraphicsPreset preset)
+        {
+            switch (preset)
+            {
+                case LovePlusGraphicsPreset.PowerSave:
+                    TargetFps = DefaultTargetFps;
+                    ResolutionPercent = 75;
+                    WorldSamples = 1;
+                    HairQuality = 2;
+                    EnableCharacterOutline = false;
+                    Optimizations = Optimization.Character | Optimization.Background | Optimization.NearestMip;
+                    break;
+                case LovePlusGraphicsPreset.Balanced:
+                    TargetFps = DefaultTargetFps;
+                    ResolutionPercent = 85;
+                    WorldSamples = 2;
+                    HairQuality = 1;
+                    EnableCharacterOutline = true;
+                    Optimizations = Optimization.Character | Optimization.Background;
+                    break;
+                case LovePlusGraphicsPreset.HighRefreshHd:
+                    TargetFps = GetRecommendedHighRefreshTargetFps();
+                    ResolutionPercent = 100;
+                    WorldSamples = 2;
+                    HairQuality = 1;
+                    EnableCharacterOutline = true;
+                    Optimizations = Optimization.None;
+                    break;
+                case LovePlusGraphicsPreset.OriginalExact:
+                    ResetGraphics();
+                    break;
+            }
         }
     }
 

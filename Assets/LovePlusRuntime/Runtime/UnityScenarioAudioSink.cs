@@ -179,12 +179,188 @@ namespace LovePlus.Scenario
             new LovePlusBcseqGlobalState();
         private readonly Dictionary<string, AudioClip> cachedUiClips =
             new Dictionary<string, AudioClip>(StringComparer.Ordinal);
-        private readonly Stack<AudioSource> pooledUiSources = new Stack<AudioSource>();
-        private readonly HashSet<AudioSource> pooledUiSourceRegistry = new HashSet<AudioSource>();
+        private readonly Stack<AudioSource> pooledGeneralSources = new Stack<AudioSource>();
+        private readonly HashSet<AudioSource> pooledGeneralSourceRegistry = new HashSet<AudioSource>();
+        private readonly Dictionary<AudioSource, int> sourceLeaseEpochs = new Dictionary<AudioSource, int>();
         private readonly Dictionary<uint, double> lastTransientUiTime = new Dictionary<uint, double>();
-        private const int MaxPooledUiSources = 6;
+        private const int MaxPooledGeneralSources = 24;
         private const double TransientUiVoiceStealWindowSeconds = 0.045;
         private uint portableRandomPlaybackCounter;
+
+        private sealed class CachedBgmClipEntry
+        {
+            public string Key;
+            public AudioClip Clip;
+            public bool PrebakedGain;
+            public long PcmBytes;
+            public long LastUsedOrder;
+            public int ActiveRefCount;
+            public bool PendingDestroy;
+        }
+
+        private sealed class BgmClipLease : IDisposable
+        {
+            private UnityScenarioAudioSink owner;
+            private CachedBgmClipEntry entry;
+
+            public BgmClipLease(UnityScenarioAudioSink owner, CachedBgmClipEntry entry)
+            {
+                this.owner = owner;
+                this.entry = entry;
+            }
+
+            public void Dispose()
+            {
+                var targetOwner = owner;
+                var targetEntry = entry;
+                owner = null;
+                entry = null;
+                if (targetOwner != null && targetEntry != null)
+                    targetOwner.ReleaseBgmClipLease(targetEntry);
+            }
+        }
+
+        private const int MaxCachedBgmClips = 6;
+        private const long MaxCachedBgmPcmBytes = 96L * 1024L * 1024L;
+        private readonly Dictionary<string, CachedBgmClipEntry> cachedBgmClips =
+            new Dictionary<string, CachedBgmClipEntry>(StringComparer.Ordinal);
+        private long cachedBgmUsageClock;
+
+        private static string BuildBgmCacheKey(string assetPath, bool prebakeBgm) =>
+            prebakeBgm ? assetPath + "|prebaked" : assetPath;
+
+        private static long EstimateAudioClipPcmBytes(AudioClip clip)
+        {
+            if (clip == null) return 0L;
+            return Math.Max(1L, (long)clip.samples * Math.Max(1, clip.channels) * sizeof(float));
+        }
+
+        private bool TryAcquireCachedBgmClip(
+            PlaybackGroup group,
+            string assetPath,
+            bool prebakeBgm,
+            out AudioClip clip,
+            out bool prebakedGain)
+        {
+            clip = null;
+            prebakedGain = false;
+            if (group.Bus != ScenarioAudioBus.BackgroundMusic || string.IsNullOrEmpty(assetPath))
+                return false;
+            var key = BuildBgmCacheKey(assetPath, prebakeBgm);
+            if (!cachedBgmClips.TryGetValue(key, out var entry))
+                return false;
+            if (entry.Clip == null)
+            {
+                cachedBgmClips.Remove(key);
+                return false;
+            }
+            entry.LastUsedOrder = ++cachedBgmUsageClock;
+            entry.ActiveRefCount++;
+            group.Disposables.Add(new BgmClipLease(this, entry));
+            clip = entry.Clip;
+            prebakedGain = entry.PrebakedGain;
+            return true;
+        }
+
+        private void RegisterLoadedBgmClip(
+            PlaybackGroup group,
+            string assetPath,
+            AudioClip clip,
+            bool prebakedGain)
+        {
+            if (clip == null) return;
+            var key = BuildBgmCacheKey(assetPath, prebakedGain);
+            if (cachedBgmClips.TryGetValue(key, out var existing) && existing.Clip != null && !ReferenceEquals(existing.Clip, clip))
+            {
+                cachedBgmClips.Remove(key);
+                if (existing.ActiveRefCount <= 0)
+                    Destroy(existing.Clip);
+                else
+                    existing.PendingDestroy = true;
+            }
+            var pcmBytes = EstimateAudioClipPcmBytes(clip);
+            if (pcmBytes > MaxCachedBgmPcmBytes)
+            {
+                group.Clips.Add(clip);
+                return;
+            }
+            var entry = new CachedBgmClipEntry
+            {
+                Key = key,
+                Clip = clip,
+                PrebakedGain = prebakedGain,
+                PcmBytes = pcmBytes,
+                LastUsedOrder = ++cachedBgmUsageClock,
+                ActiveRefCount = 1,
+            };
+            cachedBgmClips[key] = entry;
+            group.Disposables.Add(new BgmClipLease(this, entry));
+            EvictExcessCachedBgmClips(entry);
+        }
+
+        private void EvictExcessCachedBgmClips(CachedBgmClipEntry protectedEntry = null)
+        {
+            while (cachedBgmClips.Count > MaxCachedBgmClips || ComputeCachedBgmBytes() > MaxCachedBgmPcmBytes)
+            {
+                CachedBgmClipEntry victim = null;
+                foreach (var candidate in cachedBgmClips.Values)
+                {
+                    if (ReferenceEquals(candidate, protectedEntry)) continue;
+                    if (victim == null ||
+                        (candidate.ActiveRefCount == 0 && victim.ActiveRefCount > 0) ||
+                        ((candidate.ActiveRefCount == 0) == (victim.ActiveRefCount == 0) &&
+                         candidate.LastUsedOrder < victim.LastUsedOrder))
+                    {
+                        victim = candidate;
+                    }
+                }
+                if (victim == null) break;
+                cachedBgmClips.Remove(victim.Key);
+                if (victim.ActiveRefCount <= 0)
+                {
+                    if (victim.Clip != null) Destroy(victim.Clip);
+                    victim.Clip = null;
+                }
+                else
+                {
+                    victim.PendingDestroy = true;
+                }
+            }
+        }
+
+        private long ComputeCachedBgmBytes()
+        {
+            var total = 0L;
+            foreach (var entry in cachedBgmClips.Values)
+                total += entry.PcmBytes;
+            return total;
+        }
+
+        private void ReleaseBgmClipLease(CachedBgmClipEntry entry)
+        {
+            entry.ActiveRefCount = Math.Max(0, entry.ActiveRefCount - 1);
+            if (entry.ActiveRefCount == 0 && entry.PendingDestroy)
+            {
+                if (entry.Clip != null) Destroy(entry.Clip);
+                entry.Clip = null;
+            }
+        }
+
+        private void OnLowMemoryTrimBgmCache()
+        {
+            if (cachedBgmClips.Count == 0) return;
+            var keys = cachedBgmClips.Keys.ToArray();
+            for (var i = 0; i < keys.Length; i++)
+            {
+                if (!cachedBgmClips.TryGetValue(keys[i], out var entry)) continue;
+                if (entry.ActiveRefCount <= 0)
+                {
+                    cachedBgmClips.Remove(keys[i]);
+                    if (entry.Clip != null) Destroy(entry.Clip);
+                    entry.Clip = null;
+                }
+            }
+        }
 
         public event Action<ScenarioAudioBus, LovePlusAudioEntryData> PlaybackStarted;
         public event Action<ScenarioAudioBus, uint, string> PlaybackUnavailable;
@@ -1513,6 +1689,12 @@ namespace LovePlus.Scenario
                         loaded.Add((layer, asset, existingClip, false));
                         continue;
                     }
+                    if (!cacheForUi && TryAcquireCachedBgmClip(group, asset.path, prebakeBgm, out var cachedBgmClip, out var cachedPrebaked))
+                    {
+                        group.PendingLoads--;
+                        loaded.Add((layer, asset, cachedBgmClip, cachedPrebaked));
+                        continue;
+                    }
                     AudioClip clip = null;
                     var decodedLocally = false;
                     var prebakedClip = false;
@@ -1578,6 +1760,8 @@ namespace LovePlus.Scenario
                     loaded.Add((layer, asset, clip, prebakedClip));
                     if (cacheForUi && !cachedUiClips.ContainsKey(asset.path))
                         cachedUiClips[asset.path] = clip;
+                    else if (!cacheForUi && group.Bus == ScenarioAudioBus.BackgroundMusic && decodedLocally)
+                        RegisterLoadedBgmClip(group, asset.path, clip, prebakedClip);
                     else
                         group.Clips.Add(clip);
                     if (group.Stopped)
@@ -1659,6 +1843,19 @@ namespace LovePlus.Scenario
                 {
                     foreach (var asset in layer.assets)
                     {
+                        if (TryAcquireCachedBgmClip(group, asset.path, prebakeBgm, out var cachedRandomBgm, out var cachedRandomPrebaked))
+                        {
+                            group.PendingLoads--;
+                            loaded.Add(new LoadedRandomAsset
+                            {
+                                VariantIndex = variant.variant_index,
+                                Layer = layer,
+                                Asset = asset,
+                                Clip = cachedRandomBgm,
+                                PrebakedGain = cachedRandomPrebaked,
+                            });
+                            continue;
+                        }
                         AudioClip clip = null;
                         var decodedLocally = false;
                         var prebakedClip = false;
@@ -1728,7 +1925,10 @@ namespace LovePlus.Scenario
                             Clip = clip,
                             PrebakedGain = prebakedClip,
                         });
-                        group.Clips.Add(clip);
+                        if (group.Bus == ScenarioAudioBus.BackgroundMusic && decodedLocally)
+                            RegisterLoadedBgmClip(group, asset.path, clip, prebakedClip);
+                        else
+                            group.Clips.Add(clip);
                         if (group.Stopped)
                         {
                             yield break;
@@ -1881,19 +2081,22 @@ namespace LovePlus.Scenario
                     ? LovePlusBgmOutputGain.CreatePrebakedSource(transform)
                     : LovePlusBgmOutputGain.CreateSource(transform);
             }
-            else if (group.TransientUiEffect && !loop && pooledUiSources.Count > 0)
+            else if (pooledGeneralSources.Count > 0)
             {
-                source = pooledUiSources.Pop();
+                source = pooledGeneralSources.Pop();
             }
             else
             {
                 source = gameObject.AddComponent<AudioSource>();
-                if (group.TransientUiEffect && !loop && pooledUiSourceRegistry.Count < MaxPooledUiSources)
-                    pooledUiSourceRegistry.Add(source);
+                if (pooledGeneralSourceRegistry.Count < MaxPooledGeneralSources)
+                    pooledGeneralSourceRegistry.Add(source);
             }
+            sourceLeaseEpochs[source] = sourceLeaseEpochs.TryGetValue(source, out var epoch) ? unchecked(epoch + 1) : 1;
             source.playOnAwake = false;
             source.mute = modeMutedBuses.Contains(group.Bus);
             source.loop = loop;
+            source.pitch = 1f;
+            source.panStereo = 0f;
             source.clip = clip;
             source.volume = userBusVolumes[group.Bus] *
                 group.ArchiveGain * CurrentNativeVolume(group, AudioSettings.dspTime) *
@@ -1905,14 +2108,20 @@ namespace LovePlus.Scenario
         private void DestroyOutputSource(AudioSource source)
         {
             if (source == null) return;
-            if (pooledUiSourceRegistry.Contains(source))
+            if (sourceLeaseEpochs.TryGetValue(source, out var epoch))
+                sourceLeaseEpochs[source] = unchecked(epoch + 1);
+            if (pooledGeneralSourceRegistry.Contains(source))
             {
                 source.Stop();
                 source.clip = null;
-                if (!pooledUiSources.Contains(source))
-                    pooledUiSources.Push(source);
+                source.loop = false;
+                source.pitch = 1f;
+                source.panStereo = 0f;
+                if (!pooledGeneralSources.Contains(source))
+                    pooledGeneralSources.Push(source);
                 return;
             }
+            sourceLeaseEpochs.Remove(source);
             if (source.GetComponent<LovePlusBgmOutputGain>() != null ||
                 source.GetComponent<LovePlusPrebakedBgmSource>() != null)
                 Destroy(source.gameObject);
@@ -1984,12 +2193,16 @@ namespace LovePlus.Scenario
                 {
                     yield break;
                 }
+                var expectedEpoch = sourceLeaseEpochs.TryGetValue(source, out var initialEpoch) ? initialEpoch : -1;
+                bool IsSameLease() =>
+                    source != null &&
+                    (expectedEpoch < 0 || (sourceLeaseEpochs.TryGetValue(source, out var currentEpoch) && currentEpoch == expectedEpoch));
                 var initial = source.volume;
                 var duration = durationMilliseconds / 1000f;
                 if (duration > 0)
                 {
                     var elapsed = 0f;
-                    while (source != null && (releaseGroup != null ?
+                    while (IsSameLease() && (releaseGroup != null ?
                         AudioSettings.dspTime < releaseGroup.StopReleaseDsp : elapsed < duration))
                     {
                         if (releaseGroup != null)
@@ -2005,7 +2218,7 @@ namespace LovePlus.Scenario
                         yield return null;
                     }
                 }
-                if (source != null)
+                if (IsSameLease())
                 {
                     if (releaseGroup != null) releaseGroup.ReleaseGains[source] = 0f;
                     source.volume = target;
@@ -2129,11 +2342,13 @@ namespace LovePlus.Scenario
         private void OnEnable()
         {
             AudioSettings.OnAudioConfigurationChanged += OnAudioConfigurationChanged;
+            Application.lowMemory += OnLowMemoryTrimBgmCache;
         }
 
         private void OnDisable()
         {
             AudioSettings.OnAudioConfigurationChanged -= OnAudioConfigurationChanged;
+            Application.lowMemory -= OnLowMemoryTrimBgmCache;
         }
 
         private void Update()
@@ -2205,8 +2420,15 @@ namespace LovePlus.Scenario
                 if (clip != null) Destroy(clip);
             }
             cachedUiClips.Clear();
-            pooledUiSources.Clear();
-            pooledUiSourceRegistry.Clear();
+            foreach (var entry in cachedBgmClips.Values)
+            {
+                if (entry.Clip != null) Destroy(entry.Clip);
+                entry.Clip = null;
+            }
+            cachedBgmClips.Clear();
+            pooledGeneralSources.Clear();
+            pooledGeneralSourceRegistry.Clear();
+            sourceLeaseEpochs.Clear();
             lastTransientUiTime.Clear();
         }
 

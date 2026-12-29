@@ -297,6 +297,13 @@ namespace LovePlus.Demo
         private void RefreshPictureQualityButtons()
         {
 #if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
+            if (graphicsPresetButton != null)
+            {
+                var preset = settings.DetectGraphicsPreset();
+                graphicsPresetButton.Label.text = FormatGraphicsPresetLabel(preset);
+                graphicsPresetButton.Selected = preset != LovePlusGraphicsPreset.Custom &&
+                    preset != LovePlusGraphicsPreset.OriginalExact;
+            }
             hairQualityButton.Label.text = HairModes[settings.HairQuality] + "  ›";
             frameRateValue.text = settings.TargetFps + " FPS";
             scaleValue.text = settings.ResolutionPercent + "%";

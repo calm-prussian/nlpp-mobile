@@ -95,8 +95,11 @@ namespace LovePlus.Models
         private readonly string directory;
         private readonly Dictionary<string, Entry> entries;
         private readonly object packIdentityLock = new object();
-        private readonly Dictionary<string, (string IdentityPrefix, long ExpiresAtTicks)> packIdentityCache =
-            new Dictionary<string, (string, long)>(StringComparer.Ordinal);
+        private readonly Dictionary<string, (string IdentityPrefix, long Length, long LastWriteTicks, long ExpiresAtTicks)> packIdentityCache =
+            new Dictionary<string, (string, long, long, long)>(StringComparer.Ordinal);
+        private readonly object verifiedEntriesLock = new object();
+        private readonly Dictionary<string, (long PackLength, long PackLastWriteTicks)> verifiedEntries =
+            new Dictionary<string, (long, long)>(StringComparer.Ordinal);
 
         public LovePlusFashionTextureLibrary(string contentRoot)
         {
@@ -123,61 +126,157 @@ namespace LovePlus.Models
             {
                 throw new InvalidDataException("Fashion texture is missing: " + texture?.path);
             }
+            return ReadEntryWithOptionalStream(entry, texture.path, sharedStream: null, sharedPackName: null);
+        }
+
+        public byte[][] ReadMipChain(LovePlusFashionTextureOverrideData texture)
+        {
+            if (texture == null || string.IsNullOrEmpty(texture.path))
+                throw new InvalidDataException("Fashion texture is missing: " + texture?.path);
+            var mipPaths = texture.mip_paths;
+            var count = 1 + (mipPaths?.Length ?? 0);
+            var resolvedEntries = new Entry[count];
+            var resolvedPaths = new string[count];
+            resolvedPaths[0] = texture.path;
+            if (!entries.TryGetValue(texture.path, out resolvedEntries[0]))
+                throw new InvalidDataException("Fashion texture is missing: " + texture.path);
+            var sharedPack = resolvedEntries[0].pack;
+            var singlePack = !string.IsNullOrEmpty(sharedPack) && Path.GetFileName(sharedPack) == sharedPack;
+            for (var i = 1; i < count; i++)
+            {
+                var mipPath = mipPaths[i - 1];
+                resolvedPaths[i] = mipPath;
+                if (string.IsNullOrEmpty(mipPath) || !entries.TryGetValue(mipPath, out resolvedEntries[i]))
+                    throw new InvalidDataException("Fashion texture is missing: " + mipPath);
+                if (!string.Equals(resolvedEntries[i].pack, sharedPack, StringComparison.Ordinal))
+                    singlePack = false;
+            }
+            var result = new byte[count][];
+            if (singlePack && count > 1)
+            {
+                var packPath = Path.Combine(directory, sharedPack);
+                using (var stream = new FileStream(packPath, FileMode.Open, FileAccess.Read, FileShare.Read, 32768, FileOptions.RandomAccess))
+                {
+                    for (var i = 0; i < count; i++)
+                        result[i] = ReadEntryWithOptionalStream(resolvedEntries[i], resolvedPaths[i], stream, sharedPack);
+                }
+                return result;
+            }
+            for (var i = 0; i < count; i++)
+                result[i] = ReadEntryWithOptionalStream(resolvedEntries[i], resolvedPaths[i], sharedStream: null, sharedPackName: null);
+            return result;
+        }
+
+        private byte[] ReadEntryWithOptionalStream(Entry entry, string requestedPath, FileStream sharedStream, string sharedPackName)
+        {
             if (entry.offset < 0 || entry.length <= 0 || entry.length > 32 * 1024 * 1024 ||
                 string.IsNullOrEmpty(entry.pack) || Path.GetFileName(entry.pack) != entry.pack)
             {
-                throw new InvalidDataException("Invalid fashion texture range: " + texture.path);
+                throw new InvalidDataException("Invalid fashion texture range: " + requestedPath);
             }
+            var (_, packLength, packTicks) = GetPackIdentity(entry.pack);
             var bytes = new byte[entry.length];
-            using (var file = File.OpenRead(Path.Combine(directory, entry.pack)))
+            if (sharedStream != null && string.Equals(sharedPackName, entry.pack, StringComparison.Ordinal))
             {
-                if (entry.offset > file.Length - entry.length)
-                    throw new InvalidDataException("Fashion texture exceeds archive: " + texture.path);
-                file.Position = entry.offset;
-                var position = 0;
-                while (position < bytes.Length)
+                ReadRangeFromStream(sharedStream, entry, requestedPath, bytes);
+            }
+            else
+            {
+                var packPath = Path.Combine(directory, entry.pack);
+                using (var file = new FileStream(packPath, FileMode.Open, FileAccess.Read, FileShare.Read, 32768, FileOptions.RandomAccess))
                 {
-                    var count = file.Read(bytes, position, bytes.Length - position);
-                    if (count == 0) throw new EndOfStreamException(texture.path);
-                    position += count;
+                    ReadRangeFromStream(file, entry, requestedPath, bytes);
                 }
             }
-            using (var sha = SHA256.Create())
+
+            var alreadyVerified = false;
+            lock (verifiedEntriesLock)
             {
-                var actual = BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "");
-                if (!string.Equals(actual, entry.sha256, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("Fashion texture hash mismatch: " + texture.path);
+                if (verifiedEntries.TryGetValue(entry.path, out var verified) &&
+                    verified.PackLength == packLength &&
+                    verified.PackLastWriteTicks == packTicks)
+                {
+                    alreadyVerified = true;
+                }
+            }
+            if (!alreadyVerified)
+            {
+                VerifyEntrySha256(bytes, entry.sha256, requestedPath);
+                lock (verifiedEntriesLock)
+                {
+                    verifiedEntries[entry.path] = (packLength, packTicks);
+                }
             }
             return bytes;
         }
 
-        public byte[][] ReadMipChain(LovePlusFashionTextureOverrideData texture) =>
-            new[] { texture.path }.Concat(texture.mip_paths ?? Array.Empty<string>())
-                .Select(path => Read(new LovePlusFashionTextureOverrideData { name = texture.name, path = path })).ToArray();
+        private static void ReadRangeFromStream(FileStream file, Entry entry, string requestedPath, byte[] destination)
+        {
+            if (entry.offset > file.Length - entry.length)
+                throw new InvalidDataException("Fashion texture exceeds archive: " + requestedPath);
+            file.Position = entry.offset;
+            var position = 0;
+            while (position < destination.Length)
+            {
+                var count = file.Read(destination, position, destination.Length - position);
+                if (count == 0) throw new EndOfStreamException(requestedPath);
+                position += count;
+            }
+        }
+
+        private static void VerifyEntrySha256(byte[] bytes, string expectedHex, string requestedPath)
+        {
+            if (string.IsNullOrEmpty(expectedHex) || expectedHex.Length != 64)
+                throw new InvalidDataException("Fashion texture hash mismatch: " + requestedPath);
+            byte[] hash;
+            using (var sha = SHA256.Create())
+            {
+                hash = sha.ComputeHash(bytes);
+            }
+            for (var i = 0; i < 32; i++)
+            {
+                var b = hash[i];
+                var hi = NibbleToHexLower(b >> 4);
+                var lo = NibbleToHexLower(b & 0xF);
+                var c0 = char.ToLowerInvariant(expectedHex[i * 2]);
+                var c1 = char.ToLowerInvariant(expectedHex[i * 2 + 1]);
+                if (hi != c0 || lo != c1)
+                    throw new InvalidDataException("Fashion texture hash mismatch: " + requestedPath);
+            }
+        }
+
+        private static char NibbleToHexLower(int value) =>
+            (char)(value < 10 ? ('0' + value) : ('a' + (value - 10)));
+
+        private (string IdentityPrefix, long Length, long LastWriteTicks) GetPackIdentity(string pack)
+        {
+            var nowTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+            var ttlTicks = System.Diagnostics.Stopwatch.Frequency * 2L;
+            lock (packIdentityLock)
+            {
+                if (packIdentityCache.TryGetValue(pack, out var cached) && nowTicks < cached.ExpiresAtTicks)
+                    return (cached.IdentityPrefix, cached.Length, cached.LastWriteTicks);
+            }
+            var file = new FileInfo(Path.Combine(directory, pack));
+            var length = file.Exists ? file.Length : -1L;
+            var writeTicks = file.Exists ? file.LastWriteTimeUtc.Ticks : -1L;
+            var prefix = $"{file.FullName}:{length}:{writeTicks}";
+            lock (packIdentityLock)
+            {
+                packIdentityCache[pack] = (prefix, length, writeTicks, nowTicks + ttlTicks);
+            }
+            return (prefix, length, writeTicks);
+        }
 
         public string MipChainIdentity(string name, IEnumerable<string> paths)
         {
             // Resource edits invalidate cached uploads without rebuilding APKs.
             // Include the whole mip chain and source name (used by tex_change).
-            var nowTicks = System.Diagnostics.Stopwatch.GetTimestamp();
-            var ttlTicks = System.Diagnostics.Stopwatch.Frequency * 2L;
             return name + "\n" + string.Join("\n", paths.Select(path =>
             {
                 if (!entries.TryGetValue(path, out var entry))
                     throw new InvalidDataException("Fashion texture is missing: " + path);
-                string packPrefix = null;
-                lock (packIdentityLock)
-                {
-                    if (packIdentityCache.TryGetValue(entry.pack, out var cached) && nowTicks < cached.ExpiresAtTicks)
-                        packPrefix = cached.IdentityPrefix;
-                }
-                if (packPrefix == null)
-                {
-                    var file = new FileInfo(Path.Combine(directory, entry.pack));
-                    packPrefix = $"{file.FullName}:{file.Length}:{file.LastWriteTimeUtc.Ticks}";
-                    lock (packIdentityLock)
-                        packIdentityCache[entry.pack] = (packPrefix, nowTicks + ttlTicks);
-                }
+                var (packPrefix, _, _) = GetPackIdentity(entry.pack);
                 return $"{packPrefix}:{entry.offset}:{entry.length}:{entry.sha256}:{path}";
             }));
         }

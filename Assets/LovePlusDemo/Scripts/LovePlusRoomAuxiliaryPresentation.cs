@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using GLTFast;
 using LovePlus.Content;
 using LovePlus.Models;
+using LovePlus.Scenario;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -97,6 +98,8 @@ namespace LovePlus.Demo
             if(asset?.IsAvailable!=true)throw new InvalidDataException("Missing original room scene9 model: "+source.Model);
             try
             {
+                var textureChanges = LovePlusNativeMaterialState.TextureChanges(source.TexturePackage);
+                (LovePlusFashionTextureOverrideData Change, byte[][] Bytes)[] prefetchedChanges = null;
                 for(var route=0;route<2;route++)
                 {
                     leftFactors[route]=new GameObject("Auxiliary affine left " + route).transform;
@@ -109,12 +112,34 @@ namespace LovePlus.Demo
                         productionMode: true);
                     if(token.IsCancellationRequested){clone.Dispose();token.ThrowIfCancellationRequested();}
                     clones[route]=clone;
-                    foreach(var change in LovePlusNativeMaterialState.TextureChanges(source.TexturePackage))
+                    if (prefetchedChanges == null)
                     {
-                        if(!clone.HasTexture(change))continue;
-                        var bytes=await Task.Run(()=>textures.ReadMipChain(change),token);
+                        var applicable = textureChanges.Where(clone.HasTexture).ToArray();
+                        if (applicable.Length == 0)
+                        {
+                            prefetchedChanges = Array.Empty<(LovePlusFashionTextureOverrideData, byte[][])>();
+                        }
+                        else
+                        {
+                            prefetchedChanges = await Task.Run(() =>
+                            {
+                                var loadedChanges = new (LovePlusFashionTextureOverrideData, byte[][])[applicable.Length];
+                                for (var i = 0; i < applicable.Length; i++)
+                                {
+                                    token.ThrowIfCancellationRequested();
+                                    loadedChanges[i] = (applicable[i], textures.ReadMipChain(applicable[i]));
+                                }
+                                return loadedChanges;
+                            }, token);
+                        }
                         token.ThrowIfCancellationRequested();
-                        if(clone.ApplyNamedTextureOverride(change,bytes)==0)throw new InvalidDataException("Room auxiliary texture binding disappeared.");
+                    }
+                    for (var i = 0; i < prefetchedChanges.Length; i++)
+                    {
+                        var (change, bytes) = prefetchedChanges[i];
+                        if (!clone.HasTexture(change)) continue;
+                        if (clone.ApplyNamedTextureOverride(change, bytes) == 0)
+                            throw new InvalidDataException("Room auxiliary texture binding disappeared.");
                     }
                     ApplyPalette(clone,palette);
                     if(route==0&&route0Scene9Queue)
@@ -122,13 +147,15 @@ namespace LovePlus.Demo
                         foreach(var material in clone.Renderers.SelectMany(r=>r.sharedMaterials).Distinct())
                             if(material!=null)material.renderQueue=(int)UnityEngine.Rendering.RenderQueue.Transparent;
                     }
-                    await LovePlusNativeShaderPreparation.PrepareAsync(clone.Renderers, token);
-                    token.ThrowIfCancellationRequested();
-                    LovePlusNativeShaderPreparation.WarmupOffscreenRender(clone.Renderers);
                     ordered[route]=Ordered(clone,source.Model);
                     CopyTransform(firstStationaryModel,route);
-                    state.CompleteClone(route);
                 }
+                var allRenderers = clones[0].Renderers.Concat(clones[1].Renderers).ToArray();
+                await LovePlusNativeShaderPreparation.PrepareAsync(allRenderers, token);
+                token.ThrowIfCancellationRequested();
+                LovePlusNativeShaderPreparation.WarmupOffscreenRender(allRenderers);
+                state.CompleteClone(0);
+                state.CompleteClone(1);
                 token.ThrowIfCancellationRequested();
                 IsReady=true;
                 if(modeChangedWhileLoading)ApplyCurrentModeTransform();

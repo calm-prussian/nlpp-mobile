@@ -708,19 +708,27 @@ namespace LovePlus.Content
         public static IReadOnlyList<string> LooseFontResources() =>
             ActiveLooseExtraStore()?.GetFontResources() ?? Array.Empty<string>();
 
+        public static System.Threading.Tasks.Task PrefetchLooseTextureBytesAsync(params string[] prefixes) =>
+            ActiveLooseExtraStore()?.PrefetchTextureBytesAsync(prefixes) ?? System.Threading.Tasks.Task.CompletedTask;
+
+        public static void ClearPrefetchedLooseTextureBytes() =>
+            ActiveLooseExtraStore()?.ClearPrefetchedBytes();
+
         // Incrementally pre-decodes loose HD direct-redraw sprites across frames so
         // creating UI screens never bursts dozens of PNG + mipmap decodes in one frame.
         public static System.Collections.IEnumerator PrewarmLooseSpritesCoroutine(
             string prefix,
             System.Diagnostics.Stopwatch budget,
-            long maxFrameMs = 10)
+            long maxFrameMs = 10,
+            Func<long> dynamicBudgetMs = null)
         {
             var loose = ActiveLooseExtraStore();
             if (loose == null || string.IsNullOrEmpty(prefix)) yield break;
             var resources = loose.GetTextureResourcesWithPrefix(prefix);
             for (var i = 0; i < resources.Count; i++)
             {
-                if (budget != null && budget.ElapsedMilliseconds >= maxFrameMs)
+                var limitMs = dynamicBudgetMs?.Invoke() ?? maxFrameMs;
+                if (budget != null && budget.ElapsedMilliseconds >= limitMs)
                 {
                     yield return null;
                     budget.Restart();

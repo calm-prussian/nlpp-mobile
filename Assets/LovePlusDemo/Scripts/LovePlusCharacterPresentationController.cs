@@ -399,6 +399,11 @@ namespace LovePlus.Demo
             legacyAnimation = animation;
             legacyAnimation.playAutomatically = false;
             legacyAnimation.Stop();
+            foreach (AnimationState state in legacyAnimation)
+            {
+                state.enabled = false;
+                state.weight = 0f;
+            }
             ResetPresentationState();
             CaptureLegacyFaceBindPoses();
             var clips = animationClips.Where(value => value != null).ToArray();
@@ -1470,11 +1475,11 @@ namespace LovePlus.Demo
             {
                 return;
             }
-            foreach (AnimationState state in legacyAnimation)
-            {
-                state.enabled = false;
-                state.weight = 0f;
-            }
+            ClearSelectedLegacyState(body);
+            ClearSelectedLegacyState(skirt);
+            ClearSelectedLegacyState(brow);
+            ClearSelectedLegacyState(eye);
+            ClearSelectedLegacyState(mouth);
             if (!externalBodyDriven)
             {
                 SampleLegacyLayer(body);
@@ -1484,6 +1489,18 @@ namespace LovePlus.Demo
             SampleLegacyFaceBlend(brow, GazeState.Brow);
             SampleLegacyEyePair();
             SampleLegacyFaceBlend(mouth, GazeState.Mouth);
+        }
+
+        private static void ClearSelectedLegacyState(ClipLayer layer)
+        {
+            if (layer.SelectedIndex < 0 || layer.SelectedIndex >= layer.States.Count)
+            {
+                return;
+            }
+            var state = layer.States[layer.SelectedIndex];
+            if (state == null) return;
+            state.enabled = false;
+            state.weight = 0f;
         }
 
         internal void CaptureLegacyFaceBindPoses()

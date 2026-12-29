@@ -14,6 +14,11 @@ namespace LovePlus.Demo
     public sealed class LovePlusExternalScenarioVoiceLoader : MonoBehaviour
     {
         private const string FullVoiceIndexSchema = "loveplus-full-resource-index-v1";
+        private const uint BinaryVoiceCacheMagic = 0x4C505649u; // "LPVI"
+        private const int BinaryVoiceCacheVersion = 1;
+        private const byte VoiceCodecRaw = 0;
+        private const byte VoiceCodecPcm16 = 1;
+        private const byte VoiceCodecVorbis = 2;
         private const int MaximumCachedPackedVoices = 128;
         private static readonly Unity.Profiling.ProfilerMarker PreloadFileMarker =
             new Unity.Profiling.ProfilerMarker("LovePlus.Appearance.VoicePreloadFile");
@@ -45,6 +50,42 @@ namespace LovePlus.Demo
             public int sampleRate;
         }
 
+        private readonly struct PackedVoiceRecord
+        {
+            public readonly long Offset;
+            public readonly int Length;
+            public readonly int Frames;
+            public readonly int SampleRate;
+            public readonly ushort PackIndex;
+            public readonly byte Channels;
+            public readonly byte Codec;
+
+            public PackedVoiceRecord(
+                long offset,
+                int length,
+                int frames,
+                int sampleRate,
+                ushort packIndex,
+                byte channels,
+                byte codec)
+            {
+                Offset = offset;
+                Length = length;
+                Frames = frames;
+                SampleRate = sampleRate;
+                PackIndex = packIndex;
+                Channels = channels;
+                Codec = codec;
+            }
+        }
+
+        private sealed class LoadedVoiceIndexTable
+        {
+            public string[] PackNames = Array.Empty<string>();
+            public Dictionary<uint, PackedVoiceRecord> Voices =
+                new Dictionary<uint, PackedVoiceRecord>();
+        }
+
         private static readonly uint[] ScheduleReactionVoiceIds =
         {
             27770, 27775, 27780, 27785,
@@ -54,13 +95,14 @@ namespace LovePlus.Demo
 
         private readonly Dictionary<uint, AudioClip> clips =
             new Dictionary<uint, AudioClip>();
-        private Dictionary<uint, FullVoiceEntry> packedVoices =
-            new Dictionary<uint, FullVoiceEntry>();
+        private Dictionary<uint, PackedVoiceRecord> packedVoices =
+            new Dictionary<uint, PackedVoiceRecord>();
+        private string[] voicePackNames = Array.Empty<string>();
         private readonly Queue<uint> packedVoiceCacheOrder = new Queue<uint>();
         private UnityScenarioPresentationSink presentation;
         private string packedVoiceDirectory;
 
-        private Task<Dictionary<uint, FullVoiceEntry>> indexPreparation;
+        private Task<LoadedVoiceIndexTable> indexPreparation;
 
         public Task PrepareIndexAsync(string contentRoot = null, bool synchronous = false)
         {
@@ -69,9 +111,18 @@ namespace LovePlus.Demo
                 packedVoiceDirectory = Path.Combine(contentRoot ?? LovePlusExternalContentRoot.DefaultPath,
                     "audio", "voice", "all");
                 var path = Path.Combine(packedVoiceDirectory, "index.json");
+                string cacheRoot = null;
+                try
+                {
+                    if (!string.IsNullOrWhiteSpace(Application.temporaryCachePath))
+                        cacheRoot = Path.Combine(Application.temporaryCachePath, "loveplus-voiceidx-v1");
+                }
+                catch
+                {
+                }
                 indexPreparation = synchronous
-                    ? Task.FromResult(ReadFullVoiceIndex(path))
-                    : Task.Run(() => ReadFullVoiceIndex(path));
+                    ? Task.FromResult(ReadOrLoadCachedVoiceIndex(path, cacheRoot))
+                    : Task.Run(() => ReadOrLoadCachedVoiceIndex(path, cacheRoot));
             }
             return indexPreparation;
         }
@@ -125,8 +176,10 @@ namespace LovePlus.Demo
         public void PreloadVoice(uint voiceId)
         {
             if (voiceId == 0 || clips.ContainsKey(voiceId)) return;
-            if (!packedVoices.TryGetValue(voiceId, out var entry) || entry.codec != "vorbis") return;
+            if (!packedVoices.TryGetValue(voiceId, out var entry) || entry.Codec != VoiceCodecVorbis) return;
             var dir = packedVoiceDirectory;
+            var packName = GetVoicePackName(entry.PackIndex);
+            if (string.IsNullOrEmpty(packName)) return;
             lock (predecodedPcmLock)
             {
                 if (predecodedVorbisPcm.ContainsKey(voiceId) || predecodingTasks.ContainsKey(voiceId))
@@ -137,8 +190,8 @@ namespace LovePlus.Demo
                 {
                     try
                     {
-                        var bytes = ReadPackedVoiceBytesPooled(dir, entry);
-                        var pcm = LovePlusVorbisDecoder.DecodeToPcm(bytes, entry.frames, entry.channels, entry.sampleRate);
+                        var bytes = ReadPackedVoiceBytesPooled(dir, packName, entry.Offset, entry.Length);
+                        var pcm = LovePlusVorbisDecoder.DecodeToPcm(bytes, entry.Frames, entry.Channels, entry.SampleRate);
                         lock (predecodedPcmLock)
                         {
                             if (!predecodedVorbisPcm.ContainsKey(voiceId))
@@ -234,61 +287,253 @@ namespace LovePlus.Demo
             }
         }
 
+        private string GetVoicePackName(ushort packIndex)
+        {
+            var names = voicePackNames;
+            return names != null && packIndex < names.Length ? names[packIndex] : string.Empty;
+        }
+
         private void LoadFullVoiceIndex()
         {
             try
             {
                 PrepareIndexAsync();
-                packedVoices = indexPreparation.GetAwaiter().GetResult();
+                var loadedTable = indexPreparation.GetAwaiter().GetResult();
+                voicePackNames = loadedTable?.PackNames ?? Array.Empty<string>();
+                packedVoices = loadedTable?.Voices ?? new Dictionary<uint, PackedVoiceRecord>();
                 Debug.Log($"LOVEPLUS_FULL_VOICE_INDEX_READY: voices={packedVoices.Count}");
             }
             catch (Exception exception)
             {
+                voicePackNames = Array.Empty<string>();
                 packedVoices.Clear();
                 Debug.LogWarning($"LOVEPLUS_FULL_VOICE_INDEX_FAILED: error={exception.Message}");
             }
         }
 
-        private static Dictionary<uint, FullVoiceEntry> ReadFullVoiceIndex(string indexPath)
+        private static LoadedVoiceIndexTable ReadOrLoadCachedVoiceIndex(string indexPath, string cacheRoot)
         {
-            var result = new Dictionary<uint, FullVoiceEntry>();
-            if (!File.Exists(indexPath)) return result;
+            var empty = new LoadedVoiceIndexTable();
+            if (!File.Exists(indexPath))
+                return empty;
+
+            FileInfo sourceInfo = null;
+            string cacheFile = null;
+            if (!string.IsNullOrWhiteSpace(cacheRoot))
+            {
+                try
+                {
+                    sourceInfo = new FileInfo(indexPath);
+                    var pathHash = ComputeStableFnva64(Path.GetFullPath(indexPath));
+                    cacheFile = Path.Combine(cacheRoot, $"voice-index-v1-{pathHash:x16}.bin");
+                    if (TryReadBinaryVoiceCache(cacheFile, indexPath, sourceInfo.Length, sourceInfo.LastWriteTimeUtc.Ticks, out var cached))
+                        return cached;
+                }
+                catch
+                {
+                }
+            }
+
+            var parsed = ParseFullVoiceIndexJson(indexPath);
+            if (cacheFile != null && sourceInfo != null)
+            {
+                try
+                {
+                    Directory.CreateDirectory(cacheRoot);
+                    WriteBinaryVoiceCache(cacheFile, indexPath, sourceInfo.Length, sourceInfo.LastWriteTimeUtc.Ticks, parsed);
+                }
+                catch
+                {
+                }
+            }
+            return parsed;
+        }
+
+        private static ulong ComputeStableFnva64(string text)
+        {
+            var hash = 14695981039346656037UL;
+            if (string.IsNullOrEmpty(text)) return hash;
+            for (var i = 0; i < text.Length; i++)
+            {
+                hash ^= text[i];
+                hash *= 1099511628211UL;
+            }
+            return hash;
+        }
+
+        private static bool TryReadBinaryVoiceCache(
+            string cacheFile,
+            string expectedSourcePath,
+            long expectedSourceLength,
+            long expectedLastWriteTicks,
+            out LoadedVoiceIndexTable table)
+        {
+            table = null;
+            if (!File.Exists(cacheFile))
+                return false;
+
+            using var stream = new FileStream(cacheFile, FileMode.Open, FileAccess.Read, FileShare.Read, 65536);
+            using var reader = new BinaryReader(stream);
+            if (reader.ReadUInt32() != BinaryVoiceCacheMagic || reader.ReadInt32() != BinaryVoiceCacheVersion)
+                return false;
+            var recordedPath = reader.ReadString();
+            var recordedLength = reader.ReadInt64();
+            var recordedTicks = reader.ReadInt64();
+            if (!string.Equals(recordedPath, Path.GetFullPath(expectedSourcePath), StringComparison.Ordinal) ||
+                recordedLength != expectedSourceLength ||
+                recordedTicks != expectedLastWriteTicks)
+            {
+                return false;
+            }
+
+            var packCount = reader.ReadInt32();
+            if (packCount < 0 || packCount > ushort.MaxValue)
+                return false;
+            var packs = new string[packCount];
+            for (var i = 0; i < packCount; i++)
+            {
+                var name = reader.ReadString();
+                if (string.IsNullOrWhiteSpace(name) || Path.GetFileName(name) != name)
+                    return false;
+                packs[i] = name;
+            }
+
+            var entryCount = reader.ReadInt32();
+            if (entryCount < 0 || entryCount > 500000)
+                return false;
+            var map = new Dictionary<uint, PackedVoiceRecord>(entryCount);
+            for (var i = 0; i < entryCount; i++)
+            {
+                var voiceId = reader.ReadUInt32();
+                var offset = reader.ReadInt64();
+                var length = reader.ReadInt32();
+                var frames = reader.ReadInt32();
+                var sampleRate = reader.ReadInt32();
+                var packIdx = reader.ReadUInt16();
+                var channels = reader.ReadByte();
+                var codec = reader.ReadByte();
+                if (packIdx >= packCount || offset < 0 || length <= 0)
+                    return false;
+                map[voiceId] = new PackedVoiceRecord(offset, length, frames, sampleRate, packIdx, channels, codec);
+            }
+
+            table = new LoadedVoiceIndexTable
+            {
+                PackNames = packs,
+                Voices = map,
+            };
+            return true;
+        }
+
+        private static void WriteBinaryVoiceCache(
+            string cacheFile,
+            string sourcePath,
+            long sourceLength,
+            long lastWriteTicks,
+            LoadedVoiceIndexTable table)
+        {
+            var tempFile = cacheFile + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                using (var stream = new FileStream(tempFile, FileMode.Create, FileAccess.Write, FileShare.None, 65536))
+                using (var writer = new BinaryWriter(stream))
+                {
+                    writer.Write(BinaryVoiceCacheMagic);
+                    writer.Write(BinaryVoiceCacheVersion);
+                    writer.Write(Path.GetFullPath(sourcePath));
+                    writer.Write(sourceLength);
+                    writer.Write(lastWriteTicks);
+                    writer.Write(table.PackNames.Length);
+                    for (var i = 0; i < table.PackNames.Length; i++)
+                        writer.Write(table.PackNames[i]);
+                    writer.Write(table.Voices.Count);
+                    foreach (var pair in table.Voices)
+                    {
+                        var rec = pair.Value;
+                        writer.Write(pair.Key);
+                        writer.Write(rec.Offset);
+                        writer.Write(rec.Length);
+                        writer.Write(rec.Frames);
+                        writer.Write(rec.SampleRate);
+                        writer.Write(rec.PackIndex);
+                        writer.Write(rec.Channels);
+                        writer.Write(rec.Codec);
+                    }
+                }
+                if (File.Exists(cacheFile))
+                    File.Delete(cacheFile);
+                File.Move(tempFile, cacheFile);
+            }
+            catch
+            {
+                try { if (File.Exists(tempFile)) File.Delete(tempFile); }
+                catch { }
+            }
+        }
+
+        private static LoadedVoiceIndexTable ParseFullVoiceIndexJson(string indexPath)
+        {
+            var table = new LoadedVoiceIndexTable();
+            if (!File.Exists(indexPath)) return table;
             var index = JsonConvert.DeserializeObject<FullVoiceIndex>(File.ReadAllText(indexPath));
             if (index == null || index.schema != FullVoiceIndexSchema || index.kind != "voice")
                 throw new FormatException("Unsupported full voice index.");
+
+            var packMap = new Dictionary<string, ushort>(StringComparer.Ordinal);
+            var packList = new List<string>(8);
+            var result = new Dictionary<uint, PackedVoiceRecord>(index.entries.Count);
             foreach (var entry in index.entries)
             {
                 if (entry == null || !uint.TryParse(entry.id, out var voiceId) ||
-                    string.IsNullOrWhiteSpace(entry.pack) || entry.offset < 0 || entry.length <= 0)
+                    string.IsNullOrWhiteSpace(entry.pack) || entry.offset < 0 ||
+                    entry.length <= 0 || entry.length > int.MaxValue)
                     throw new FormatException("Full voice index has an invalid entry.");
                 if (Path.GetFileName(entry.pack) != entry.pack || entry.pack.Contains("\\") || entry.pack.Contains(":"))
                     throw new FormatException("Invalid voice pack path.");
-                if (!string.IsNullOrEmpty(entry.codec) && entry.codec != "pcm16" && entry.codec != "vorbis")
-                    throw new FormatException("Unsupported packed voice codec.");
-                if (entry.codec == "vorbis" && (entry.frames <= 0 || entry.channels <= 0 || entry.sampleRate <= 0))
+                byte codecCode;
+                if (string.IsNullOrEmpty(entry.codec)) codecCode = VoiceCodecRaw;
+                else if (entry.codec == "pcm16") codecCode = VoiceCodecPcm16;
+                else if (entry.codec == "vorbis") codecCode = VoiceCodecVorbis;
+                else throw new FormatException("Unsupported packed voice codec.");
+                if (codecCode == VoiceCodecVorbis && (entry.frames <= 0 || entry.channels <= 0 || entry.sampleRate <= 0 || entry.channels > byte.MaxValue))
                     throw new FormatException("Vorbis entry is missing PCM metadata.");
-                result.Add(voiceId, entry);
+
+                if (!packMap.TryGetValue(entry.pack, out var packIdx))
+                {
+                    if (packList.Count >= ushort.MaxValue)
+                        throw new FormatException("Too many voice pack shards.");
+                    packIdx = (ushort)packList.Count;
+                    packList.Add(entry.pack);
+                    packMap.Add(entry.pack, packIdx);
+                }
+
+                result.Add(voiceId, new PackedVoiceRecord(
+                    entry.offset,
+                    (int)entry.length,
+                    entry.frames,
+                    entry.sampleRate,
+                    packIdx,
+                    (byte)Math.Clamp(entry.channels, 0, byte.MaxValue),
+                    codecCode));
             }
-            return result;
+            table.PackNames = packList.ToArray();
+            table.Voices = result;
+            return table;
         }
 
-        private static byte[] ReadPackedVoiceBytes(string directory, FullVoiceEntry entry)
+        private static byte[] ReadPackedVoiceBytes(string directory, string packName, long offset, int length)
         {
-            if (entry.length > int.MaxValue)
-            {
-                throw new FormatException("Packed voice is too large.");
-            }
-            var packPath = Path.Combine(directory, entry.pack);
-            var bytes = new byte[checked((int)entry.length)];
+            var packPath = Path.Combine(directory, packName);
+            var bytes = new byte[length];
             using (var stream = new FileStream(
                        packPath,
                        FileMode.Open,
                        FileAccess.Read,
                        FileShare.Read))
             {
-                if (entry.offset > stream.Length || entry.length > stream.Length - entry.offset)
+                if (offset > stream.Length || length > stream.Length - offset)
                     throw new EndOfStreamException("Packed voice lies outside its shard.");
-                stream.Seek(entry.offset, SeekOrigin.Begin);
+                stream.Seek(offset, SeekOrigin.Begin);
                 var position = 0;
                 while (position < bytes.Length)
                 {
@@ -339,21 +584,19 @@ namespace LovePlus.Demo
             }
         }
 
-        private byte[] ReadPackedVoiceBytesPooled(string directory, FullVoiceEntry entry)
+        private byte[] ReadPackedVoiceBytesPooled(string directory, string packName, long offset, int length)
         {
-            if (entry.length > int.MaxValue)
-                throw new FormatException("Packed voice is too large.");
-            var packPath = Path.Combine(directory, entry.pack);
+            var packPath = Path.Combine(directory, packName);
             var handle = AcquireShardStream(packPath);
             if (handle == null)
-                return ReadPackedVoiceBytes(directory, entry);
+                return ReadPackedVoiceBytes(directory, packName, offset, length);
 
-            var bytes = new byte[checked((int)entry.length)];
+            var bytes = new byte[length];
             lock (handle.Sync)
             {
-                if (entry.offset > handle.Length || entry.length > handle.Length - entry.offset)
+                if (offset > handle.Length || length > handle.Length - offset)
                     throw new EndOfStreamException("Packed voice lies outside its shard.");
-                handle.Stream.Seek(entry.offset, SeekOrigin.Begin);
+                handle.Stream.Seek(offset, SeekOrigin.Begin);
                 var position = 0;
                 while (position < bytes.Length)
                 {
@@ -366,11 +609,14 @@ namespace LovePlus.Demo
             return bytes;
         }
 
-        private AudioClip LoadPackedVoice(uint voiceId, FullVoiceEntry entry)
+        private AudioClip LoadPackedVoice(uint voiceId, PackedVoiceRecord entry)
         {
-            var bytes = ReadPackedVoiceBytesPooled(packedVoiceDirectory, entry);
-            return entry.codec == "vorbis"
-                ? LovePlusVorbisDecoder.Decode(bytes, $"voice_{voiceId:D6}", entry.frames, entry.channels, entry.sampleRate)
+            var packName = GetVoicePackName(entry.PackIndex);
+            if (string.IsNullOrEmpty(packName))
+                throw new FormatException("Invalid voice pack index.");
+            var bytes = ReadPackedVoiceBytesPooled(packedVoiceDirectory, packName, entry.Offset, entry.Length);
+            return entry.Codec == VoiceCodecVorbis
+                ? LovePlusVorbisDecoder.Decode(bytes, $"voice_{voiceId:D6}", entry.Frames, entry.Channels, entry.SampleRate)
                 : DecodePcm16Wave(bytes, $"voice_{voiceId:D6}");
         }
 
@@ -584,6 +830,7 @@ namespace LovePlus.Demo
                 ReleaseClip(clip);
             }
             clips.Clear();
+            voicePackNames = Array.Empty<string>();
             packedVoices.Clear();
             packedVoiceCacheOrder.Clear();
         }
