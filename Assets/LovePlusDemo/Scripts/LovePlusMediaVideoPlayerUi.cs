@@ -11,13 +11,23 @@ using UnityEngine.Video;
 namespace LovePlus.Demo
 {
     /// <summary>
-    /// Full-screen DVD film player for Shared Inventory Category 1 items 30..35.
-    /// Plays hardware-decoded .mp4 clips transcoded from .moflex via UnityEngine.Video.VideoPlayer
-    /// when installed under &lt;contentRoot&gt;/movies/, and transparently falls back to the retail 3DS
-    /// 0x6ccf08 -&gt; 0x3611cc cinema soundtrack &amp; DVD jacket screening when no external .mp4 is present.
+    /// Original 3DS Lyt_ItemPop01 DVD preview popup for Shared Inventory Category 1 items 30..35.
+    /// Renders the ItemPopupPlus card (216x168), framed Pic_Preview (168x126) + PopupOutline (176x136)
+    /// over the visible inventory list with a centered "■ 停止" button underneath.
+    /// Plays hardware-decoded .mp4 clips from &lt;contentRoot&gt;/movies/ when supplied, otherwise reproduces
+    /// retail 3DS 0x26cd40 -&gt; 0x3611cc (BGM_077..083) + 0x4c7a34 case 8 (rgba8_evg_201..206).
     /// </summary>
     public sealed class LovePlusMediaVideoPlayerUi : MonoBehaviour
     {
+        private const string EventBackgroundTextureRoot = "LovePlusDemo/EventBackgroundSprites/";
+        private static readonly Rect NativeEventBgUvRect = new Rect(0f, 106f / 256f, 240f / 256f, 150f / 256f);
+        private static readonly Vector2 PopupCardPosition = new Vector2(0f, 18f);
+        private static readonly Vector2 PopupCardSize = new Vector2(216f, 168f);
+        private static readonly Vector2 PreviewSize = new Vector2(168f, 126f);
+        private static readonly Vector2 PreviewOutlineSize = new Vector2(176f, 136f);
+        private static readonly Vector2 StopButtonPosition = new Vector2(0f, -104f);
+        private static readonly Vector2 StopButtonSize = new Vector2(96f, 28f);
+
         [Serializable]
         public sealed class MovieIndexDocument
         {
@@ -44,25 +54,20 @@ namespace LovePlus.Demo
         private VideoPlayer videoPlayer;
         private AudioSource videoAudioSource;
         private RenderTexture videoRenderTexture;
-        private Texture2D jacketTexture;
+        private Texture2D ownedFallbackTexture;
 
         private RawImage screenImage;
         private AspectRatioFitter screenAspect;
-        private Text statusLabel;
-        private Text timeLabel;
-        private Text playPauseButtonLabel;
-        private RectTransform progressFill;
 
         private bool usingExternalVideo;
         private bool isPaused;
-        private float fallbackElapsed;
-        private float fallbackDuration = LovePlusLoverMediaPlayback.OriginalFilmPreviewDurationSeconds;
         private bool closed;
 
         public bool IsUsingExternalVideo => usingExternalVideo;
         public bool IsPaused => isPaused;
         public int ItemId => itemId;
         public string ResolvedVideoPath { get; private set; }
+        public string PreviewAssetName { get; private set; }
 
         public static string ResolveMovieFilePath(int item, params string[] extraCandidateRoots)
         {
@@ -171,7 +176,7 @@ namespace LovePlus.Demo
             if (playback == null) throw new ArgumentNullException(nameof(playback));
             LovePlusLoverMediaPlayback.FilmIndex(item);
 
-            var host = new GameObject("Lover Media Video Player", typeof(RectTransform), typeof(Image), typeof(LovePlusMediaVideoPlayerUi));
+            var host = new GameObject("Lover Media Video Player", typeof(RectTransform), typeof(LovePlusMediaVideoPlayerUi));
             var rootRect = (RectTransform)host.transform;
             rootRect.SetParent(parent, false);
             rootRect.anchorMin = Vector2.zero;
@@ -180,12 +185,8 @@ namespace LovePlus.Demo
             rootRect.offsetMax = Vector2.zero;
             rootRect.SetAsLastSibling();
 
-            var backdrop = host.GetComponent<Image>();
-            backdrop.color = new Color32(12, 12, 18, 246);
-            backdrop.raycastTarget = true;
-
             var ui = host.GetComponent<LovePlusMediaVideoPlayerUi>();
-            ui.Initialize(uiFont, playback, item, title, description, artworkKey, closedCallback, explicitVideoPath);
+            ui.Initialize(uiFont, playback, item, artworkKey, closedCallback, explicitVideoPath);
             return ui;
         }
 
@@ -193,8 +194,6 @@ namespace LovePlus.Demo
             Font uiFont,
             LovePlusLoverMediaPlayback playback,
             int item,
-            string title,
-            string description,
             string artworkKey,
             Action closedCallback,
             string explicitVideoPath)
@@ -203,8 +202,9 @@ namespace LovePlus.Demo
             mediaPlayback = playback;
             itemId = item;
             onClosed = closedCallback;
+            PreviewAssetName = LovePlusLoverMediaPlayback.FilmPreviewAsset(item);
 
-            BuildLayout(title, description);
+            BuildPopupLayout();
 
             ResolvedVideoPath = !string.IsNullOrWhiteSpace(explicitVideoPath) && File.Exists(explicitVideoPath)
                 ? Path.GetFullPath(explicitVideoPath)
@@ -220,28 +220,44 @@ namespace LovePlus.Demo
             }
         }
 
-        private void BuildLayout(string title, string description)
+        private void BuildPopupLayout()
         {
             var root = (RectTransform)transform;
 
-            var header = CreateRect("Movie Header", root, new Vector2(0, -28), new Vector2(260, 44));
-            header.anchorMin = new Vector2(0.5f, 1f);
-            header.anchorMax = new Vector2(0.5f, 1f);
-            AddLabel(header, "Movie Title", string.IsNullOrWhiteSpace(title) ? "DVD 放映室" : title,
-                new Vector2(0, 8), new Vector2(252, 24), 15, new Color32(245, 242, 235, 255), TextAnchor.MiddleCenter);
-            statusLabel = AddLabel(header, "Movie Mode Badge", "",
-                new Vector2(0, -11), new Vector2(252, 16), 10, new Color32(182, 194, 214, 255), TextAnchor.MiddleCenter);
+            // Full-screen transparent input blocker: keeps the underlying inventory list visible
+            // (matching 3DS Lyt_ItemPop01) while preventing clicks on tabs or Back during playback.
+            var blockerRect = CreateRect("Movie Input Blocker", root, Vector2.zero, Vector2.zero);
+            blockerRect.anchorMin = Vector2.zero;
+            blockerRect.anchorMax = Vector2.one;
+            blockerRect.offsetMin = Vector2.zero;
+            blockerRect.offsetMax = Vector2.zero;
+            var hostCanvas = GetComponentInParent<Canvas>();
+            if (hostCanvas != null && hostCanvas.rootCanvas != null)
+            {
+                Canvas.ForceUpdateCanvases();
+                var fullScreen = (RectTransform)hostCanvas.rootCanvas.transform;
+                if (fullScreen.rect.width > 0f && fullScreen.rect.height > 0f)
+                {
+                    var min = root.InverseTransformPoint(fullScreen.TransformPoint(fullScreen.rect.min));
+                    var max = root.InverseTransformPoint(fullScreen.TransformPoint(fullScreen.rect.max));
+                    blockerRect.offsetMin = (Vector2)min - root.rect.min;
+                    blockerRect.offsetMax = (Vector2)max - root.rect.max;
+                }
+            }
+            var blockerImage = blockerRect.gameObject.AddComponent<Image>();
+            blockerImage.color = Color.clear;
+            blockerImage.raycastTarget = true;
 
-            var frame = CreateRect("Movie Screen Frame", root, new Vector2(0, 26), new Vector2(256, 176));
-            var frameBg = frame.gameObject.AddComponent<Image>();
-            frameBg.color = new Color32(4, 4, 8, 255);
-            frameBg.raycastTarget = false;
+            // Original Lyt_ItemPop01 white card (Pic_Popup_01a: 216x168) via shared LovePlusWindowFrame.
+            var card = LovePlusWindowFrame.Create(
+                root, "Movie Popup Frame", LovePlusWindowStyle.ItemPopupPlus, PopupCardPosition, PopupCardSize);
 
-            var screenContainer = CreateRect("Movie Screen Viewport", frame, Vector2.zero, new Vector2(248, 168));
-            screenContainer.anchorMin = Vector2.zero;
-            screenContainer.anchorMax = Vector2.one;
-            screenContainer.offsetMin = new Vector2(4, 4);
-            screenContainer.offsetMax = new Vector2(-4, -4);
+            // Inner viewport (Pic_Preview: 168x126) with a clean dark backing for letterboxed external video.
+            var screenContainer = CreateRect("Movie Screen Viewport", card.transform, Vector2.zero, PreviewSize);
+            var screenBg = screenContainer.gameObject.AddComponent<Image>();
+            screenBg.color = new Color32(12, 12, 16, 255);
+            screenBg.raycastTarget = false;
+            screenContainer.gameObject.AddComponent<RectMask2D>();
 
             var screenObj = CreateRect("Movie Screen Surface", screenContainer, Vector2.zero, Vector2.zero);
             screenObj.anchorMin = Vector2.zero;
@@ -251,38 +267,30 @@ namespace LovePlus.Demo
             screenImage = screenObj.gameObject.AddComponent<RawImage>();
             screenImage.color = Color.white;
             screenImage.raycastTarget = false;
-            screenAspect = screenObj.gameObject.AddComponent<AspectRatioFitter>();
-            screenAspect.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
-            screenAspect.aspectRatio = 400f / 240f;
 
-            if (!string.IsNullOrWhiteSpace(description))
+            // Original 3-layer grey picture bezel (Pic_Popup_01b: 176x136) rendered cleanly over Pic_Preview.
+            LovePlusWindowFrame.Create(
+                card.transform, "Movie Popup Outline", LovePlusWindowStyle.PopupOutline, Vector2.zero, PreviewOutlineSize);
+
+            // Original centered "■ 停 止" button directly underneath the popup card.
+            var stopButton = LovePlusMyroomListStyle.TextButton(
+                root, font, "Movie Close Button", "停  止", StopButtonPosition, StopButtonSize, Close, fontSize: 13);
+            var stopRow = stopButton.transform.parent;
+            var labelTransform = stopRow != null ? stopRow.Find("Label") as RectTransform : null;
+            if (labelTransform != null)
             {
-                AddLabel(root, "Movie Description", description,
-                    new Vector2(0, -84), new Vector2(248, 42), 11, new Color32(216, 216, 224, 255), TextAnchor.MiddleCenter);
+                labelTransform.anchoredPosition = new Vector2(9f, 0f);
+                labelTransform.sizeDelta = new Vector2(StopButtonSize.x - 28f, StopButtonSize.y - 4f);
             }
-
-            var progressTrack = CreateRect("Movie Progress Track", root, new Vector2(0, -118), new Vector2(236, 6));
-            var trackImg = progressTrack.gameObject.AddComponent<Image>();
-            trackImg.color = new Color32(58, 62, 76, 255);
-            trackImg.raycastTarget = false;
-
-            progressFill = CreateRect("Movie Progress Fill", progressTrack, Vector2.zero, Vector2.zero);
-            progressFill.anchorMin = Vector2.zero;
-            progressFill.anchorMax = new Vector2(0f, 1f);
-            progressFill.offsetMin = Vector2.zero;
-            progressFill.offsetMax = Vector2.zero;
-            var fillImg = progressFill.gameObject.AddComponent<Image>();
-            fillImg.color = new Color32(238, 128, 162, 255);
-            fillImg.raycastTarget = false;
-
-            timeLabel = AddLabel(root, "Movie Time Label", "00:00 / 00:30",
-                new Vector2(0, -133), new Vector2(236, 16), 10, new Color32(190, 196, 208, 255), TextAnchor.MiddleCenter);
-
-            var controls = CreateRect("Movie Transport Controls", root, new Vector2(0, -166), new Vector2(252, 34));
-            var playBtn = CreateTransportButton(controls, "Movie Play Pause Button", "暂停", new Vector2(-80, 0), new Vector2(74, 28), TogglePlayPause);
-            playPauseButtonLabel = playBtn.GetComponentInChildren<Text>();
-            CreateTransportButton(controls, "Movie Replay Button", "重播", new Vector2(0, 0), new Vector2(74, 28), Replay);
-            CreateTransportButton(controls, "Movie Close Button", "返回", new Vector2(80, 0), new Vector2(74, 28), Close);
+            if (stopRow != null)
+            {
+                var squareRect = CreateRect("Stop Icon", stopRow, new Vector2(-24f, 0f), new Vector2(8.5f, 8.5f));
+                var squareImage = squareRect.gameObject.AddComponent<Image>();
+                squareImage.color = LovePlusMyroomListStyle.Ink;
+                squareImage.raycastTarget = false;
+                // Keep touch target on top so the icon never intercepts button events.
+                stopButton.transform.SetAsLastSibling();
+            }
         }
 
         private void StartExternalVideoPlayback(string path, string artworkKey)
@@ -292,7 +300,6 @@ namespace LovePlus.Demo
                 mediaPlayback.PauseBackgroundMusicForExternalVideo(itemId);
                 usingExternalVideo = true;
                 isPaused = false;
-                statusLabel.text = "影片播放（VideoPlayer）";
 
                 videoRenderTexture = new RenderTexture(640, 384, 0, RenderTextureFormat.ARGB32)
                 {
@@ -300,6 +307,8 @@ namespace LovePlus.Demo
                 };
                 videoRenderTexture.Create();
                 screenImage.texture = videoRenderTexture;
+                screenImage.uvRect = new Rect(0f, 0f, 1f, 1f);
+                EnsureAspectFitter(400f / 240f);
 
                 videoAudioSource = gameObject.AddComponent<AudioSource>();
                 videoAudioSource.playOnAwake = false;
@@ -313,11 +322,10 @@ namespace LovePlus.Demo
                 videoPlayer.targetTexture = videoRenderTexture;
                 videoPlayer.audioOutputMode = VideoAudioOutputMode.AudioSource;
                 videoPlayer.SetTargetAudioSource(0, videoAudioSource);
-                videoPlayer.isLooping = false;
+                videoPlayer.isLooping = true;
                 videoPlayer.skipOnDrop = true;
 
                 videoPlayer.prepareCompleted += OnVideoPrepared;
-                videoPlayer.loopPointReached += OnVideoLoopPointReached;
                 videoPlayer.errorReceived += (_, message) =>
                 {
                     Debug.LogWarning("[LovePlusMediaVideoPlayerUi] VideoPlayer decode error, falling back to authentic soundtrack screening: " + message);
@@ -339,8 +347,8 @@ namespace LovePlus.Demo
             if (closed || source == null) return;
             var w = source.width > 0 ? (int)source.width : 400;
             var h = source.height > 0 ? (int)source.height : 240;
-            if (screenAspect != null && h > 0)
-                screenAspect.aspectRatio = (float)w / h;
+            if (h > 0)
+                EnsureAspectFitter((float)w / h);
 
             if (videoRenderTexture == null || videoRenderTexture.width != w || videoRenderTexture.height != h)
             {
@@ -359,15 +367,6 @@ namespace LovePlus.Demo
                 source.Play();
         }
 
-        private void OnVideoLoopPointReached(VideoPlayer source)
-        {
-            if (closed) return;
-            isPaused = true;
-            if (playPauseButtonLabel != null)
-                playPauseButtonLabel.text = "播放";
-            UpdateProgressUi(1f, (float)source.length, (float)source.length);
-        }
-
         private void FallbackFromFailedExternalVideo(string artworkKey)
         {
             ReleaseExternalVideoComponents();
@@ -379,19 +378,44 @@ namespace LovePlus.Demo
         {
             usingExternalVideo = false;
             isPaused = false;
-            fallbackElapsed = 0f;
-            fallbackDuration = LovePlusLoverMediaPlayback.OriginalFilmPreviewDurationSeconds;
-            statusLabel.text = "原版配乐海报鉴赏";
+            RemoveAspectFitter();
 
             mediaPlayback.PlayFilmAudio(itemId);
-            TryLoadDvdJacket(artworkKey);
-            UpdateProgressUi(0f, 0f, fallbackDuration);
+            if (!TryLoadOriginalCinemaStill())
+                TryLoadDvdJacketFallback(artworkKey);
         }
 
-        private void TryLoadDvdJacket(string artworkKey)
+        private bool TryLoadOriginalCinemaStill()
         {
-            if (string.IsNullOrWhiteSpace(artworkKey) || screenImage == null)
+            if (screenImage == null || string.IsNullOrEmpty(PreviewAssetName))
+                return false;
+            try
+            {
+                var tex = LovePlusResources.Load<Texture2D>(EventBackgroundTextureRoot + PreviewAssetName);
+                if (tex == null)
+                    return false;
+                tex.wrapMode = TextureWrapMode.Clamp;
+                tex.filterMode = FilterMode.Bilinear;
+                screenImage.texture = tex;
+                screenImage.uvRect = NativeEventBgUvRect;
+                screenImage.color = Color.white;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private void TryLoadDvdJacketFallback(string artworkKey)
+        {
+            if (screenImage == null)
                 return;
+            if (string.IsNullOrWhiteSpace(artworkKey))
+            {
+                screenImage.color = new Color32(36, 38, 52, 255);
+                return;
+            }
             try
             {
                 var root = LovePlusResources.RomRoot ?? LovePlusExternalContentRoot.DefaultPath;
@@ -405,49 +429,27 @@ namespace LovePlus.Demo
                 if (!tex.LoadImage(bytes, markNonReadable: true))
                 {
                     DestroyUnityObject(tex);
+                    screenImage.color = new Color32(36, 38, 52, 255);
                     return;
                 }
-                jacketTexture = tex;
-                screenImage.texture = jacketTexture;
-                if (screenAspect != null && tex.height > 0)
-                    screenAspect.aspectRatio = (float)tex.width / tex.height;
+                ownedFallbackTexture = tex;
+                screenImage.texture = ownedFallbackTexture;
+                screenImage.uvRect = new Rect(0f, 0f, 1f, 1f);
+                screenImage.color = Color.white;
+                if (tex.height > 0)
+                    EnsureAspectFitter((float)tex.width / tex.height);
             }
             catch
             {
-                // Jacket artwork is optional in headless unit environments without ROM packs.
-                if (screenImage != null)
-                    screenImage.color = new Color32(36, 38, 52, 255);
+                screenImage.color = new Color32(36, 38, 52, 255);
             }
         }
 
         private void Update()
         {
             if (closed) return;
-
-            if (usingExternalVideo && videoPlayer != null)
-            {
-                var length = videoPlayer.length > 0.01 ? (float)videoPlayer.length : 0f;
-                var current = (float)videoPlayer.time;
-                var ratio = length > 0f ? Mathf.Clamp01(current / length) : 0f;
-                UpdateProgressUi(ratio, current, length);
-                return;
-            }
-
-            if (!isPaused)
-            {
-                fallbackElapsed += Time.unscaledDeltaTime;
-                if (fallbackElapsed >= fallbackDuration)
-                {
-                    // Matches original 0x335288 30,000ms auto-stop preview window.
-                    fallbackElapsed = fallbackDuration;
-                    isPaused = true;
-                    mediaPlayback?.Stop();
-                    if (playPauseButtonLabel != null)
-                        playPauseButtonLabel.text = "播放";
-                }
-                var ratio = fallbackDuration > 0f ? Mathf.Clamp01(fallbackElapsed / fallbackDuration) : 1f;
-                UpdateProgressUi(ratio, fallbackElapsed, fallbackDuration);
-            }
+            if (Input.GetKeyDown(KeyCode.Escape))
+                Close();
         }
 
         public void TogglePlayPause()
@@ -455,41 +457,25 @@ namespace LovePlus.Demo
             if (closed) return;
             if (usingExternalVideo && videoPlayer != null)
             {
-                if (isPaused)
+                isPaused = !isPaused;
+                if (Application.isPlaying)
                 {
-                    isPaused = false;
-                    if (Application.isPlaying)
-                        videoPlayer.Play();
-                    if (playPauseButtonLabel != null)
-                        playPauseButtonLabel.text = "暂停";
-                }
-                else
-                {
-                    isPaused = true;
-                    if (Application.isPlaying)
-                        videoPlayer.Pause();
-                    if (playPauseButtonLabel != null)
-                        playPauseButtonLabel.text = "播放";
+                    if (isPaused) videoPlayer.Pause();
+                    else videoPlayer.Play();
                 }
                 return;
             }
 
             if (isPaused)
             {
-                if (fallbackElapsed >= fallbackDuration)
-                    fallbackElapsed = 0f;
                 isPaused = false;
                 if (mediaPlayback != null && !mediaPlayback.PlayingItem.HasValue)
                     mediaPlayback.PlayFilmAudio(itemId);
-                if (playPauseButtonLabel != null)
-                    playPauseButtonLabel.text = "暂停";
             }
             else
             {
                 isPaused = true;
                 mediaPlayback?.Stop();
-                if (playPauseButtonLabel != null)
-                    playPauseButtonLabel.text = "播放";
             }
         }
 
@@ -497,22 +483,17 @@ namespace LovePlus.Demo
         {
             if (closed) return;
             isPaused = false;
-            if (playPauseButtonLabel != null)
-                playPauseButtonLabel.text = "暂停";
 
             if (usingExternalVideo && videoPlayer != null)
             {
                 videoPlayer.time = 0;
                 if (Application.isPlaying)
                     videoPlayer.Play();
-                UpdateProgressUi(0f, 0f, (float)videoPlayer.length);
                 return;
             }
 
-            fallbackElapsed = 0f;
             mediaPlayback?.Stop();
             mediaPlayback?.PlayFilmAudio(itemId);
-            UpdateProgressUi(0f, 0f, fallbackDuration);
         }
 
         public void Close()
@@ -521,10 +502,10 @@ namespace LovePlus.Demo
             closed = true;
 
             ReleaseExternalVideoComponents();
-            if (jacketTexture != null)
+            if (ownedFallbackTexture != null)
             {
-                DestroyUnityObject(jacketTexture);
-                jacketTexture = null;
+                DestroyUnityObject(ownedFallbackTexture);
+                ownedFallbackTexture = null;
             }
 
             mediaPlayback?.Stop();
@@ -546,6 +527,31 @@ namespace LovePlus.Demo
         {
             if (!closed)
                 Close();
+        }
+
+        private void EnsureAspectFitter(float ratio)
+        {
+            if (screenImage == null) return;
+            if (screenAspect == null)
+                screenAspect = screenImage.gameObject.GetComponent<AspectRatioFitter>() ??
+                               screenImage.gameObject.AddComponent<AspectRatioFitter>();
+            screenAspect.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+            screenAspect.aspectRatio = ratio;
+        }
+
+        private void RemoveAspectFitter()
+        {
+            if (screenAspect == null) return;
+            DestroyUnityObject(screenAspect);
+            screenAspect = null;
+            if (screenImage != null)
+            {
+                var rect = screenImage.rectTransform;
+                rect.anchorMin = Vector2.zero;
+                rect.anchorMax = Vector2.one;
+                rect.offsetMin = Vector2.zero;
+                rect.offsetMax = Vector2.zero;
+            }
         }
 
         private void ReleaseExternalVideoComponents()
@@ -583,22 +589,6 @@ namespace LovePlus.Demo
             videoRenderTexture = null;
         }
 
-        private void UpdateProgressUi(float ratio, float currentSeconds, float totalSeconds)
-        {
-            if (progressFill != null)
-                progressFill.anchorMax = new Vector2(Mathf.Clamp01(ratio), 1f);
-            if (timeLabel != null)
-                timeLabel.text = $"{FormatTime(currentSeconds)} / {FormatTime(totalSeconds)}";
-        }
-
-        private static string FormatTime(float seconds)
-        {
-            if (float.IsNaN(seconds) || float.IsInfinity(seconds) || seconds < 0f)
-                seconds = 0f;
-            var total = Mathf.FloorToInt(seconds);
-            return $"{total / 60:D2}:{total % 60:D2}";
-        }
-
         private static RectTransform CreateRect(string name, Transform parent, Vector2 position, Vector2 size)
         {
             var rect = new GameObject(name, typeof(RectTransform)).GetComponent<RectTransform>();
@@ -606,32 +596,6 @@ namespace LovePlus.Demo
             rect.anchoredPosition = position;
             rect.sizeDelta = size;
             return rect;
-        }
-
-        private Text AddLabel(Transform parent, string name, string value, Vector2 position, Vector2 size, int fontSize, Color color, TextAnchor anchor)
-        {
-            var text = CreateRect(name, parent, position, size).gameObject.AddComponent<Text>();
-            LovePlusFonts.Bind(text, font);
-            text.text = value;
-            text.fontSize = fontSize;
-            text.color = color;
-            text.alignment = anchor;
-            text.horizontalOverflow = HorizontalWrapMode.Wrap;
-            text.verticalOverflow = VerticalWrapMode.Truncate;
-            text.raycastTarget = false;
-            return text;
-        }
-
-        private Button CreateTransportButton(Transform parent, string name, string label, Vector2 position, Vector2 size, Action onClick)
-        {
-            var rect = CreateRect(name, parent, position, size);
-            var bg = rect.gameObject.AddComponent<Image>();
-            bg.color = new Color32(46, 50, 66, 240);
-            var button = rect.gameObject.AddComponent<Button>();
-            button.targetGraphic = bg;
-            button.onClick.AddListener(() => onClick?.Invoke());
-            AddLabel(rect, "Label", label, Vector2.zero, size, 12, new Color32(244, 244, 248, 255), TextAnchor.MiddleCenter);
-            return button;
         }
 
         private static void DestroyUnityObject(UnityEngine.Object obj)

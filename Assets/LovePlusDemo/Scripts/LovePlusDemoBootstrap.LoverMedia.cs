@@ -39,6 +39,10 @@ namespace LovePlus.Demo
 
         private void OpenLoverFilmPlayer(LovePlusLoverSharedStock stock, int item, string title, string description, string artworkKey)
         {
+            // Close the item detail card first so the original Lyt_ItemPop01 DVD preview window
+            // floats directly over the visible inventory list (CD&DVD tabs + rows), matching 3DS 0x26cd40.
+            if (loverInventoryRoot != null)
+                loverInventoryRoot.GetComponent<LovePlusInventoryPanelUi>()?.CloseDetail();
             StopLoverMediaPlayback();
             var hostParent = loverInventoryRoot != null ? loverInventoryRoot.transform : (safeAreaRoot ?? canvas?.transform);
             if (hostParent == null) return;

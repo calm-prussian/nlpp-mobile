@@ -21,7 +21,10 @@ namespace LovePlus.Scenario
             this.stopMusic = stopMusic ?? throw new ArgumentNullException(nameof(stopMusic));
         }
         //Original 72da00/72da28 table at 7b6850: 30 CD tracks then six films.
-        public const float OriginalFilmPreviewDurationSeconds = 30f; // 0x335288: 0x7530 ms
+        //Original ItemHome (0x26cd40 -> 0x6ccf08 -> 0x3611cc) loops the cinema BGM
+        //until the player presses Stop, while 0x4c7a34 case 8 loads 0x14f7001b..0x14f70020
+        //(EventBackgroundSprites selectors 32..37: rgba8_evg_201..206) into Lyt_ItemPop01.
+        public const float OriginalFilmPreviewDurationSeconds = 30f;
 
         //Original 3611cc table at 7df880[0..5] for DVD items 30..35.
         private static readonly uint[] FilmSelectors =
@@ -33,6 +36,13 @@ namespace LovePlus.Scenario
             0x01000247u, // item 34 (film 4): BGM_083
             0x01000245u, // item 35 (film 5): BGM_081
         };
+
+        //Original 0x4c7a34 case 8: film 0..5 -> 0x14f7001b..0x14f70020 (EventBackgroundSprites 32..37).
+        public static uint FilmPreviewEventBgSelector(int item) => (uint)(32 + FilmIndex(item));
+        public static string FilmPreviewAsset(int item) =>
+            LovePlusEventBackgroundSpriteData.TryResolve(FilmPreviewEventBgSelector(item), out var entry)
+                ? entry.Asset
+                : null;
 
         public static bool IsMusic(int item)
         {

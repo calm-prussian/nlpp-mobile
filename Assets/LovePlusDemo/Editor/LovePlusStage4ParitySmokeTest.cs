@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using LovePlus.Content;
 using LovePlus.Models;
 using LovePlus.Scenario;
 using UnityEngine;
+using UnityEngine.UI;
 using UnityEngine.Video;
 
 namespace LovePlus.Demo.Editor
@@ -199,6 +201,11 @@ namespace LovePlus.Demo.Editor
                 0x01000241u, 0x01000242u, 0x01000243u,
                 0x01000246u, 0x01000247u, 0x01000245u
             };
+            string[] expectedPreviewAssets =
+            {
+                "rgba8_evg_201", "rgba8_evg_202", "rgba8_evg_203",
+                "rgba8_evg_204", "rgba8_evg_205", "rgba8_evg_206"
+            };
             for (var item = 30; item < 36; item++)
             {
                 Need(!LovePlusLoverMediaPlayback.IsMusic(item) && LovePlusLoverMediaPlayback.IsFilm(item),
@@ -206,6 +213,8 @@ namespace LovePlus.Demo.Editor
                 Need(LovePlusLoverMediaPlayback.FilmIndex(item) == item - 30, "FilmIndex mismatch.");
                 Need(LovePlusLoverMediaPlayback.FilmSoundSelector(item) == expectedSelectors[item - 30],
                     "0x3611cc film sound selector mismatch for item " + item);
+                Need(LovePlusLoverMediaPlayback.FilmPreviewAsset(item) == expectedPreviewAssets[item - 30],
+                    "0x4c7a34 case 8 DVD preview asset mismatch for item " + item);
             }
 
             var state = new ScenarioGameState();
@@ -229,9 +238,15 @@ namespace LovePlus.Demo.Editor
                 var uiFallback = LovePlusMediaVideoPlayerUi.Show(
                     canvasObj.transform, null, fallbackPlayback, 30, "测试电影", "测试简介", null);
                 Need(!uiFallback.IsUsingExternalVideo, "Expected soundtrack screening mode when no .mp4 exists.");
+                Need(uiFallback.PreviewAssetName == "rgba8_evg_201", "Expected 0x4c7a34 cinema preview asset rgba8_evg_201.");
+                Need(uiFallback.transform.Find("Movie Popup Frame") != null, "Missing Lyt_ItemPop01 ItemPopupPlus card.");
+                Need(uiFallback.transform.Find("Movie Popup Frame/Movie Popup Outline") != null, "Missing Lyt_ItemPop01 PopupOutline frame.");
+                var closeButtonTransform = uiFallback.GetComponentsInChildren<Button>(true)
+                    .FirstOrDefault(b => b.name == "Movie Close Button");
+                Need(closeButtonTransform != null, "Missing centered Stop button.");
                 Need(activeBgm == 0x01000241u, "0x3611cc soundtrack did not start.");
-                uiFallback.Close();
-                Need(activeBgm == 0x010001ebu, "Previous room BGM was not restored on theater close.");
+                closeButtonTransform.onClick.Invoke();
+                Need(activeBgm == 0x010001ebu, "Previous room BGM was not restored on Stop click.");
 
                 // Mode A: External .mp4 VideoPlayer mode via movies/index.json
                 var moviesDir = Path.Combine(tempRoot, "movies");
