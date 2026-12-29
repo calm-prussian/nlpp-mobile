@@ -27,6 +27,7 @@ namespace LovePlus.Demo
         private bool regularOutlineEnabled = true;
         private Func<bool> regularOutlineSuspended;
         private bool suppressRegularOutline;
+        private CommandBuffer regularOutlinePrepassCommands;
         private CommandBuffer regularOutlineCommands;
         private bool regularOutlineAttached;
         private RenderTexture regularOutlineSceneRt;
@@ -104,19 +105,27 @@ namespace LovePlus.Demo
                 return;
             }
 
+            if (regularOutlinePrepassCommands == null)
+                regularOutlinePrepassCommands = new CommandBuffer { name = "Original character cmd39 depth prepass" };
+            else
+                regularOutlinePrepassCommands.Clear();
+
             if (regularOutlineCommands == null)
                 regularOutlineCommands = new CommandBuffer { name = "Original character cmd39 depth outline" };
             else
                 regularOutlineCommands.Clear();
 
-            regularOutlineCommands.SetRenderTarget(regularOutlineSceneRt);
-            regularOutlineCommands.ClearRenderTarget(true, true, Color.clear, 1f);
-            regularOutlineCommands.SetViewport(new Rect(
+            // Render the 1x offscreen depth surface BEFORE ForwardOpaque/ForwardAlpha draw into
+            // CameraTarget, so an MSAA CameraTarget (WorldResolution 2x/4x) never unbinds and
+            // re-binds mid-pass on mobile TBDR GPUs (Vulkan / OpenGL ES / Metal).
+            regularOutlinePrepassCommands.SetRenderTarget(regularOutlineSceneRt);
+            regularOutlinePrepassCommands.ClearRenderTarget(true, true, Color.clear, 1f);
+            regularOutlinePrepassCommands.SetViewport(new Rect(
                 regularOutlineSceneRt.width - regularOutlineVisibleExtent.x,
                 regularOutlineSceneRt.height - regularOutlineVisibleExtent.y,
                 regularOutlineVisibleExtent.x,
                 regularOutlineVisibleExtent.y));
-            regularOutlineCommands.SetViewProjectionMatrices(current.worldToCameraMatrix, current.projectionMatrix);
+            regularOutlinePrepassCommands.SetViewProjectionMatrices(current.worldToCameraMatrix, current.projectionMatrix);
 
             var drawnCount = 0;
             var cullingMask = current.cullingMask;
@@ -128,7 +137,7 @@ namespace LovePlus.Demo
             {
                 var renderers = sceneSurfaces[s].Renderers;
                 for (var r = 0; r < renderers.Length; r++)
-                    drawnCount += TryEnqueueOutlineDepthRenderer(renderers[r], cullingMask, pass, foregroundRange, clearCharacterClip: true);
+                    drawnCount += TryEnqueueOutlineDepthRenderer(regularOutlinePrepassCommands, renderers[r], cullingMask, pass, foregroundRange, clearCharacterClip: true);
             }
 
             // 2. Character draws in composite order.
@@ -136,30 +145,39 @@ namespace LovePlus.Demo
             {
                 var group = draws[order[o]];
                 for (var r = 0; r < group.Length; r++)
-                    drawnCount += TryEnqueueOutlineDepthRenderer(group[r], cullingMask, pass, characterRange, clearCharacterClip: false);
+                    drawnCount += TryEnqueueOutlineDepthRenderer(regularOutlinePrepassCommands, group[r], cullingMask, pass, characterRange, clearCharacterClip: false);
             }
 
             if (drawnCount <= 0)
             {
-                regularOutlineCommands.Clear();
+                regularOutlinePrepassCommands.Clear();
                 return;
             }
 
-            regularOutlineCommands.SetGlobalTexture(
+            regularOutlinePrepassCommands.SetGlobalTexture(
                 OutlineNativeDepthAttachmentId,
                 regularOutlineSceneRt,
                 RenderTextureSubElement.Depth);
-            regularOutlineCommands.Blit(null, regularOutlineDepthRt, regularOutlineDepthCopy, 0);
+            regularOutlinePrepassCommands.Blit(null, regularOutlineDepthRt, regularOutlineDepthCopy, 0);
 
-            regularOutlineCommands.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
+            regularOutlinePrepassCommands.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
+            regularOutlinePrepassCommands.SetViewport(viewport);
+            regularOutlinePrepassCommands.SetViewProjectionMatrices(current.worldToCameraMatrix, current.projectionMatrix);
+            if (current.clearFlags == CameraClearFlags.SolidColor || current.clearFlags == CameraClearFlags.Color)
+                regularOutlinePrepassCommands.ClearRenderTarget(true, true, current.backgroundColor, 1f);
+            else if (current.clearFlags == CameraClearFlags.Depth)
+                regularOutlinePrepassCommands.ClearRenderTarget(true, false, Color.clear, 1f);
+
             regularOutlineCommands.SetViewport(viewport);
             regularOutlineSubmission.Enqueue(regularOutlineCommands, current.targetTexture != null);
 
+            current.AddCommandBuffer(CameraEvent.BeforeForwardOpaque, regularOutlinePrepassCommands);
             current.AddCommandBuffer(CameraEvent.AfterForwardAlpha, regularOutlineCommands);
             regularOutlineAttached = true;
         }
 
         private int TryEnqueueOutlineDepthRenderer(
+            CommandBuffer targetCommands,
             Renderer renderer,
             int cullingMask,
             LovePlusPhotographySceneDepth.Pass pass,
@@ -222,7 +240,7 @@ namespace LovePlus.Demo
                 depthMat.SetVector(OutlinePhotoNativeRangeId, range);
                 depthMat.SetFloat(OutlinePhotoNativeDepthScaleId, pass.Scale);
                 depthMat.SetFloat(OutlinePhotoNativeDepthOffsetId, pass.Offset);
-                regularOutlineCommands.DrawRenderer(renderer, depthMat, submesh, 0);
+                targetCommands.DrawRenderer(renderer, depthMat, submesh, 0);
                 count++;
             }
             regularOutlineSharedMaterialsScratch.Clear();
@@ -282,8 +300,13 @@ namespace LovePlus.Demo
 
         private void DetachRegularOutline(Camera targetCamera)
         {
-            if (regularOutlineAttached && targetCamera != null && regularOutlineCommands != null)
-                targetCamera.RemoveCommandBuffer(CameraEvent.AfterForwardAlpha, regularOutlineCommands);
+            if (regularOutlineAttached && targetCamera != null)
+            {
+                if (regularOutlinePrepassCommands != null)
+                    targetCamera.RemoveCommandBuffer(CameraEvent.BeforeForwardOpaque, regularOutlinePrepassCommands);
+                if (regularOutlineCommands != null)
+                    targetCamera.RemoveCommandBuffer(CameraEvent.AfterForwardAlpha, regularOutlineCommands);
+            }
             regularOutlineAttached = false;
         }
 
@@ -306,6 +329,8 @@ namespace LovePlus.Demo
         private void ReleaseRegularOutlineResources()
         {
             ReleaseRegularOutlineTargets();
+            regularOutlinePrepassCommands?.Release();
+            regularOutlinePrepassCommands = null;
             regularOutlineCommands?.Release();
             regularOutlineCommands = null;
             foreach (var entry in regularOutlineDepthMaterials.Values)

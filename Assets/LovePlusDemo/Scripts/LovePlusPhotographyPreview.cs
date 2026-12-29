@@ -40,6 +40,7 @@ namespace LovePlus.Demo
         private readonly Action<Exception> reportFailure;
         private readonly bool useViewportOutline;
         private readonly int maxViewportOutlineLongEdge;
+        private readonly CommandBuffer depthPrepassCommands = new CommandBuffer { name = "Photography live scene9 depth prepass" };
         private readonly CommandBuffer commands = new CommandBuffer { name = "Photography live scene9" };
         private readonly Dictionary<Material, Material> materials = new Dictionary<Material, Material>();
         private readonly Dictionary<Material, Material> foregroundMaterials = new Dictionary<Material, Material>();
@@ -98,6 +99,7 @@ namespace LovePlus.Demo
             {
                 RestoreFrame();
                 var frame = readFrame();
+                depthPrepassCommands.Clear();
                 commands.Clear();
                 var viewport = camera.targetTexture != null
                     ? new Rect(0, 0, camera.targetTexture.width, camera.targetTexture.height)
@@ -124,26 +126,36 @@ namespace LovePlus.Demo
                 PrepareForegroundMaterials(frame);
                 // Story photography samples scene9 at the output resolution.
                 // Original-size paths keep the padded 256x512 depth surface.
-                commands.SetRenderTarget(nativeScene);
-                commands.ClearRenderTarget(true, true, Color.clear, 1);
-                commands.SetViewport(new Rect(nativeScene.width - outlineVisibleExtent.x,
+                // Capture the 1x offscreen depth surface BEFORE ForwardOpaque draws scene8 into
+                // CameraTarget so an MSAA CameraTarget (WorldResolution 2x/4x) stays in one unbroken
+                // RenderPass across ForwardOpaque -> AfterForwardAlpha on mobile TBDR GPUs.
+                depthPrepassCommands.SetRenderTarget(nativeScene);
+                depthPrepassCommands.ClearRenderTarget(true, true, Color.clear, 1);
+                depthPrepassCommands.SetViewport(new Rect(nativeScene.width - outlineVisibleExtent.x,
                     nativeScene.height - outlineVisibleExtent.y, outlineVisibleExtent.x, outlineVisibleExtent.y));
-                EnqueueDraws(frame);
-                EnqueueForegroundRenderers(frame);
+                EnqueueDraws(depthPrepassCommands, frame);
+                EnqueueForegroundRenderers(depthPrepassCommands, frame);
                 // A deferred Blit must bind the attachment at execution time;
                 // Material.SetTexture's subresource is lost on this path.
-                commands.SetGlobalTexture(NativeDepthAttachmentId, nativeScene, RenderTextureSubElement.Depth);
-                commands.Blit(null, nativeDepth, depthCopy, 0);
+                depthPrepassCommands.SetGlobalTexture(NativeDepthAttachmentId, nativeScene, RenderTextureSubElement.Depth);
+                depthPrepassCommands.Blit(null, nativeDepth, depthCopy, 0);
+                depthPrepassCommands.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
+                depthPrepassCommands.SetViewport(viewport);
+                depthPrepassCommands.SetViewProjectionMatrices(camera.worldToCameraMatrix, camera.projectionMatrix);
+                if (camera.clearFlags == CameraClearFlags.SolidColor || camera.clearFlags == CameraClearFlags.Color)
+                    depthPrepassCommands.ClearRenderTarget(true, true, camera.backgroundColor, 1);
+                else if (camera.clearFlags == CameraClearFlags.Depth)
+                    depthPrepassCommands.ClearRenderTarget(true, false, Color.clear, 1);
 
-                // Preserve scene8 color, replay scene9 with its separate depth,
-                // and apply cmd0x39 before the Canvas renders its controls.
-                commands.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
+                // Preserve scene8 color, replay scene9 with its separate depth
+                // inside the still-active CameraTarget RenderPass, and apply cmd0x39.
                 commands.SetViewport(viewport);
                 commands.ClearRenderTarget(true, false, Color.clear, 1);
-                EnqueueDraws(frame);
-                EnqueueForegroundRenderers(frame);
+                EnqueueDraws(commands, frame);
+                EnqueueForegroundRenderers(commands, frame);
                 outline.Enqueue(commands, camera.targetTexture != null);
                 foreach (var renderer in hidden.Keys) renderer.forceRenderingOff = true;
+                camera.AddCommandBuffer(CameraEvent.BeforeForwardOpaque, depthPrepassCommands);
                 camera.AddCommandBuffer(CameraEvent.AfterForwardAlpha, commands);
                 attached = true;
                 framePrepared = true;
@@ -160,11 +172,11 @@ namespace LovePlus.Demo
             }
         }
 
-        private void EnqueueDraws(Frame frame)
+        private void EnqueueDraws(CommandBuffer targetCommands, Frame frame)
         {
-            commands.SetViewProjectionMatrices(camera.worldToCameraMatrix, camera.projectionMatrix);
+            targetCommands.SetViewProjectionMatrices(camera.worldToCameraMatrix, camera.projectionMatrix);
             foreach (var draw in frame.Draws)
-                commands.DrawRenderer(draw.Renderer, materials[draw.Material], draw.Submesh, 0);
+                targetCommands.DrawRenderer(draw.Renderer, materials[draw.Material], draw.Submesh, 0);
         }
 
         private void PrepareForegroundMaterials(Frame frame)
@@ -204,11 +216,11 @@ namespace LovePlus.Demo
             }
         }
 
-        private void EnqueueForegroundRenderers(Frame frame)
+        private void EnqueueForegroundRenderers(CommandBuffer targetCommands, Frame frame)
         {
             var foreground = frame.ForegroundRenderers;
             if (foreground == null || foreground.Count == 0) return;
-            commands.SetViewProjectionMatrices(camera.worldToCameraMatrix, camera.projectionMatrix);
+            targetCommands.SetViewProjectionMatrices(camera.worldToCameraMatrix, camera.projectionMatrix);
             for (var i = 0; i < foreground.Count; i++)
             {
                 var renderer = foreground[i];
@@ -223,7 +235,7 @@ namespace LovePlus.Demo
                     var mat = shared[submesh];
                     if (mat == null) continue;
                     var drawMaterial = foregroundMaterials.TryGetValue(mat, out var cloned) ? cloned : mat;
-                    commands.DrawRenderer(renderer, drawMaterial, submesh, 0);
+                    targetCommands.DrawRenderer(renderer, drawMaterial, submesh, 0);
                 }
             }
         }
@@ -292,7 +304,11 @@ namespace LovePlus.Demo
 
         private void RestoreFrame()
         {
-            if (attached && camera != null) camera.RemoveCommandBuffer(CameraEvent.AfterForwardAlpha, commands);
+            if (attached && camera != null)
+            {
+                camera.RemoveCommandBuffer(CameraEvent.BeforeForwardOpaque, depthPrepassCommands);
+                camera.RemoveCommandBuffer(CameraEvent.AfterForwardAlpha, commands);
+            }
             attached = false;
             foreach (var entry in hidden) if (entry.Key != null) entry.Key.forceRenderingOff = entry.Value;
             hidden.Clear();
@@ -305,6 +321,7 @@ namespace LovePlus.Demo
             Camera.onPreCull -= BeforeRender;
             Camera.onPostRender -= AfterRender;
             RestoreFrame();
+            depthPrepassCommands.Release();
             commands.Release();
             foreach (var material in materials.Values) UnityEngine.Object.DestroyImmediate(material);
             materials.Clear();

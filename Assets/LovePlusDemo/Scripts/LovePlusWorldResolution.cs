@@ -83,23 +83,14 @@ namespace LovePlus.Demo
             if (surface == null || surface.width != width || surface.height != height || !surface.IsCreated())
             {
                 ReleaseSurface();
-                var desc = new RenderTextureDescriptor(width, height, RenderTextureFormat.Default, 24);
-                int supported = SupportedSamples(desc, samples);
-                desc.msaaSamples = supported;
-                if (Application.isMobilePlatform && !Application.isEditor)
-                {
-                    // Keep depth/stencil and multisample buffers in on-chip TBDR tile memory on Metal/Vulkan;
-                    // only the resolved 1x color buffer is blitted to the display camera target.
-                    desc.memoryless = supported > 1
-                        ? (RenderTextureMemoryless.Depth | RenderTextureMemoryless.MSAA)
-                        : RenderTextureMemoryless.Depth;
-                }
-                surface = new RenderTexture(desc)
+                surface = new RenderTexture(width, height, 24, RenderTextureFormat.Default)
                 {
                     name = "Scaled World",
                     filterMode = FilterMode.Bilinear,
                     wrapMode = TextureWrapMode.Clamp
                 };
+                int supported = SupportedSamples(surface.descriptor, samples);
+                surface.antiAliasing = supported;
                 if (!surface.Create())
                 {
                     Debug.LogWarning("World render texture unavailable. Using native resolution.");

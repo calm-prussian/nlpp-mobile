@@ -334,7 +334,6 @@ namespace LovePlus.Demo
                     if (depthBoundary == null)
                     {
                         depthBoundary = new CommandBuffer { name = "Original character scene9 depth boundary" };
-                        depthBoundary.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
                         depthBoundary.ClearRenderTarget(true, false, Color.clear, 1);
                     }
                     current.AddCommandBuffer(CameraEvent.BeforeForwardAlpha, depthBoundary);
