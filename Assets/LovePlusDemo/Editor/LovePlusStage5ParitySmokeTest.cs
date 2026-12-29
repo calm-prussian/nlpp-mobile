@@ -240,6 +240,9 @@ namespace LovePlus.Demo.Editor
 
                     var menuItems = ui.GetComponentsInChildren<LovePlusOptionMenuItem>(true);
                     Need(menuItems.Length == 5, $"Main Menu must render 5 LovePlusOptionMenuItems, got {menuItems.Length}.");
+                    Need(Mathf.Approximately(((RectTransform)menuItems[0].transform).sizeDelta.y, 44f) &&
+                         menuItems[0].Label.fontSize == 14,
+                        "Main Menu items must match Event Gallery height (44) and fontSize (14).");
 
                     // 4b. Camera Capture (p3) -> Pose Picker 6 pages (p4) -> Pose Description Overlay (p5) -> Save Dialog (p6)
                     var camMenu = menuItems.FirstOrDefault(m => m.name == "Menu Camera");
@@ -272,17 +275,45 @@ namespace LovePlus.Demo.Editor
                     Need(ui.GetComponentsInChildren<UnityEngine.UI.Text>(true).Any(t => t.name == "Pose Help Text"),
                         "Pose Help Toggle must show floating description overlay (p5).");
 
-                    // Return to Shutter (p3), trigger Sample Photo -> p6 Save Confirmation -> save to 100-slot album
+                    // Return to Shutter (p3), trigger Sample Photo -> p6 Save Confirmation -> save 2 photos to 100-slot album
                     ui.GetComponentsInChildren<UnityEngine.UI.Button>(true).First(b => b.name == "确定").onClick.Invoke();
                     ui.TriggerSampleCaptureForTests();
                     var saveConfirm = ui.GetComponentInChildren<LovePlusInformationDialog>(true);
-                    Need(saveConfirm != null && saveConfirm.ConfirmButton != null,
-                        "Capturing a photo must display save confirmation dialog (p6).");
+                    Need(saveConfirm != null && saveConfirm.ConfirmButton != null && saveConfirm.MessageLabel.fontSize <= 10,
+                        "Capturing a photo must display save confirmation dialog (p6) with non-clipped font size.");
                     saveConfirm.ConfirmButton.onClick.Invoke();
                     Need(store.GetSpotAlbum().Count == 1, "Confirming save dialog must add photo to SpotAlbum.");
-                    var albumSpotId = store.GetSpotAlbum()[0].SpotId;
-                    Need(store.DeleteSpotFromAlbum(albumSpotId) && store.GetSpotAlbum().Count == 0,
-                        "DeleteSpotFromAlbum must remove album entry.");
+                    var albumSpot1 = store.GetSpotAlbum()[0];
+                    var secondSpot = new LovePlusDokodemoSpot
+                    {
+                        SpotId = "spot_second_test",
+                        Title = "第二张测试照片",
+                        CreatedAtUtc = DateTime.UtcNow.AddSeconds(-30).ToString("O"),
+                        GuideId = 2,
+                    };
+                    store.SaveSpotToAlbum(secondSpot, samplePng, rawMask);
+
+                    // 4b2. Photo Album: no sort button, slot click switches selection, upper info pill opens PhotoInfoEditor
+                    store.MarkAlbumHintSeen();
+                    ui.ShowHub();
+                    ui.GetComponentsInChildren<LovePlusOptionMenuItem>(true).First(m => m.name == "Menu View Photos").onClick.Invoke();
+                    Need(!ui.GetComponentsInChildren<UnityEngine.UI.Button>(true).Any(b => b.name == "Album Sort Toggle"),
+                        "Album Sort Toggle button should be removed.");
+                    var albumSlot1 = ui.GetComponentsInChildren<UnityEngine.UI.Button>(true).FirstOrDefault(b => b.name == "Album Slot 1");
+                    Need(albumSlot1 != null && albumSlot1.targetGraphic != null && albumSlot1.targetGraphic.raycastTarget,
+                        "Album Slot 1 must have a raycastable hit target.");
+                    albumSlot1.onClick.Invoke();
+                    var titlePill = ui.GetComponentsInChildren<UnityEngine.UI.Button>(true).FirstOrDefault(b => b.name == "Val 景点名");
+                    Need(titlePill != null && titlePill.GetComponentInChildren<UnityEngine.UI.Text>(true)?.text == "第二张测试照片",
+                        "Clicking Album Slot 1 must switch the selected photo and update upper info card.");
+                    titlePill.onClick.Invoke();
+                    Need(ui.GetComponentsInChildren<UnityEngine.UI.InputField>(true).Any(f => f.name == "Spot Title Input"),
+                        "Clicking an upper info textbox must open PhotoInfoEditor directly.");
+
+                    Need(store.DeleteSpotFromAlbum(albumSpot1.SpotId) &&
+                         store.DeleteSpotFromAlbum(secondSpot.SpotId) &&
+                         store.GetSpotAlbum().Count == 0,
+                        "DeleteSpotFromAlbum must remove album entries.");
 
                     // 4c. Play Date Category -> Self Course Scrollable List (6+ courses)
                     ui.ShowHub();

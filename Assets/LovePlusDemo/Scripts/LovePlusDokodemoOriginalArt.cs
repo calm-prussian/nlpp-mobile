@@ -691,21 +691,70 @@ namespace LovePlus.Demo
             return btn;
         }
 
-        /// <summary>Original Com_Btn_Arrow01_L circular arrow button (mirrored horizontally for right).</summary>
+        /// <summary>
+        /// Resolution-independent HD redrawn circular arrow (<see cref="LovePlusGalleryArrowGraphic"/>) when HD UI
+        /// is enabled, automatically falling back to the original 3DS <c>Com_Btn_Arrow01_L</c> texture when disabled.
+        /// </summary>
         public static Button CreateCircularArrowButton(
             Transform parent, string name, Vector2 pos, float size, bool right, Action onClick, bool interactable = true)
         {
-            var tex = LoadTexture(ArrowCircleLeft);
-            if (tex != null)
+            var hitSz = Mathf.Max(size, 28f);
+            var (btn, vis) = CreateButtonHost(parent, name, pos, new Vector2(hitSz, hitSz), onClick, interactable);
+            var origTex = LoadTexture(ArrowCircleLeft);
+
+            RawImage origImg = null;
+            if (origTex != null)
+                origImg = AddRawLayer(vis, "OriginalArrow", origTex, Vector2.zero, new Vector2(size, size), Color.white, flipX: right);
+
+            var hdGo = new GameObject("HDArrow", typeof(RectTransform), typeof(CanvasRenderer), typeof(LovePlusGalleryArrowGraphic));
+            hdGo.transform.SetParent(vis, false);
+            var hdRect = (RectTransform)hdGo.transform;
+            hdRect.anchorMin = hdRect.anchorMax = hdRect.pivot = new Vector2(0.5f, 0.5f);
+            hdRect.anchoredPosition = Vector2.zero;
+            hdRect.sizeDelta = new Vector2(size, size);
+            var hdGraphic = hdGo.GetComponent<LovePlusGalleryArrowGraphic>();
+            hdGraphic.Configure(right);
+            hdGraphic.raycastTarget = false;
+
+            var visualState = btn.gameObject.AddComponent<CircularArrowVisual>();
+            visualState.Initialize(btn, origImg, hdGraphic, interactable);
+            return btn;
+        }
+
+        private sealed class CircularArrowVisual : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IPointerExitHandler
+        {
+            private Button button;
+            private RawImage original;
+            private LovePlusGalleryArrowGraphic highDefinition;
+            private bool isInteractable;
+            private bool pressed;
+
+            public void Initialize(Button owner, RawImage orig, LovePlusGalleryArrowGraphic hd, bool interactable)
             {
-                var (btn, vis) = CreateButtonHost(parent, name, pos, new Vector2(Mathf.Max(size, 28f), Mathf.Max(size, 28f)), onClick, interactable);
-                var tint = interactable ? Color.white : (Color)new Color32(255, 255, 255, 95);
-                AddRawLayer(vis, "Arrow", tex, Vector2.zero, new Vector2(size, size), tint, flipX: right);
-                return btn;
+                button = owner;
+                original = orig;
+                highDefinition = hd;
+                isInteractable = interactable;
+                Refresh();
             }
-            var fallback = LovePlusChevronButton.Create(parent, name, pos, right: right, onClick);
-            fallback.interactable = interactable;
-            return fallback;
+
+            public void OnPointerDown(PointerEventData eventData) { pressed = button != null && button.IsInteractable(); Refresh(); }
+            public void OnPointerUp(PointerEventData eventData) { pressed = false; Refresh(); }
+            public void OnPointerExit(PointerEventData eventData) { pressed = false; Refresh(); }
+            private void OnEnable() { LovePlusHighDefinitionUi.Changed += Refresh; Refresh(); }
+            private void OnDisable() { LovePlusHighDefinitionUi.Changed -= Refresh; pressed = false; }
+
+            private void Refresh()
+            {
+                if (highDefinition == null) return;
+                var useHd = LovePlusHighDefinitionUi.Enabled || original == null;
+                if (original != null) original.gameObject.SetActive(!useHd);
+                highDefinition.gameObject.SetActive(useHd);
+                var alpha = isInteractable ? 1f : 0.37f;
+                var tint = pressed ? new Color(0.65f, 0.88f, 0.94f, alpha) : new Color(1f, 1f, 1f, alpha);
+                if (original != null) original.color = tint;
+                highDefinition.color = tint;
+            }
         }
 
         /// <summary>Original De_Btn_RL_* cyan square stepper button (< / >) used in PhotoInfo & CourseMeta.</summary>
@@ -719,11 +768,15 @@ namespace LovePlus.Demo
             var ar = LoadTexture(right ? StepperRight : StepperLeft);
             if (ba != null && ar != null)
             {
-                var frameSz = size * 1.18f;
-                if (sh != null) AddRawLayer(vis, "Shadow", sh, Vector2.zero, new Vector2(frameSz, frameSz));
-                AddRawLayer(vis, "Base", ba, Vector2.zero, new Vector2(frameSz, frameSz));
-                AddRawLayer(vis, "Arrow", ar, Vector2.zero, new Vector2(size * (14f / 26f), size * (18f / 26f)));
-                if (gl != null) AddRawLayer(vis, "Gloss", gl, Vector2.zero, new Vector2(frameSz, frameSz));
+                // Original De_Btn_RL_base/shadow/gloss are 30x30 with their 24x24 cyan button anchored at top-left (0..24, 0..24);
+                // Lyt_De0210 places them at (+3, -3) so the 24x24 cyan face aligns pixel-center with De_Btn_L/R at (0, 0).
+                var scale = size / 24f;
+                var frameSz = 30f * scale;
+                var frameOffset = new Vector2(3f * scale, -3f * scale);
+                if (sh != null) AddRawLayer(vis, "Shadow", sh, frameOffset, new Vector2(frameSz, frameSz), new Color32(255, 255, 255, 165));
+                AddRawLayer(vis, "Base", ba, frameOffset, new Vector2(frameSz, frameSz));
+                AddRawLayer(vis, "Arrow", ar, Vector2.zero, new Vector2(14f * scale, 18f * scale));
+                if (gl != null) AddRawLayer(vis, "Gloss", gl, frameOffset, new Vector2(frameSz, frameSz));
             }
             else
             {

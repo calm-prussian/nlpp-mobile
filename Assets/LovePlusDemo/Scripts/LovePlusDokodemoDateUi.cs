@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -50,8 +51,10 @@ namespace LovePlus.Demo
         // on all standard/tall phones (240x426..530) and shrinks cleanly only on ultra-short viewports.
         private const float LayoutWidth = 240f;
         private const float LayoutHeight = 388f;
+        private const float CameraViewportWidth = 240f;
+        private const float CameraViewportHeight = 144f; // Full-width 5:3 (400x240) 3DS top screen aspect ratio
         private const float ViewportWidth = 228f;
-        private const float ViewportHeight = 137f; // Exact 5:3 (400x240) 3DS top screen aspect ratio
+        private const float ViewportHeight = 137f; // 5:3 mask preview viewport
         private const float MaskCanvasWidth = 220f;
         private const float MaskCanvasHeight = 132f;
         private const int MaxImportedPhotoEdge = 1024;
@@ -94,7 +97,10 @@ namespace LovePlus.Demo
         private RectTransform safeArea;
         private RectTransform bodyArea;
         private RectTransform layout;
+        private RectTransform whiteBackdropStrip;
+        private float whiteBackdropStripBaseWidth;
         private Vector2 lastFittedBodySize = new Vector2(-1f, -1f);
+        private Coroutine whiteTransitionRoutine;
 
         private Page currentPage = Page.MainMenu;
         private string mainBannerMessage = string.Empty;
@@ -131,7 +137,6 @@ namespace LovePlus.Demo
 
         // Photo Album state (拍照 p1..p5)
         private bool albumPickerMode;
-        private bool albumSortByName;
         private int albumPageIndex;
         private string selectedAlbumSpotId;
         private bool albumActionPopupOpen;
@@ -173,8 +178,9 @@ namespace LovePlus.Demo
         private int selectedCourseIndex;
         private LovePlusDokodemoCourse pendingPlayCourse;
 
-        // Dynamic per-page photo texture pool
+        // Dynamic per-page photo texture pool + persistent-while-open spot thumbnail cache (0ms album clicks)
         private readonly List<Texture2D> dynamicTextures = new List<Texture2D>();
+        private readonly Dictionary<string, Texture2D> spotThumbCache = new Dictionary<string, Texture2D>(StringComparer.Ordinal);
         private Texture2D previewPhotoTex;
         private Texture2D fallbackSilhouetteTex;
 
@@ -239,23 +245,28 @@ namespace LovePlus.Demo
 
         public void Hide()
         {
+            CancelWhiteTransition();
             StopWebCam();
             CloseModal();
             ClearDynamicTextures();
+            ClearSpotThumbCache();
             DestroyPreviewTextures();
             gameObject.SetActive(false);
         }
 
         private void OnDisable()
         {
+            CancelWhiteTransition();
             StopWebCam();
             waitingForPhotoPicker = false;
         }
 
         private void OnDestroy()
         {
+            CancelWhiteTransition();
             StopWebCam();
             ClearDynamicTextures();
+            ClearSpotThumbCache();
             DestroyPreviewTextures();
         }
 
@@ -386,6 +397,28 @@ namespace LovePlus.Demo
 
             pageRoot = FullScreenRect("Dokodemo Page Root", transform);
 
+            // Optional wider pure-white center vertical band seamlessly widening the Title dot-grid center stripe
+            whiteBackdropStrip = null;
+            whiteBackdropStripBaseWidth = currentPage switch
+            {
+                Page.CameraCapture => 186f,
+                Page.PhotoAlbum => 180f,
+                _ => 0f,
+            };
+            if (whiteBackdropStripBaseWidth > 0f)
+            {
+                whiteBackdropStrip = CreateRect("Dokodemo White Center Strip", pageRoot, Vector2.zero, new Vector2(whiteBackdropStripBaseWidth, 0f));
+                whiteBackdropStrip.anchorMin = new Vector2(0.5f, 0f);
+                whiteBackdropStrip.anchorMax = new Vector2(0.5f, 1f);
+                whiteBackdropStrip.pivot = new Vector2(0.5f, 0.5f);
+                whiteBackdropStrip.offsetMin = new Vector2(-whiteBackdropStripBaseWidth * 0.5f, 0f);
+                whiteBackdropStrip.offsetMax = new Vector2(whiteBackdropStripBaseWidth * 0.5f, 0f);
+                var stripImg = whiteBackdropStrip.gameObject.AddComponent<Image>();
+                stripImg.color = Color.white;
+                stripImg.raycastTarget = false;
+                whiteBackdropStrip.SetAsFirstSibling();
+            }
+
             // Top title bar mounted directly on full-screen host (matches EventGallery & TitleOptions)
             if (LovePlusResources.Load<Texture2D>(LovePlusTitleBar.PlateResource) != null)
             {
@@ -447,6 +480,94 @@ namespace LovePlus.Demo
             // Native 1:1 on normal/tall portrait screens; shrink proportionally only if screen is smaller than 240x388.
             var scale = Mathf.Min(1f, rect.width / LayoutWidth, rect.height / LayoutHeight);
             layout.localScale = new Vector3(scale, scale, 1f);
+            if (whiteBackdropStrip != null && whiteBackdropStripBaseWidth > 0f)
+            {
+                var halfW = whiteBackdropStripBaseWidth * scale * 0.5f;
+                whiteBackdropStrip.offsetMin = new Vector2(-halfW, 0f);
+                whiteBackdropStrip.offsetMax = new Vector2(halfW, 0f);
+            }
+        }
+
+        private void RunWithWhiteTransition(Action onCovered, Func<bool> readyCheck = null, float maxReadyWaitSeconds = 0f)
+        {
+            if (!Application.isPlaying || !isActiveAndEnabled)
+            {
+                onCovered?.Invoke();
+                return;
+            }
+            var hostCanvas = GetComponentInParent<Canvas>();
+            if (hostCanvas == null)
+            {
+                onCovered?.Invoke();
+                return;
+            }
+            var transition = LovePlusScreenTransition.ForCanvas(hostCanvas);
+            if (transition.IsRunning || whiteTransitionRoutine != null)
+            {
+                onCovered?.Invoke();
+                return;
+            }
+            whiteTransitionRoutine = StartCoroutine(RunWhiteTransitionCoroutine(transition, onCovered, readyCheck, maxReadyWaitSeconds));
+        }
+
+        private IEnumerator RunWhiteTransitionCoroutine(
+            LovePlusScreenTransition transition, Action onCovered, Func<bool> readyCheck, float maxReadyWaitSeconds)
+        {
+            transition.Cover(0.14f, LovePlusScreenTransition.TransitionColor.White);
+            var cover = transition.Surface;
+            try
+            {
+                while (ReferenceEquals(transition.Surface, cover) && !transition.IsCovered)
+                    yield return null;
+                if (!ReferenceEquals(transition.Surface, cover) || !gameObject.activeInHierarchy)
+                    yield break;
+
+                onCovered?.Invoke();
+
+                if (readyCheck != null && maxReadyWaitSeconds > 0f)
+                {
+                    var deadline = Time.realtimeSinceStartup + maxReadyWaitSeconds;
+                    while (ReferenceEquals(transition.Surface, cover) &&
+                           Time.realtimeSinceStartup < deadline &&
+                           !readyCheck())
+                    {
+                        yield return null;
+                    }
+                }
+                else
+                {
+                    yield return null;
+                }
+
+                if (ReferenceEquals(transition.Surface, cover))
+                {
+                    transition.Finish(0.20f);
+                    while (ReferenceEquals(transition.Surface, cover))
+                        yield return null;
+                }
+            }
+            finally
+            {
+                if (ReferenceEquals(transition.Surface, cover))
+                    transition.Cancel();
+                whiteTransitionRoutine = null;
+            }
+        }
+
+        private void CancelWhiteTransition()
+        {
+            if (whiteTransitionRoutine != null)
+            {
+                StopCoroutine(whiteTransitionRoutine);
+                whiteTransitionRoutine = null;
+            }
+            var hostCanvas = GetComponentInParent<Canvas>();
+            if (hostCanvas != null)
+            {
+                var transition = hostCanvas.rootCanvas.GetComponent<LovePlusScreenTransition>();
+                if (transition != null && transition.IsRunning)
+                    transition.Cancel();
+            }
         }
 
         // =========================================================================
@@ -458,7 +579,7 @@ namespace LovePlus.Demo
             var prompt = string.IsNullOrWhiteSpace(mainBannerMessage)
                 ? "拍摄照片来创建属于您的\n专属约会路线吧。"
                 : mainBannerMessage;
-            CreatePromptLabel(layout, "Main Menu Prompt", prompt, new Vector2(0f, 126f), new Vector2(216f, 68f));
+            CreatePromptLabel(layout, "Main Menu Prompt", prompt, new Vector2(0f, 128f), new Vector2(216f, 64f));
 
             var entries = new (string Name, string Label, Action Action)[]
             {
@@ -469,8 +590,9 @@ namespace LovePlus.Demo
                 ("Menu Share", "通信菜单", OpenShareMenu),
             };
 
-            const float startY = 36f;
-            const float step = 46f;
+            // Exact same LovePlusOptionMenuItem default height (44), width (218), font & fontSize (14) as Event Gallery (图集)!
+            const float startY = 42f;
+            const float step = 48f;
             for (var i = 0; i < entries.Length; i++)
             {
                 var item = entries[i];
@@ -478,7 +600,7 @@ namespace LovePlus.Demo
                     layout, uiFont, item.Name, item.Label,
                     new Vector2(0f, startY - i * step),
                     () => { PlayConfirmSound(); item.Action(); },
-                    width: 218f, alignment: TextAnchor.MiddleCenter, height: 42f);
+                    width: 218f, alignment: TextAnchor.MiddleCenter);
                 BindPressSound(btn);
             }
 
@@ -491,27 +613,66 @@ namespace LovePlus.Demo
 
         private void OpenCameraCapture()
         {
-            currentPage = Page.CameraCapture;
-            cameraPoseSelectOpen = false;
-            cameraPoseHelpOpen = false;
-            pendingCapturedPhotoBytes = null;
-            posePageIndex = Math.Clamp((captureGuideId - 1) / PosesPerPage, 0, TotalPosePages - 1);
-            statusMessage = string.Empty;
-            Render();
-            TryEnsureCameraStarted();
+            RunWithWhiteTransition(
+                onCovered: () =>
+                {
+                    currentPage = Page.CameraCapture;
+                    cameraPoseSelectOpen = false;
+                    cameraPoseHelpOpen = false;
+                    pendingCapturedPhotoBytes = null;
+                    posePageIndex = Math.Clamp((captureGuideId - 1) / PosesPerPage, 0, TotalPosePages - 1);
+                    statusMessage = string.Empty;
+                    Render();
+                    TryEnsureCameraStarted();
+                },
+                readyCheck: () => activeWebCam == null || !activeWebCam.isPlaying || (activeWebCam.width > 16 && activeWebCam.height > 16),
+                maxReadyWaitSeconds: 0.45f);
         }
 
         private void RenderCameraCapture()
         {
             var currentGuide = LovePlusDokodemoDatePlaySession.GetGuide(captureGuideId);
 
-            // Upper 5:3 Viewport (exact 3DS top-screen 400x240 proportion)
-            var vp = CreateDarkViewport(layout, "Camera Viewport", new Vector2(0f, 118f), new Vector2(ViewportWidth, ViewportHeight));
+            // Utility buttons placed cleanly ABOVE the camera viewport (zero overlap with camera preview!)
+            if (!cameraPoseSelectOpen)
+            {
+                var pickBtn = CreateViewportUtilityChip(layout, "Load Local Photo", "相册",
+                    new Vector2(-92f, 180f), new Vector2(44f, 19f),
+                    () => { PlayConfirmSound(); LoadLocalPhotoFromSystem(); });
+                BindPressSound(pickBtn);
+
+                var camDevices = WebCamTexture.devices;
+                if (camDevices != null && camDevices.Length > 1)
+                {
+                    var flipBtn = CreateViewportUtilityChip(layout, "Switch Camera Lens", "切镜头",
+                        new Vector2(90f, 180f), new Vector2(48f, 19f),
+                        () => { PlayConfirmSound(); SwitchWebCamFacing(); });
+                    BindPressSound(flipBtn);
+                }
+                else
+                {
+                    // Offline/Editor fallback sample capture trigger when no hardware webcam exists
+                    var sampleBtn = CreateViewportUtilityChip(layout, "Sample Photo", "示例",
+                        new Vector2(92f, 180f), new Vector2(44f, 19f),
+                        () =>
+                        {
+                            PlayConfirmSound();
+                            StopWebCam();
+                            pendingCapturedPhotoBytes = GenerateSampleLandscapePng(store.GetSpotAlbum().Count, 1);
+                            Render();
+                            PromptSaveCapturedPhoto();
+                        });
+                    BindPressSound(sampleBtn);
+                }
+            }
+
+            // Full-width 5:3 Camera Viewport (240x144, zero left/right padding!)
+            var vp = CreateDarkViewport(layout, "Camera Viewport", new Vector2(0f, 95f), new Vector2(CameraViewportWidth, CameraViewportHeight));
 
             var photoGo = new GameObject("Live Camera Photo", typeof(RectTransform), typeof(RawImage));
             photoGo.transform.SetParent(vp, false);
             capturePhotoRect = (RectTransform)photoGo.transform;
-            capturePhotoRect.sizeDelta = new Vector2(ViewportWidth, ViewportHeight);
+            capturePhotoRect.sizeDelta = new Vector2(CameraViewportWidth, CameraViewportHeight);
             capturePhotoImage = photoGo.GetComponent<RawImage>();
             capturePhotoImage.raycastTarget = false;
 
@@ -537,7 +698,10 @@ namespace LovePlus.Demo
                 capturePhotoImage.color = Color.white;
                 capturePhotoImage.uvRect = new Rect(0f, 0f, 1f, 1f);
                 capturePhotoRect.localEulerAngles = Vector3.zero;
-                capturePhotoRect.sizeDelta = FitInsideBox(previewPhotoTex.width, previewPhotoTex.height, ViewportWidth, ViewportHeight);
+                var fillScale = Mathf.Max(
+                    CameraViewportWidth / Mathf.Max(1f, previewPhotoTex.width),
+                    CameraViewportHeight / Mathf.Max(1f, previewPhotoTex.height));
+                capturePhotoRect.sizeDelta = new Vector2(previewPhotoTex.width * fillScale, previewPhotoTex.height * fillScale);
             }
             else
             {
@@ -551,7 +715,7 @@ namespace LovePlus.Demo
                 var silGo = new GameObject("Heroine Silhouette", typeof(RectTransform), typeof(RawImage));
                 silGo.transform.SetParent(vp, false);
                 captureSilhouetteRect = (RectTransform)silGo.transform;
-                captureSilhouetteRect.sizeDelta = new Vector2(ViewportWidth, ViewportHeight);
+                captureSilhouetteRect.sizeDelta = new Vector2(CameraViewportWidth, CameraViewportHeight);
                 var silRaw = silGo.GetComponent<RawImage>();
                 silRaw.raycastTarget = false;
                 var origSil = LovePlusDokodemoOriginalArt.LoadGuideSilhouette(captureGuideId);
@@ -574,7 +738,7 @@ namespace LovePlus.Demo
             // Pose Help semi-transparent grey-framed overlay on upper viewport (matches p5.png!)
             if (cameraPoseSelectOpen && cameraPoseHelpOpen)
             {
-                var helpCard = CreateRect("Pose Help Overlay", vp, Vector2.zero, new Vector2(186f, 110f));
+                var helpCard = CreateRect("Pose Help Overlay", vp, Vector2.zero, new Vector2(196f, 114f));
                 var helpBg = helpCard.gameObject.AddComponent<LovePlusRoundedRectGraphic>();
                 helpBg.color = new Color32(126, 128, 132, 198);
                 helpBg.ConfigureBorder(8f, 1.8f, new Color32(246, 248, 250, 245), 0f);
@@ -582,41 +746,9 @@ namespace LovePlus.Demo
 
                 var helpLbl = CreateLabel(helpCard, "Pose Help Text",
                     LovePlusDokodemoOriginalArt.GetGuideDescription(captureGuideId),
-                    Vector2.zero, new Vector2(168f, 94f), 10);
+                    Vector2.zero, new Vector2(178f, 98f), 10);
                 helpLbl.color = new Color32(28, 30, 32, 255);
                 helpLbl.lineSpacing = 1.18f;
-            }
-            else if (!cameraPoseSelectOpen)
-            {
-                // Minimal translucent mobile-only chips in viewfinder corners (gallery import + camera lens toggle)
-                var pickBtn = CreateViewportUtilityChip(vp, "Load Local Photo", "相册",
-                    new Vector2(-ViewportWidth * 0.5f + 22f, ViewportHeight * 0.5f - 12f), new Vector2(36f, 18f),
-                    () => { PlayConfirmSound(); LoadLocalPhotoFromSystem(); });
-                BindPressSound(pickBtn);
-
-                var camDevices = WebCamTexture.devices;
-                if (camDevices != null && camDevices.Length > 1)
-                {
-                    var flipBtn = CreateViewportUtilityChip(vp, "Switch Camera Lens", "切镜头",
-                        new Vector2(ViewportWidth * 0.5f - 25f, ViewportHeight * 0.5f - 12f), new Vector2(42f, 18f),
-                        () => { PlayConfirmSound(); SwitchWebCamFacing(); });
-                    BindPressSound(flipBtn);
-                }
-                else
-                {
-                    // Offline/Editor fallback sample capture trigger when no hardware webcam exists
-                    var sampleBtn = CreateViewportUtilityChip(vp, "Sample Photo", "示例",
-                        new Vector2(ViewportWidth * 0.5f - 22f, ViewportHeight * 0.5f - 12f), new Vector2(36f, 18f),
-                        () =>
-                        {
-                            PlayConfirmSound();
-                            StopWebCam();
-                            pendingCapturedPhotoBytes = GenerateSampleLandscapePng(store.GetSpotAlbum().Count, 1);
-                            Render();
-                            PromptSaveCapturedPhoto();
-                        });
-                    BindPressSound(sampleBtn);
-                }
             }
 
             if (cameraPoseSelectOpen)
@@ -625,12 +757,12 @@ namespace LovePlus.Demo
                 return;
             }
 
-            // ---- Lower Camera Control Panel (matches p3.png / Lyt_De0100.bclyt!) ----
+            // ---- Lower Camera Control Panel (refined compact shutter & ON/OFF inside widened white band!) ----
 
             // 1. Pose Name Pill Box (站立 1)
             var posePill = CreatePillDisplay(layout, "Pose Name Pill",
                 LovePlusDokodemoOriginalArt.GetGuideName(captureGuideId),
-                new Vector2(0f, 30f), new Vector2(168f, 20f),
+                new Vector2(0f, 6f), new Vector2(162f, 20f),
                 () =>
                 {
                     PlayConfirmSound();
@@ -641,23 +773,23 @@ namespace LovePlus.Demo
                 });
             BindPressSound(posePill);
 
-            // 2. Original 3DS Camera Shutter Button (De_Camera_shadow + De_Camera_base + charcoal De_Camera_icon)
+            // 2. Original 3DS Camera Shutter Button (compact 86u matching original balance)
             var shutterBtn = LovePlusDokodemoOriginalArt.CreateCameraShutterButton(
-                layout, uiFont, "Toggle Camera", new Vector2(0f, -44f), 112f,
+                layout, uiFont, "Toggle Camera", new Vector2(0f, -52f), 86f,
                 () => { PlayConfirmSound(); HandleCameraShutterPressed(); });
             BindPressSound(shutterBtn);
 
-            // Subtle camera error/status text only when non-empty (hidden during normal live preview so p3 stays clean!)
+            // Subtle camera error/status text only when non-empty
             cameraStatusLabel = CreateLabel(layout, "Camera Status", statusMessage,
-                new Vector2(0f, -104f), new Vector2(218f, 14f), 8);
+                new Vector2(0f, -100f), new Vector2(218f, 14f), 8);
             cameraStatusLabel.color = new Color32(110, 114, 120, 255);
 
-            // 3. "拍摄花絮" label + Original 3DS ON | OFF toggle + Original Pose Grid Icon button (matches p3.png!)
-            var guideLbl = CreateLabel(layout, "Guide Label", "拍摄花絮", new Vector2(-4f, -118f), new Vector2(96f, 14f), 10, FontStyle.Bold);
+            // 3. Compact "拍摄花絮" label + smaller ON | OFF toggle + Pose Grid Icon cleanly inside the 186u white band!
+            var guideLbl = CreateLabel(layout, "Guide Label", "拍摄花絮", new Vector2(-20f, -112f), new Vector2(84f, 13f), 9, FontStyle.Bold);
             guideLbl.color = LovePlusTitleBar.TitleColor;
 
             var toggleBtn = LovePlusDokodemoOriginalArt.CreateGuideToggle(
-                layout, uiFont, "Guide Toggle", new Vector2(-4f, -142f), new Vector2(102f, 30f),
+                layout, uiFont, "Guide Toggle", new Vector2(-20f, -133f), new Vector2(80f, 22f),
                 cameraSilhouetteVisible,
                 () =>
                 {
@@ -668,7 +800,7 @@ namespace LovePlus.Demo
             BindPressSound(toggleBtn);
 
             var poseListBtn = LovePlusDokodemoOriginalArt.CreateSquareIconButton(
-                layout, uiFont, "Open Pose Picker", new Vector2(76f, -142f), 38f,
+                layout, uiFont, "Open Pose Picker", new Vector2(56f, -133f), 32f,
                 LovePlusDokodemoOriginalArt.IconPoseList, "姿势",
                 () =>
                 {
@@ -691,9 +823,14 @@ namespace LovePlus.Demo
 
         private void RenderPosePickerLower(LovePlusDokodemoDatePlaySession.GuideDefinition currentGuide)
         {
-            // Top-right Original Help Icon button (De_btn_gd_se, matches p4.png -> p5.png!)
+            // 3x3 Pose Grid in ORIGINAL COLUMN-MAJOR order (Lyt_De0102.bclyt & p4.png)
+            const float cellStepX = 48f;
+            const float cellStepY = 47f;
+            const float gridCenterY = -56f;
+            // Top edge of row 0 = gridCenterY + cellStepY + tileSz/2 = -56 + 47 + 22 = +13f.
+            // Align Pose Help button's visible top edge (+11.7f from center for size=30f) flush with +13f -> y = +1f!
             var helpBtn = LovePlusDokodemoOriginalArt.CreateSquareIconButton(
-                layout, uiFont, "Pose Help Toggle", new Vector2(98f, 20f), 32f,
+                layout, uiFont, "Pose Help Toggle", new Vector2(96f, 1f), 30f,
                 LovePlusDokodemoOriginalArt.IconPoseHelp, "说明",
                 () =>
                 {
@@ -703,10 +840,6 @@ namespace LovePlus.Demo
                 }, selected: cameraPoseHelpOpen);
             BindPressSound(helpBtn);
 
-            // 3x3 Pose Grid in ORIGINAL COLUMN-MAJOR order (Lyt_De0102.bclyt & p4.png: col 0 = 1,2,3; col 1 = 4,5,6; col 2 = 7,8,9!)
-            const float cellStepX = 52f;
-            const float cellStepY = 50f;
-            const float gridCenterY = -44f;
             var startGuide = posePageIndex * PosesPerPage + 1;
             for (var i = 0; i < PosesPerPage; i++)
             {
@@ -727,7 +860,7 @@ namespace LovePlus.Demo
                 BindPressSound(tileBtn);
             }
 
-            // Left / Right Original Circular Arrows (Com_Btn_Arrow01_L)
+            // Left / Right HD Circular Arrows (LovePlusGalleryArrowGraphic with Com_Btn_Arrow01_L fallback)
             var prevBtn = LovePlusDokodemoOriginalArt.CreateCircularArrowButton(
                 layout, "Pose Prev Page", new Vector2(-96f, gridCenterY), 26f, right: false, () =>
                 {
@@ -748,8 +881,8 @@ namespace LovePlus.Demo
             // Original 0100_num page counter (1/6) + semantic label for accessibility/smoke verification
             var pageText = $"{posePageIndex + 1} / {TotalPosePages}";
             LovePlusDokodemoOriginalArt.CreatePageCounter(layout, uiFont, "Pose Page Counter", $"{posePageIndex + 1}/{TotalPosePages}",
-                new Vector2(0f, -142f), 20f);
-            var semanticPageLbl = CreateLabel(layout, "Pose Page Indicator", pageText, new Vector2(0f, -142f), new Vector2(56f, 16f), 10);
+                new Vector2(0f, -148f), 20f);
+            var semanticPageLbl = CreateLabel(layout, "Pose Page Indicator", pageText, new Vector2(0f, -148f), new Vector2(56f, 16f), 10);
             if (LovePlusDokodemoOriginalArt.LoadTexture(LovePlusDokodemoOriginalArt.PageDigitKey(0)) != null)
                 semanticPageLbl.color = Color.clear;
 
@@ -771,7 +904,7 @@ namespace LovePlus.Demo
 
         private Button CreateOriginalPoseTile(Transform parent, byte guideId, Vector2 pos, bool selected, Action onClick)
         {
-            const float tileSz = 46f;
+            const float tileSz = 44f;
             var go = new GameObject($"Pose Cell {guideId}", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
             go.transform.SetParent(parent, false);
             var rect = (RectTransform)go.transform;
@@ -892,6 +1025,7 @@ namespace LovePlus.Demo
                         spot.PoseIndex = capturePoseIndex;
                         var emptyMask = new byte[spot.MaskWidth * spot.MaskHeight];
                         var saved = store.SaveSpotToAlbum(spot, pendingCapturedPhotoBytes, emptyMask);
+                        InvalidateSpotThumbCache(saved.SpotId);
                         selectedAlbumSpotId = saved.SpotId;
                         pendingCapturedPhotoBytes = null;
                         ShowInfoDialog("照片已保存至照片库。", () =>
@@ -996,8 +1130,8 @@ namespace LovePlus.Demo
             var rotated90 = rotationAngleCw == 90 || rotationAngleCw == 270;
             var dispW = rotated90 ? camH : camW;
             var dispH = rotated90 ? camW : camH;
-            // Aspect-fill inside the 5:3 viewfinder (masked by RectMask2D on viewport!) so there are no black sidebars!
-            var fillScale = Mathf.Max(ViewportWidth / Mathf.Max(1f, dispW), ViewportHeight / Mathf.Max(1f, dispH));
+            // Aspect-fill inside the full-width 5:3 viewfinder (masked by RectMask2D on viewport!) so there are no black sidebars!
+            var fillScale = Mathf.Max(CameraViewportWidth / Mathf.Max(1f, dispW), CameraViewportHeight / Mathf.Max(1f, dispH));
             var fillW = dispW * fillScale;
             var fillH = dispH * fillScale;
             capturePhotoRect.sizeDelta = rotated90 ? new Vector2(fillH, fillW) : new Vector2(fillW, fillH);
@@ -1006,7 +1140,7 @@ namespace LovePlus.Demo
                 ? new Rect(0f, 1f, 1f, -1f)
                 : new Rect(0f, 0f, 1f, 1f);
             if (captureSilhouetteRect != null)
-                captureSilhouetteRect.sizeDelta = new Vector2(ViewportWidth, ViewportHeight);
+                captureSilhouetteRect.sizeDelta = new Vector2(CameraViewportWidth, CameraViewportHeight);
         }
 
         private void UpdateCameraStatusLabel()
@@ -1034,48 +1168,49 @@ namespace LovePlus.Demo
         private void OpenPhotoAlbum(bool pickerMode)
         {
             StopWebCam();
-            albumPickerMode = pickerMode;
-            albumActionPopupOpen = false;
-            currentPage = Page.PhotoAlbum;
-            var album = GetSortedAlbum();
-            if (album.Count > 0)
+            RunWithWhiteTransition(onCovered: () =>
             {
-                var idx = album.FindIndex(s => string.Equals(s.SpotId, selectedAlbumSpotId, StringComparison.Ordinal));
-                if (idx < 0)
+                albumPickerMode = pickerMode;
+                albumActionPopupOpen = false;
+                currentPage = Page.PhotoAlbum;
+                var album = GetSortedAlbum();
+                if (album.Count > 0)
                 {
-                    selectedAlbumSpotId = album[0].SpotId;
-                    albumPageIndex = 0;
+                    var idx = album.FindIndex(s => string.Equals(s.SpotId, selectedAlbumSpotId, StringComparison.Ordinal));
+                    if (idx < 0)
+                    {
+                        selectedAlbumSpotId = album[0].SpotId;
+                        albumPageIndex = 0;
+                    }
+                    else
+                    {
+                        albumPageIndex = idx / AlbumPhotosPerPage;
+                    }
                 }
                 else
                 {
-                    albumPageIndex = idx / AlbumPhotosPerPage;
+                    selectedAlbumSpotId = null;
+                    albumPageIndex = 0;
                 }
-            }
-            else
-            {
-                selectedAlbumSpotId = null;
-                albumPageIndex = 0;
-            }
-            Render();
-            if (!pickerMode && store != null && !store.HasSeenAlbumHint)
-            {
-                var hintMsg = LovePlusDokodemoOriginalArt.GetSystemText(128,
-                    "使用右下方的编辑按钮，\n可以创建照片蒙版，\n也可以设置照片信息。");
-                ShowInfoDialog(hintMsg, () =>
+                Render();
+                if (!pickerMode && store != null && !store.HasSeenAlbumHint)
                 {
-                    store.MarkAlbumHintSeen();
-                    CloseModal();
-                });
-            }
+                    var hintMsg = LovePlusDokodemoOriginalArt.GetSystemText(128,
+                        "使用右下方的编辑按钮，\n可以创建照片蒙版，\n也可以设置照片信息。");
+                    ShowInfoDialog(hintMsg, () =>
+                    {
+                        store.MarkAlbumHintSeen();
+                        CloseModal();
+                    });
+                }
+            });
         }
 
         private List<LovePlusDokodemoSpot> GetSortedAlbum()
         {
             var list = store != null ? store.GetSpotAlbum().ToList() : new List<LovePlusDokodemoSpot>();
-            if (albumSortByName)
-                list.Sort((a, b) => string.Compare(a.Title, b.Title, StringComparison.OrdinalIgnoreCase));
-            else
-                list.Sort((a, b) => string.Compare(b.CreatedAtUtc, a.CreatedAtUtc, StringComparison.Ordinal));
+            // Always sort by capture date descending (newest first).
+            list.Sort((a, b) => string.Compare(b.CreatedAtUtc, a.CreatedAtUtc, StringComparison.Ordinal));
             return list;
         }
 
@@ -1089,12 +1224,22 @@ namespace LovePlus.Demo
                 selectedAlbumSpotId = selected.SpotId;
             }
 
-            // Upper Spot Info Card (matches 拍照 p1.png / Lyt_De0200up.bclyt — clean pure-white bordered panel!)
-            var infoCard = CreateCleanWhitePanel(layout, "Photo Info Card", new Vector2(0f, 115f), new Vector2(226f, 156f));
-            RenderSpotDetailHeader(infoCard, selected);
+            // Upper Spot Info Card: full screen width (240u, zero left/right padding!) & taller height (170u) for clean row spacing!
+            var infoCard = CreateCleanWhitePanel(layout, "Photo Info Card", new Vector2(0f, 106f), new Vector2(240f, 170f));
+            Action openSelectedInfoEditor = !albumPickerMode && selected != null
+                ? () =>
+                {
+                    PlayConfirmSound();
+                    albumActionPopupOpen = false;
+                    editingAlbumSpot = selected.Clone();
+                    currentPage = Page.PhotoInfoEditor;
+                    Render();
+                }
+                : null;
+            RenderSpotDetailHeader(infoCard, selected, openSelectedInfoEditor);
 
-            // Lower 2x2 Thumbnail Grid Card (matches 拍照 p1.png / Lyt_De0200.bclyt!)
-            var gridCard = CreateCleanWhitePanel(layout, "Album Grid Card", new Vector2(0f, -60f), new Vector2(182f, 146f));
+            // Lower 2x2 Thumbnail Grid Card (180u wide matching the 180u white background band; arrows sit cleanly outside!)
+            var gridCard = CreateCleanWhitePanel(layout, "Album Grid Card", new Vector2(0f, -72f), new Vector2(180f, 144f));
 
             if (album.Count == 0)
             {
@@ -1105,23 +1250,29 @@ namespace LovePlus.Demo
             else
             {
                 var baseIdx = albumPageIndex * AlbumPhotosPerPage;
-                const float thumbW = 72f;
+                const float thumbW = 74f;
                 const float thumbH = 44f;
                 for (var i = 0; i < AlbumPhotosPerPage; i++)
                 {
                     var row = i / 2;
                     var col = i % 2;
                     var px = col == 0 ? -42f : 42f;
-                    var py = row == 0 ? 32f : -22f;
+                    var py = row == 0 ? 34f : -20f;
                     var idx = baseIdx + i;
                     if (idx < album.Count)
                     {
                         var spot = album[idx];
                         var isSel = selected != null && string.Equals(spot.SpotId, selected.SpotId, StringComparison.Ordinal);
                         var slotRect = CreateRect($"Album Slot {i}", gridCard, new Vector2(px, py), new Vector2(thumbW, thumbH));
-                        CreatePhotoThumbnailBox(slotRect, spot, Vector2.zero, new Vector2(thumbW, thumbH), highlightBorder: isSel);
+                        // Explicit raycastable hit target so every tap reliably switches selection!
+                        var hit = slotRect.gameObject.AddComponent<Image>();
+                        hit.color = Color.clear;
+                        hit.raycastTarget = true;
+                        CreatePhotoThumbnailBox(slotRect, spot, Vector2.zero, new Vector2(thumbW, thumbH),
+                            highlightBorder: isSel, animateHighlight: isSel);
                         var btn = slotRect.gameObject.AddComponent<Button>();
                         btn.transition = Selectable.Transition.None;
+                        btn.targetGraphic = hit;
                         btn.onClick.AddListener(() =>
                         {
                             PlayConfirmSound();
@@ -1155,13 +1306,13 @@ namespace LovePlus.Demo
                 }
             }
 
-            // Original 0100_num 01/25 page counter inside bottom of grid card (matches 拍照 p1.png!)
+            // Original 0100_num 01/25 page counter inside bottom of grid card
             LovePlusDokodemoOriginalArt.CreatePageCounter(gridCard, uiFont, "Album Page Counter",
                 $"{albumPageIndex + 1:00}/{TotalAlbumPages:00}", new Vector2(0f, -58f), 17f);
 
-            // Original Circular Left / Right Arrows straddling grid card edges (matches 拍照 p1.png!)
+            // HD Circular Left / Right Arrows positioned cleanly OUTSIDE the 180u grid card (x = +-105f, 3u gap outside +-90f!)
             var prevBtn = LovePlusDokodemoOriginalArt.CreateCircularArrowButton(
-                layout, "Album Prev Page", new Vector2(-91f, -54f), 26f, right: false, () =>
+                layout, "Album Prev Page", new Vector2(-105f, -68f), 24f, right: false, () =>
                 {
                     PlayConfirmSound();
                     albumPageIndex = albumPageIndex <= 0 ? TotalAlbumPages - 1 : albumPageIndex - 1;
@@ -1169,7 +1320,7 @@ namespace LovePlus.Demo
                     Render();
                 });
             var nextBtn = LovePlusDokodemoOriginalArt.CreateCircularArrowButton(
-                layout, "Album Next Page", new Vector2(91f, -54f), 26f, right: true, () =>
+                layout, "Album Next Page", new Vector2(105f, -68f), 24f, right: true, () =>
                 {
                     PlayConfirmSound();
                     albumPageIndex = albumPageIndex >= TotalAlbumPages - 1 ? 0 : albumPageIndex + 1;
@@ -1178,20 +1329,6 @@ namespace LovePlus.Demo
                 });
             BindPressSound(prevBtn);
             BindPressSound(nextBtn);
-
-            // Top-right overlapping original 50音 / 日付 Sort Icon Button (matches 拍照 p1.png!)
-            var sortBtn = LovePlusDokodemoOriginalArt.CreateSquareIconButton(
-                layout, uiFont, "Album Sort Toggle", new Vector2(93f, -2f), 32f,
-                albumSortByName ? LovePlusDokodemoOriginalArt.IconSort50On : LovePlusDokodemoOriginalArt.IconSortDate,
-                albumSortByName ? "50音" : "日期",
-                () =>
-                {
-                    PlayConfirmSound();
-                    albumSortByName = !albumSortByName;
-                    albumPageIndex = 0;
-                    Render();
-                });
-            BindPressSound(sortBtn);
 
             // 3-Icon Action Popup overlay (matches 拍照p2.png & Pts_0200_popup.bclyt!)
             if (!albumPickerMode && albumActionPopupOpen && selected != null)
@@ -1239,26 +1376,26 @@ namespace LovePlus.Demo
             }
         }
 
-        private void RenderSpotDetailHeader(Transform card, LovePlusDokodemoSpot spot)
+        private void RenderSpotDetailHeader(Transform card, LovePlusDokodemoSpot spot, Action onEditInfo)
         {
-            // Top half: left photo thumbnail (74x46) + right 3 rows (景点名, 拍摄时间, 备注)
-            var thumbPos = new Vector2(-70f, 41f);
+            // Top half inside 240x170 card: left photo thumbnail (78x48) + right 3 rows (景点名, 拍摄时间, 备注)
+            var thumbPos = new Vector2(-74f, 48f);
             if (spot != null)
             {
-                CreatePhotoThumbnailBox(card, spot, thumbPos, new Vector2(74f, 46f));
+                CreatePhotoThumbnailBox(card, spot, thumbPos, new Vector2(78f, 48f));
             }
             else
             {
-                var empty = CreateRect("No Spot Thumb", card, thumbPos, new Vector2(74f, 46f));
+                var empty = CreateRect("No Spot Thumb", card, thumbPos, new Vector2(78f, 48f));
                 empty.gameObject.AddComponent<Image>().color = new Color32(166, 168, 170, 255);
             }
 
-            CreateInfoPillRow(card, "景点名", spot?.Title ?? "—", new Vector2(40f, 59f), 132f, 38f, 16f);
-            CreateInfoPillRow(card, "拍摄时间", spot != null ? FormatDateYmd(spot.CreatedAtUtc) : "—", new Vector2(40f, 40f), 132f, 38f, 16f);
+            CreateInfoPillRow(card, "景点名", spot?.Title ?? "—", new Vector2(44f, 66f), 140f, 38f, 16f, onEditInfo);
+            CreateInfoPillRow(card, "拍摄时间", spot != null ? FormatDateYmd(spot.CreatedAtUtc) : "—", new Vector2(44f, 47f), 140f, 38f, 16f, onEditInfo);
             CreateInfoPillRow(card, "备注", string.IsNullOrWhiteSpace(spot?.Comment) ? string.Empty : spot.Comment,
-                new Vector2(40f, 16f), 132f, 38f, 24f);
+                new Vector2(44f, 22f), 140f, 38f, 26f, onEditInfo);
 
-            // Bottom half: 2 columns with ORIGINAL coral/grey stars (De_Star_On/Off) + subtle divider lines (matches 拍照 p1.png!)
+            // Bottom half: 2 columns with ORIGINAL coral/grey stars + generous vertical breathing room below dividers!
             var seasonTxt = GetSeasonLabel(spot?.Season ?? 0);
             var timeTxt = GetTimeLabel(spot?.TimeSlot ?? 0);
             var weatherTxt = GetWeatherLabel(spot?.Weather ?? 0);
@@ -1266,33 +1403,33 @@ namespace LovePlus.Demo
             var placeTxt = GetPlaceLabel(spot?.SpotCategory ?? 0);
             var sitTxt = GetSituationLabel(spot?.SituationId ?? 0);
 
-            CreateStarBadgeRow(card, "季节", seasonTxt, new Vector2(-54f, -10f), (spot?.Season ?? 0) > 0);
-            CreateStarBadgeRow(card, "时间", timeTxt, new Vector2(54f, -10f), (spot?.TimeSlot ?? 0) > 0);
-            AddSubtleDivider(card, new Vector2(-54f, -21f), 98f);
-            AddSubtleDivider(card, new Vector2(54f, -21f), 98f);
+            CreateStarBadgeRow(card, "季节", seasonTxt, new Vector2(-56f, -6f), (spot?.Season ?? 0) > 0, onEditInfo);
+            CreateStarBadgeRow(card, "时间", timeTxt, new Vector2(56f, -6f), (spot?.TimeSlot ?? 0) > 0, onEditInfo);
+            AddSubtleDivider(card, new Vector2(-56f, -18f), 104f);
+            AddSubtleDivider(card, new Vector2(56f, -18f), 104f);
 
-            CreateStarBadgeRow(card, "天气", weatherTxt, new Vector2(-54f, -31f), (spot?.Weather ?? 0) > 0);
-            CreateStarBadgeRow(card, "氛围", moodTxt, new Vector2(54f, -31f), (spot?.Environment ?? 0) > 0);
-            AddSubtleDivider(card, new Vector2(-54f, -42f), 98f);
-            AddSubtleDivider(card, new Vector2(54f, -42f), 98f);
+            CreateStarBadgeRow(card, "天气", weatherTxt, new Vector2(-56f, -29f), (spot?.Weather ?? 0) > 0, onEditInfo);
+            CreateStarBadgeRow(card, "氛围", moodTxt, new Vector2(56f, -29f), (spot?.Environment ?? 0) > 0, onEditInfo);
+            AddSubtleDivider(card, new Vector2(-56f, -41f), 104f);
+            AddSubtleDivider(card, new Vector2(56f, -41f), 104f);
 
-            CreateInfoPillRow(card, "场所", placeTxt, new Vector2(4f, -50f), 124f, 30f, 14f);
-            AddSubtleDivider(card, new Vector2(4f, -58f), 116f);
-            CreateInfoPillRow(card, "状况", sitTxt, new Vector2(4f, -66f), 124f, 30f, 14f);
+            CreateInfoPillRow(card, "场所", placeTxt, new Vector2(4f, -53f), 134f, 30f, 15f, onEditInfo);
+            AddSubtleDivider(card, new Vector2(4f, -63f), 124f);
+            CreateInfoPillRow(card, "状况", sitTxt, new Vector2(4f, -73f), 134f, 30f, 15f, onEditInfo);
         }
 
         private void RenderAlbumActionPopup(LovePlusDokodemoSpot spot)
         {
             // White translucent dimmer over lower area (matches 拍照p2.png!)
-            var dim = CreateRect("Album Popup Dim", layout, new Vector2(0f, -60f), new Vector2(236f, 178f));
+            var dim = CreateRect("Album Popup Dim", layout, new Vector2(0f, -72f), new Vector2(240f, 166f));
             var dimImg = dim.gameObject.AddComponent<Image>();
             dimImg.color = new Color(1f, 1f, 1f, 0.72f);
             var dimBtn = dim.gameObject.AddComponent<Button>();
             dimBtn.transition = Selectable.Transition.None;
             dimBtn.onClick.AddListener(() => { albumActionPopupOpen = false; Render(); });
 
-            // Centered white rounded card (136x124, matches Pts_0200_popup.bclyt & 拍照p2.png!)
-            var popup = CreateCleanWhitePanel(layout, "Album Action Popup", new Vector2(0f, -58f), new Vector2(138f, 126f), withShadow: true);
+            // Centered white rounded card (138x126, matches Pts_0200_popup.bclyt & 拍照p2.png!)
+            var popup = CreateCleanWhitePanel(layout, "Album Action Popup", new Vector2(0f, -72f), new Vector2(138f, 126f), withShadow: true);
             CreatePhotoThumbnailBox(popup, spot, new Vector2(0f, 24f), new Vector2(88f, 54f));
 
             // 3 ORIGINAL cyan glossy round icon buttons (De_btn_02_* + De_btn_musk / De_btn_info / De_btn_photodel)
@@ -1336,6 +1473,7 @@ namespace LovePlus.Demo
                 {
                     CloseModal();
                     store.DeleteSpotFromAlbum(spot.SpotId);
+                    InvalidateSpotThumbCache(spot.SpotId);
                     albumActionPopupOpen = false;
                     selectedAlbumSpotId = null;
                     Render();
@@ -1416,6 +1554,7 @@ namespace LovePlus.Demo
                 var existingBytes = store.ReadSpotPhotoBytes(editingAlbumSpot);
                 var existingMask = store.ReadSpotMaskBytes(editingAlbumSpot);
                 store.SaveSpotToAlbum(editingAlbumSpot, existingBytes, existingMask);
+                InvalidateSpotThumbCache(editingAlbumSpot.SpotId);
                 selectedAlbumSpotId = editingAlbumSpot.SpotId;
                 editingAlbumSpot = null;
                 currentPage = Page.PhotoAlbum;
@@ -2067,24 +2206,24 @@ namespace LovePlus.Demo
                 () => { PlayConfirmSound(); commentInput.ActivateInputField(); }, fontSize: 9);
             BindPressSound(editCommentBtn);
 
-            // Row 5: 交通 + Original Cyan < > Stepper Buttons (De_Btn_RL_base + De_Btn_L/R)
+            // Row 5: 交通 + Original Cyan < > Stepper Buttons with clean spacing
             CreateLabel(card, "Lbl Transport", "交通", new Vector2(-90f, -82f), new Vector2(40f, 18f), 9, FontStyle.Bold, TextAnchor.MiddleRight);
             var prevTr = LovePlusDokodemoOriginalArt.CreateCyanStepperButton(
-                card, uiFont, "Prev Transport", new Vector2(-54f, -82f), 22f, right: false, () =>
+                card, uiFont, "Prev Transport", new Vector2(-52f, -82f), 21f, right: false, () =>
                 {
                     PlayConfirmSound();
                     workingCourse.Transportation = (byte)((workingCourse.Transportation + FallbackTransports.Length - 1) % FallbackTransports.Length);
                     Render();
                 });
-            var trPill = CreateRect("Transport Pill", card, new Vector2(12f, -82f), new Vector2(102f, 20f));
+            var trPill = CreateRect("Transport Pill", card, new Vector2(13f, -82f), new Vector2(96f, 20f));
             var trBg = trPill.gameObject.AddComponent<LovePlusRoundedRectGraphic>();
             trBg.color = Color.white;
             trBg.ConfigureBorder(5f, 1f, new Color32(174, 180, 186, 255), 0f);
             trBg.raycastTarget = false;
             CreateLabel(trPill, "Transport Text", GetTransportLabel(workingCourse.Transportation),
-                Vector2.zero, new Vector2(96f, 18f), 9);
+                Vector2.zero, new Vector2(90f, 18f), 9);
             var nextTr = LovePlusDokodemoOriginalArt.CreateCyanStepperButton(
-                card, uiFont, "Next Transport", new Vector2(78f, -82f), 22f, right: true, () =>
+                card, uiFont, "Next Transport", new Vector2(78f, -82f), 21f, right: true, () =>
                 {
                     PlayConfirmSound();
                     workingCourse.Transportation = (byte)((workingCourse.Transportation + 1) % FallbackTransports.Length);
@@ -3065,6 +3204,21 @@ namespace LovePlus.Demo
         private static string GetTransportLabel(byte v) =>
             LovePlusDokodemoOriginalArt.GetOptionLabel(71 + Math.Clamp((int)v, 0, 6), FallbackTransports[Math.Clamp((int)v, 0, FallbackTransports.Length - 1)]);
 
+        private static void ConfigureDialogTypography(LovePlusInformationDialog dialog, string message)
+        {
+            if (dialog?.MessageLabel == null || string.IsNullOrEmpty(message)) return;
+            var lineCount = 1;
+            for (var i = 0; i < message.Length; i++)
+                if (message[i] == '\n') lineCount++;
+            if (lineCount >= 5 || message.Length >= 44)
+            {
+                // Ensures 7-line original confirmation notices (e.g. TRB 0xc000[118]) fit completely without clipping or scrolling!
+                dialog.MessageLabel.fontSize = 10;
+                dialog.MessageLabel.resizeTextMaxSize = 10;
+                dialog.MessageLabel.lineSpacing = 1.15f;
+            }
+        }
+
         private void ShowInfoDialog(string message, Action onOk)
         {
             CloseModal();
@@ -3075,6 +3229,7 @@ namespace LovePlus.Demo
             area.gameObject.AddComponent<LovePlusSafeArea>();
             var dialog = LovePlusInformationDialog.Create(area, uiFont, "Dokodemo Information Dialog", Vector2.zero);
             dialog.ConfigureSysPopupSounds(PlaySoundEffect);
+            ConfigureDialogTypography(dialog, message);
             dialog.ShowAcknowledgement(message, () => onOk?.Invoke(), label: "O K");
             modalRoot.transform.SetAsLastSibling();
         }
@@ -3089,6 +3244,7 @@ namespace LovePlus.Demo
             area.gameObject.AddComponent<LovePlusSafeArea>();
             var dialog = LovePlusInformationDialog.Create(area, uiFont, "Dokodemo Confirmation Dialog", Vector2.zero);
             dialog.ConfigureSysPopupSounds(PlaySoundEffect);
+            ConfigureDialogTypography(dialog, message);
             dialog.ShowConfirmation(message, () => onConfirm?.Invoke(), () => onCancel?.Invoke(), confirmLabel: "是", cancelLabel: "否");
             modalRoot.transform.SetAsLastSibling();
         }
@@ -3183,7 +3339,7 @@ namespace LovePlus.Demo
             lbl.lineSpacing = 1.22f;
         }
 
-        private void CreateInfoPillRow(Transform parent, string key, string value, Vector2 pos, float totalWidth, float keyWidth, float pillHeight)
+        private void CreateInfoPillRow(Transform parent, string key, string value, Vector2 pos, float totalWidth, float keyWidth, float pillHeight, Action onTap = null)
         {
             var valW = Math.Max(46f, totalWidth - keyWidth - 5f);
             CreateLabel(parent, $"Key {key}", key, new Vector2(pos.x - totalWidth * 0.5f + keyWidth * 0.5f, pos.y),
@@ -3192,31 +3348,47 @@ namespace LovePlus.Demo
             var bg = pill.gameObject.AddComponent<LovePlusRoundedRectGraphic>();
             bg.color = Color.white;
             bg.ConfigureBorder(4f, 1f, new Color32(174, 180, 186, 255), 0f);
-            bg.raycastTarget = false;
+            bg.raycastTarget = onTap != null;
             CreateLabel(pill, "Text", value, Vector2.zero, new Vector2(valW - 6f, pillHeight - 2f), 8);
+            if (onTap != null)
+            {
+                var btn = pill.gameObject.AddComponent<Button>();
+                btn.transition = Selectable.Transition.None;
+                btn.targetGraphic = bg;
+                btn.onClick.AddListener(() => onTap());
+                BindPressSound(btn);
+            }
         }
 
-        private void CreateStarBadgeRow(Transform parent, string key, string value, Vector2 pos, bool activeStar)
+        private void CreateStarBadgeRow(Transform parent, string key, string value, Vector2 pos, bool activeStar, Action onTap = null)
         {
             var starTex = LovePlusDokodemoOriginalArt.LoadTexture(
                 activeStar ? LovePlusDokodemoOriginalArt.StarOn : LovePlusDokodemoOriginalArt.StarOff);
             if (starTex != null)
             {
                 LovePlusDokodemoOriginalArt.AddRawLayer(parent, $"Star {key}", starTex,
-                    new Vector2(pos.x - 42f, pos.y), new Vector2(13f, 13f));
+                    new Vector2(pos.x - 44f, pos.y), new Vector2(13f, 13f));
             }
             else
             {
-                var star = CreateLabel(parent, $"Star {key}", "★", new Vector2(pos.x - 42f, pos.y), new Vector2(12f, 14f), 9);
+                var star = CreateLabel(parent, $"Star {key}", "★", new Vector2(pos.x - 44f, pos.y), new Vector2(12f, 14f), 9);
                 star.color = activeStar ? new Color32(252, 118, 108, 255) : new Color32(148, 152, 156, 255);
             }
-            CreateLabel(parent, $"Key {key}", key, new Vector2(pos.x - 24f, pos.y), new Vector2(24f, 14f), 8, FontStyle.Bold);
-            var pill = CreateRect($"Pill {key}", parent, new Vector2(pos.x + 19f, pos.y), new Vector2(56f, 14f));
+            CreateLabel(parent, $"Key {key}", key, new Vector2(pos.x - 25f, pos.y), new Vector2(24f, 14f), 8, FontStyle.Bold);
+            var pill = CreateRect($"Pill {key}", parent, new Vector2(pos.x + 20f, pos.y), new Vector2(60f, 15f));
             var bg = pill.gameObject.AddComponent<LovePlusRoundedRectGraphic>();
             bg.color = Color.white;
             bg.ConfigureBorder(4f, 1f, new Color32(174, 180, 186, 255), 0f);
-            bg.raycastTarget = false;
-            CreateLabel(pill, "Text", value, Vector2.zero, new Vector2(52f, 13f), 8);
+            bg.raycastTarget = onTap != null;
+            CreateLabel(pill, "Text", value, Vector2.zero, new Vector2(54f, 14f), 8);
+            if (onTap != null)
+            {
+                var btn = pill.gameObject.AddComponent<Button>();
+                btn.transition = Selectable.Transition.None;
+                btn.targetGraphic = bg;
+                btn.onClick.AddListener(() => onTap());
+                BindPressSound(btn);
+            }
         }
 
         private static void AddSubtleDivider(Transform parent, Vector2 pos, float width)
@@ -3236,64 +3408,121 @@ namespace LovePlus.Demo
                 if (starTex != null)
                 {
                     LovePlusDokodemoOriginalArt.AddRawLayer(parent, $"Star {label}", starTex,
-                        new Vector2(-99f, y), new Vector2(14f, 14f));
+                        new Vector2(-100f, y), new Vector2(14f, 14f));
                 }
             }
 
-            CreateLabel(parent, $"Lbl {label}", label, new Vector2(-74f, y), new Vector2(36f, 18f), 9, FontStyle.Bold, TextAnchor.MiddleRight);
+            CreateLabel(parent, $"Lbl {label}", label, new Vector2(-76f, y), new Vector2(34f, 18f), 9, FontStyle.Bold, TextAnchor.MiddleRight);
             var prev = LovePlusDokodemoOriginalArt.CreateCyanStepperButton(
-                parent, uiFont, $"Prev {label}", new Vector2(-40f, y), 22f, right: false,
+                parent, uiFont, $"Prev {label}", new Vector2(-43f, y), 21f, right: false,
                 () => { PlayConfirmSound(); onPrev?.Invoke(); });
-            var pill = CreateRect($"Val {label}", parent, new Vector2(24f, y), new Vector2(102f, 20f));
+            var pill = CreateRect($"Val {label}", parent, new Vector2(22f, y), new Vector2(96f, 20f));
             var bg = pill.gameObject.AddComponent<LovePlusRoundedRectGraphic>();
             bg.color = Color.white;
             bg.ConfigureBorder(5f, 1f, new Color32(174, 180, 186, 255), 0f);
             bg.raycastTarget = false;
-            CreateLabel(pill, "Text", value, Vector2.zero, new Vector2(96f, 18f), 9);
+            CreateLabel(pill, "Text", value, Vector2.zero, new Vector2(90f, 18f), 9);
             var next = LovePlusDokodemoOriginalArt.CreateCyanStepperButton(
-                parent, uiFont, $"Next {label}", new Vector2(88f, y), 22f, right: true,
+                parent, uiFont, $"Next {label}", new Vector2(87f, y), 21f, right: true,
                 () => { PlayConfirmSound(); onNext?.Invoke(); });
             BindPressSound(prev);
             BindPressSound(next);
         }
 
-        private void CreatePhotoThumbnailBox(Transform parent, LovePlusDokodemoSpot spot, Vector2 pos, Vector2 size, bool highlightBorder = false)
+        private void CreatePhotoThumbnailBox(Transform parent, LovePlusDokodemoSpot spot, Vector2 pos, Vector2 size, bool highlightBorder = false, bool animateHighlight = false)
         {
-            var bytes = spot != null ? store.ReadSpotPhotoBytes(spot) : null;
-            RenderThumbnailBytesBox(parent, bytes, pos, size, highlightBorder);
+            var tex = ResolveCachedSpotThumb(spot);
+            RenderThumbnailTextureBox(parent, tex, pos, size, highlightBorder, animateHighlight);
         }
 
         private void CreateWorkingPhotoThumbnailBox(Transform parent, LovePlusDokodemoSpot spot, Vector2 pos, Vector2 size, bool highlightBorder = false)
         {
             byte[] bytes = null;
             if (spot != null) TryResolveWorkingPhotoBytes(spot, out bytes);
-            RenderThumbnailBytesBox(parent, bytes, pos, size, highlightBorder);
+            var tex = bytes != null && bytes.Length > 0 ? CreateDynamicTextureFromBytes(bytes) : null;
+            RenderThumbnailTextureBox(parent, tex, pos, size, highlightBorder, animateHighlight: false);
         }
 
-        private void RenderThumbnailBytesBox(Transform parent, byte[] bytes, Vector2 pos, Vector2 size, bool highlightBorder)
+        private Texture2D ResolveCachedSpotThumb(LovePlusDokodemoSpot spot)
+        {
+            if (spot == null || string.IsNullOrEmpty(spot.SpotId)) return null;
+            if (spotThumbCache.TryGetValue(spot.SpotId, out var cached) && cached != null)
+                return cached;
+            var bytes = store != null ? store.ReadSpotPhotoBytes(spot) : null;
+            if (bytes == null || bytes.Length == 0) return null;
+            var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            if (!tex.LoadImage(bytes, false))
+            {
+                SafeDestroy(tex);
+                return null;
+            }
+            spotThumbCache[spot.SpotId] = tex;
+            return tex;
+        }
+
+        private void InvalidateSpotThumbCache(string spotId)
+        {
+            if (string.IsNullOrEmpty(spotId)) return;
+            if (spotThumbCache.TryGetValue(spotId, out var tex))
+            {
+                SafeDestroy(tex);
+                spotThumbCache.Remove(spotId);
+            }
+        }
+
+        private void ClearSpotThumbCache()
+        {
+            foreach (var kv in spotThumbCache)
+                SafeDestroy(kv.Value);
+            spotThumbCache.Clear();
+        }
+
+        private void RenderThumbnailTextureBox(Transform parent, Texture2D tex, Vector2 pos, Vector2 size, bool highlightBorder, bool animateHighlight)
         {
             var box = CreateRect("Photo Thumbnail Box", parent, pos, size);
             var bg = box.gameObject.AddComponent<LovePlusRoundedRectGraphic>();
             bg.color = new Color32(18, 20, 24, 255);
-            bg.ConfigureBorder(2f, highlightBorder ? 2.2f : 1f,
-                highlightBorder ? LovePlusTexturedButton.HighlightBorderColor : new Color32(142, 148, 154, 255), 0f);
+            bg.ConfigureBorder(2f, highlightBorder && !animateHighlight ? 2.2f : 1f,
+                highlightBorder && !animateHighlight ? LovePlusTexturedButton.HighlightBorderColor : new Color32(142, 148, 154, 255), 0f);
             bg.raycastTarget = false;
-            if (bytes != null && bytes.Length > 0)
+            if (tex != null)
             {
-                var tex = CreateDynamicTextureFromBytes(bytes);
-                if (tex != null)
-                {
-                    var clip = CreateRect("Thumb Clip", box, Vector2.zero, new Vector2(size.x - 4f, size.y - 4f));
-                    clip.gameObject.AddComponent<RectMask2D>();
-                    var imgObj = new GameObject("Thumb Image", typeof(RectTransform), typeof(RawImage));
-                    imgObj.transform.SetParent(clip, false);
-                    // Aspect-fill thumbnails so landscape/portrait camera captures look clean without awkward black bars!
-                    var fillScale = Mathf.Max((size.x - 4f) / Mathf.Max(1f, tex.width), (size.y - 4f) / Mathf.Max(1f, tex.height));
-                    ((RectTransform)imgObj.transform).sizeDelta = new Vector2(tex.width * fillScale, tex.height * fillScale);
-                    var raw = imgObj.GetComponent<RawImage>();
-                    raw.texture = tex;
-                    raw.raycastTarget = false;
-                }
+                var clip = CreateRect("Thumb Clip", box, Vector2.zero, new Vector2(size.x - 4f, size.y - 4f));
+                clip.gameObject.AddComponent<RectMask2D>();
+                var imgObj = new GameObject("Thumb Image", typeof(RectTransform), typeof(RawImage));
+                imgObj.transform.SetParent(clip, false);
+                // Aspect-fill thumbnails so landscape/portrait camera captures look clean without awkward black bars!
+                var fillScale = Mathf.Max((size.x - 4f) / Mathf.Max(1f, tex.width), (size.y - 4f) / Mathf.Max(1f, tex.height));
+                ((RectTransform)imgObj.transform).sizeDelta = new Vector2(tex.width * fillScale, tex.height * fillScale);
+                var raw = imgObj.GetComponent<RawImage>();
+                raw.texture = tex;
+                raw.raycastTarget = false;
+            }
+            if (highlightBorder && animateHighlight)
+            {
+                // Original 3DS breathing cyan glow ring (CanvasGroup alpha pulse = zero mesh rebuilds!)
+                var glow = CreateRect("Selection Glow Border", box, Vector2.zero, new Vector2(size.x + 2f, size.y + 2f));
+                var glowGraphic = glow.gameObject.AddComponent<LovePlusRoundedRectGraphic>();
+                glowGraphic.color = Color.clear;
+                glowGraphic.ConfigureBorder(3f, 2.4f, LovePlusTexturedButton.HighlightBorderColor, 0.4f);
+                glowGraphic.raycastTarget = false;
+                var cg = glow.gameObject.AddComponent<CanvasGroup>();
+                cg.interactable = false;
+                cg.blocksRaycasts = false;
+                glow.gameObject.AddComponent<SelectionBorderPulse>().Bind(cg);
+            }
+        }
+
+        private sealed class SelectionBorderPulse : MonoBehaviour
+        {
+            private CanvasGroup group;
+            public void Bind(CanvasGroup canvasGroup) => group = canvasGroup;
+            private void Update()
+            {
+                if (group == null) return;
+                // Smooth fade-in / fade-out breathing cycle (~1.5s period matching original 3DS selection flare)
+                var wave = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 4.2f);
+                group.alpha = Mathf.Lerp(0.26f, 1f, wave);
             }
         }
 
