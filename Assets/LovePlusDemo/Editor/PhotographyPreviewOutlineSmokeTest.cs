@@ -135,7 +135,23 @@ namespace LovePlus.Demo.Editor
                     shutter.RenderFrame();
                     Equal(live, Read(target, null), "Viewport and shutter disagree at the same resolution.");
                 }
-                Debug.Log($"LOVEPLUS_PHOTOGRAPHY_VIEWPORT_OUTLINE_OK: viewport={liveMarks}, native={nativeMarks}, live and shutter match.");
+                portrait.Suspend(false);
+                portrait.SetOutlineEnabled(false);
+                portrait.RenderFrame();
+                var withoutOutline = Read(target, null);
+                Need(CountMarked(withoutOutline) == 0,
+                    $"Disabling character outline in photography preview still rendered outline pixels: {CountMarked(withoutOutline)}.");
+                using (var shutterNoOutline = new LovePlusPhotographyPreview(camera, ReadFrame, useViewportOutline: true, enableOutline: false))
+                {
+                    portrait.Suspend(true);
+                    shutterNoOutline.RenderFrame();
+                    Equal(withoutOutline, Read(target, null), "Viewport and shutter disagree when outline is disabled.");
+                }
+                portrait.Suspend(false);
+                portrait.SetOutlineEnabled(true);
+                portrait.RenderFrame();
+                Equal(live, Read(target, null), "Re-enabling character outline in photography preview did not restore live outline.");
+                Debug.Log($"LOVEPLUS_PHOTOGRAPHY_VIEWPORT_OUTLINE_OK: viewport={liveMarks}, native={nativeMarks}, live/shutter and outline toggle match.");
             }
             finally
             {

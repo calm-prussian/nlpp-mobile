@@ -24,7 +24,7 @@ namespace LovePlus.Demo
         };
         private static readonly string[] Scalars =
         {
-            "_NativeSamplerBias0", "_NativeSamplerBias1", "_NativeSamplerBias2"
+            "_NativeSamplerBias0", "_NativeSamplerBias1", "_NativeSamplerBias2", "_LovePlusFastTev"
         };
 
         private static readonly int[] ArrayIds = BuildIds(Arrays);

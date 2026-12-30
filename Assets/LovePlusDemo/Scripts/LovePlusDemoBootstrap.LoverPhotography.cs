@@ -247,7 +247,8 @@ namespace LovePlus.Demo
                     if (owner.IsStoryView) FailStoryPhotography(error);
                     else runtime.ReportExternalFailure(error);
                 }, useViewportOutline: true,
-                maxViewportOutlineLongEdge: LovePlusPhotographyPreview.DefaultLiveViewportOutlineMaxLongEdge);
+                maxViewportOutlineLongEdge: LovePlusPhotographyPreview.DefaultLiveViewportOutlineMaxLongEdge,
+                enableOutline: gameSettings?.EnableCharacterOutline != false);
             loverPhotographyStatus.text = string.Empty;
             return true;
         }

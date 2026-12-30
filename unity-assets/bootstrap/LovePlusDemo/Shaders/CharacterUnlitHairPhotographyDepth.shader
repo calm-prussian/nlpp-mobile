@@ -9,6 +9,7 @@ Shader "LovePlus/Character Unlit Hair Photography Depth"
         [HideInInspector] _PhotoNativeDepthOffset ("Native W Depth Offset", Float) = 0
         [HideInInspector] _NativeCharacterClipRange ("Native Character Clip Range", Vector) = (0,0,0,0)
         [HideInInspector] _NativeCharacterClipPlane ("Native Character Clip Plane", Vector) = (0,0,0,0)
+        [HideInInspector] _LovePlusFastTev ("Matched TEV formula", Float) = 0
         [HideInInspector] _NativeTevCount ("Original COMB Stage Count", Int) = 0
         [HideInInspector] _NativeTex0 ("Original TEXU Unit 0", 2D) = "white" {}
         [HideInInspector] _NativeTex1 ("Original TEXU Unit 1", 2D) = "black" {}
@@ -165,7 +166,17 @@ Shader "LovePlus/Character Unlit Hair Photography Depth"
             {
                 NativeCharacterClip(input.worldPosition);
                 float4 primary = _HairFragmentPrimary, secondary = _HairFragmentSecondary;
-                NativeSkinLighting(input.nativeQuaternion, input.worldNormal, input.worldPosition, primary, secondary);
+                UNITY_BRANCH
+                if (UseFastHair() && _LovePlusHairQuality == 2)
+                {
+                    float3 n = mul((float3x3)UNITY_MATRIX_V, input.worldNormal);
+                    primary = float4((0.68 + 0.32 * saturate(n.y * 0.7 + abs(n.z))).xxx, 1);
+                    secondary = 0;
+                }
+                else
+                {
+                    NativeSkinLighting(input.nativeQuaternion, input.worldNormal, input.worldPosition, primary, secondary);
+                }
                 if (_NativeTevCount > 0)
                 {
                     float4 fallbackTex0 = _NativeSamplerCount > 0 ? float4(1, 1, 1, 1) : tex2D(_MainTex, input.uv);

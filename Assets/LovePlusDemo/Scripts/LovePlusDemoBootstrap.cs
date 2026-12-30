@@ -12844,6 +12844,7 @@ namespace LovePlus.Demo
             ApplyWorldResolution();
             Shader.SetGlobalFloat("_LovePlusHairQuality", gameSettings.HairQuality);
             scenarioFashionSession?.SetCharacterOutlineEnabled(gameSettings.EnableCharacterOutline);
+            loverPhotographyPreview?.SetOutlineEnabled(gameSettings.EnableCharacterOutline);
             void SetOption(string name, LovePlusGameSettingsState.Optimization option) =>
                 Shader.SetGlobalFloat(name, (gameSettings.Optimizations & option) != 0 ? 1f : 0f);
             SetOption("_LovePlusFastCharacters", LovePlusGameSettingsState.Optimization.Character);

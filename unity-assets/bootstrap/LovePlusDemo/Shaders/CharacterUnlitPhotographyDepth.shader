@@ -37,6 +37,7 @@ Shader "LovePlus/Character Unlit Cutout Photography Depth"
         _FragmentPrimary ("PICA Fragment Primary Input", Color) = (1, 1, 1, 1)
         _FragmentSecondary ("PICA Fragment Secondary Input", Color) = (0, 0, 0, 0)
         [HideInInspector] _NativeSunbeamsReceiver ("Original Scene Projection", Float) = 0
+        [HideInInspector] _LovePlusFastTev ("Matched TEV formula", Float) = 0
         [HideInInspector] _NativeTevCount ("Original COMB Stage Count", Int) = 0
         [HideInInspector] _NativeTex1 ("Original TEXU Unit 1", 2D) = "black" {}
         [HideInInspector] _NativeTex0 ("Original TEXU Unit 0", 2D) = "white" {}
@@ -167,16 +168,26 @@ Shader "LovePlus/Character Unlit Cutout Photography Depth"
             {
                 NativeCharacterClip(input.worldPosition);
                 float4 primary = _FragmentPrimary, secondary = _FragmentSecondary;
-                NativeSkinLighting(input.nativeQuaternion, input.worldNormal, input.worldPosition, primary, secondary);
-                if (_NativeLighting != 0 && _PerioralShadowMask.w > 0)
+                UNITY_BRANCH
+                if (UseFastHair() && _LovePlusHairQuality == 2)
                 {
-                    float uWrapped = frac(input.uv.x);
-                    float uDist = min(uWrapped, 1.0 - uWrapped);
-                    float vWrapped = frac(input.uv.y);
-                    float mu = 1.0 - smoothstep(_PerioralShadowMask.x, _PerioralShadowMask.y, uDist);
-                    float mv = 1.0 - smoothstep(_PerioralShadowMask.w * 0.58, _PerioralShadowMask.w, abs(vWrapped - _PerioralShadowMask.z));
-                    float3 litTarget = saturate(_NativeLightingAmbient.rgb + _NativeLightAmbient[0].rgb + _NativeLightDiffuse[0].rgb * 0.75);
-                    primary.rgb = lerp(primary.rgb, max(primary.rgb, litTarget), mu * mv);
+                    float3 n = mul((float3x3)UNITY_MATRIX_V, input.worldNormal);
+                    primary = float4((0.68 + 0.32 * saturate(n.y * 0.7 + abs(n.z))).xxx, 1);
+                    secondary = 0;
+                }
+                else
+                {
+                    NativeSkinLighting(input.nativeQuaternion, input.worldNormal, input.worldPosition, primary, secondary);
+                    if (_NativeLighting != 0 && _PerioralShadowMask.w > 0)
+                    {
+                        float uWrapped = frac(input.uv.x);
+                        float uDist = min(uWrapped, 1.0 - uWrapped);
+                        float vWrapped = frac(input.uv.y);
+                        float mu = 1.0 - smoothstep(_PerioralShadowMask.x, _PerioralShadowMask.y, uDist);
+                        float mv = 1.0 - smoothstep(_PerioralShadowMask.w * 0.58, _PerioralShadowMask.w, abs(vWrapped - _PerioralShadowMask.z));
+                        float3 litTarget = saturate(_NativeLightingAmbient.rgb + _NativeLightAmbient[0].rgb + _NativeLightDiffuse[0].rgb * 0.75);
+                        primary.rgb = lerp(primary.rgb, max(primary.rgb, litTarget), mu * mv);
+                    }
                 }
                 if (_NativeTevCount > 0)
                 {
