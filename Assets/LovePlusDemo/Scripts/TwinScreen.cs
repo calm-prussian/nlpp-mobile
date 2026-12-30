@@ -101,8 +101,7 @@ namespace LovePlus.Demo.Bee
 
             if (arcadeUnplugged)
             {
-                if (hitA) StartRound();
-                else if (hitB) HandleOverlayExitClick();
+                if (hitA || hitB) CompleteUnpluggedRoundAndExit();
                 return;
             }
             if (twinLoanPrompt)
@@ -122,12 +121,12 @@ namespace LovePlus.Demo.Bee
             }
             if (Over && ranking && rank > 0)
             {
-                if (hitLeft) initialCursorSlot = (initialCursorSlot + 2) % 3;
-                if (hitRight) initialCursorSlot = (initialCursorSlot + 1) % 3;
-                if (hitUp) CycleInitial(initialCursorSlot, -1);
-                if (hitDown) CycleInitial(initialCursorSlot, 1);
-                if (kung && (hitA || hitB) && kungOverHold30 >= 85f) { ReturnToKungTitle(); return; }
-                if (!kung && (hitA || hitB) && twinOverHoldReady) { ReturnToTwinTitle(); return; }
+                if (hitLeft) { initialCursorSlot = (initialCursorSlot + 2) % 3; ResetPostGameRankingIdleTimer(); }
+                if (hitRight) { initialCursorSlot = (initialCursorSlot + 1) % 3; ResetPostGameRankingIdleTimer(); }
+                if (hitUp) { CycleInitial(initialCursorSlot, -1); ResetPostGameRankingIdleTimer(); }
+                if (hitDown) { CycleInitial(initialCursorSlot, 1); ResetPostGameRankingIdleTimer(); }
+                if (kung && (hitA || hitB) && kungOverHold30 >= 85f) { FinishPostGameRanking(); return; }
+                if (!kung && (hitA || hitB) && twinOverHoldReady) { FinishPostGameRanking(); return; }
                 return;
             }
             if (!InRound)
@@ -163,7 +162,7 @@ namespace LovePlus.Demo.Bee
                         }
                         else if (kungOverHold30 >= 85f)
                         {
-                            ReturnToKungTitle();
+                            FinishPostGameRanking();
                         }
                     }
                     return;
@@ -177,7 +176,7 @@ namespace LovePlus.Demo.Bee
                     }
                     else if (ranking && twinOverHoldReady)
                     {
-                        ReturnToTwinTitle();
+                        FinishPostGameRanking();
                     }
                 }
             }
@@ -508,13 +507,13 @@ namespace LovePlus.Demo.Bee
 
         void Playfield()
         {
-            // Powered-off CRT when girlfriend pulls the cabinet plug during prank
+            // Powered-off CRT when girlfriend pulls the cabinet plug during prank (FUN_005049d0 / FUN_00504eec)
             if (Vertical && companion?.State?.Unplugged == true)
             {
                 Box(new Rect(-120, 0, 240, 240), Color.black);
                 DrawTwinCabinetFrame();
                 if (GUI.Button(new Rect(-120, 0, 240, 240), GUIContent.none, GUIStyle.none) && !IsPointerOverUgui(-1))
-                    StartRound();
+                    CompleteUnpluggedRoundAndExit();
                 return;
             }
 
@@ -527,7 +526,7 @@ namespace LovePlus.Demo.Bee
                 finally { GUI.EndGroup(); }
                 DrawTwinCabinetFrame();
                 if (twinOverHoldReady && GUI.Button(new Rect(-120, 0, 240, 240), GUIContent.none, GUIStyle.none) && !IsPointerOverUgui(-1))
-                    ReturnToTwinTitle();
+                    FinishPostGameRanking();
                 return;
             }
 
@@ -833,7 +832,8 @@ namespace LovePlus.Demo.Bee
                             : NameOfPartner);
                     bool twinLoanActive = !kung && game != null && game.LoanTime > 0 && !paused && !Over;
                     bool kungTakeBackActive = HasKungPartnerTakeBackOverlay;
-                    bool pipInteractive = !paused && !Over && !twinLoanActive;
+                    bool arcadeUnplugged = InRound && Vertical && companion.State?.Unplugged == true;
+                    bool pipInteractive = !paused && !Over && !twinLoanActive && !arcadeUnplugged;
                     var pipRect240 = GetPartnerPipRect240();
                     float maxBottom240 = GetPartnerCompanionMaxBottom240();
                     companion.DrawStreamerPip(pipRect240, font, pipInteractive, statusTag,

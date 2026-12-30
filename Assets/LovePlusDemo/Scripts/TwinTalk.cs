@@ -427,6 +427,7 @@ namespace LovePlus.Demo.Bee
         internal int BlackoutTicks { get; private set; }
         internal int EnrageTicks { get; private set; }
         internal bool Unplugged { get; private set; }
+        internal int UnpluggedExitTicks60 { get; private set; }
 
         // FUN_00504a68: flickers open briefly at 18..21 and 2..5 ticks left
         internal bool IsBlackoutCovered =>
@@ -453,6 +454,7 @@ namespace LovePlus.Demo.Bee
             BlackoutTicks = 0;
             EnrageTicks = 0;
             Unplugged = false;
+            UnpluggedExitTicks60 = 0;
             for (int i = 0; i < miracleSlots.Length; i++) miracleSlots[i] = true;
         }
 
@@ -573,7 +575,21 @@ namespace LovePlus.Demo.Bee
         internal void TriggerUnplug(string title = "赌气恶作剧：拔掉街机电源！")
         {
             Unplugged = true;
+            UnpluggedExitTicks60 = 60; // FUN_005054c8 / FUN_00504eec: 60 frames (0x3c) black hold before white fade-out exit
             LastMiracleTitle = title;
+        }
+
+        internal bool StepUnplugExit(int ticks60Hz)
+        {
+            if (!Unplugged) return false;
+            if (UnpluggedExitTicks60 > 0)
+                UnpluggedExitTicks60 = Math.Max(0, UnpluggedExitTicks60 - Math.Max(0, ticks60Hz));
+            return UnpluggedExitTicks60 == 0;
+        }
+
+        internal void SkipUnplugExit()
+        {
+            if (Unplugged) UnpluggedExitTicks60 = 0;
         }
 
         internal void NoteMiracleTitle(string title) => LastMiracleTitle = title;

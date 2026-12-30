@@ -72,6 +72,19 @@ namespace LovePlus.Demo.Bee
                       Mathf.Abs(pipLandscape.width / pipLandscape.height - 4f / 3f) < 0.01f,
                     "Landscape Top-Right Girlfriend PiP regression.");
             }
+
+            // 3. Issue #40 regression: Girlfriend cabinet unplug prank holds 60 frames (FUN_005054c8 / FUN_00504eec)
+            // and reaches exit readiness automatically or via SkipUnplugExit() without restarting a round.
+            var companionState = new MgCompanionState(2, 0, 123);
+            companionState.TriggerUnplug();
+            Check(companionState.Unplugged && companionState.UnpluggedExitTicks60 == 60, "Unplug initial 60-frame timer");
+            for (int f = 0; f < 59; f++)
+                Check(!companionState.StepUnplugExit(1), "Unplug exited before 60 frames");
+            Check(companionState.StepUnplugExit(1), "Unplug did not auto-exit at 60 frames");
+            companionState.ResetSession();
+            companionState.TriggerUnplug();
+            companionState.SkipUnplugExit();
+            Check(companionState.StepUnplugExit(0), "SkipUnplugExit did not immediately satisfy unplug exit");
         }
 
         static void TestMenu()

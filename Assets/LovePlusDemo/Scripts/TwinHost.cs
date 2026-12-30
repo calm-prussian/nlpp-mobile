@@ -215,6 +215,45 @@ namespace LovePlus.Demo.Bee
             sound?.Track(1);
         }
 
+        // FUN_0050225c (next_state = -1 at 0x4f3cf0 / 0x5315e8): post-game SCORE RANKING exits the minigame rather than looping back to Title.
+        void FinishPostGameRanking()
+        {
+            if(testing)
+            {
+                if(kung) ReturnToKungTitle();
+                else ReturnToTwinTitle();
+                return;
+            }
+            Exit();
+        }
+
+        // FUN_005049d0 / FUN_00504eec / FUN_004f17bc: cabinet unplug prank commits session stats and exits back to the girlfriend after 60 frames (or A/tap).
+        void CompleteUnpluggedRoundAndExit()
+        {
+            companion?.State?.SkipUnplugExit();
+            if(!roundRecorded) Record(cancelled:false);
+            if(testing)
+            {
+                companion?.State?.ResetSession();
+                if(kung) ReturnToKungTitle();
+                else ReturnToTwinTitle();
+                return;
+            }
+            Exit();
+        }
+
+        void ResetPostGameRankingIdleTimer()
+        {
+            if(kung)
+            {
+                if(ranking) kungOverHold30 = Mathf.Min(kungOverHold30, 90f);
+            }
+            else
+            {
+                if(ranking) twinOverTick60 = Mathf.Min(twinOverTick60, 194f);
+            }
+        }
+
         void AdvanceTwinVisualClock()
         {
             if(paused) return;
@@ -248,6 +287,11 @@ namespace LovePlus.Demo.Bee
                 {
                     twinRankingBgmPlayed=true;
                     sound?.Track(rank==1?13:12);
+                }
+                // FUN_00502908 / FUN_0050225c: 300 ticks @ 30 Hz (600 ticks @ 60 Hz = 10.0s) auto-exit on post-game SCORE RANKING.
+                if(ranking && !testing && twinOverTick60>=184f+600f)
+                {
+                    FinishPostGameRanking();
                 }
             }
         }
@@ -1041,10 +1085,10 @@ namespace LovePlus.Demo.Bee
             if(art==null) return;
             if(Over && ranking && rank>0)
             {
-                if(Input.GetKeyDown(KeyCode.LeftArrow)) initialCursorSlot=(initialCursorSlot+2)%3;
-                if(Input.GetKeyDown(KeyCode.RightArrow)) initialCursorSlot=(initialCursorSlot+1)%3;
-                if(Input.GetKeyDown(KeyCode.UpArrow)) CycleInitial(initialCursorSlot,-1);
-                if(Input.GetKeyDown(KeyCode.DownArrow)) CycleInitial(initialCursorSlot,1);
+                if(Input.GetKeyDown(KeyCode.LeftArrow)) { initialCursorSlot=(initialCursorSlot+2)%3; ResetPostGameRankingIdleTimer(); }
+                if(Input.GetKeyDown(KeyCode.RightArrow)) { initialCursorSlot=(initialCursorSlot+1)%3; ResetPostGameRankingIdleTimer(); }
+                if(Input.GetKeyDown(KeyCode.UpArrow)) { CycleInitial(initialCursorSlot,-1); ResetPostGameRankingIdleTimer(); }
+                if(Input.GetKeyDown(KeyCode.DownArrow)) { CycleInitial(initialCursorSlot,1); ResetPostGameRankingIdleTimer(); }
             }
             if(Input.GetKeyDown(KeyCode.Return) && !InRound && error==null){ Next(); return; }
             companion?.UpdateFrame();
@@ -1063,15 +1107,31 @@ namespace LovePlus.Demo.Bee
                     }
                     else if(ranking && twinOverTick60>=194f)
                     {
-                        ReturnToTwinTitle();
+                        FinishPostGameRanking();
+                    }
+                }
+                else if(kung && Over && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.Z) || Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.X)))
+                {
+                    if(!ranking)
+                    {
+                        ranking=true;
+                        kungOverHold30=Mathf.Max(kungOverHold30,80f);
+                    }
+                    else if(kungOverHold30>=85f)
+                    {
+                        FinishPostGameRanking();
                     }
                 }
                 return;
             }
             if(Vertical && companion?.State?.Unplugged==true)
             {
-                if(Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.Z) || Input.GetKeyDown(KeyCode.Space))
-                    StartRound();
+                int dtTicks = Mathf.Max(1, Mathf.RoundToInt(Mathf.Min(0.05f, Time.unscaledDeltaTime) * 60f));
+                if(Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.Z) || Input.GetKeyDown(KeyCode.Space) ||
+                   Input.GetKeyDown(KeyCode.X) || companion.State.StepUnplugExit(dtTicks))
+                {
+                    CompleteUnpluggedRoundAndExit();
+                }
                 return;
             }
 

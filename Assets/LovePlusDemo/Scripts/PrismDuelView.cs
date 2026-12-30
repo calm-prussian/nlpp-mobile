@@ -649,6 +649,7 @@ namespace LovePlus.Demo.Experiments
 
         void StartRound(bool advance=false)
         {
+            ShouldAutoExit = false;
             carriedScore = advance ? PlayerTotal : 0;
             stageClearBonusAwarded = 0;
             stageBonusStarsLaunched = 0;
@@ -1091,11 +1092,28 @@ namespace LovePlus.Demo.Experiments
                     Repaint();
                     return;
                 }
-                if(resultAge<ResultDelay+20)
+                if(resultAge<ResultDelay+30)
                 {
                     resultAge+=wallDelta;
                     Repaint();
                 }
+                // FUN_005209b8 case 4: Partner VS mode auto-exits 210 frames (3.5s) after YOU WIN / YOU LOSE banner;
+                // FUN_0051c11c case 4: Solo mode auto-exits after RankingPage hold (10.0s past ResultDelay + 15.5).
+                if(!CanAdvance && !testing)
+                {
+                    if(PartnerMode && resultAge >= ResultDelay + 3.5)
+                        ShouldAutoExit = true;
+                    else if(!PartnerMode && resultAge >= ResultDelay + 25.5)
+                        ShouldAutoExit = true;
+                }
+                return;
+            }
+            if (PartnerMode && Companion?.State?.Unplugged == true)
+            {
+                int dtTicks = Mathf.Max(1, Mathf.RoundToInt((float)Math.Min(0.05, wallDelta) * 60f));
+                if (Companion.State.StepUnplugExit(dtTicks))
+                    CompleteUnpluggedRound();
+                Repaint();
                 return;
             }
             if (player != null && rival != null && !(PartnerMode && Companion?.State?.Unplugged == true))
@@ -1848,10 +1866,28 @@ namespace LovePlus.Demo.Experiments
         bool recorded;
         int place;
 
+        internal bool ShouldAutoExit { get; private set; }
+
+        bool CompleteUnpluggedRound()
+        {
+            Companion?.State?.SkipUnplugExit();
+            if (!recorded) RecordResult(cancelled: false);
+            if (testing)
+            {
+                Companion?.State?.ResetSession();
+                Enter(Page.Character);
+                return false;
+            }
+            ShouldAutoExit = true;
+            return true;
+        }
+
         string CurrentInitials => new string(entryInitials);
 
         void CycleInitial(int slot, int delta)
         {
+            if (Finished && !CanAdvance && !PartnerMode && resultAge >= ResultDelay + 15.5)
+                resultAge = Math.Min(resultAge, ResultDelay + 16.5);
             const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
             int idx = alphabet.IndexOf(entryInitials[slot]);
             if (idx < 0) idx = 0;
