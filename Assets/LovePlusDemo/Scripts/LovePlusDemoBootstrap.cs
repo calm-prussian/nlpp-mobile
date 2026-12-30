@@ -725,6 +725,8 @@ namespace LovePlus.Demo
         {
             // Present the first copyright frame before beginning resource work.
             yield return null;
+            StartCopyrightSavePreviewPrefetch();
+            StartCopyrightStoryContentPrefetch();
             setup.Begin(() =>
             {
                 startupContentScan = Task.FromResult(setup.ValidatedScan);
@@ -742,7 +744,9 @@ namespace LovePlus.Demo
                 LovePlusAudioContentLibrary.PreloadBuiltInCatalogs();
                 LovePlusBackgroundContentLibrary.PreloadBuiltInCatalogs();
                 // These file-only catalogs do not depend on mounted bundles.
-                // Start the existing serial reader before the Unity I/O window.
+                // Start background readers before the Unity mount I/O window.
+                BeginScriptBankPreparation();
+                StartCopyrightSharedCatalogsPrefetch(LovePlusExternalContentRoot.DefaultPath);
                 externalPresentationLoad = Task.Run(() => LoadExternalPerformanceLibrary(scan));
                 // Mount failure or scene disposal can leave this read unused.
                 // Observe its fault without publishing or touching Unity objects.
@@ -788,6 +792,11 @@ namespace LovePlus.Demo
 #if UNITY_ANDROID && !UNITY_EDITOR
             ApplyAndroidDisplayRefreshRate(Application.targetFrameRate);
 #endif
+            // Kick off the ~23 MB embedded fallback CJK font load and 11.2 MB
+            // presentation/fashion dual-core JSON parse on Frame 0 so both finish
+            // concurrently with content validation and the 3.0s copyright sequence.
+            embeddedFallbackFontPreload ??= Resources.LoadAsync<Font>(LovePlusFonts.FallbackResource);
+            LovePlusPerformanceLibrary.BeginPreloadBuiltInDocuments();
             CreateCanvas();
             startupSequence = gameObject.AddComponent<LovePlusStartupSequenceController>();
             startupSequence.Initialize(canvas.transform);
@@ -940,7 +949,39 @@ namespace LovePlus.Demo
 
         private IEnumerator RunPostTitleBackgroundWarmup()
         {
-            // Keep glTFast bandwidth exclusive to the Title BG Girl until her
+            var postTitleUiBudget = System.Diagnostics.Stopwatch.StartNew();
+            const int postTitleSliceMs = 5;
+
+            // Phase 1 (runs immediately during Title's ~2.5s cross/logo intro before menu buttons appear):
+            // build Title-adjacent screens (SaveSelect & Settings/Options) across frames so tapping Title
+            // menu items is 100% instant without adding a millisecond to the pre-Title Loading screen.
+            yield return null;
+            if (!saveSelectScreenBuilt)
+            {
+                yield return LovePlusHighDefinitionUi.PrewarmCatalogTexturesCoroutine(
+                    "LovePlusDemo/HighDefinition/UI/FileSelect/", postTitleUiBudget, postTitleSliceMs);
+                yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
+                    "LovePlusDemo/UI/FileSelect", postTitleUiBudget, postTitleSliceMs);
+                CreateSaveSelectScreen();
+                yield return null;
+            }
+            if (!gameSettingsOverlayBuilt)
+            {
+                CreateGameSettingsOverlay();
+                yield return null;
+            }
+            if (!newGameScreenBuilt)
+            {
+                CreateNewGameScreen();
+                yield return null;
+            }
+            if (!overwriteConfirmScreenBuilt)
+            {
+                CreateOverwriteConfirmScreen();
+                yield return null;
+            }
+
+            // Phase 2: keep glTFast bandwidth exclusive to the Title BG Girl until her
             // off-screen outfit load finishes and she starts walking in.
             while (titleLoverAppearanceLoading)
                 yield return null;
@@ -948,6 +989,48 @@ namespace LovePlus.Demo
             try
             {
                 yield return LovePlus.Content.LovePlusResources.MountDeferredResourcesInBackground();
+                _ = LovePlus.Content.LovePlusResources.PrefetchLooseTextureBytesAsync(PostTitleLooseTexturePrewarmPrefixes);
+                if (!dailyScreenBuilt)
+                {
+                    yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
+                        "LovePlusDemo/UI/Schedule", postTitleUiBudget, postTitleSliceMs);
+                    CreateDailyScreen();
+                    yield return null;
+                }
+                if (!normalResultScreenBuilt)
+                {
+                    CreateNormalResultScreen();
+                    yield return null;
+                }
+                if (!roomScreenBuilt)
+                {
+                    yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
+                        "LovePlusDemo/UI/RoomIconRedraw", postTitleUiBudget, postTitleSliceMs);
+                    yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
+                        "LovePlusDemo/UI/Myroom", postTitleUiBudget, postTitleSliceMs);
+                    CreateRoomScreen();
+                    yield return null;
+                }
+                if (!todoScreenBuilt)
+                {
+                    CreateTodoScreen();
+                    yield return null;
+                }
+                if (!friendCommunicationsScreensBuilt)
+                {
+                    CreateFriendCommunicationsScreens();
+                    yield return null;
+                }
+                if (!summaryScreenBuilt)
+                {
+                    CreateSummaryScreen();
+                    yield return null;
+                }
+                yield return LovePlusHighDefinitionUi.PrewarmCatalogTexturesCoroutine(
+                    "LovePlusDemo/HighDefinition/UI/TownMap/", postTitleUiBudget, postTitleSliceMs);
+                yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
+                    "LovePlusDemo/UI/TownMap", postTitleUiBudget, postTitleSliceMs);
+                LovePlus.Content.LovePlusResources.ClearPrefetchedLooseTextureBytes();
             }
             finally
             {
@@ -1114,12 +1197,15 @@ namespace LovePlus.Demo
         private Task<LovePlusTitlePresentationPack> titlePackPreparation;
         private Task<LovePlusPresentationDocument> presentationLoad;
         private Task<LovePlusPerformanceLibrary> externalPresentationLoad;
+        private Task titleNativePreparation;
         private Task copyrightSharedCatalogsPreparation;
         private Task copyrightNativeMotionsStreamPreparation;
+        private Task<(LovePlusScheduleContent Content, LovePlusStoryScenarioRouteCatalog Routes)> copyrightStoryContentPreparation;
         private Task<(string, LovePlusSaveDocument, LovePlusLoadedSave)?> copyrightSavePreviewTask;
         private string copyrightSavePreviewRoot;
         private string copyrightSavePreviewCursor;
         private Coroutine copyrightVisualPrewarmCoroutine;
+        private ResourceRequest embeddedFallbackFontPreload;
         private LovePlus.Content.LovePlusResourceRequest startupFontRequest;
         private LovePlus.Content.LovePlusResourceRequest startupCharacterRequest;
         private LovePlus.Content.LovePlusResourceRequest titleBgmIntroRequest;
@@ -1129,13 +1215,19 @@ namespace LovePlus.Demo
         {
             "LovePlusDemo/HighDefinition/UI/Title/",
             "LovePlusDemo/UI/Title",
-            "LovePlusDemo/HighDefinition/UI/FileSelect/",
-            "LovePlusDemo/UI/FileSelect",
-            "LovePlusDemo/UI/Schedule",
             "LovePlusDemo/UI/StoryFooterRedraw",
             "LovePlusDemo/UI/StoryWindowRedraw",
+            "LovePlusDemo/HighDefinition/UI/FileSelect/",
+            "LovePlusDemo/UI/FileSelect",
+        };
+
+        private static readonly string[] PostTitleLooseTexturePrewarmPrefixes =
+        {
+            "LovePlusDemo/UI/Schedule",
             "LovePlusDemo/UI/RoomIconRedraw",
             "LovePlusDemo/UI/Myroom",
+            "LovePlusDemo/HighDefinition/UI/TownMap/",
+            "LovePlusDemo/UI/TownMap",
         };
 
         private IEnumerator PrepareDuringCopyright()
@@ -1143,8 +1235,42 @@ namespace LovePlus.Demo
             // Submit read-only resource work after the first copyright frame.
             // The copyright controller alone owns page order and duration.
             yield return null;
+            StartCopyrightSavePreviewPrefetch();
+            StartCopyrightStoryContentPrefetch();
             BeginStartupPreparation();
             StartCopyrightVisualPrewarmIfNeeded();
+        }
+
+        private void StartCopyrightStoryContentPrefetch()
+        {
+            if (synchronousLoading || copyrightStoryContentPreparation != null)
+                return;
+            copyrightStoryContentPreparation = Task.Run(
+                () => (LovePlusStoryModeDemoContent.Create(), LovePlusStoryModeDemoContent.CreateRouteCatalog()));
+        }
+
+        private void StartCopyrightSharedCatalogsPrefetch(string defaultTextureRoot)
+        {
+            if (synchronousLoading || copyrightSharedCatalogsPreparation != null)
+                return;
+            copyrightSharedCatalogsPreparation = Task.Run(async () =>
+            {
+                try
+                {
+                    var scan = startupContentScan != null
+                        ? await startupContentScan
+                        : LovePlusExternalContentScanner.ScanFast(defaultTextureRoot);
+                    if (scan != null && scan.Status == LovePlusContentScanStatus.Available)
+                    {
+                        LovePlusModelDebugLibrary.TryAcquireShared(scan, out _, out _);
+                        var texRoot = !string.IsNullOrEmpty(scan.RootPath) ? scan.RootPath : defaultTextureRoot;
+                        LovePlusFashionTextureLibrary.AcquireShared(texRoot);
+                    }
+                }
+                catch
+                {
+                }
+            });
         }
 
         private void StartCopyrightSavePreviewPrefetch()
@@ -1190,8 +1316,8 @@ namespace LovePlus.Demo
             if (startupSequence == null)
                 return 8L;
             if (startupSequence.Phase == LovePlusStartupPhase.Loading)
-                return 10L;
-            return startupSequence.IsLogoHoldingStatic ? 8L : 2L;
+                return 12L;
+            return startupSequence.IsLogoHoldingStatic ? 11L : 5L;
         }
 
         private IEnumerator PrewarmVisualsDuringCopyrightCoroutine()
@@ -1254,25 +1380,14 @@ namespace LovePlus.Demo
             TryKickoffOpeningGirlLoad();
             if (StillInCopyright())
             {
+                int? previewTitleVariant = null;
+                if (TryResolvePreviewTitleBackgroundVariantDuringCopyright(out var resolvedPreviewVariant))
+                    previewTitleVariant = resolvedPreviewVariant;
+                LovePlusTitleOrnamentArt.TryBuildPrewarmFilter(previewTitleVariant, out var copyrightTitleFilter);
                 yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
-                    "LovePlusDemo/UI/Title", budget, 8, budgetResolver);
+                    "LovePlusDemo/UI/Title", budget, 8, budgetResolver, copyrightTitleFilter);
             }
             TryKickoffOpeningGirlLoad();
-            if (StillInCopyright())
-            {
-                yield return LovePlusHighDefinitionUi.PrewarmCatalogTexturesCoroutine(
-                    "LovePlusDemo/HighDefinition/UI/FileSelect/", budget, 8, budgetResolver);
-            }
-            if (StillInCopyright())
-            {
-                yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
-                    "LovePlusDemo/UI/FileSelect", budget, 8, budgetResolver);
-            }
-            if (StillInCopyright())
-            {
-                yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
-                    "LovePlusDemo/UI/Schedule", budget, 8, budgetResolver);
-            }
             if (StillInCopyright())
             {
                 yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
@@ -1285,13 +1400,13 @@ namespace LovePlus.Demo
             }
             if (StillInCopyright())
             {
-                yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
-                    "LovePlusDemo/UI/RoomIconRedraw", budget, 8, budgetResolver);
+                yield return LovePlusHighDefinitionUi.PrewarmCatalogTexturesCoroutine(
+                    "LovePlusDemo/HighDefinition/UI/FileSelect/", budget, 8, budgetResolver);
             }
             if (StillInCopyright())
             {
                 yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
-                    "LovePlusDemo/UI/Myroom", budget, 8, budgetResolver);
+                    "LovePlusDemo/UI/FileSelect", budget, 8, budgetResolver);
             }
             TryKickoffOpeningGirlLoad();
             copyrightVisualPrewarmCoroutine = null;
@@ -1300,7 +1415,7 @@ namespace LovePlus.Demo
         private void BeginStartupPreparation()
         {
             if (startupPreparation != null) return;
-            LovePlusPerformanceLibrary.PreloadBuiltInCatalogs();
+            LovePlusPerformanceLibrary.BeginPreloadBuiltInDocuments();
             LovePlusAudioContentLibrary.PreloadBuiltInCatalogs();
             LovePlusBackgroundContentLibrary.PreloadBuiltInCatalogs();
             BeginScriptBankPreparation();
@@ -1322,7 +1437,7 @@ namespace LovePlus.Demo
             backgroundPreparation = PrepareCatalog("LovePlusDemo/Runtime/unity_backgrounds_v1", LovePlusBackgroundDocument.FromJson);
             eventSpritePreparation = PrepareCatalog("LovePlusDemo/Runtime/unity_event_sprites_v1", LovePlusEventSpriteDocument.FromJson);
             audioPreparation = PrepareCatalog("LovePlusDemo/Runtime/unity_audio_v1", LovePlusAudioDocument.FromJson);
-            var titleNativePreparation = PrepareCatalog("LovePlusDemo/TitleNative", LovePlusTitleNativeDocument.PrepareResourceData);
+            titleNativePreparation = PrepareCatalog("LovePlusDemo/TitleNative", LovePlusTitleNativeDocument.PrepareResourceData);
             titlePackPreparation = PrepareTitlePackAsync();
             // Prepare immutable native rules under the existing white loading
             // page. This does not select an outfit or consume story randomness.
@@ -1339,37 +1454,35 @@ namespace LovePlus.Demo
                 audioPreparation, titleNativePreparation, coordinatePreparation);
             presentationLoad = synchronousLoading
                 ? PrepareCatalog("LovePlusDemo/Runtime/unity_presentation_v3", LovePlusPresentationDocument.FromJson)
-                : LovePlusCatalogPreparation.ReadResourceAfterAsync(
-                    "LovePlusDemo/Runtime/unity_presentation_v3", externalPresentationLoad, (bytes, library) =>
+                : !LovePlus.Content.LovePlusResources.IsExternalAvailable("LovePlusDemo/Runtime/unity_presentation_v3")
+                    ? Task.Run(async () =>
                     {
+                        var library = await externalPresentationLoad;
                         var timing = LovePlusModelLoadTiming.Start();
-                        var document = library.ReadPresentation(bytes);
+                        var document = library.ReadBuiltInPresentationFast();
                         LovePlusModelLoadTiming.Mark(timing, ReferenceEquals(document, library.Presentation)
                             ? "startup/embedded-presentation-reused" : "startup/embedded-presentation-parsed");
                         return document;
-                    });
+                    })
+                    : LovePlusCatalogPreparation.ReadResourceAfterAsync(
+                        "LovePlusDemo/Runtime/unity_presentation_v3", externalPresentationLoad, (bytes, library) =>
+                        {
+                            var timing = LovePlusModelLoadTiming.Start();
+                            var document = library.ReadPresentation(bytes);
+                            LovePlusModelLoadTiming.Mark(timing, ReferenceEquals(document, library.Presentation)
+                                ? "startup/embedded-presentation-reused" : "startup/embedded-presentation-parsed");
+                            return document;
+                        });
             if (!synchronousLoading)
             {
                 startupSequence?.BeginBackgroundPatchNoticePrefetch();
                 StartCopyrightSavePreviewPrefetch();
-                _ = LovePlus.Content.LovePlusResources.PrefetchLooseTextureBytesAsync(StartupLooseTexturePrewarmPrefixes);
-                var defaultTextureRoot = LovePlusExternalContentRoot.DefaultPath;
-                copyrightSharedCatalogsPreparation = Task.Run(async () =>
-                {
-                    try
-                    {
-                        var scan = startupContentScan != null ? await startupContentScan : LovePlusExternalContentScanner.ScanFast(defaultTextureRoot);
-                        if (scan != null && scan.Status == LovePlusContentScanStatus.Available)
-                        {
-                            LovePlusModelDebugLibrary.TryAcquireShared(scan, out _, out _);
-                            var texRoot = !string.IsNullOrEmpty(scan.RootPath) ? scan.RootPath : defaultTextureRoot;
-                            LovePlusFashionTextureLibrary.AcquireShared(texRoot);
-                        }
-                    }
-                    catch
-                    {
-                    }
-                });
+                StartCopyrightStoryContentPrefetch();
+                LovePlusTitleOrnamentArt.TryBuildPrewarmFilter(variant: null, out var prefetchTitleFilter);
+                _ = LovePlus.Content.LovePlusResources.PrefetchLooseTextureBytesAsync(
+                    StartupLooseTexturePrewarmPrefixes,
+                    prefetchTitleFilter);
+                StartCopyrightSharedCatalogsPrefetch(LovePlusExternalContentRoot.DefaultPath);
                 if (LovePlus.Content.LovePlusResources.CanOpenReadStream("LovePlusDemo/Characters/NativeMotions"))
                 {
                     copyrightNativeMotionsStreamPreparation = Task.Run(() =>
@@ -1379,7 +1492,12 @@ namespace LovePlus.Demo
                     });
                 }
                 hdUiCatalogPreparation = LovePlusHighDefinitionUi.PrepareCatalogsAsync();
-                startupFontRequest = LovePlus.Content.LovePlusResources.LoadAsync<Font>(LovePlusFonts.FallbackResource);
+                startupFontRequest = embeddedFallbackFontPreload != null &&
+                                     !LovePlus.Content.LovePlusResources.IsExternalAvailable(LovePlusFonts.FallbackResource)
+                    ? new LovePlus.Content.LovePlusResourceRequest(
+                        embeddedFallbackFontPreload,
+                        () => embeddedFallbackFontPreload.asset)
+                    : LovePlus.Content.LovePlusResources.LoadAsync<Font>(LovePlusFonts.FallbackResource);
                 titleBgmIntroRequest = LovePlus.Content.LovePlusResources.LoadAsync<AudioClip>(
                     "LovePlusDemo/Audio/Title/STRM_BGM_NLPP_001_intro");
                 titleBgmLoopRequest = LovePlus.Content.LovePlusResources.LoadAsync<AudioClip>(
@@ -1415,14 +1533,24 @@ namespace LovePlus.Demo
             {
                 while (!startupFontRequest.isDone) yield return null;
             }
-            uiFont = LovePlus.Content.LovePlusResources.Load<Font>(fontResource);
+            uiFont = (startupFontRequest?.asset as Font) ?? LovePlus.Content.LovePlusResources.Load<Font>(fontResource);
             if (uiFont == null) uiFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf") ?? Resources.GetBuiltinResource<Font>("Arial.ttf");
             LovePlusFonts.Configure(gameSettings, uiFont);
             uiFont = LovePlusFonts.Current(LovePlusFontRole.Interface) ?? uiFont;
             foreach (var text in GetComponentsInChildren<Text>(true)) LovePlusFonts.Bind(text, uiFont);
             LovePlusModelLoadTiming.Mark(timing, "startup/font");
-            storyModeContent = LovePlusStoryModeDemoContent.Create();
-            storyModeRoutes = LovePlusStoryModeDemoContent.CreateRouteCatalog();
+            if (!synchronousLoading && copyrightStoryContentPreparation != null)
+            {
+                while (!copyrightStoryContentPreparation.IsCompleted) yield return null;
+                var preparedStoryContent = copyrightStoryContentPreparation.GetAwaiter().GetResult();
+                storyModeContent = preparedStoryContent.Content;
+                storyModeRoutes = preparedStoryContent.Routes;
+            }
+            else
+            {
+                storyModeContent = LovePlusStoryModeDemoContent.Create();
+                storyModeRoutes = LovePlusStoryModeDemoContent.CreateRouteCatalog();
+            }
             RecreateStoryModeSession();
             selectedScene = storyFlow.Scenes[0];
             activeOpeningProfile = persistentSession.Progression.OpeningProfile;
@@ -1471,6 +1599,10 @@ namespace LovePlus.Demo
             }
             while (!titlePackPreparation.IsCompleted) yield return null;
             titlePresentationPack = titlePackPreparation.GetAwaiter().GetResult();
+            if (titleNativePreparation != null)
+            {
+                while (!titleNativePreparation.IsCompleted) yield return null;
+            }
             // Pre-decode heavy HD UI PNGs across frames (<=18ms slice while covered by Loading)
             // before each screen so the 5 FPS loading heart stays smooth with half the yield overhead.
             var uiBudget = System.Diagnostics.Stopwatch.StartNew();
@@ -1485,44 +1617,31 @@ namespace LovePlus.Demo
 
             if (!synchronousLoading)
             {
+                Func<string, bool> activeTitleOrnamentFilter = null;
+                if (TryResolveInitialTitleBackgroundVariantForPrewarm(titlePresentationPack, out var activeTitleVariant))
+                    LovePlusTitleOrnamentArt.TryBuildPrewarmFilter(activeTitleVariant, out activeTitleOrnamentFilter);
                 yield return LovePlusHighDefinitionUi.PrewarmCatalogTexturesCoroutine(
                     "LovePlusDemo/HighDefinition/UI/Title/", uiBudget, loadingUiSliceBudgetMs);
                 yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
-                    "LovePlusDemo/UI/Title", uiBudget, loadingUiSliceBudgetMs);
+                    "LovePlusDemo/UI/Title", uiBudget, loadingUiSliceBudgetMs, null, activeTitleOrnamentFilter);
                 if (ShouldYieldUiSlice()) yield return null;
             }
             CreateTitleScreen();
             if (ShouldYieldUiSlice()) yield return null;
-            if (!synchronousLoading)
-            {
-                yield return LovePlusHighDefinitionUi.PrewarmCatalogTexturesCoroutine(
-                    "LovePlusDemo/HighDefinition/UI/FileSelect/", uiBudget, loadingUiSliceBudgetMs);
-                yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
-                    "LovePlusDemo/UI/FileSelect", uiBudget, loadingUiSliceBudgetMs);
-                if (ShouldYieldUiSlice()) yield return null;
-            }
-            CreateSaveSelectScreen();
-            if (ShouldYieldUiSlice()) yield return null;
-            CreateNewGameScreen();
-            CreateOverwriteConfirmScreen();
-            if (ShouldYieldUiSlice()) yield return null;
-            if (!synchronousLoading)
-            {
-                yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
-                    "LovePlusDemo/UI/Schedule", uiBudget, loadingUiSliceBudgetMs);
-                if (ShouldYieldUiSlice()) yield return null;
-            }
-            CreateDailyScreen();
-            if (ShouldYieldUiSlice()) yield return null;
-            CreateNormalResultScreen();
             if (synchronousLoading)
             {
+                CreateSaveSelectScreen();
+                CreateNewGameScreen();
+                CreateOverwriteConfirmScreen();
+                CreateDailyScreen();
+                CreateNormalResultScreen();
                 CreateSceneSelectScreen();
                 CreateScriptBankSelectScreen();
                 CreateScriptBankDetailScreen();
             }
             else
             {
+                EnsureDeferredGameplayScreenRoots();
                 EnsureDeferredDebugScreenRoots();
             }
             LovePlusModelLoadTiming.Mark(timing, "startup/title-and-selection-ui");
@@ -1532,35 +1651,21 @@ namespace LovePlus.Demo
                 while (!textPreparation.IsCompleted) yield return null;
                 textPreparation.GetAwaiter().GetResult();
             }
-            if (!synchronousLoading)
-            {
-                yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
-                    "LovePlusDemo/UI/StoryFooterRedraw", uiBudget, loadingUiSliceBudgetMs);
-                yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
-                    "LovePlusDemo/UI/StoryWindowRedraw", uiBudget, loadingUiSliceBudgetMs);
-                if (ShouldYieldUiSlice()) yield return null;
-            }
             CreateDialogueScreen();
             if (ShouldYieldUiSlice()) yield return null;
-            if (!synchronousLoading)
+            if (synchronousLoading)
             {
-                yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
-                    "LovePlusDemo/UI/RoomIconRedraw", uiBudget, loadingUiSliceBudgetMs);
-                yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
-                    "LovePlusDemo/UI/Myroom", uiBudget, loadingUiSliceBudgetMs);
-                if (ShouldYieldUiSlice()) yield return null;
+                CreateRoomScreen();
+                CreateTodoScreen();
+                CreateFriendCommunicationsScreens();
+                CreateSummaryScreen();
+                CreateGameSettingsOverlay();
             }
-            CreateRoomScreen();
-            if (ShouldYieldUiSlice()) yield return null;
-            CreateTodoScreen();
-            if (ShouldYieldUiSlice()) yield return null;
-            CreateFriendCommunicationsScreens();
-            if (ShouldYieldUiSlice()) yield return null;
-            CreateSummaryScreen();
-            if (ShouldYieldUiSlice()) yield return null;
-            CreateGameSettingsOverlay();
-            if (ShouldYieldUiSlice()) yield return null;
-            LovePlus.Content.LovePlusResources.ClearPrefetchedLooseTextureBytes();
+            else
+            {
+                gameSettings ??= LovePlusGameSettingsStore.Load();
+                ApplyGameSettings();
+            }
             LovePlusModelLoadTiming.Mark(timing, "startup/gameplay-ui");
             while (!startupPreparation.IsCompleted)
             {
@@ -2347,6 +2452,7 @@ namespace LovePlus.Demo
 
         private void ShowSaveSelect()
         {
+            CreateSaveSelectScreen();
             var continuingContent = titlePresentation.StoryContentActive;
             if (scenarioSessionActive || scenarioDriver != null || scenarioFashionSession?.IsActive == true)
                 StopOriginalScenario();
@@ -3853,6 +3959,7 @@ namespace LovePlus.Demo
             scriptBankDetailRoot.SetActive(false);
             dialogueRoot.SetActive(false);
             roomRoot.SetActive(false);
+            CreateSummaryScreen();
             summaryRoot.SetActive(true);
             RefreshScenarioDebugPanel();
             var progression = persistentSession.Progression;
@@ -4059,6 +4166,7 @@ namespace LovePlus.Demo
             ClearStoryFailureNotice();
             if (endingSavePending)
             {
+                CreateSummaryScreen();
                 characterRoot.SetActive(false);
                 fullBleedBackdrop.SetActive(true);
                 SetPrimaryPanelsInactive();
@@ -4283,6 +4391,7 @@ namespace LovePlus.Demo
 
         private void OpenGameSettingsFromRoom()
         {
+            CreateGameSettingsOverlay();
             if (settingsOverlay == null)
             {
                 ShowRoomHint("设置资源尚未就绪。");
@@ -4457,6 +4566,7 @@ namespace LovePlus.Demo
 
         private void ShowDaily()
         {
+            CreateDailyScreen();
             ResetPortableScreenBoundary("show-daily");
             SetStoryModePanelsInactive();
             scenarioFashionSession?.Deactivate();
@@ -4956,6 +5066,8 @@ namespace LovePlus.Demo
 
         private void ShowNewGameWelcome()
         {
+            CreateSaveSelectScreen();
+            CreateNewGameScreen();
             StopOriginalScenario();
             SetPrimaryPanelsInactiveCore(true, preserveTitlePresentation: true);
             EnsureTitleStoryBackground();
@@ -4971,6 +5083,8 @@ namespace LovePlus.Demo
 
         private void ShowNewGameSetup()
         {
+            CreateSaveSelectScreen();
+            CreateNewGameScreen();
             StopOriginalScenario();
             SetPrimaryPanelsInactiveCore(true, preserveTitlePresentation: true);
             EnsureTitleStoryBackground();
@@ -4999,6 +5113,7 @@ namespace LovePlus.Demo
 
         private void ShowOverwriteConfirmation()
         {
+            CreateOverwriteConfirmScreen();
             StopOriginalScenario();
             SetPrimaryPanelsInactiveCore(true, preserveTitlePresentation: true);
             EnsureTitleStoryBackground();
@@ -5253,6 +5368,7 @@ namespace LovePlus.Demo
 
         private void OpenNormalActionScreen(LovePlusNormalActionResult result, DateTime? loverClock = null)
         {
+            CreateNormalResultScreen();
             if (result == null)
             {
                 throw new ArgumentNullException(nameof(result));
@@ -5271,11 +5387,16 @@ namespace LovePlus.Demo
         private int FriendScheduleResultHeroine() => LovePlusNormalActionResultPresenter.SelectFriendHeroine(
             persistentSession.Progression, persistentSession.ScenarioState);
 
-        private void PrepareFriendScheduleResultModel() => normalResultPresenter.PrepareSdModel(
-            FriendScheduleResultHeroine(), persistentSession.Progression.Calendar.OriginalDate.Month);
+        private void PrepareFriendScheduleResultModel()
+        {
+            CreateNormalResultScreen();
+            normalResultPresenter.PrepareSdModel(
+                FriendScheduleResultHeroine(), persistentSession.Progression.Calendar.OriginalDate.Month);
+        }
 
         private void PresentNormalActionResult(LovePlusNormalActionResult result)
         {
+            CreateNormalResultScreen();
             normalResultPresenter.SetDebugValuesVisible(scenarioDebugPanelVisible);
             normalResultPresenter.Present(
                 result,
@@ -8448,6 +8569,7 @@ namespace LovePlus.Demo
 
         private void ShowScenarioFailure(string detail)
         {
+            if (FinishDateBenchmarkIfActive(detail)) return;
             if (FinishWeatherDebugTest(detail)) return;
             if (FinishDateTravelDebugTest(detail)) return;
             if (FinishTravelDreamDebugTest(detail)) return;
@@ -10956,6 +11078,84 @@ namespace LovePlus.Demo
             titlePresentation.Hide();
         }
 
+        private static bool IsValidTitlePresentationPack(LovePlusTitlePresentationPack pack) =>
+            pack?.schema == "loveplus-title-presentation-pack-v1" &&
+            pack.backgrounds != null &&
+            pack.backgrounds.Length == 8 &&
+            !pack.backgrounds.Any(value =>
+                value?.layout?.schema != LovePlusUiLayoutDocument.SupportedSchema ||
+                value.animation?.sections?.pai1 == null);
+
+        private bool TryResolvePreviewTitleBackgroundVariantDuringCopyright(out int variant)
+        {
+            variant = 0;
+            if (titlePackPreparation == null || !titlePackPreparation.IsCompletedSuccessfully ||
+                titleNativePreparation == null || !titleNativePreparation.IsCompletedSuccessfully)
+            {
+                return false;
+            }
+            var pack = titlePackPreparation.Result;
+            if (!IsValidTitlePresentationPack(pack))
+                return false;
+            if (copyrightSavePreviewTask == null || !copyrightSavePreviewTask.IsCompletedSuccessfully)
+                return false;
+            try
+            {
+                var preview = copyrightSavePreviewTask.Result;
+                var loaded = preview?.Item3;
+                var requestedVariant = loaded?.Progression != null && loaded.StoryMode != null
+                    ? LovePlusTitleBackgroundRules.Select(
+                        LoverDeviceNow,
+                        loaded.StoryMode.Profile,
+                        loaded.Progression.ProfileConfessionDate ??
+                            loaded.Progression.LoverMode.RelationshipStartedDate,
+                        loaded.Progression.FriendMode.LoverGirlId)
+                    : 7;
+                var initialAsset = pack.backgrounds.FirstOrDefault(a => a.variant == requestedVariant) ??
+                                   pack.backgrounds.FirstOrDefault(a => a.variant == 7) ??
+                                   pack.backgrounds[0];
+                if (initialAsset == null)
+                    return false;
+                variant = initialAsset.variant;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private bool TryResolveInitialTitleBackgroundVariantForPrewarm(
+            LovePlusTitlePresentationPack pack,
+            out int variant)
+        {
+            variant = 0;
+            if (!IsValidTitlePresentationPack(pack))
+                return false;
+            try
+            {
+                var requestedVariant = persistentSession?.Progression != null && persistentSession.StoryMode != null
+                    ? LovePlusTitleBackgroundRules.Select(
+                        LoverLocalNow,
+                        persistentSession.StoryMode.Profile,
+                        persistentSession.Progression.ProfileConfessionDate ??
+                            persistentSession.Progression.LoverMode.RelationshipStartedDate,
+                        persistentSession.Progression.FriendMode.LoverGirlId)
+                    : 7;
+                var initialAsset = pack.backgrounds.FirstOrDefault(a => a.variant == requestedVariant) ??
+                                   pack.backgrounds.FirstOrDefault(a => a.variant == 7) ??
+                                   pack.backgrounds[0];
+                if (initialAsset == null)
+                    return false;
+                variant = initialAsset.variant;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private bool CreateOriginalTitleBackgroundVariants()
         {
             var source = LovePlus.Content.LovePlusResources.Load<TextAsset>(
@@ -11471,11 +11671,88 @@ namespace LovePlus.Demo
         /// Mobile stacks those two display regions without changing the modulo-3
         /// selection contract recovered at code.bin 0x002e7ddc/0x002e80c8.
         /// </summary>
+        private bool saveSelectScreenBuilt;
+        private bool newGameScreenBuilt;
+        private bool overwriteConfirmScreenBuilt;
+        private bool dailyScreenBuilt;
+        private bool normalResultScreenBuilt;
+        private bool roomScreenBuilt;
+        private bool todoScreenBuilt;
+        private bool friendCommunicationsScreensBuilt;
+        private bool summaryScreenBuilt;
+        private bool gameSettingsOverlayBuilt;
+
+        private void EnsureDeferredGameplayScreenRoots()
+        {
+            if (saveSelectRoot == null && titleRoot != null)
+            {
+                saveSelectRoot = CreateRectObject("Save File Select", titleRoot.transform);
+                Stretch((RectTransform)saveSelectRoot.transform);
+                saveSelectRoot.SetActive(false);
+            }
+            if (newGameRoot == null)
+            {
+                newGameRoot = CreateRectObject("New Game Profile", canvas.transform);
+                Stretch((RectTransform)newGameRoot.transform);
+                newGameRoot.SetActive(false);
+            }
+            if (overwriteConfirmRoot == null)
+            {
+                overwriteConfirmRoot = CreateSolidPanel("Overwrite Confirmation", safeAreaRoot, Paper);
+                overwriteConfirmRoot.SetActive(false);
+            }
+            if (dailyRoot == null)
+            {
+                dailyRoot = CreateRectObject("Daily Activity", canvas.transform);
+                Stretch((RectTransform)dailyRoot.transform);
+                dailyRoot.SetActive(false);
+            }
+            if (normalResultRoot == null)
+            {
+                normalResultRoot = CreateSolidPanel("Normal Action Result", safeAreaRoot, Paper);
+                normalResultRoot.SetActive(false);
+            }
+            if (roomRoot == null)
+            {
+                roomRoot = CreateRectObject("Myroom UI", canvas.transform);
+                Stretch((RectTransform)roomRoot.transform);
+                roomRoot.SetActive(false);
+            }
+            if (todoRoot == null)
+            {
+                todoRoot = CreateRectObject("ToDo UI", canvas.transform);
+                Stretch((RectTransform)todoRoot.transform);
+                todoRoot.SetActive(false);
+            }
+            if (friendMailRoot == null)
+            {
+                friendMailRoot = CreateRectObject("Friend Mail UI", canvas.transform);
+                Stretch((RectTransform)friendMailRoot.transform);
+                friendMailRoot.SetActive(false);
+            }
+            if (friendTelephoneRoot == null)
+            {
+                friendTelephoneRoot = CreateRectObject("Friend Telephone UI", canvas.transform);
+                Stretch((RectTransform)friendTelephoneRoot.transform);
+                friendTelephoneRoot.SetActive(false);
+            }
+            if (summaryRoot == null)
+            {
+                summaryRoot = CreateSolidPanel("Day Summary", safeAreaRoot, Paper);
+                summaryRoot.SetActive(false);
+            }
+        }
+
         private void CreateSaveSelectScreen()
         {
+            if (saveSelectScreenBuilt && saveSelectRoot != null)
+                return;
+            saveSelectScreenBuilt = true;
             using var profile = new Unity.Profiling.ProfilerMarker("LovePlus.Loading.CreateSaveSelectScreen").Auto();
             // Match Title: full-bleed under the Canvas, outside Android Safe Area.
-            saveSelectRoot = CreateRectObject("Save File Select", titleRoot.transform);
+            if (saveSelectRoot == null)
+                saveSelectRoot = CreateRectObject("Save File Select", titleRoot.transform);
+            if (!synchronousLoading) saveSelectRoot.SetActive(false);
             Stretch((RectTransform)saveSelectRoot.transform);
             var paper = LovePlusWindowFrame.Create(saveSelectRoot.transform, "Upper Information Paper",
                 LovePlusWindowStyle.TelephonePlus, new Vector2(0,105), new Vector2(220,222));
@@ -11655,8 +11932,13 @@ namespace LovePlus.Demo
 
         private void CreateNewGameScreen()
         {
+            if (newGameScreenBuilt && newGameRoot != null)
+                return;
+            newGameScreenBuilt = true;
             using var profile = new Unity.Profiling.ProfilerMarker("LovePlus.Loading.CreateNewGameScreen").Auto();
-            newGameRoot = CreateRectObject("New Game Profile", canvas.transform);
+            if (newGameRoot == null)
+                newGameRoot = CreateRectObject("New Game Profile", canvas.transform);
+            if (!synchronousLoading) newGameRoot.SetActive(false);
             Stretch((RectTransform)newGameRoot.transform);
             CreateProfileStationery();
             profileFormRoot = CreateRectObject("Profile Fields", profilePaper);
@@ -12445,9 +12727,14 @@ namespace LovePlus.Demo
 
         private void CreateOverwriteConfirmScreen()
         {
+            if (overwriteConfirmScreenBuilt && overwriteConfirmRoot != null)
+                return;
+            overwriteConfirmScreenBuilt = true;
             using var profile = new Unity.Profiling.ProfilerMarker("LovePlus.Loading.CreateOverwriteConfirmScreen").Auto();
-            overwriteConfirmRoot = CreateSolidPanel(
-                "Overwrite Confirmation", safeAreaRoot, Paper);
+            if (overwriteConfirmRoot == null)
+                overwriteConfirmRoot = CreateSolidPanel(
+                    "Overwrite Confirmation", safeAreaRoot, Paper);
+            if (!synchronousLoading) overwriteConfirmRoot.SetActive(false);
             LovePlusUiOverlayLayer.Apply(overwriteConfirmRoot, canvas);
             AddImage(
                 "Top Pattern", overwriteConfirmRoot.transform,
@@ -12481,12 +12768,17 @@ namespace LovePlus.Demo
         /// </summary>
         private void CreateDailyScreen()
         {
+            if (dailyScreenBuilt && dailyRoot != null)
+                return;
+            dailyScreenBuilt = true;
             using var profile = new Unity.Profiling.ProfilerMarker("LovePlus.Loading.CreateDailyScreen").Auto();
             // Parented to the canvas, not the safe area, so the header sits
             // flush against the top of the phone like the original top bar.
-            dailyRoot = CreateRectObject("Daily Activity", canvas.transform);
+            if (dailyRoot == null)
+                dailyRoot = CreateRectObject("Daily Activity", canvas.transform);
+            if (!synchronousLoading) dailyRoot.SetActive(false);
             Stretch((RectTransform)dailyRoot.transform);
-            var backing = dailyRoot.AddComponent<Image>();
+            var backing = dailyRoot.GetComponent<Image>() ?? dailyRoot.AddComponent<Image>();
             backing.color = Paper;
             backing.raycastTarget = false;
             backing.color = Color.clear;
@@ -12699,6 +12991,9 @@ namespace LovePlus.Demo
         /// </summary>
         private void CreateGameSettingsOverlay()
         {
+            if (gameSettingsOverlayBuilt && settingsOverlay != null)
+                return;
+            gameSettingsOverlayBuilt = true;
             using var profile = new Unity.Profiling.ProfilerMarker("LovePlus.Loading.CreateGameSettingsOverlay").Auto();
             gameSettings ??= LovePlusGameSettingsStore.Load();
             settingsOverlay = gameObject.AddComponent<LovePlusGameSettingsOverlay>();
@@ -12721,6 +13016,9 @@ namespace LovePlus.Demo
             };
             settingsOverlay.BugReportProvider = BuildApplicationBugReport;
             settingsOverlay.DefaultDebugEnvironmentProvider = () => IsDefaultDebugBuild;
+            settingsOverlay.CanRunAutomatedDateBenchmarkProvider = () => CanStartAutomatedDateBenchmark;
+            settingsOverlay.DefaultAutomatedDateGirlProvider = ResolveDefaultAutomatedDateBenchmarkGirl;
+            settingsOverlay.StartAutomatedDateBenchmarkHandler = StartAutomatedLiveHouseDateBenchmarkFromOverlay;
 #if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
             settingsOverlay.ActiveWorldSamplesProvider = () =>
                 worldResolution != null && worldResolution.ActiveSize != Vector2Int.zero
@@ -12894,10 +13192,15 @@ namespace LovePlus.Demo
 
         private void CreateRoomScreen()
         {
+            if (roomScreenBuilt && roomRoot != null)
+                return;
+            roomScreenBuilt = true;
             using var profile = new Unity.Profiling.ProfilerMarker("LovePlus.Loading.CreateRoomScreen").Auto();
-            roomRoot = CreateRectObject("Myroom UI", canvas.transform);
+            if (roomRoot == null)
+                roomRoot = CreateRectObject("Myroom UI", canvas.transform);
+            if (!synchronousLoading) roomRoot.SetActive(false);
             Stretch((RectTransform)roomRoot.transform);
-            var backing = roomRoot.AddComponent<Image>();
+            var backing = roomRoot.GetComponent<Image>() ?? roomRoot.AddComponent<Image>();
             backing.color = Paper;
             backing.raycastTarget = false;
 
@@ -13000,10 +13303,14 @@ namespace LovePlus.Demo
 
         private void CreateTodoScreen()
         {
+            if (todoScreenBuilt && todoUi != null)
+                return;
+            todoScreenBuilt = true;
             using var profile = new Unity.Profiling.ProfilerMarker("LovePlus.Loading.CreateTodoScreen").Auto();
-            todoRoot = CreateRectObject("ToDo UI", canvas.transform);
+            if (todoRoot == null)
+                todoRoot = CreateRectObject("ToDo UI", canvas.transform);
             Stretch((RectTransform)todoRoot.transform);
-            var backing = todoRoot.AddComponent<Image>();
+            var backing = todoRoot.GetComponent<Image>() ?? todoRoot.AddComponent<Image>();
             backing.color = Paper;
             backing.raycastTarget = false;
             backing.color = Color.clear;
@@ -13115,6 +13422,7 @@ namespace LovePlus.Demo
 
         private void OpenTodoFromRoom()
         {
+            CreateTodoScreen();
             LovePlusFriendTimeFlags.SetClockFrozen(persistentSession.ScenarioState, false);
             roomSaveDialog?.HideImmediately();
             endingSaveDialog?.HideImmediately();
@@ -13129,8 +13437,13 @@ namespace LovePlus.Demo
 
         private void CreateFriendCommunicationsScreens()
         {
+            if (friendCommunicationsScreensBuilt && friendMailUi != null)
+                return;
+            friendCommunicationsScreensBuilt = true;
             using var profile = new Unity.Profiling.ProfilerMarker("LovePlus.Loading.CreateFriendCommunicationsScreens").Auto();
-            friendMailRoot = CreateRectObject("Friend Mail UI", canvas.transform);
+            if (friendMailRoot == null)
+                friendMailRoot = CreateRectObject("Friend Mail UI", canvas.transform);
+            if (!synchronousLoading) friendMailRoot.SetActive(false);
             Stretch((RectTransform)friendMailRoot.transform);
 
             friendMailUi = friendMailRoot.AddComponent<LovePlusFriendMailUi>();
@@ -13138,7 +13451,9 @@ namespace LovePlus.Demo
                 null, ShowRoom, PlayUiSoundEffect);
             friendMailRoot.SetActive(false);
 
-            friendTelephoneRoot = CreateRectObject("Friend Telephone UI", canvas.transform);
+            if (friendTelephoneRoot == null)
+                friendTelephoneRoot = CreateRectObject("Friend Telephone UI", canvas.transform);
+            if (!synchronousLoading) friendTelephoneRoot.SetActive(false);
             Stretch((RectTransform)friendTelephoneRoot.transform);
             for (var girl = 0; girl < friendTelephoneButtons.Length; girl++)
             {
@@ -13243,6 +13558,7 @@ namespace LovePlus.Demo
 
         private void OpenFriendMailFromRoom()
         {
+            CreateFriendCommunicationsScreens();
             // File selection replaces persistentSession after this UI was
             // created. Reading/sending must use the same owner we persist.
             friendMailUi.BindSession(persistentSession);
@@ -13257,6 +13573,7 @@ namespace LovePlus.Demo
 
         private void OpenFriendTelephoneFromRoom()
         {
+            CreateFriendCommunicationsScreens();
             if (!LovePlusFriendModeTelephoneResolver.IsEnabled(persistentSession.Progression)) return;
             SetPrimaryPanelsInactive();
             EnsureLoverRoomShell("电 话");
@@ -13532,6 +13849,7 @@ namespace LovePlus.Demo
             dialogueRoot.SetActive(false);
             summaryRoot.SetActive(false);
             EnsureLoverRoomShell();
+            CreateRoomScreen();
             roomRoot.SetActive(true);
             if (roomHintText != null)
             {
@@ -13617,6 +13935,7 @@ namespace LovePlus.Demo
 
             if (pendingMail.HasPendingMail)
             {
+                CreateFriendCommunicationsScreens();
                 Debug.Log(
                     "LOVEPLUS_FRIEND_MODE_DAY_END_MAIL: " +
                     $"girl={pendingMail.GirlSelector}, " +
@@ -13722,6 +14041,7 @@ namespace LovePlus.Demo
             characterRoot.SetActive(false);
             fullBleedBackdrop.SetActive(true);
             SetPrimaryPanelsInactive();
+            CreateSummaryScreen();
             summaryRoot.SetActive(true);
             summaryText.text = "此存档缺少恋人阶段记录。可以从梦境画廊测试梦境；新存档告白成功后可进入恋人生活。";
             summaryPrimaryLabel.text = "返回标题";
@@ -13950,8 +14270,13 @@ namespace LovePlus.Demo
 
         private void CreateNormalResultScreen()
         {
+            if (normalResultScreenBuilt && normalResultRoot != null)
+                return;
+            normalResultScreenBuilt = true;
             using var profile = new Unity.Profiling.ProfilerMarker("LovePlus.Loading.CreateNormalResultScreen").Auto();
-            normalResultRoot = CreateSolidPanel("Normal Action Result", safeAreaRoot, Paper);
+            if (normalResultRoot == null)
+                normalResultRoot = CreateSolidPanel("Normal Action Result", safeAreaRoot, Paper);
+            if (!synchronousLoading) normalResultRoot.SetActive(false);
             AddImage(
                 "Top Pattern", normalResultRoot.transform,
                 "LovePlusDemo/UI/Daily/common_BG_top_RGBA4",
@@ -14658,6 +14983,7 @@ namespace LovePlus.Demo
         {
             using var profile = new Unity.Profiling.ProfilerMarker("LovePlus.Loading.CreateDialogueScreen").Auto();
             dialogueRoot = CreateRectObject("Dialogue UI", canvas.transform);
+            if (!synchronousLoading) dialogueRoot.SetActive(false);
             Stretch((RectTransform)dialogueRoot.transform);
 
             dialogueHud = new ScenarioHudWidgets();
@@ -15259,8 +15585,13 @@ namespace LovePlus.Demo
 
         private void CreateSummaryScreen()
         {
+            if (summaryScreenBuilt && summaryRoot != null)
+                return;
+            summaryScreenBuilt = true;
             using var profile = new Unity.Profiling.ProfilerMarker("LovePlus.Loading.CreateSummaryScreen").Auto();
-            summaryRoot = CreateSolidPanel("Day Summary", safeAreaRoot, Paper);
+            if (summaryRoot == null)
+                summaryRoot = CreateSolidPanel("Day Summary", safeAreaRoot, Paper);
+            if (!synchronousLoading) summaryRoot.SetActive(false);
             AddImage("Top Pattern", summaryRoot.transform, "LovePlusDemo/UI/Daily/common_BG_top_RGBA4", new Vector2(0f, 150f), new Vector2(240f, 20f));
             AddImage("Summary Frame", summaryRoot.transform, "LovePlusDemo/UI/Daily/main_flame_RGBA4", new Vector2(0f, 105f), new Vector2(224f, 60f));
             AddText("Summary Title", summaryRoot.transform, "场景完成", 16, new Color(0.18f, 0.55f, 0.53f), new Vector2(0f, 105f), new Vector2(180f, 30f), TextAnchor.MiddleCenter);

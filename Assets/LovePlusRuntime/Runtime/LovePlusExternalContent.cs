@@ -202,7 +202,39 @@ namespace LovePlus.Content
             ScanInternal(rootPath, useCache, verifyHashes: true, progress: progress);
 
         public static LovePlusContentScanResult ScanFast(string rootPath) =>
-            ScanInternal(rootPath, useCache: false, verifyHashes: false, progress: null);
+            ScanFast(rootPath, allowStartupSnapshotCache: false);
+
+        public static LovePlusContentScanResult ScanFast(string rootPath, bool allowStartupSnapshotCache)
+        {
+            if (allowStartupSnapshotCache && !string.IsNullOrWhiteSpace(rootPath))
+            {
+                var resolvedRoot = Path.GetFullPath(rootPath);
+                if (!File.Exists(Path.Combine(resolvedRoot, CatalogFileName)))
+                {
+                    var romRoot = LovePlusResources.ResolveRomRoot(resolvedRoot);
+                    if (File.Exists(Path.Combine(romRoot, CatalogFileName)))
+                        resolvedRoot = romRoot;
+                }
+                var catalogInfo = new FileInfo(Path.Combine(resolvedRoot, CatalogFileName));
+                if (catalogInfo.Exists)
+                {
+                    LovePlusRomDirectStore.CaptureTemporaryCachePathSafe();
+                    var snapshotPath = LovePlusRomDirectStore.ResolveFastMountCacheFilePath("rom-scan", resolvedRoot);
+                    if (snapshotPath != null &&
+                        TryReadStartupScanSnapshot(snapshotPath, resolvedRoot, catalogInfo.Length, catalogInfo.LastWriteTimeUtc.Ticks, out var cachedScan))
+                    {
+                        return cachedScan;
+                    }
+                    var fresh = ScanInternal(resolvedRoot, useCache: false, verifyHashes: false, progress: null);
+                    if (snapshotPath != null && fresh.Status == LovePlusContentScanStatus.Available)
+                    {
+                        TryWriteStartupScanSnapshot(snapshotPath, catalogInfo.Length, catalogInfo.LastWriteTimeUtc.Ticks, fresh);
+                    }
+                    return fresh;
+                }
+            }
+            return ScanInternal(rootPath, useCache: false, verifyHashes: false, progress: null);
+        }
 
         // A consumer can check its own complete dependency closure without
         // stat-ing unrelated audio/background files. Full validation is unchanged.
@@ -574,6 +606,15 @@ namespace LovePlus.Content
             {
                 IsAvailable(package.id);
             }
+            var filesByPackage = new Dictionary<string, List<LovePlusContentFileResult>>(catalog.packages.Count, StringComparer.Ordinal);
+            foreach (var package in catalog.packages)
+                filesByPackage[package.id] = new List<LovePlusContentFileResult>();
+            for (var i = 0; i < files.Count; i++)
+            {
+                var f = files[i];
+                if (filesByPackage.TryGetValue(f.PackageId, out var bucket))
+                    bucket.Add(f);
+            }
             return catalog.packages.Select(package =>
             {
                 var dependenciesAvailable = package.dependencies.All(id => available[id]);
@@ -581,7 +622,7 @@ namespace LovePlus.Content
                 {
                     Id = package.id,
                     Dependencies = package.dependencies.AsReadOnly(),
-                    Files = files.Where(file => file.PackageId == package.id).ToList().AsReadOnly(),
+                    Files = filesByPackage[package.id].AsReadOnly(),
                     Status = ownFilesAvailable[package.id] && dependenciesAvailable
                         ? LovePlusContentPackageStatus.Available
                         : ownFilesAvailable[package.id]
@@ -589,6 +630,179 @@ namespace LovePlus.Content
                             : LovePlusContentPackageStatus.Unavailable
                 };
             }).ToList();
+        }
+
+        private const uint StartupScanSnapshotMagic = 0x31534350u; // "PCS1"
+
+        private static bool TryReadStartupScanSnapshot(
+            string snapshotPath,
+            string resolvedRoot,
+            long expectedCatalogLength,
+            long expectedCatalogMtimeTicks,
+            out LovePlusContentScanResult scan)
+        {
+            scan = null;
+            try
+            {
+                if (!File.Exists(snapshotPath)) return false;
+                using var fs = new FileStream(snapshotPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536);
+                using var br = new BinaryReader(fs, System.Text.Encoding.UTF8);
+                if (br.ReadUInt32() != StartupScanSnapshotMagic) return false;
+                if (br.ReadInt64() != expectedCatalogLength || br.ReadInt64() != expectedCatalogMtimeTicks)
+                    return false;
+                var contentVersion = br.ReadString();
+
+                var dirCount = br.ReadInt32();
+                if (dirCount < 0 || dirCount > 65536) return false;
+                for (var i = 0; i < dirCount; i++)
+                {
+                    var dirPath = br.ReadString();
+                    var expectedDirMtime = br.ReadInt64();
+                    if (!Directory.Exists(dirPath) || Directory.GetLastWriteTimeUtc(dirPath).Ticks != expectedDirMtime)
+                        return false;
+                }
+
+                var pkgCount = br.ReadInt32();
+                if (pkgCount <= 0 || pkgCount > 65536) return false;
+                var pkgIds = new string[pkgCount];
+                var pkgDeps = new List<string>[pkgCount];
+                var pkgFiles = new List<LovePlusContentFileResult>[pkgCount];
+                var pkgIndexById = new Dictionary<string, int>(pkgCount, StringComparer.Ordinal);
+                for (var i = 0; i < pkgCount; i++)
+                {
+                    pkgIds[i] = br.ReadString();
+                    var depCount = br.ReadInt32();
+                    var deps = new List<string>(Math.Max(0, depCount));
+                    for (var d = 0; d < depCount; d++)
+                        deps.Add(br.ReadString());
+                    pkgDeps[i] = deps;
+                    pkgFiles[i] = new List<LovePlusContentFileResult>();
+                    pkgIndexById[pkgIds[i]] = i;
+                }
+
+                var fileCount = br.ReadInt32();
+                if (fileCount < 0 || fileCount > 1_000_000) return false;
+                var allFiles = new List<LovePlusContentFileResult>(fileCount);
+                for (var i = 0; i < fileCount; i++)
+                {
+                    var pkgIdx = br.ReadInt32();
+                    if (pkgIdx < 0 || pkgIdx >= pkgCount) return false;
+                    var fileId = br.ReadString();
+                    var relPath = br.ReadString();
+                    var size = br.ReadInt64();
+                    var sha256 = br.ReadString();
+                    var fullPath = Path.Combine(resolvedRoot, relPath.Replace('/', Path.DirectorySeparatorChar));
+                    var fileRes = new LovePlusContentFileResult
+                    {
+                        PackageId = pkgIds[pkgIdx],
+                        FileId = fileId,
+                        RelativePath = relPath,
+                        FullPath = fullPath,
+                        ExpectedSize = size,
+                        ActualSize = size,
+                        ExpectedSha256 = sha256,
+                        Status = LovePlusContentFileStatus.Available,
+                    };
+                    allFiles.Add(fileRes);
+                    pkgFiles[pkgIdx].Add(fileRes);
+                }
+
+                var packages = new List<LovePlusContentPackageResult>(pkgCount);
+                for (var i = 0; i < pkgCount; i++)
+                {
+                    packages.Add(new LovePlusContentPackageResult
+                    {
+                        Id = pkgIds[i],
+                        Dependencies = pkgDeps[i].AsReadOnly(),
+                        Files = pkgFiles[i].AsReadOnly(),
+                        Status = LovePlusContentPackageStatus.Available,
+                    });
+                }
+
+                scan = new LovePlusContentScanResult
+                {
+                    RootPath = resolvedRoot,
+                    ContentVersion = contentVersion,
+                    Status = LovePlusContentScanStatus.Available,
+                    CatalogError = null,
+                    Packages = packages,
+                    Files = allFiles,
+                    ScannedAtUtc = DateTimeOffset.UtcNow,
+                };
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static void TryWriteStartupScanSnapshot(
+            string snapshotPath,
+            long catalogLength,
+            long catalogMtimeTicks,
+            LovePlusContentScanResult scan)
+        {
+            try
+            {
+                var cacheDir = Path.GetDirectoryName(snapshotPath);
+                if (string.IsNullOrEmpty(cacheDir)) return;
+                Directory.CreateDirectory(cacheDir);
+                var dirs = new HashSet<string>(StringComparer.Ordinal) { scan.RootPath };
+                for (var i = 0; i < scan.Files.Count; i++)
+                {
+                    var d = Path.GetDirectoryName(scan.Files[i].FullPath);
+                    if (!string.IsNullOrEmpty(d))
+                        dirs.Add(d);
+                }
+                var sortedDirs = new List<string>(dirs);
+                sortedDirs.Sort(StringComparer.Ordinal);
+
+                var pkgIndexById = new Dictionary<string, int>(scan.Packages.Count, StringComparer.Ordinal);
+                for (var i = 0; i < scan.Packages.Count; i++)
+                    pkgIndexById[scan.Packages[i].Id] = i;
+
+                var tmpPath = snapshotPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                using (var fs = new FileStream(tmpPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536))
+                using (var bw = new BinaryWriter(fs, System.Text.Encoding.UTF8))
+                {
+                    bw.Write(StartupScanSnapshotMagic);
+                    bw.Write(catalogLength);
+                    bw.Write(catalogMtimeTicks);
+                    bw.Write(scan.ContentVersion ?? string.Empty);
+                    bw.Write(sortedDirs.Count);
+                    for (var i = 0; i < sortedDirs.Count; i++)
+                    {
+                        var d = sortedDirs[i];
+                        bw.Write(d);
+                        bw.Write(Directory.Exists(d) ? Directory.GetLastWriteTimeUtc(d).Ticks : 0L);
+                    }
+                    bw.Write(scan.Packages.Count);
+                    for (var i = 0; i < scan.Packages.Count; i++)
+                    {
+                        var p = scan.Packages[i];
+                        bw.Write(p.Id ?? string.Empty);
+                        bw.Write(p.Dependencies.Count);
+                        for (var d = 0; d < p.Dependencies.Count; d++)
+                            bw.Write(p.Dependencies[d] ?? string.Empty);
+                    }
+                    bw.Write(scan.Files.Count);
+                    for (var i = 0; i < scan.Files.Count; i++)
+                    {
+                        var f = scan.Files[i];
+                        bw.Write(pkgIndexById[f.PackageId]);
+                        bw.Write(f.FileId ?? string.Empty);
+                        bw.Write(f.RelativePath ?? string.Empty);
+                        bw.Write(f.ExpectedSize);
+                        bw.Write(f.ExpectedSha256 ?? string.Empty);
+                    }
+                }
+                if (File.Exists(snapshotPath)) File.Delete(snapshotPath);
+                File.Move(tmpPath, snapshotPath);
+            }
+            catch
+            {
+            }
         }
 
         private static void ValidateCatalog(LovePlusContentCatalog catalog, string root)

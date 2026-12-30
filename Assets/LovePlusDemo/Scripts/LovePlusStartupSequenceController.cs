@@ -20,17 +20,17 @@ namespace LovePlus.Demo
     [DisallowMultipleComponent]
     public sealed class LovePlusStartupSequenceController : MonoBehaviour
     {
-        public const float KonamiDuration = 1.9f;
-        public const float ProductionDuration = 1.9f;
-        public const float PatchNoticeDuration = 2.2f;
+        public const float KonamiDuration = 1.0f;
+        public const float ProductionDuration = 1.0f;
+        public const float PatchNoticeDuration = 1.0f;
         // Cached transitions should not replace the scene with a one-frame white page.
         public const float TransitionLoadingDelay = 0.25f;
         public const int LoadingFrameCount = 8;
         public const float LoadingFramesPerSecond = 5f;
 
-        private const float LogoFadeDuration = 0.55f;
-        private const float LogoHoldDuration = 0.8f;
-        private const float PatchNoticeHoldDuration = 1.1f;
+        private const float LogoFadeDuration = 0.25f;
+        private const float LogoHoldDuration = 0.50f;
+        private const float PatchNoticeHoldDuration = 0.50f;
         private const float MinimumGameplayLoadingHoldSeconds = 0.45f;
         private const float GameplayLoadingFadeOutSeconds = 0.40f;
 

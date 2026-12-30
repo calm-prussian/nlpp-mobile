@@ -17,20 +17,26 @@ namespace LovePlus.Content.Editor
             var exitCode = 1;
             var root = Environment.GetEnvironmentVariable("LOVEPLUS_ROM_SMOKE_ROOT");
             if (string.IsNullOrWhiteSpace(root))
-                root = Path.GetFullPath("build/reorg-phase3-verify");
+                root = Path.GetFullPath("resource");
             try
             {
                 if (!Directory.Exists(root))
                     throw new InvalidOperationException("Missing packed rom/ verification directory: " + root);
                 LovePlusResources.UnmountForTests();
-                // 1. Mount pure zero-bundle ROM tree (no unity-index.json, no HD pack!)
+                // 1. Mount zero-bundle ROM tree and verify direct ROM TextAsset + raw ROM bytes
                 await RunAsync(LovePlusResources.Mount(root));
                 Require(LovePlusResources.HasRomStore, "ROM direct store failed to mount.");
-                Require(LovePlusResources.IsRomDirect("LovePlusDemo/UI/Shop/catalog"), "Expected UI/Shop/catalog in ROM direct store.");
+                const string romTextAssetId = "LovePlusDemo/Runtime/DreamGallery/catalog";
+                Require(LovePlusResources.IsRomDirect(romTextAssetId),
+                    "Expected Runtime/DreamGallery/catalog in ROM direct store.");
+                Require(LovePlusResources.TryReadRomOnlyBytes(romTextAssetId, out var romCatalogBytes) &&
+                        romCatalogBytes != null && romCatalogBytes.Length > 10,
+                    "TryReadRomOnlyBytes failed for Runtime/DreamGallery/catalog.");
 
                 // 2. TextAsset (JSON)
-                var shopCatalog = LovePlusResources.Load<TextAsset>("LovePlusDemo/UI/Shop/catalog");
-                Require(shopCatalog != null && shopCatalog.text.Length > 10, "Failed to load JSON TextAsset from ROM direct store.");
+                var dreamCatalog = LovePlusResources.Load<TextAsset>(romTextAssetId);
+                Require(dreamCatalog != null && dreamCatalog.text.Length > 10,
+                    "Failed to load JSON TextAsset from ROM direct store.");
 
                 // 3. Binary LoadBytes (exact non-UTF-8 bytes, e.g. NativeLipSync and i_00010.mot)
                 var lipBytes = LovePlusResources.LoadBytes("LovePlusDemo/NativeLipSync");
@@ -364,6 +370,8 @@ namespace LovePlus.Content.Editor
                     Require(remaining.Length == 1, "Stale v1 cache file was not pruned on pack update; count=" + remaining.Length);
                 }
 
+                VerifyPackLengthMountBoundaries(Path.Combine(tempRoot, "pack-bounds"));
+
                 Debug.Log("LOVEPLUS_COMPRESSED_STREAM_CACHE_SMOKE_OK");
                 exitCode = 0;
             }
@@ -433,6 +441,202 @@ namespace LovePlus.Content.Editor
             };
             File.WriteAllText(Path.Combine(root, "rom", "rom-index.json"),
                 Newtonsoft.Json.JsonConvert.SerializeObject(index), Encoding.UTF8);
+        }
+
+        private static void VerifyPackLengthMountBoundaries(string baseDir)
+        {
+            Directory.CreateDirectory(baseDir);
+
+            void WriteIndexAndPacks(string dir, (string relPath, byte[] bytes)[] packFiles, LovePlusRomIndex idx)
+            {
+                if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+                Directory.CreateDirectory(Path.Combine(dir, "rom", "packs"));
+                foreach (var (relPath, bytes) in packFiles)
+                {
+                    var full = Path.Combine(dir, relPath);
+                    Directory.CreateDirectory(Path.GetDirectoryName(full));
+                    File.WriteAllBytes(full, bytes);
+                }
+                File.WriteAllText(
+                    Path.Combine(dir, "rom", "rom-index.json"),
+                    Newtonsoft.Json.JsonConvert.SerializeObject(idx),
+                    Encoding.UTF8);
+            }
+
+            void ExpectInvalidMount(string caseName, string dir, (string relPath, byte[] bytes)[] packFiles, LovePlusRomIndex idx)
+            {
+                WriteIndexAndPacks(dir, packFiles, idx);
+                var threw = false;
+                try
+                {
+                    using var _ = LovePlusRomDirectStore.TryMount(dir);
+                }
+                catch (InvalidDataException)
+                {
+                    threw = true;
+                }
+                Require(threw, "Expected InvalidDataException for TryMount boundary case: " + caseName);
+            }
+
+            const string packARel = "rom/packs/a.lpar";
+            const string packBRel = "rom/packs/b.lpar";
+            var packABytes = Encoding.ASCII.GetBytes("0123456789ABCDEF"); // 16 bytes
+            var packBBytes = Encoding.ASCII.GetBytes("abcdefgh");         // 8 bytes
+
+            // 1. Valid multi-pack mount: exact tail slice + zero-length boundary at offset == packLength
+            var validDir = Path.Combine(baseDir, "valid");
+            WriteIndexAndPacks(
+                validDir,
+                new[] { (packARel, packABytes), (packBRel, packBBytes) },
+                new LovePlusRomIndex
+                {
+                    schema = LovePlusRomIndex.Schema,
+                    packs = new[]
+                    {
+                        new LovePlusRomPack { path = packARel, size = 16, sha256 = "sha-a" },
+                        new LovePlusRomPack { path = packBRel, size = 8, sha256 = "sha-b" },
+                    },
+                    entries = new[]
+                    {
+                        new LovePlusRomEntry { resource = "Test/TailA", pack = packARel, offset = 4, length = 12, kind = "bytes", format = "bytes" },
+                        new LovePlusRomEntry { resource = "Test/ZeroEndB", pack = packBRel, offset = 8, length = 0, kind = "bytes", format = "bytes" },
+                    },
+                });
+            using (var store = LovePlusRomDirectStore.TryMount(validDir))
+            {
+                Require(store != null, "Valid multi-pack store failed to mount.");
+                Require(store.TryReadBytes("Test/TailA", out var tailA) &&
+                        Encoding.ASCII.GetString(tailA) == "456789ABCDEF",
+                    "Exact tail slice read mismatch.");
+                Require(store.TryReadBytes("Test/ZeroEndB", out var zeroB) &&
+                        zeroB != null && zeroB.Length == 0,
+                    "Zero-length boundary entry read mismatch.");
+            }
+
+            // 2. Remount same directory after replacing packB with a larger 24-byte file (no cross-mount stale length!)
+            var packBGrown = Encoding.ASCII.GetBytes("0123456789abcdefghijklmn"); // 24 bytes
+            WriteIndexAndPacks(
+                validDir,
+                new[] { (packARel, packABytes), (packBRel, packBGrown) },
+                new LovePlusRomIndex
+                {
+                    schema = LovePlusRomIndex.Schema,
+                    packs = new[]
+                    {
+                        new LovePlusRomPack { path = packARel, size = 16, sha256 = "sha-a" },
+                        new LovePlusRomPack { path = packBRel, size = 24, sha256 = "sha-b2" },
+                    },
+                    entries = new[]
+                    {
+                        new LovePlusRomEntry { resource = "Test/GrownB", pack = packBRel, offset = 16, length = 8, kind = "bytes", format = "bytes" },
+                    },
+                });
+            using (var remounted = LovePlusRomDirectStore.TryMount(validDir))
+            {
+                Require(remounted != null &&
+                        remounted.TryReadBytes("Test/GrownB", out var grownBytes) &&
+                        Encoding.ASCII.GetString(grownBytes) == "ghijklmn",
+                    "Remount after pack size change failed.");
+            }
+
+            // 3. Cross-pack mismatch: range [4, 12) fits packA (16 B) but overflows packB (8 B)
+            var badDir = Path.Combine(baseDir, "invalid");
+            var twoPacks = new[] { (packARel, packABytes), (packBRel, packBBytes) };
+            var twoPackDefs = new[]
+            {
+                new LovePlusRomPack { path = packARel, size = 16 },
+                new LovePlusRomPack { path = packBRel, size = 8 },
+            };
+            ExpectInvalidMount("cross-pack-overflow", badDir, twoPacks, new LovePlusRomIndex
+            {
+                schema = LovePlusRomIndex.Schema,
+                packs = twoPackDefs,
+                entries = new[] { new LovePlusRomEntry { resource = "Test/BadCross", pack = packBRel, offset = 4, length = 8 } },
+            });
+
+            // 4. Missing pack & truncated pack on disk
+            ExpectInvalidMount("missing-pack", badDir, new[] { (packARel, packABytes) }, new LovePlusRomIndex
+            {
+                schema = LovePlusRomIndex.Schema,
+                packs = twoPackDefs,
+                entries = Array.Empty<LovePlusRomEntry>(),
+            });
+            ExpectInvalidMount("truncated-pack", badDir,
+                new[] { (packARel, packABytes), (packBRel, new byte[7]) },
+                new LovePlusRomIndex
+                {
+                    schema = LovePlusRomIndex.Schema,
+                    packs = twoPackDefs,
+                    entries = Array.Empty<LovePlusRomEntry>(),
+                });
+
+            // 5. Negative offset, negative length, offset > packLength, and long.MaxValue overflow
+            ExpectInvalidMount("negative-offset", badDir, twoPacks, new LovePlusRomIndex
+            {
+                schema = LovePlusRomIndex.Schema,
+                packs = twoPackDefs,
+                entries = new[] { new LovePlusRomEntry { resource = "Test/NegOff", pack = packBRel, offset = -1, length = 2 } },
+            });
+            ExpectInvalidMount("negative-length", badDir, twoPacks, new LovePlusRomIndex
+            {
+                schema = LovePlusRomIndex.Schema,
+                packs = twoPackDefs,
+                entries = new[] { new LovePlusRomEntry { resource = "Test/NegLen", pack = packBRel, offset = 0, length = -1 } },
+            });
+            ExpectInvalidMount("offset-past-end", badDir, twoPacks, new LovePlusRomIndex
+            {
+                schema = LovePlusRomIndex.Schema,
+                packs = twoPackDefs,
+                entries = new[] { new LovePlusRomEntry { resource = "Test/PastEnd", pack = packBRel, offset = 9, length = 0 } },
+            });
+            ExpectInvalidMount("int64-overflow", badDir, twoPacks, new LovePlusRomIndex
+            {
+                schema = LovePlusRomIndex.Schema,
+                packs = twoPackDefs,
+                entries = new[] { new LovePlusRomEntry { resource = "Test/Overflow", pack = packARel, offset = 4, length = int.MaxValue } },
+            });
+            ExpectInvalidMount("int64-offset-overflow", badDir, twoPacks, new LovePlusRomIndex
+            {
+                schema = LovePlusRomIndex.Schema,
+                packs = twoPackDefs,
+                entries = new[] { new LovePlusRomEntry { resource = "Test/OffsetMaxOverflow", pack = packARel, offset = long.MaxValue, length = 1 } },
+            });
+
+            // 6. Unknown pack, duplicate pack, duplicate resource ID, and both path + pack
+            ExpectInvalidMount("unknown-pack", badDir, twoPacks, new LovePlusRomIndex
+            {
+                schema = LovePlusRomIndex.Schema,
+                packs = twoPackDefs,
+                entries = new[] { new LovePlusRomEntry { resource = "Test/UnknownPack", pack = "rom/packs/missing.lpar", offset = 0, length = 1 } },
+            });
+            ExpectInvalidMount("duplicate-pack", badDir, twoPacks, new LovePlusRomIndex
+            {
+                schema = LovePlusRomIndex.Schema,
+                packs = new[]
+                {
+                    new LovePlusRomPack { path = packARel, size = 16 },
+                    new LovePlusRomPack { path = packARel, size = 16 },
+                },
+                entries = Array.Empty<LovePlusRomEntry>(),
+            });
+            ExpectInvalidMount("duplicate-id", badDir, twoPacks, new LovePlusRomIndex
+            {
+                schema = LovePlusRomIndex.Schema,
+                packs = twoPackDefs,
+                entries = new[]
+                {
+                    new LovePlusRomEntry { resource = "Test/Dup", pack = packARel, offset = 0, length = 1 },
+                    new LovePlusRomEntry { resource = "Test/Dup", pack = packBRel, offset = 0, length = 1 },
+                },
+            });
+            ExpectInvalidMount("both-path-and-pack", badDir,
+                new[] { (packARel, packABytes), ("rom/loose.bin", new byte[] { 1 }) },
+                new LovePlusRomIndex
+                {
+                    schema = LovePlusRomIndex.Schema,
+                    packs = new[] { new LovePlusRomPack { path = packARel, size = 16 } },
+                    entries = new[] { new LovePlusRomEntry { resource = "Test/Both", path = "rom/loose.bin", pack = packARel, offset = 0, length = 1 } },
+                });
         }
 
         private static async Task RunAsync(IEnumerator routine)

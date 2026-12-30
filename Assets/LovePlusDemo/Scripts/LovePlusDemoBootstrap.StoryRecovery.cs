@@ -216,6 +216,7 @@ namespace LovePlus.Demo
 
         private void RestoreStoryRecoveryFileSelect()
         {
+            CreateSaveSelectScreen();
             if (saveSelectRoot.activeSelf) return;
             EnsureTitleStoryBackground();
             fullBleedBackdrop.SetActive(false);
@@ -229,6 +230,7 @@ namespace LovePlus.Demo
 
         private void ShowStoryRecoveryLoadError(string message, Exception exception)
         {
+            CreateSaveSelectScreen();
             saveInformationPanel.Clear();
             saveSlotInformationText.gameObject.SetActive(true);
             saveSlotInformationText.text = message;

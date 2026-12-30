@@ -12,18 +12,27 @@ namespace LovePlus.Demo
         private const int BenchmarkWarmupFrames = 3;
         private const int BenchmarkMaxSamples = 4096;
 
+        private static readonly string[] BenchmarkGirlNames = { "爱花", "凛子", "宁宁" };
+
         private GameObject benchmarkPage;
         private RectTransform benchmarkArea;
         private RectTransform benchmarkPanel;
         private ScrollRect benchmarkScroll;
         private Text benchmarkReportText;
         private Text benchmarkLiveSummaryText;
+        private LovePlusTexturedButton benchmarkDateRunButton;
+        private LovePlusTexturedButton benchmarkDateGirlButton;
         private LovePlusTexturedButton benchmarkRunButton;
         private LovePlusTexturedButton benchmarkCopyButton;
         private GameObject benchmarkHudRoot;
         private Text benchmarkHudLabel;
         private GameObject debugBenchmarkEntry;
         private bool benchmarkOpenedFromDebugMenu;
+        private int benchmarkSelectedGirl = -1;
+
+        public Func<bool> CanRunAutomatedDateBenchmarkProvider { get; set; }
+        public Func<int> DefaultAutomatedDateGirlProvider { get; set; }
+        public Action<int, bool, LovePlusGameSettingsHost> StartAutomatedDateBenchmarkHandler { get; set; }
 
         private bool benchmarkRunning;
         private int benchmarkWarmupRemaining;
@@ -48,11 +57,29 @@ namespace LovePlus.Demo
 
         public void OpenBenchmarkFromDebugMenu() => OpenBenchmarkPage(fromDebugMenu: true);
 
+        public void SetExternalBenchmarkReport(string summary)
+        {
+            if (string.IsNullOrWhiteSpace(summary)) return;
+            lastCompletedBenchmarkSummary = summary;
+            if (benchmarkPage != null && benchmarkPage.activeInHierarchy)
+            {
+                RefreshBenchmarkReportText();
+                if (benchmarkScroll != null)
+                {
+                    Canvas.ForceUpdateCanvases();
+                    benchmarkScroll.verticalNormalizedPosition = 1f;
+                }
+            }
+        }
+
         private void OpenBenchmarkPage(bool fromDebugMenu)
         {
             if (!IsVisible || benchmarkPage == null) return;
             StopBenchmarkRunIfActive(restorePanel: true);
             benchmarkOpenedFromDebugMenu = fromDebugMenu;
+            if (benchmarkSelectedGirl < 0 || benchmarkSelectedGirl > 2)
+                benchmarkSelectedGirl = Mathf.Clamp(DefaultAutomatedDateGirlProvider?.Invoke() ?? 0, 0, 2);
+            RefreshAutomatedDateBenchmarkControls();
             ResetBenchmarkLiveWindow();
             RefreshBenchmarkReportText();
             ShowSubpage(benchmarkPage);
@@ -61,6 +88,44 @@ namespace LovePlus.Demo
                 Canvas.ForceUpdateCanvases();
                 benchmarkScroll.verticalNormalizedPosition = 1f;
             }
+        }
+
+        private void RefreshAutomatedDateBenchmarkControls()
+        {
+            var canRunDate = CanRunAutomatedDateBenchmarkProvider?.Invoke() == true &&
+                             StartAutomatedDateBenchmarkHandler != null;
+            if (benchmarkDateRunButton != null)
+            {
+                benchmarkDateRunButton.interactable = canRunDate;
+                benchmarkDateRunButton.Label.text = canRunDate
+                    ? "自动约会: LiveHouse"
+                    : "自动约会 (需调试模式)";
+            }
+            if (benchmarkDateGirlButton != null)
+            {
+                var girlIdx = Mathf.Clamp(benchmarkSelectedGirl < 0 ? 0 : benchmarkSelectedGirl, 0, 2);
+                benchmarkDateGirlButton.interactable = canRunDate;
+                benchmarkDateGirlButton.Label.text = "女主:" + BenchmarkGirlNames[girlIdx];
+            }
+        }
+
+        private void CycleAutomatedDateBenchmarkGirl()
+        {
+            if (benchmarkSelectedGirl < 0 || benchmarkSelectedGirl > 2)
+                benchmarkSelectedGirl = Mathf.Clamp(DefaultAutomatedDateGirlProvider?.Invoke() ?? 0, 0, 2);
+            benchmarkSelectedGirl = (benchmarkSelectedGirl + 1) % 3;
+            Play(cursorSound);
+            RefreshAutomatedDateBenchmarkControls();
+        }
+
+        private void StartAutomatedLiveHouseDateBenchmark()
+        {
+            if (benchmarkRunning || StartAutomatedDateBenchmarkHandler == null) return;
+            if (CanRunAutomatedDateBenchmarkProvider?.Invoke() != true) return;
+            if (benchmarkSelectedGirl < 0 || benchmarkSelectedGirl > 2)
+                benchmarkSelectedGirl = Mathf.Clamp(DefaultAutomatedDateGirlProvider?.Invoke() ?? 0, 0, 2);
+            Play(confirmSound);
+            StartAutomatedDateBenchmarkHandler(benchmarkSelectedGirl, benchmarkOpenedFromDebugMenu, navigationHost);
         }
 
         private void BackFromBenchmarkPage()
@@ -119,12 +184,12 @@ namespace LovePlus.Demo
 
             var viewportObj = CreateRectObject("Benchmark Report Viewport", benchmarkPanel);
             var viewportRect = (RectTransform)viewportObj.transform;
-            SetRect(viewportRect, new Vector2(0f, 7f), new Vector2(202f, 296f));
+            SetRect(viewportRect, new Vector2(0f, 22f), new Vector2(202f, 266f));
             viewportObj.AddComponent<Image>().color = new Color32(243, 250, 250, 210);
             viewportObj.AddComponent<RectMask2D>();
 
             benchmarkReportText = SettingsLabel(viewportRect, "Benchmark Report Body", string.Empty, 9,
-                Vector2.zero, new Vector2(192f, 296f), TextAnchor.UpperLeft);
+                Vector2.zero, new Vector2(192f, 266f), TextAnchor.UpperLeft);
             benchmarkReportText.verticalOverflow = VerticalWrapMode.Overflow;
             benchmarkReportText.horizontalOverflow = HorizontalWrapMode.Wrap;
             benchmarkReportText.lineSpacing = 1.18f;
@@ -136,7 +201,7 @@ namespace LovePlus.Demo
             bodyRect.anchoredPosition = Vector2.zero;
             bodyRect.offsetMin = new Vector2(5f, 0f);
             bodyRect.offsetMax = new Vector2(-5f, 0f);
-            bodyRect.sizeDelta = new Vector2(-10f, 296f);
+            bodyRect.sizeDelta = new Vector2(-10f, 266f);
             var fitter = benchmarkReportText.gameObject.AddComponent<ContentSizeFitter>();
             fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
@@ -147,19 +212,27 @@ namespace LovePlus.Demo
             benchmarkScroll.movementType = ScrollRect.MovementType.Clamped;
 
             AddSolidImage("Benchmark Footer Divider", benchmarkPanel, new Color32(188, 206, 206, 255),
-                new Vector2(0f, -147f), new Vector2(200f, 1f));
+                new Vector2(0f, -116f), new Vector2(200f, 1f));
+
+            benchmarkDateRunButton = LovePlusTexturedButton.Create(
+                benchmarkPanel, font, "Benchmark Start LiveHouse Date", "自动约会: LiveHouse",
+                new Vector2(-26f, -135f), new Vector2(146f, 25f), StartAutomatedLiveHouseDateBenchmark, fontSize: 10);
+
+            benchmarkDateGirlButton = LovePlusTexturedButton.Create(
+                benchmarkPanel, font, "Benchmark Date Girl", "女主:爱花",
+                new Vector2(74f, -135f), new Vector2(50f, 25f), CycleAutomatedDateBenchmarkGirl, fontSize: 9);
 
             benchmarkRunButton = LovePlusTexturedButton.Create(
-                benchmarkPanel, font, "Benchmark Start 10s", "开始 10 秒实测",
-                new Vector2(0f, -165f), new Vector2(198f, 26f), StartTenSecondBenchmark, fontSize: 11);
+                benchmarkPanel, font, "Benchmark Start 10s", "开始 10 秒当前画面实测",
+                new Vector2(0f, -166f), new Vector2(198f, 25f), StartTenSecondBenchmark, fontSize: 10);
 
             benchmarkCopyButton = LovePlusTexturedButton.Create(
                 benchmarkPanel, font, "Benchmark Copy Report", "复制报告",
-                new Vector2(-51f, -196f), new Vector2(94f, 25f), CopyBenchmarkReportToClipboard, fontSize: 10);
+                new Vector2(-51f, -196f), new Vector2(94f, 24f), CopyBenchmarkReportToClipboard, fontSize: 10);
 
             LovePlusTexturedButton.Create(
                 benchmarkPanel, font, "Benchmark Back", "返回",
-                new Vector2(51f, -196f), new Vector2(94f, 25f), BackFromBenchmarkPage, fontSize: 10);
+                new Vector2(51f, -196f), new Vector2(94f, 24f), BackFromBenchmarkPage, fontSize: 10);
 
             // Floating mini HUD shown on its own isolated sub-Canvas while sampling unobstructed gameplay.
             benchmarkHudRoot = new GameObject("Benchmark Active Pill", typeof(RectTransform), typeof(Canvas), typeof(GraphicRaycaster));
@@ -477,8 +550,9 @@ namespace LovePlus.Demo
             }
             else
             {
-                sb.AppendLine("【10 秒真实场景实测】");
-                sb.AppendLine("点击下方「开始 10 秒实测」将暂时收起本面板，在当前真实游戏画面下无遮挡连续采样 10 秒，自动统计平均 FPS、1% Low、P95/P99 帧耗时与 GC 速率。");
+                sb.AppendLine("【真实场景帧率实测】");
+                sb.AppendLine("· 点击「自动约会: LiveHouse」（调试模式可用）将使用隔离临时存档副本，把男友力拉满（6/6/6/6 心）后自动前往十羽野 LiveHouse，依次跑完碰面、LiveHouse 主场景、街区逛街、餐厅点餐进食与返程告别，按阶段与全程统计 FPS、1% Low、P95/P99 与掉帧。");
+                sb.AppendLine("· 点击「开始 10 秒当前画面实测」则在当前画面下无遮挡采样 10 秒。");
             }
 
             sb.AppendLine();

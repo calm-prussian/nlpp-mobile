@@ -127,6 +127,20 @@ namespace LovePlus.Demo
                 sb.Append("  · ").Append(FormatPhaseLabel(shortName)).Append(": ")
                   .Append(item.Milliseconds.ToString("F0", CultureInfo.InvariantCulture)).AppendLine(" ms");
             }
+
+            if (LovePlus.Content.LovePlusResources.TryGetLooseExtraDiagnostics(out var looseDiag) &&
+                (looseDiag.FirstDecodes > 0 || looseDiag.PrewarmCandidates > 0))
+            {
+                sb.AppendFormat(
+                    CultureInfo.InvariantCulture,
+                    "直读贴图缓存: 预热候选 {0} (过滤 {1}) | 命中 {2} | 首解 {3} | 重解 {4} | 淘汰 {5}\n",
+                    looseDiag.PrewarmCandidates,
+                    looseDiag.PrewarmFilteredOut,
+                    looseDiag.CacheHits,
+                    looseDiag.FirstDecodes,
+                    looseDiag.DuplicateDecodes,
+                    looseDiag.Evictions);
+            }
         }
 
         private static string FormatPhaseLabel(string key) => key switch

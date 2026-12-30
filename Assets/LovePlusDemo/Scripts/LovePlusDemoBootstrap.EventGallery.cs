@@ -358,7 +358,7 @@ namespace LovePlus.Demo
         private void SyncEventGalleryProgress(bool includeOtherSlots = false)
         {
             if (profilePreviewOnly || eventGalleryReplay || IsDreamGalleryPlaying || IsTravelGalleryPlaying ||
-                capsulePlayback != null) return;
+                capsulePlayback != null || dateTravelDebugOriginal != null || dateBenchmarkRunning) return;
             EnsureEventGalleryProgress();
             var changed = eventGalleryProgress.MergeFrom(persistentSession.ScenarioState);
             var dreamChanged = dreamGalleryProgress.MergeFrom(persistentSession.ScenarioState);

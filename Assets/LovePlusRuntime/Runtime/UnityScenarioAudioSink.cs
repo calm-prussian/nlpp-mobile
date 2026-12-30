@@ -88,8 +88,33 @@ namespace LovePlus.Scenario
         }
 
         private const double ChainedScheduleLookaheadSeconds = 0.055;
-        private readonly Dictionary<string, (LovePlusSoundFontPcm Pcm, Dictionary<(int, int, int), LovePlusRandomSampleBindingData> Bindings)> cachedSoundFonts =
-            new Dictionary<string, (LovePlusSoundFontPcm, Dictionary<(int, int, int), LovePlusRandomSampleBindingData>)>(StringComparer.Ordinal);
+
+        private sealed class CachedSoundFont
+        {
+            public LovePlusSoundFontPcm Pcm;
+            public LovePlusRandomSoundFontData BindingSource;
+            public Dictionary<(int, int, int), LovePlusRandomSampleBindingData> Bindings;
+            public HashSet<int> ValidPrograms;
+        }
+
+        private enum RandomContractFailureKind
+        {
+            None,
+            LoadFailed,
+            InvalidContract,
+        }
+
+        private sealed class RandomContractLoadResult
+        {
+            public LovePlusRandomAudioRuntimeDocument Document;
+            public RandomContractFailureKind FailureKind;
+            public string ErrorDetail;
+        }
+
+        private readonly Dictionary<string, CachedSoundFont> cachedSoundFonts =
+            new Dictionary<string, CachedSoundFont>(StringComparer.Ordinal);
+        private System.Threading.Tasks.Task<RandomContractLoadResult> randomRuntimeDocumentTask;
+        private int randomRuntimeDocumentTaskGeneration = -1;
 
         private sealed class WaitRecord
         {
@@ -406,6 +431,8 @@ namespace LovePlus.Scenario
             footstepsActive = false;
             activeFootstepSelector = null;
             randomRuntimeDocument = null;
+            randomRuntimeDocumentTask = null;
+            randomRuntimeDocumentTaskGeneration = -1;
             bcseqGlobalState.Reset();
             portableRandomPlaybackCounter = 0;
             if (Application.isPlaying)
@@ -912,59 +939,190 @@ namespace LovePlus.Scenario
             return complete;
         }
 
+        private static void BuildSoundFontBindingIndex(
+            LovePlusRandomSoundFontData soundfont,
+            out Dictionary<(int, int, int), LovePlusRandomSampleBindingData> bindings,
+            out HashSet<int> validPrograms)
+        {
+            bindings = soundfont.bindings.ToDictionary(
+                binding => (binding.encoded_program, binding.key, binding.velocity));
+            validPrograms = new HashSet<int>(
+                soundfont.bindings.Select(binding => binding.encoded_program));
+        }
+
+        private static RandomContractLoadResult ParseRandomContractText(string contractText)
+        {
+            try
+            {
+                return new RandomContractLoadResult
+                {
+                    Document = LovePlusRandomAudioRuntimeDocument.FromJson(contractText),
+                };
+            }
+            catch (Exception exception)
+            {
+                return new RandomContractLoadResult
+                {
+                    FailureKind = RandomContractFailureKind.InvalidContract,
+                    ErrorDetail = exception.Message,
+                };
+            }
+        }
+
+        private IEnumerator LoadRandomContractViaWebRequestCoroutine(
+            int generation,
+            string contractUri,
+            System.Threading.Tasks.TaskCompletionSource<RandomContractLoadResult> completion)
+        {
+            string contractText = null;
+            using (var request = UnityWebRequest.Get(contractUri))
+            {
+                yield return request.SendWebRequest();
+                if (this == null || generation != audioGeneration)
+                {
+                    completion.TrySetResult(new RandomContractLoadResult());
+                    yield break;
+                }
+                if (request.result != UnityWebRequest.Result.Success)
+                {
+                    completion.TrySetResult(new RandomContractLoadResult
+                    {
+                        FailureKind = RandomContractFailureKind.LoadFailed,
+                        ErrorDetail = request.error,
+                    });
+                    yield break;
+                }
+                contractText = request.downloadHandler.text;
+            }
+
+            var parseTask = System.Threading.Tasks.Task.Run(() => ParseRandomContractText(contractText));
+            while (!parseTask.IsCompleted)
+                yield return null;
+            if (parseTask.IsFaulted)
+            {
+                completion.TrySetResult(new RandomContractLoadResult
+                {
+                    FailureKind = RandomContractFailureKind.InvalidContract,
+                    ErrorDetail = parseTask.Exception?.GetBaseException().Message,
+                });
+                yield break;
+            }
+            completion.TrySetResult(parseTask.Result);
+        }
+
+        private System.Threading.Tasks.Task<RandomContractLoadResult> GetOrStartRandomContractTask(int generation)
+        {
+            if (randomRuntimeDocumentTask != null && randomRuntimeDocumentTaskGeneration == generation)
+                return randomRuntimeDocumentTask;
+
+            var contractUri = ResolveRandomRuntimeUri(
+                "resource/audio/random_audio_runtime_contract_v1.json",
+                "random_source/random_audio_runtime_contract_v1.json");
+            randomRuntimeDocumentTaskGeneration = generation;
+            if (TryGetLocalFilePath(contractUri, out var contractPath))
+            {
+                randomRuntimeDocumentTask = System.Threading.Tasks.Task.Run(() =>
+                {
+                    string contractText;
+                    try
+                    {
+                        contractText = File.ReadAllText(contractPath, System.Text.Encoding.UTF8);
+                    }
+                    catch (Exception exception)
+                    {
+                        return new RandomContractLoadResult
+                        {
+                            FailureKind = RandomContractFailureKind.LoadFailed,
+                            ErrorDetail = exception.GetBaseException().Message,
+                        };
+                    }
+                    return ParseRandomContractText(contractText);
+                });
+                return randomRuntimeDocumentTask;
+            }
+
+            var completion = new System.Threading.Tasks.TaskCompletionSource<RandomContractLoadResult>(
+                System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+            randomRuntimeDocumentTask = completion.Task;
+            StartCoroutine(LoadRandomContractViaWebRequestCoroutine(generation, contractUri, completion));
+            return randomRuntimeDocumentTask;
+        }
+
         private IEnumerator LoadAndSchedulePortableRandomSamples(
             PlaybackGroup group,
             LovePlusAudioEntryData entry)
         {
+            var activeGeneration = audioGeneration;
+            bool IsPlaybackAborted() => this == null || activeGeneration != audioGeneration || group.Stopped;
+
             if (randomRuntimeDocument == null)
             {
-                var contractUri = ResolveRandomRuntimeUri(
-                    "resource/audio/random_audio_runtime_contract_v1.json",
-                    "random_source/random_audio_runtime_contract_v1.json");
-                string contractText;
-                if (TryGetLocalFilePath(contractUri, out var contractPath))
+                var contractTask = GetOrStartRandomContractTask(activeGeneration);
+                while (!contractTask.IsCompleted)
                 {
-                    var readTask = System.Threading.Tasks.Task.Run(
-                        () => File.ReadAllText(contractPath, System.Text.Encoding.UTF8));
-                    while (!readTask.IsCompleted) yield return null;
-                    if (group.Stopped) yield break;
-                    if (readTask.IsFaulted)
+                    if (IsPlaybackAborted())
                     {
-                        FailPortableRandom(
-                            group,
-                            $"runtime_contract_load_failed:{readTask.Exception?.GetBaseException().Message}");
+                        group.PendingLoads = 0;
                         yield break;
                     }
-                    contractText = readTask.Result;
+                    yield return null;
+                }
+
+                if (this == null)
+                {
+                    group.PendingLoads = 0;
+                    yield break;
+                }
+
+                RandomContractLoadResult contractResult;
+                if (contractTask.IsFaulted)
+                {
+                    contractResult = new RandomContractLoadResult
+                    {
+                        FailureKind = RandomContractFailureKind.LoadFailed,
+                        ErrorDetail = contractTask.Exception?.GetBaseException().Message,
+                    };
                 }
                 else
                 {
-                    using (var request = UnityWebRequest.Get(contractUri))
+                    contractResult = contractTask.Result ?? new RandomContractLoadResult
                     {
-                        yield return request.SendWebRequest();
-                        if (group.Stopped) yield break;
-                        if (request.result != UnityWebRequest.Result.Success)
-                        {
-                            FailPortableRandom(
-                                group, $"runtime_contract_load_failed:{request.error}");
-                            yield break;
-                        }
-                        contractText = request.downloadHandler.text;
+                        FailureKind = RandomContractFailureKind.LoadFailed,
+                        ErrorDetail = "empty_contract_result",
+                    };
+                }
+
+                if (activeGeneration == audioGeneration)
+                {
+                    if (contractResult.Document != null)
+                    {
+                        randomRuntimeDocument ??= contractResult.Document;
+                    }
+                    else if (ReferenceEquals(randomRuntimeDocumentTask, contractTask))
+                    {
+                        randomRuntimeDocumentTask = null;
                     }
                 }
-                try
+
+                if (IsPlaybackAborted())
                 {
-                    randomRuntimeDocument = LovePlusRandomAudioRuntimeDocument.FromJson(
-                        contractText);
+                    group.PendingLoads = 0;
+                    yield break;
                 }
-                catch (Exception exception)
+
+                if (contractResult.FailureKind == RandomContractFailureKind.LoadFailed)
                 {
-                    FailPortableRandom(
-                        group, $"runtime_contract_invalid:{exception.Message}");
+                    FailPortableRandom(group, $"runtime_contract_load_failed:{contractResult.ErrorDetail}");
+                    yield break;
+                }
+                if (contractResult.FailureKind == RandomContractFailureKind.InvalidContract ||
+                    randomRuntimeDocument == null)
+                {
+                    FailPortableRandom(group, $"runtime_contract_invalid:{contractResult.ErrorDetail}");
                     yield break;
                 }
             }
-            if (group.Stopped)
+            if (IsPlaybackAborted())
             {
                 group.PendingLoads = 0;
                 yield break;
@@ -978,14 +1136,26 @@ namespace LovePlus.Scenario
 
             var soundfontCacheKey = $"{soundfont.source}:{soundfont.runtime_path}:{soundfont.sha256}:{soundfont.sample_pcm_sha256}";
             byte[] soundfontBytes = null;
-            if (!cachedSoundFonts.TryGetValue(soundfontCacheKey, out var cachedSoundFont))
+            if (!cachedSoundFonts.TryGetValue(soundfontCacheKey, out var cachedSoundFont) || cachedSoundFont?.Pcm == null)
             {
                 var soundfontUri = ResolveRandomRuntimeUri(soundfont.source, soundfont.runtime_path);
                 if (TryGetLocalFilePath(soundfontUri, out var soundfontPath))
                 {
                     var readTask = System.Threading.Tasks.Task.Run(() => File.ReadAllBytes(soundfontPath));
-                    while (!readTask.IsCompleted) yield return null;
-                    if (group.Stopped) yield break;
+                    while (!readTask.IsCompleted)
+                    {
+                        if (IsPlaybackAborted())
+                        {
+                            group.PendingLoads = 0;
+                            yield break;
+                        }
+                        yield return null;
+                    }
+                    if (IsPlaybackAborted())
+                    {
+                        group.PendingLoads = 0;
+                        yield break;
+                    }
                     if (readTask.IsFaulted)
                     {
                         FailPortableRandom(
@@ -1000,7 +1170,11 @@ namespace LovePlus.Scenario
                     using (var request = UnityWebRequest.Get(soundfontUri))
                     {
                         yield return request.SendWebRequest();
-                        if (group.Stopped) yield break;
+                        if (IsPlaybackAborted())
+                        {
+                            group.PendingLoads = 0;
+                            yield break;
+                        }
                         if (request.result != UnityWebRequest.Result.Success)
                         {
                             FailPortableRandom(
@@ -1012,30 +1186,39 @@ namespace LovePlus.Scenario
                 }
             }
             {
-                if (group.Stopped)
+                if (IsPlaybackAborted())
                 {
                     group.PendingLoads = 0;
                     yield break;
                 }
                 try
                 {
-                    LovePlusSoundFontPcm pcm;
-                    Dictionary<(int, int, int), LovePlusRandomSampleBindingData> noteBindings;
-                    if (cachedSoundFont.Pcm != null && cachedSoundFont.Bindings != null)
+                    if (!cachedSoundFonts.TryGetValue(soundfontCacheKey, out cachedSoundFont) || cachedSoundFont?.Pcm == null)
                     {
-                        pcm = cachedSoundFont.Pcm;
-                        noteBindings = cachedSoundFont.Bindings;
+                        var builtPcm = new LovePlusSoundFontPcm(soundfont, soundfontBytes);
+                        BuildSoundFontBindingIndex(soundfont, out var builtBindings, out var builtPrograms);
+                        cachedSoundFont = new CachedSoundFont
+                        {
+                            Pcm = builtPcm,
+                            BindingSource = soundfont,
+                            Bindings = builtBindings,
+                            ValidPrograms = builtPrograms,
+                        };
+                        cachedSoundFonts[soundfontCacheKey] = cachedSoundFont;
                     }
-                    else
+                    else if (!ReferenceEquals(cachedSoundFont.BindingSource, soundfont) ||
+                             cachedSoundFont.Bindings == null ||
+                             cachedSoundFont.ValidPrograms == null)
                     {
-                        pcm = new LovePlusSoundFontPcm(soundfont, soundfontBytes);
-                        noteBindings = soundfont.bindings.ToDictionary(
-                            binding => (
-                                binding.encoded_program,
-                                binding.key,
-                                binding.velocity));
-                        cachedSoundFonts[soundfontCacheKey] = (pcm, noteBindings);
+                        BuildSoundFontBindingIndex(soundfont, out var refreshedBindings, out var refreshedPrograms);
+                        cachedSoundFont.Bindings = refreshedBindings;
+                        cachedSoundFont.ValidPrograms = refreshedPrograms;
+                        cachedSoundFont.BindingSource = soundfont;
                     }
+
+                    var pcm = cachedSoundFont.Pcm;
+                    var noteBindings = cachedSoundFont.Bindings;
+                    var validPrograms = cachedSoundFont.ValidPrograms;
                     var seed = ((ulong)entry.selector << 32) |
                         unchecked(++portableRandomPlaybackCounter);
                     LovePlusBcseqNaturalNoteWait ResolveNaturalNoteWait(
@@ -1071,7 +1254,7 @@ namespace LovePlus.Scenario
                         MaximumEndDsp = startDsp,
                     };
                     SchedulePortableRandomExecutionBatch(
-                        group, row, soundfont, pcm, execution, playback);
+                        group, row, pcm, noteBindings, validPrograms, execution, playback);
                     if (execution.Continuation != null)
                     {
                         group.HasLoop = true;
@@ -1079,8 +1262,9 @@ namespace LovePlus.Scenario
                             group,
                             row,
                             sequence,
-                            soundfont,
                             pcm,
+                            noteBindings,
+                            validPrograms,
                             seed,
                             ResolveNaturalNoteWait,
                             playback,
@@ -1102,15 +1286,12 @@ namespace LovePlus.Scenario
         private void SchedulePortableRandomExecutionBatch(
             PlaybackGroup group,
             LovePlusRandomAudioRuntimeRow row,
-            LovePlusRandomSoundFontData soundfont,
             LovePlusSoundFontPcm pcm,
+            Dictionary<(int, int, int), LovePlusRandomSampleBindingData> bindings,
+            HashSet<int> validPrograms,
             LovePlusBcseqExecution execution,
             PortablePlaybackState playback)
         {
-            var bindings = soundfont.bindings.ToDictionary(
-                binding => (binding.encoded_program, binding.key, binding.velocity));
-            var validPrograms = new HashSet<int>(
-                soundfont.bindings.Select(binding => binding.encoded_program));
             var indexedEvents = execution.Events.Select(
                 (value, index) => (value, index)).ToArray();
             playback.TicksPerQuarterNote = execution.TicksPerQuarterNote;
@@ -1237,16 +1418,19 @@ namespace LovePlus.Scenario
             PlaybackGroup group,
             LovePlusRandomAudioRuntimeRow row,
             LovePlusRandomSequenceData sequence,
-            LovePlusRandomSoundFontData soundfont,
             LovePlusSoundFontPcm pcm,
+            Dictionary<(int, int, int), LovePlusRandomSampleBindingData> noteBindings,
+            HashSet<int> validPrograms,
             ulong seed,
             Func<int, int, int, LovePlusBcseqNaturalNoteWait> naturalNoteWait,
             PortablePlaybackState playback,
             LovePlusBcseqContinuation continuation)
         {
+            var activeGeneration = audioGeneration;
+            bool IsContinuationAborted() => this == null || activeGeneration != audioGeneration || group.Stopped;
             const double scheduleAheadSeconds = 0.15;
             var reportedFirstContinuation = false;
-            while (!group.Stopped && continuation != null)
+            while (!IsContinuationAborted() && continuation != null)
             {
                 if (continuation.Tracks == null || continuation.Tracks.Length == 0)
                 {
@@ -1260,12 +1444,12 @@ namespace LovePlus.Scenario
                     .ToArray();
                 var boundaryDsp = playback.StartDsp +
                     PortableSecondsAtTick(playback, earliestTick);
-                while (!group.Stopped &&
+                while (!IsContinuationAborted() &&
                        AudioSettings.dspTime < boundaryDsp - scheduleAheadSeconds)
                 {
                     yield return null;
                 }
-                if (group.Stopped)
+                if (IsContinuationAborted())
                 {
                     yield break;
                 }
@@ -1282,7 +1466,7 @@ namespace LovePlus.Scenario
                         continuation,
                         dueTracks);
                     SchedulePortableRandomExecutionBatch(
-                        group, row, soundfont, pcm, execution, playback);
+                        group, row, pcm, noteBindings, validPrograms, execution, playback);
                     if (!reportedFirstContinuation)
                     {
                         reportedFirstContinuation = true;

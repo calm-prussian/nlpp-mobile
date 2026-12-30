@@ -709,10 +709,27 @@ namespace LovePlus.Content
             ActiveLooseExtraStore()?.GetFontResources() ?? Array.Empty<string>();
 
         public static System.Threading.Tasks.Task PrefetchLooseTextureBytesAsync(params string[] prefixes) =>
-            ActiveLooseExtraStore()?.PrefetchTextureBytesAsync(prefixes) ?? System.Threading.Tasks.Task.CompletedTask;
+            ActiveLooseExtraStore()?.PrefetchTextureBytesAsync(prefixes, null) ?? System.Threading.Tasks.Task.CompletedTask;
+
+        public static System.Threading.Tasks.Task PrefetchLooseTextureBytesAsync(
+            IReadOnlyList<string> prefixes,
+            Func<string, bool> include) =>
+            ActiveLooseExtraStore()?.PrefetchTextureBytesAsync(prefixes, include) ?? System.Threading.Tasks.Task.CompletedTask;
 
         public static void ClearPrefetchedLooseTextureBytes() =>
             ActiveLooseExtraStore()?.ClearPrefetchedBytes();
+
+        public static bool TryGetLooseExtraDiagnostics(out LovePlusLooseExtraStore.DiagnosticsSnapshot snapshot)
+        {
+            var loose = ActiveLooseExtraStore();
+            if (loose != null)
+            {
+                snapshot = loose.GetDiagnosticsSnapshot();
+                return true;
+            }
+            snapshot = default;
+            return false;
+        }
 
         // Incrementally pre-decodes loose HD direct-redraw sprites across frames so
         // creating UI screens never bursts dozens of PNG + mipmap decodes in one frame.
@@ -720,20 +737,35 @@ namespace LovePlus.Content
             string prefix,
             System.Diagnostics.Stopwatch budget,
             long maxFrameMs = 10,
-            Func<long> dynamicBudgetMs = null)
+            Func<long> dynamicBudgetMs = null) =>
+            PrewarmLooseSpritesCoroutine(prefix, budget, maxFrameMs, dynamicBudgetMs, null);
+
+        public static System.Collections.IEnumerator PrewarmLooseSpritesCoroutine(
+            string prefix,
+            System.Diagnostics.Stopwatch budget,
+            long maxFrameMs,
+            Func<long> dynamicBudgetMs,
+            Func<string, bool> include)
         {
             var loose = ActiveLooseExtraStore();
             if (loose == null || string.IsNullOrEmpty(prefix)) yield break;
             var resources = loose.GetTextureResourcesWithPrefix(prefix);
             for (var i = 0; i < resources.Count; i++)
             {
+                var id = resources[i];
+                if (include != null && !include(id))
+                {
+                    loose.NotePrewarmCandidate(included: false);
+                    continue;
+                }
+                loose.NotePrewarmCandidate(included: true);
                 var limitMs = dynamicBudgetMs?.Invoke() ?? maxFrameMs;
                 if (budget != null && budget.ElapsedMilliseconds >= limitMs)
                 {
                     yield return null;
                     budget.Restart();
                 }
-                Load<Sprite>(resources[i]);
+                Load<Sprite>(id);
             }
         }
         public static bool IsExternalAvailable(string path) =>

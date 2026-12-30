@@ -373,6 +373,7 @@ namespace LovePlus.Demo
             CreateTravelRoomIcon(page, grid.transform, "Travel Settings", "option", 4,
                 () =>
                 {
+                    CreateGameSettingsOverlay();
                     settingsOverlay.Show(LovePlusGameSettingsHost.Myroom, ResumeMenuClock, page);
                     settingsOverlay.ShowCategories();
                 });

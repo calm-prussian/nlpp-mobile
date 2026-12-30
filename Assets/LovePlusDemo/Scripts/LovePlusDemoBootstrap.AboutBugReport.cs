@@ -27,12 +27,14 @@ namespace LovePlus.Demo
 
         private void ShowTitleAboutPage()
         {
+            CreateGameSettingsOverlay();
             if (TryTitleSettingsTransition(ShowTitleAboutPage)) return;
             settingsOverlay?.ShowAbout(LovePlusGameSettingsHost.Title, RefreshTitleOptionsLayout, titleOptionsRoot);
         }
 
         private void ShowLoverAboutPage()
         {
+            CreateGameSettingsOverlay();
             settingsOverlay?.ShowAbout(
                 LovePlusGameSettingsHost.Myroom,
                 () =>

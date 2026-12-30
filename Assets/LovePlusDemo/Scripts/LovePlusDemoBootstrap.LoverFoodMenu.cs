@@ -47,7 +47,12 @@ namespace LovePlus.Demo
                                 : LovePlusCameraPresentationController.FullActivityFramingSource.LunchBoxPresentation),
                         collector => scenarioFashionSession?.RegisterCharacterFoodSource(collector));
                 loverDateFoodPresenter.BindCharacter(() => scenarioFashionSession?.ActiveVisual);
-                if (initialize) await loverDateFoodPresenter.InitializeAsync(value, ticket);
+                if (initialize)
+                {
+                    if (!synchronousLoading && UnityEngine.Application.isPlaying)
+                        _ = LovePlus.Content.LovePlusResources.PrefetchLooseTextureBytesAsync("LovePlusDemo/UI/FoodHeaderArt/");
+                    await loverDateFoodPresenter.InitializeAsync(value, ticket);
+                }
                 else await loverDateFoodPresenter.ShowFoodsetAsync(value, ticket);
                 if (ReferenceEquals(owner, ActiveLoverFoodOwner) && ReferenceEquals(runtime, scenarioDriver?.Runtime) &&
                     ReferenceEquals(runtime.PendingTicket, ticket)) scenarioDriver.ResumePending(value.ResumeValue);

@@ -67,7 +67,11 @@ namespace LovePlus.Models
         private readonly HashSet<string> usedResourcesScratch = new HashSet<string>(StringComparer.Ordinal);
         private readonly List<string> stalePlayerKeysScratch = new List<string>(8);
         private readonly LovePlusNativeMotionRegionState.Descriptor skirtBodyDescriptorScratch =
-            new LovePlusNativeMotionRegionState.Descriptor();
+            new LovePlusNativeMotionRegionState.Descriptor
+            {
+                First = new LovePlusNativeMotionRegionState.Clock(),
+                Second = new LovePlusNativeMotionRegionState.Clock(),
+            };
         private GameObject root;
         private Func<string, LovePlusAnimationRuntimePlayer> factory;
         private LovePlusNativeSkirtState skirt;
@@ -195,16 +199,14 @@ namespace LovePlus.Models
             }
             if (skirt != null)
             {
-                skirtBodyDescriptorScratch.First = new LovePlusNativeMotionRegionState.Clock
-                {
-                    Resource = baseResource,
-                    Frame = baseFrame
-                };
-                skirtBodyDescriptorScratch.Second = new LovePlusNativeMotionRegionState.Clock
-                {
-                    Resource = outgoingResource,
-                    Frame = outgoingFrame
-                };
+                var firstClock = skirtBodyDescriptorScratch.First;
+                firstClock.Resource = baseResource;
+                firstClock.Frame = baseFrame;
+                firstClock.Flags = 2;
+                var secondClock = skirtBodyDescriptorScratch.Second;
+                secondClock.Resource = outgoingResource;
+                secondClock.Frame = outgoingFrame;
+                secondClock.Flags = 2;
                 skirtBodyDescriptorScratch.Weight = bodyWeight;
                 skirt.Tick(States[1], skirtBodyDescriptorScratch, bodyRevision, synchronizeSkirt);
             }

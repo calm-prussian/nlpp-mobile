@@ -15,6 +15,38 @@ namespace LovePlus.Content
     /// </summary>
     public sealed class LovePlusLooseExtraStore : IDisposable
     {
+        public readonly struct DiagnosticsSnapshot
+        {
+            public readonly int PrewarmCandidates;
+            public readonly int PrewarmFilteredOut;
+            public readonly int CacheHits;
+            public readonly int FirstDecodes;
+            public readonly int DuplicateDecodes;
+            public readonly int Evictions;
+            public readonly int CachedCount;
+            public readonly long CachedBytes;
+
+            public DiagnosticsSnapshot(
+                int prewarmCandidates,
+                int prewarmFilteredOut,
+                int cacheHits,
+                int firstDecodes,
+                int duplicateDecodes,
+                int evictions,
+                int cachedCount,
+                long cachedBytes)
+            {
+                PrewarmCandidates = prewarmCandidates;
+                PrewarmFilteredOut = prewarmFilteredOut;
+                CacheHits = cacheHits;
+                FirstDecodes = firstDecodes;
+                DuplicateDecodes = duplicateDecodes;
+                Evictions = evictions;
+                CachedCount = cachedCount;
+                CachedBytes = cachedBytes;
+            }
+        }
+
         private const int MaxTextureCacheEntries = 96;
         private const long MaxTextureCacheBytes = 96L * 1024 * 1024;
 
@@ -82,7 +114,14 @@ namespace LovePlus.Content
         private readonly LinkedList<string> textureLru = new LinkedList<string>();
         private readonly Dictionary<string, (LinkedListNode<string> Node, long Bytes)> textureLruNodes =
             new Dictionary<string, (LinkedListNode<string> Node, long Bytes)>(StringComparer.Ordinal);
+        private readonly HashSet<string> everDecodedTextures = new HashSet<string>(StringComparer.Ordinal);
         private long cachedTextureBytes;
+        private int prewarmCandidateCount;
+        private int prewarmFilteredOutCount;
+        private int textureCacheHitCount;
+        private int firstTextureDecodeCount;
+        private int duplicateTextureDecodeCount;
+        private int textureEvictionCount;
         private readonly Dictionary<string, TextAsset> textCache = new Dictionary<string, TextAsset>(StringComparer.Ordinal);
         private readonly Dictionary<string, Font> fontCache = new Dictionary<string, Font>(StringComparer.Ordinal);
         private readonly HashSet<string> unsupportedFonts = new HashSet<string>(StringComparer.Ordinal);
@@ -97,6 +136,24 @@ namespace LovePlus.Content
 
         public int Count => entries.Count;
         public string ExtraRoot => extraRoot;
+
+        internal void NotePrewarmCandidate(bool included)
+        {
+            prewarmCandidateCount++;
+            if (!included)
+                prewarmFilteredOutCount++;
+        }
+
+        public DiagnosticsSnapshot GetDiagnosticsSnapshot() =>
+            new DiagnosticsSnapshot(
+                prewarmCandidateCount,
+                prewarmFilteredOutCount,
+                textureCacheHitCount,
+                firstTextureDecodeCount,
+                duplicateTextureDecodeCount,
+                textureEvictionCount,
+                textureCache.Count,
+                cachedTextureBytes);
 
         public static bool HasLooseFiles(string contentRoot)
         {
@@ -118,14 +175,30 @@ namespace LovePlus.Content
             return false;
         }
 
-        public static LovePlusLooseExtraStore TryMount(string contentRoot)
+        public static LovePlusLooseExtraStore TryMount(string contentRoot) =>
+            TryMount(contentRoot, allowStartupSnapshotCache: false);
+
+        public static LovePlusLooseExtraStore TryMount(string contentRoot, bool allowStartupSnapshotCache)
         {
             if (string.IsNullOrEmpty(contentRoot)) return null;
-            var extraDir = Path.Combine(contentRoot, "extra");
-            var otherDir = Path.Combine(contentRoot, "other");
+            var fullRoot = Path.GetFullPath(contentRoot);
+            var extraDir = Path.Combine(fullRoot, "extra");
+            var otherDir = Path.Combine(fullRoot, "other");
             var hasExtra = Directory.Exists(extraDir);
             var hasOther = Directory.Exists(otherDir);
             if (!hasExtra && !hasOther) return null;
+
+            LovePlusRomDirectStore.CaptureTemporaryCachePathSafe();
+            var snapshotPath = allowStartupSnapshotCache
+                ? LovePlusRomDirectStore.ResolveFastMountCacheFilePath("loose-extra", fullRoot)
+                : null;
+            if (snapshotPath != null &&
+                TryReadLooseMountSnapshot(snapshotPath, hasOther, hasExtra, out var cachedMap))
+            {
+                return cachedMap.Count == 0
+                    ? null
+                    : new LovePlusLooseExtraStore(hasExtra ? extraDir : otherDir, cachedMap);
+            }
 
             var map = new Dictionary<string, LooseEntry>(StringComparer.Ordinal);
             if (hasOther)
@@ -133,8 +206,127 @@ namespace LovePlus.Content
             if (hasExtra)
                 ScanDirectory(extraDir, tierPriority: 1000, map);
 
+            if (snapshotPath != null)
+                TryWriteLooseMountSnapshot(snapshotPath, hasOther, otherDir, hasExtra, extraDir, map);
+
             if (map.Count == 0) return null;
-            return new LovePlusLooseExtraStore(Path.GetFullPath(hasExtra ? extraDir : otherDir), map);
+            return new LovePlusLooseExtraStore(hasExtra ? extraDir : otherDir, map);
+        }
+
+        private const uint LooseMountSnapshotMagic = 0x31454C50u; // "PLE1"
+
+        private static List<string> CollectLooseDirectoryTree(bool hasOther, string otherDir, bool hasExtra, string extraDir)
+        {
+            var dirs = new List<string>(64);
+            if (hasOther && Directory.Exists(otherDir))
+            {
+                dirs.Add(otherDir);
+                dirs.AddRange(Directory.GetDirectories(otherDir, "*", SearchOption.AllDirectories));
+            }
+            if (hasExtra && Directory.Exists(extraDir))
+            {
+                dirs.Add(extraDir);
+                dirs.AddRange(Directory.GetDirectories(extraDir, "*", SearchOption.AllDirectories));
+            }
+            dirs.Sort(StringComparer.Ordinal);
+            return dirs;
+        }
+
+        private static bool TryReadLooseMountSnapshot(
+            string snapshotPath,
+            bool hasOther,
+            bool hasExtra,
+            out Dictionary<string, LooseEntry> map)
+        {
+            map = null;
+            try
+            {
+                if (!File.Exists(snapshotPath)) return false;
+                using var fs = new FileStream(snapshotPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536);
+                using var br = new BinaryReader(fs, System.Text.Encoding.UTF8);
+                if (br.ReadUInt32() != LooseMountSnapshotMagic) return false;
+                if (br.ReadBoolean() != hasOther || br.ReadBoolean() != hasExtra) return false;
+
+                var dirCount = br.ReadInt32();
+                if (dirCount < 0 || dirCount > 65536) return false;
+                for (var i = 0; i < dirCount; i++)
+                {
+                    var dirPath = br.ReadString();
+                    var expectedTicks = br.ReadInt64();
+                    if (!Directory.Exists(dirPath) || Directory.GetLastWriteTimeUtc(dirPath).Ticks != expectedTicks)
+                        return false;
+                }
+
+                var entryCount = br.ReadInt32();
+                if (entryCount < 0 || entryCount > 1_000_000) return false;
+                var restored = new Dictionary<string, LooseEntry>(entryCount, StringComparer.Ordinal);
+                for (var i = 0; i < entryCount; i++)
+                {
+                    var resource = br.ReadString();
+                    var fullPath = br.ReadString();
+                    var kind = (LooseKind)br.ReadByte();
+                    var priority = br.ReadInt32();
+                    restored[resource] = new LooseEntry
+                    {
+                        Resource = resource,
+                        FullPath = fullPath,
+                        Kind = kind,
+                        Priority = priority,
+                    };
+                }
+                map = restored;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static void TryWriteLooseMountSnapshot(
+            string snapshotPath,
+            bool hasOther,
+            string otherDir,
+            bool hasExtra,
+            string extraDir,
+            Dictionary<string, LooseEntry> map)
+        {
+            try
+            {
+                var cacheDir = Path.GetDirectoryName(snapshotPath);
+                if (string.IsNullOrEmpty(cacheDir)) return;
+                Directory.CreateDirectory(cacheDir);
+                var dirs = CollectLooseDirectoryTree(hasOther, otherDir, hasExtra, extraDir);
+                var tmpPath = snapshotPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                using (var fs = new FileStream(tmpPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536))
+                using (var bw = new BinaryWriter(fs, System.Text.Encoding.UTF8))
+                {
+                    bw.Write(LooseMountSnapshotMagic);
+                    bw.Write(hasOther);
+                    bw.Write(hasExtra);
+                    bw.Write(dirs.Count);
+                    for (var i = 0; i < dirs.Count; i++)
+                    {
+                        var d = dirs[i];
+                        bw.Write(d);
+                        bw.Write(Directory.Exists(d) ? Directory.GetLastWriteTimeUtc(d).Ticks : 0L);
+                    }
+                    bw.Write(map.Count);
+                    foreach (var pair in map)
+                    {
+                        var e = pair.Value;
+                        bw.Write(e.Resource);
+                        bw.Write(e.FullPath);
+                        bw.Write((byte)e.Kind);
+                        bw.Write(e.Priority);
+                    }
+                }
+                if (File.Exists(snapshotPath)) File.Delete(snapshotPath);
+                File.Move(tmpPath, snapshotPath);
+            }
+            catch
+            {
+            }
         }
 
         private static void ScanDirectory(string rootDir, int tierPriority, Dictionary<string, LooseEntry> map)
@@ -398,6 +590,7 @@ namespace LovePlus.Content
                 entry.Kind == LooseKind.Texture &&
                 textureCache.TryGetValue(entry.Resource, out var tex) && tex != null)
             {
+                textureCacheHitCount++;
                 TouchTextureLru(entry.Resource);
                 value = tex as T;
                 return value != null;
@@ -406,6 +599,7 @@ namespace LovePlus.Content
                 entry.Kind == LooseKind.Texture &&
                 spriteCache.TryGetValue(entry.Resource, out var spr) && spr != null)
             {
+                textureCacheHitCount++;
                 TouchTextureLru(entry.Resource);
                 value = spr as T;
                 return value != null;
@@ -490,12 +684,14 @@ namespace LovePlus.Content
         private long prefetchedBytesTotal;
         private const long MaxPrefetchedTextureBytes = 48L * 1024L * 1024L;
 
-        public System.Threading.Tasks.Task PrefetchTextureBytesAsync(IReadOnlyList<string> prefixes)
+        public System.Threading.Tasks.Task PrefetchTextureBytesAsync(
+            IReadOnlyList<string> prefixes,
+            Func<string, bool> include = null)
         {
             if (disposed || entries.Count == 0 || prefixes == null || prefixes.Count == 0)
                 return System.Threading.Tasks.Task.CompletedTask;
 
-            var candidates = new List<LooseEntry>();
+            var orderedCandidates = new List<(int Order, LooseEntry Entry)>();
             foreach (var pair in entries)
             {
                 var entry = pair.Value;
@@ -506,21 +702,30 @@ namespace LovePlus.Content
                     var prefix = prefixes[i];
                     if (!string.IsNullOrEmpty(prefix) && entry.Resource.StartsWith(prefix, StringComparison.Ordinal))
                     {
-                        candidates.Add(entry);
+                        var priorityOrder = include == null || include(entry.Resource)
+                            ? i
+                            : prefixes.Count + i;
+                        orderedCandidates.Add((priorityOrder, entry));
                         break;
                     }
                 }
             }
-            if (candidates.Count == 0)
+            if (orderedCandidates.Count == 0)
                 return System.Threading.Tasks.Task.CompletedTask;
+
+            orderedCandidates.Sort((a, b) =>
+            {
+                var cmp = a.Order.CompareTo(b.Order);
+                return cmp != 0 ? cmp : string.CompareOrdinal(a.Entry.Resource, b.Entry.Resource);
+            });
 
             return System.Threading.Tasks.Task.Run(() =>
             {
-                for (var i = 0; i < candidates.Count; i++)
+                for (var i = 0; i < orderedCandidates.Count; i++)
                 {
                     if (disposed || System.Threading.Interlocked.Read(ref prefetchedBytesTotal) >= MaxPrefetchedTextureBytes)
                         break;
-                    var entry = candidates[i];
+                    var entry = orderedCandidates[i].Entry;
                     if (prefetchedTextureBytes.ContainsKey(entry.Resource))
                         continue;
                     try
@@ -558,6 +763,7 @@ namespace LovePlus.Content
         {
             if (textureCache.TryGetValue(entry.Resource, out var cached) && cached != null)
             {
+                textureCacheHitCount++;
                 TouchTextureLru(entry.Resource);
                 return cached;
             }
@@ -573,6 +779,7 @@ namespace LovePlus.Content
         {
             if (textureCache.TryGetValue(entry.Resource, out var cached) && cached != null)
             {
+                textureCacheHitCount++;
                 TouchTextureLru(entry.Resource);
                 return cached;
             }
@@ -591,6 +798,10 @@ namespace LovePlus.Content
                 Debug.LogWarning("LOVEPLUS_LOOSE_EXTRA_IMAGE_DECODE_FAILED: " + entry.FullPath);
                 return null;
             }
+            if (everDecodedTextures.Add(entry.Resource))
+                firstTextureDecodeCount++;
+            else
+                duplicateTextureDecodeCount++;
             CacheTexture(entry.Resource, texture);
             return texture;
         }
@@ -619,6 +830,7 @@ namespace LovePlus.Content
                 }
                 textureCache.Remove(victim);
                 spriteCache.Remove(victim);
+                textureEvictionCount++;
             }
         }
 
@@ -626,6 +838,7 @@ namespace LovePlus.Content
         {
             if (spriteCache.TryGetValue(entry.Resource, out var cached) && cached != null)
             {
+                textureCacheHitCount++;
                 TouchTextureLru(entry.Resource);
                 return cached;
             }
@@ -717,7 +930,14 @@ namespace LovePlus.Content
             spriteCache.Clear();
             textureLru.Clear();
             textureLruNodes.Clear();
+            everDecodedTextures.Clear();
             cachedTextureBytes = 0;
+            prewarmCandidateCount = 0;
+            prewarmFilteredOutCount = 0;
+            textureCacheHitCount = 0;
+            firstTextureDecodeCount = 0;
+            duplicateTextureDecodeCount = 0;
+            textureEvictionCount = 0;
         }
 
         public void Dispose()

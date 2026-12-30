@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using LovePlus.Content;
 using LovePlus.Scenario;
 using Newtonsoft.Json;
@@ -94,6 +95,8 @@ namespace LovePlus.Models
         private static byte[] cachedBuiltInFashionBytes;
         private static bool cachedBuiltInOpeningPresent;
         private static bool builtInCatalogsPreloaded;
+        private static Task<LovePlusCatalogDocument<LovePlusPresentationDocument>> cachedBuiltInPresentationTask;
+        private static Task<LovePlusCatalogDocument<LovePlusFashionDocument>> cachedBuiltInFashionTask;
 
         /// <summary>
         /// Pre-cache built-in pure-JSON engine tables on the Unity main thread
@@ -114,10 +117,37 @@ namespace LovePlus.Models
             builtInCatalogsPreloaded = true;
         }
 
+        /// <summary>
+        /// Call on the Unity main thread at startup (Frame 0) to immediately fan out
+        /// built-in presentation (8.3 MB) and fashion (2.9 MB) JSON deserialization
+        /// across two background worker cores before external content scanning finishes.
+        /// </summary>
+        public static void BeginPreloadBuiltInDocuments()
+        {
+            PreloadBuiltInCatalogs();
+            if (JsonConvert.DefaultSettings != null)
+                return;
+            if (cachedBuiltInPresentationTask == null && cachedBuiltInPresentationBytes != null)
+            {
+                var bytes = cachedBuiltInPresentationBytes;
+                cachedBuiltInPresentationTask = Task.Run(() =>
+                    LovePlusCatalogDocument<LovePlusPresentationDocument>.Read(
+                        bytes, LovePlusPresentationDocument.FromReader));
+            }
+            if (cachedBuiltInFashionTask == null && cachedBuiltInFashionBytes != null)
+            {
+                var bytes = cachedBuiltInFashionBytes;
+                cachedBuiltInFashionTask = Task.Run(() =>
+                    LovePlusCatalogDocument<LovePlusFashionDocument>.Read(
+                        bytes, LovePlusFashionDocument.FromReader));
+            }
+        }
+
         private readonly LovePlusContentScanResult scan;
         private readonly Dictionary<string, LovePlusPerformanceCharacterEntry> charactersById;
         private readonly Dictionary<string, LovePlusPerformanceVisualVariantEntry> variantsById;
         private readonly bool canReuseDocuments;
+        private readonly bool usesBuiltInPresentation;
         private readonly LovePlusCatalogDocument<LovePlusPresentationDocument> presentationSource;
         private readonly LovePlusCatalogDocument<LovePlusFashionDocument> fashionSource;
 
@@ -126,9 +156,11 @@ namespace LovePlus.Models
             LovePlusPerformanceCatalog catalog,
             LovePlusCatalogDocument<LovePlusPresentationDocument> presentation,
             LovePlusCatalogDocument<LovePlusFashionDocument> fashion,
-            bool canReuseDocuments)
+            bool canReuseDocuments,
+            bool usesBuiltInPresentation = false)
         {
             this.canReuseDocuments = canReuseDocuments;
+            this.usesBuiltInPresentation = usesBuiltInPresentation;
             this.scan = scan;
             Catalog = catalog;
             presentationSource = presentation;
@@ -189,6 +221,15 @@ namespace LovePlus.Models
                 LovePlusPresentationDocument.FromReader,
                 canReuseDocuments && JsonConvert.DefaultSettings == null ? presentationSource : null).Document;
 
+        public LovePlusPresentationDocument ReadBuiltInPresentationFast()
+        {
+            if (usesBuiltInPresentation && canReuseDocuments && JsonConvert.DefaultSettings == null)
+                return Presentation;
+            if (cachedBuiltInPresentationBytes == null)
+                throw new InvalidDataException("Built-in unity_presentation_v3 bytes are unavailable.");
+            return ReadPresentation(cachedBuiltInPresentationBytes);
+        }
+
         public static bool TryCreate(
             LovePlusContentScanResult scan,
             out LovePlusPerformanceLibrary library,
@@ -242,17 +283,40 @@ namespace LovePlus.Models
                 // Keep its original parse path instead of assuming equivalence.
                 var canReuse = JsonConvert.DefaultSettings == null;
                 if (!canReuse || prepared?.canReuseDocuments == false) prepared = null;
-                var presentation = IsAvailable(presentationFile)
-                    ? LovePlusCatalogDocument<LovePlusPresentationDocument>.Read(
-                        presentationFile.FullPath, LovePlusPresentationDocument.FromReader, prepared?.presentationSource)
-                    : LovePlusCatalogDocument<LovePlusPresentationDocument>.Read(
-                        cachedBuiltInPresentationBytes, LovePlusPresentationDocument.FromReader, prepared?.presentationSource);
-                var fashion = IsAvailable(fashionFile)
-                    ? LovePlusCatalogDocument<LovePlusFashionDocument>.Read(
-                        fashionFile.FullPath, LovePlusFashionDocument.FromReader, prepared?.fashionSource)
-                    : LovePlusCatalogDocument<LovePlusFashionDocument>.Read(
-                        cachedBuiltInFashionBytes, LovePlusFashionDocument.FromReader, prepared?.fashionSource);
-                library = new LovePlusPerformanceLibrary(scan, catalog, presentation, fashion, canReuse);
+                var extPres = IsAvailable(presentationFile);
+                var extFash = IsAvailable(fashionFile);
+
+                var presTask = Task.Run(() =>
+                {
+                    var prepPres = prepared?.presentationSource ??
+                                   (canReuse && cachedBuiltInPresentationTask != null
+                                       ? cachedBuiltInPresentationTask.GetAwaiter().GetResult()
+                                       : null);
+                    if (extPres)
+                        return LovePlusCatalogDocument<LovePlusPresentationDocument>.Read(
+                            presentationFile.FullPath, LovePlusPresentationDocument.FromReader, prepPres);
+                    return prepPres ?? LovePlusCatalogDocument<LovePlusPresentationDocument>.Read(
+                        cachedBuiltInPresentationBytes, LovePlusPresentationDocument.FromReader);
+                });
+
+                var fashTask = Task.Run(() =>
+                {
+                    var prepFash = prepared?.fashionSource ??
+                                   (canReuse && cachedBuiltInFashionTask != null
+                                       ? cachedBuiltInFashionTask.GetAwaiter().GetResult()
+                                       : null);
+                    if (extFash)
+                        return LovePlusCatalogDocument<LovePlusFashionDocument>.Read(
+                            fashionFile.FullPath, LovePlusFashionDocument.FromReader, prepFash);
+                    return prepFash ?? LovePlusCatalogDocument<LovePlusFashionDocument>.Read(
+                        cachedBuiltInFashionBytes, LovePlusFashionDocument.FromReader);
+                });
+
+                Task.WhenAll(presTask, fashTask).GetAwaiter().GetResult();
+                var presentation = presTask.GetAwaiter().GetResult();
+                var fashion = fashTask.GetAwaiter().GetResult();
+                library = new LovePlusPerformanceLibrary(
+                    scan, catalog, presentation, fashion, canReuse, usesBuiltInPresentation: !extPres);
                 return true;
             }
             catch (Exception exception) when (

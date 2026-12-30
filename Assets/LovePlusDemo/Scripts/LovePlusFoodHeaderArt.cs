@@ -22,23 +22,34 @@ namespace LovePlus.Demo
             internal Header(Texture2D panel, Rect panelUv, Texture2D title, Rect titleUv)
             { Panel = panel; PanelUv = panelUv; Title = title; TitleUv = titleUv; }
         }
+        private static void EnsureCatalogLoaded()
+        {
+            if (catalogAttempted) return;
+            catalogAttempted = true;
+            var source = LovePlusResources.Load<TextAsset>(Prefix + "catalog");
+            var catalog = source == null ? null : JsonUtility.FromJson<Catalog>(source.text);
+            if (catalog?.schema == "loveplus-food-header-art-v1" && catalog.assets != null && catalog.mapping != null)
+            {
+                images = new Dictionary<string, Image>();
+                foreach (var image in catalog.assets) images.Add(image.id, image);
+                var next = new Dictionary<int, Mapping>();
+                foreach (var row in catalog.mapping) next.Add(row.index, row);
+                mapping = next;
+            }
+        }
+
+        public static void PrefetchBytesForIndex(int originalIndex)
+        {
+            EnsureCatalogLoaded();
+            if (mapping == null || !mapping.TryGetValue(originalIndex, out var selected)) return;
+            if (!images.TryGetValue(selected.panel, out var panel) || !images.TryGetValue(selected.title, out var title)) return;
+            _ = LovePlusResources.PrefetchLooseTextureBytesAsync(panel.resource, title.resource);
+        }
+
         public static bool TryLoad(int originalIndex, out Header header)
         {
             header = default;
-            if (!catalogAttempted)
-            {
-                catalogAttempted = true;
-                var source = LovePlusResources.Load<TextAsset>(Prefix + "catalog");
-                var catalog = source == null ? null : JsonUtility.FromJson<Catalog>(source.text);
-                if (catalog?.schema == "loveplus-food-header-art-v1" && catalog.assets != null && catalog.mapping != null)
-                {
-                    images = new Dictionary<string, Image>();
-                    foreach (var image in catalog.assets) images.Add(image.id, image);
-                    var next = new Dictionary<int, Mapping>();
-                    foreach (var row in catalog.mapping) next.Add(row.index, row);
-                    mapping = next;
-                }
-            }
+            EnsureCatalogLoaded();
             if (mapping == null || !mapping.TryGetValue(originalIndex, out var selected)) return false;
             if (!images.TryGetValue(selected.panel, out var panel) || !images.TryGetValue(selected.title, out var title)) return false;
             var panelTex = TryTexture(panel);

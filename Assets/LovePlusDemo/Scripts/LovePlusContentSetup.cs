@@ -234,10 +234,14 @@ namespace LovePlus.Demo
             try
             {
                 var chosen = Path.GetFullPath(folder.Trim());
+                LovePlusRomDirectStore.CaptureTemporaryCachePathSafe();
                 var timing = LovePlus.Models.LovePlusModelLoadTiming.Start();
                 prepared = await Task.Run(() =>
                 {
-                    var result = LovePlusOfflineContent.ValidateRootAndPrepareMount(chosen);
+                    var result = LovePlusOfflineContent.ValidateRootAndPrepareMount(
+                        chosen,
+                        includeLooseExtra: true,
+                        allowStartupSnapshotCache: true);
                     try
                     {
                         LovePlusOfflineContent.ValidateInstalledPackVersion(chosen, minimumVersion, requiredVersion);

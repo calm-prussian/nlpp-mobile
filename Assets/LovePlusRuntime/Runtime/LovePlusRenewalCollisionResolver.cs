@@ -68,7 +68,16 @@ namespace LovePlus.Scenario
 
         public byte Resolve(Ray worldRay, LovePlusRenewalSkinshipStage stage)
         {
-            return Resolve(worldRay, region => LovePlusRenewalCollisionCatalog.IsEnabled((byte)region, stage));
+            var ray = InPresentationSpace(worldRay);
+            var closest = float.PositiveInfinity;
+            byte region = 0;
+            for (var index = 0; index < shapes.Length; index++)
+            {
+                var shape = shapes[index];
+                if (!LovePlusRenewalCollisionCatalog.IsEnabled(shape.Region, stage)) continue;
+                ReadProbe(index).Test(ray, ref closest, ref region);
+            }
+            return region;
         }
 
         // Capacitive finger pads (~8-10 mm) are much wider than the 3DS stylus tip,

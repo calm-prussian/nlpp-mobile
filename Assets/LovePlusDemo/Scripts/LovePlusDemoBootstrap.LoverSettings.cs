@@ -18,6 +18,7 @@ namespace LovePlus.Demo
 
         private void ShowLoverSettingsMenu(bool fromSkip)
         {
+            CreateGameSettingsOverlay();
             loverSettingsFromSkip = fromSkip;
             if (skipRoot != null) skipRoot.SetActive(false);
             StopLoverInventoryUi();
