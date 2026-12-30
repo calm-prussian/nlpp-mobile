@@ -406,10 +406,15 @@ namespace LovePlus.Demo
             yield return null;
             Task<bool> pending = null;
             var succeeded = false;
+            var postSyncWriteAt = visibleSince;
             try
             {
                 pending = SaveWhileShowingProgress?.Invoke(returnAfterSave);
-                if (pending == null) succeeded = WriteSave(returnAfterSave);
+                if (pending == null)
+                {
+                    succeeded = WriteSave(returnAfterSave);
+                    postSyncWriteAt = Time.realtimeSinceStartupAsDouble;
+                }
             }
             catch (Exception error)
             {
@@ -417,7 +422,9 @@ namespace LovePlus.Demo
                 pending = null;
                 succeeded = false;
             }
-            while (pending?.IsCompleted == false || Time.realtimeSinceStartupAsDouble - visibleSince < MinimumSavingSeconds)
+            while (pending?.IsCompleted == false ||
+                   Time.realtimeSinceStartupAsDouble - visibleSince < MinimumSavingSeconds ||
+                   (pending == null && Time.realtimeSinceStartupAsDouble - postSyncWriteAt < 0.35))
                 yield return null;
             if (pending != null)
             {

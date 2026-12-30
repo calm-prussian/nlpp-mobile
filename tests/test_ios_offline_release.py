@@ -106,6 +106,15 @@ class IosOfflineReleaseTests(unittest.TestCase):
         self.assertIn("UIFileSharingEnabled", cs_text)
         self.assertIn("dev.yseternal.loveplus.lpk", cs_text)
         self.assertIn("UTImportedTypeDeclarations", cs_text)
+        self.assertIn("UIApplicationSceneManifest", cs_text)
+        self.assertIn("LovePlusSceneDelegate", cs_text)
+
+        scene_mm = repo_root / "Assets/Plugins/iOS/LovePlusSceneDelegate.mm"
+        scene_meta = repo_root / "Assets/Plugins/iOS/LovePlusSceneDelegate.mm.meta"
+        self.assertTrue(scene_mm.is_file())
+        self.assertTrue(scene_meta.is_file())
+        self.assertIn("IMPL_APP_CONTROLLER_SUBCLASS(LovePlusUnityAppController)", scene_mm.read_text(encoding="utf-8"))
+        self.assertIn("-fobjc-arc", scene_meta.read_text(encoding="utf-8"))
 
         xcrun = shutil.which("xcrun")
         if sys.platform == "darwin" and xcrun:
@@ -115,12 +124,37 @@ class IosOfflineReleaseTests(unittest.TestCase):
                 obj_out = self.root / "LovePlusContentPicker.o"
                 compile_check = subprocess.run([
                     xcrun, "--sdk", "iphoneos", "clang++",
-                    "-arch", "arm64", "-miphoneos-version-min=13.0",
+                    "-arch", "arm64", "-miphoneos-version-min=15.0",
                     "-fobjc-arc", "-ObjC++",
                     "-c", str(picker_mm), "-o", str(obj_out),
                 ], capture_output=True, text=True)
                 self.assertEqual(compile_check.returncode, 0, compile_check.stderr)
                 self.assertTrue(obj_out.is_file())
+
+                stub_dir = self.root / "unity-headers"
+                stub_dir.mkdir()
+                (stub_dir / "UnityAppController.h").write_text(
+                    "#import <UIKit/UIKit.h>\n"
+                    "@interface UnityAppController : NSObject <UIApplicationDelegate>\n"
+                    "@property (retain, nonatomic) UIWindow *window;\n"
+                    "@end\n"
+                    "#ifdef __cplusplus\nextern \"C\" {\n#endif\n"
+                    "UnityAppController *GetAppController(void);\n"
+                    "#ifdef __cplusplus\n}\n#endif\n"
+                    "#define IMPL_APP_CONTROLLER_SUBCLASS(ClassName) "
+                    "@interface ClassName(Override) +(void)load; @end "
+                    "@implementation ClassName(Override) +(void)load { extern const char* AppControllerClassName; AppControllerClassName = #ClassName; } @end\n",
+                    encoding="utf-8",
+                )
+                scene_obj_out = self.root / "LovePlusSceneDelegate.o"
+                scene_compile = subprocess.run([
+                    xcrun, "--sdk", "iphoneos", "clang++",
+                    "-arch", "arm64", "-miphoneos-version-min=15.0",
+                    "-fobjc-arc", "-ObjC++", "-I", str(stub_dir),
+                    "-c", str(scene_mm), "-o", str(scene_obj_out),
+                ], capture_output=True, text=True)
+                self.assertEqual(scene_compile.returncode, 0, scene_compile.stderr)
+                self.assertTrue(scene_obj_out.is_file())
 
 
 if __name__ == "__main__":

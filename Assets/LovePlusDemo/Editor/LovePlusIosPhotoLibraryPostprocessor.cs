@@ -65,6 +65,10 @@ namespace LovePlus.Demo.Editor
             EnsureSupportedInterfaceOrientations(dict, "UISupportedInterfaceOrientations");
             EnsureSupportedInterfaceOrientations(dict, "UISupportedInterfaceOrientations~ipad");
 
+            // Adopt UIKit's UIScene lifecycle explicitly so iOS 26/27+ SDK builds do not
+            // trap on launch in ___UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption.
+            EnsureSceneManifest(dict);
+
             EnsureImportedLpkUti(dict);
             EnsureDocumentTypeDeclaration(dict);
 
@@ -149,6 +153,32 @@ namespace LovePlus.Demo.Editor
                 if (!required.Contains(extra))
                     array.Add(new XElement("string", extra));
             }
+        }
+
+        private static void EnsureSceneManifest(XElement rootDict)
+        {
+            var manifest = new XElement("dict",
+                new XElement("key", "UIApplicationSupportsMultipleScenes"),
+                new XElement("false"),
+                new XElement("key", "UISceneConfigurations"),
+                new XElement("dict",
+                    new XElement("key", "UIWindowSceneSessionRoleApplication"),
+                    new XElement("array",
+                        new XElement("dict",
+                            new XElement("key", "UISceneConfigurationName"),
+                            new XElement("string", "Default Configuration"),
+                            new XElement("key", "UISceneDelegateClassName"),
+                            new XElement("string", "LovePlusSceneDelegate")))));
+
+            var existing = FindKeyValueElement(rootDict, "UIApplicationSceneManifest");
+            if (existing != null)
+            {
+                existing.ReplaceWith(manifest);
+                return;
+            }
+
+            rootDict.Add(new XElement("key", "UIApplicationSceneManifest"));
+            rootDict.Add(manifest);
         }
 
         private static void EnsureImportedLpkUti(XElement rootDict)
