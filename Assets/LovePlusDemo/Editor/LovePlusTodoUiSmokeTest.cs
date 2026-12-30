@@ -302,13 +302,16 @@ namespace LovePlus.Demo.Editor
             state.WriteNativeValue(LovePlusFriendQuestState.ActionCountKey(120), (uint)(active[0].ActionCount + 2));
             Require(LovePlusTodoCatalog.Active(state, 22)[0].IsNew,
                 "A legacy ToDo must become NEW on subsequent progress.");
-            Require(LovePlusAchievementCatalog.All.Count >= 100 &&
+            Require(LovePlusAchievementCatalog.All.Count == LovePlusAchievementCatalog.TotalCount &&
+                    LovePlusAchievementCatalog.All.Count == 188 &&
                     LovePlusAchievementCatalog.Categories.Count == 4,
-                "Status page must expose the complete recovered achievement catalog");
+                "Status page must expose the complete 188-entry achievement catalog");
             var todoPoints = LovePlusAchievementCatalog.All.Single(value =>
-                value.Condition == "ToDo积分500以上");
-            Require(LovePlusAchievementCatalog.IsUnlocked(todoPoints, state, 0),
-                "Known ToDo-point achievement must read the live quest point owner");
+                value.SpecialItemId == 73u);
+            Require(LovePlusAchievementCatalog.IsUnlocked(todoPoints, state, 0) &&
+                    !string.IsNullOrWhiteSpace(todoPoints.Condition) &&
+                    !string.IsNullOrWhiteSpace(todoPoints.UnlockedTitle),
+                "Known ToDo-point achievement (#073) must read the live quest point owner");
         }
 
         private static void VerifyNavigationAndDetail()
@@ -428,9 +431,18 @@ namespace LovePlus.Demo.Editor
                             expectedTitle120 &&
                         persisted == 1,
                     "Selecting a ToDo must highlight it, show detail and persist NEW consumption");
+                var row120Before = Find(root.transform, "ToDo 120");
                 Click(root.transform, "Close Detail");
-                Require(!Find(root.transform, "ToDo Detail Overlay").activeSelf,
-                    "Detail popup must close back to its list");
+                Require(!Find(root.transform, "ToDo Detail Overlay").activeSelf &&
+                        ReferenceEquals(Find(root.transform, "ToDo 120"), row120Before),
+                    "Detail popup must close back to its list without destroying unchanged rows");
+                var soundsBeforeReclick = sounds.ToArray();
+                // Issue #43 regression: re-clicking an already-seen ToDo row must not trigger redundant persistence.
+                Click(root.transform, "ToDo 120");
+                Require(persisted == 1, "Re-selecting an already-seen ToDo triggered redundant save persistence");
+                Click(root.transform, "Close Detail");
+                sounds.Clear();
+                sounds.AddRange(soundsBeforeReclick);
                 var activePage = Find(root.transform, "ToDo Active Page").transform;
                 ExecuteEvents.Execute(Find(activePage, "Back Button"), press, ExecuteEvents.pointerDownHandler);
                 Click(activePage, "Back Button");
@@ -519,6 +531,13 @@ namespace LovePlus.Demo.Editor
                         unlockedHeartTex.name.Contains("Heat02") &&
                         lockedHeartTex.name.Contains("Heat01"),
                     "Unlocked and locked achievement rows must use distinct Heat02 (pink) and Heat01 (gray) dotted heart sprites");
+                var unlockedLabel = Find(Find(statusRows, $"Achievement {unlockedAchievement.Number:000}").transform, "Achievement Condition")
+                    .GetComponent<Text>().text;
+                var lockedLabel = Find(Find(statusRows, $"Achievement {lockedAchievement.Number:000}").transform, "Achievement Condition")
+                    .GetComponent<Text>().text;
+                Require(unlockedLabel == unlockedAchievement.UnlockedTitle &&
+                        lockedLabel == lockedAchievement.Condition,
+                    "Status rows must display 0x0601 unlocked title when unlocked and 0x0600 condition when locked");
                 owner.ShowMainMenu();
                 Click(root.transform, "Back Button");
                 Require(returned && !owner.IsVisible,

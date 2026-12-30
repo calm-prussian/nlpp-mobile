@@ -13691,7 +13691,7 @@ namespace LovePlus.Demo
                     if (persistentSession.Progression.LoverMode.IsActive) ReturnToLoverHome();
                     else ShowRoom();
                 },
-                () => TryPersistBrowsingMutation("todo-status-updated"),
+                () => MarkBrowsingViewFlagDirty("todo-status-updated"),
                 PlayUiSoundEffect);
             todoUi.ConfigureLoverMenus(
                 () => persistentSession?.Progression?.LoverMode?.IsActive == true,
@@ -14188,6 +14188,7 @@ namespace LovePlus.Demo
         private void ShowRoom()
         {
             CloseFriendScheduleTutorial();
+            FlushPendingBrowsingFlagsIfNeeded("return-to-friend-room");
             if (persistentSession?.Progression?.LoverMode?.IsActive == true)
             {
                 ShowLoverHome();

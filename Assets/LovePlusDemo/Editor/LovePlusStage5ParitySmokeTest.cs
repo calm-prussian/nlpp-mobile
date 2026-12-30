@@ -551,7 +551,7 @@ namespace LovePlus.Demo.Editor
                      special.TryOwns(128, out var has128) && has128 &&
                      special.TryOwns(129, out var has129) && has129,
                     "Collecting all 47 prefectures must grant SpecialItem 82..128 and 129.");
-                Need(LovePlusAchievementCatalog.All.Any(a => a.Condition.Contains("47都道府县") &&
+                Need(LovePlusAchievementCatalog.All.Any(a => a.SpecialItemId == 129u &&
                      LovePlusAchievementCatalog.IsUnlocked(a, gameState, 10)),
                     "Achievement catalog is missing unlocked SpecialItem 129 goal.");
             }

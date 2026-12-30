@@ -57,6 +57,11 @@ namespace LovePlus.Demo
         private RectTransform historyTodoMenuButtonRect;
         private RectTransform detailCloseRect;
         private GameObject detailReserveButton;
+        private Text detailTitleText;
+        private Text detailDeadlineLabelText;
+        private Text detailDeadlineText;
+        private Text detailDescriptionText;
+        private bool detailListDirty;
         private GameObject todoNoticeOverlay;
         private LovePlusInformationDialog todoNoticeDialog;
         private Text statusCategory;
@@ -522,7 +527,7 @@ namespace LovePlus.Demo
                 "Detail Title Backing", panel.transform,
                 new Vector2(0f, 76f), new Vector2(188f, 34f),
                 DetailLabel, 2f);
-            AddText(
+            detailTitleText = AddText(
                 "Detail Title", panel.transform, string.Empty, 11, Ink,
                 new Vector2(0f, 76f), new Vector2(180f, 32f), TextAnchor.MiddleCenter);
             AddDetailPanel(
@@ -533,10 +538,10 @@ namespace LovePlus.Demo
                 "Deadline Label Backing", panel.transform,
                 new Vector2(-67f, 40f), new Vector2(42f, 16f),
                 DetailLabel, 1f);
-            AddText(
+            detailDeadlineLabelText = AddText(
                 "Deadline Label", panel.transform, "期限", 9, Ink,
                 new Vector2(-67f, 41f), new Vector2(36f, 14f), TextAnchor.MiddleLeft);
-            AddText(
+            detailDeadlineText = AddText(
                 "Detail Deadline", panel.transform, string.Empty, 10, Ink,
                 new Vector2(30f, 40f), new Vector2(120f, 22f), TextAnchor.MiddleCenter);
             AddDetailPanel(
@@ -555,6 +560,7 @@ namespace LovePlus.Demo
                 new Vector2(0f, -35f), new Vector2(174f, 56f), TextAnchor.UpperLeft);
             description.horizontalOverflow = HorizontalWrapMode.Wrap;
             description.verticalOverflow = VerticalWrapMode.Truncate;
+            detailDescriptionText = description;
             AddDetailReserveButton(panel.transform);
             AddDetailCloseButton(panel.transform);
             detailOverlay.SetActive(false);
@@ -762,13 +768,13 @@ namespace LovePlus.Demo
                     }
                 }
                 selected.gameObject.SetActive(true);
-                ShowDetail(item);
+                ShowDetail(item, row);
             });
         }
 
         private LovePlusTodoSnapshot currentDetailItem;
 
-        private void ShowDetail(LovePlusTodoSnapshot item)
+        private void ShowDetail(LovePlusTodoSnapshot item, GameObject row = null)
         {
             currentDetailItem = item;
             var state = stateProvider();
@@ -776,19 +782,21 @@ namespace LovePlus.Demo
             {
                 if (sessionNewlyOfferedLoverIds.Remove(item.Definition.QuestId))
                 {
+                    row?.transform.Find("New Badge")?.gameObject.SetActive(false);
                     RefreshNewBadges();
                 }
             }
-            else
+            else if (LovePlusTodoCatalog.TryMarkSeen(state, item))
             {
-                LovePlusTodoCatalog.MarkSeen(state, item);
+                row?.transform.Find("New Badge")?.gameObject.SetActive(false);
+                RefreshNewBadges();
                 persistSeenState?.Invoke();
             }
-            FindText(detailOverlay.transform, "Detail Title").text = item.Definition.Title;
-            FindText(detailOverlay.transform, "Deadline Label").text =
+            (detailTitleText ?? FindText(detailOverlay.transform, "Detail Title")).text = item.Definition.Title;
+            (detailDeadlineLabelText ?? FindText(detailOverlay.transform, "Deadline Label")).text =
                 item.Lifecycle == LovePlusTodoLifecycle.Active ? "期限" : "达成日期";
-            FindText(detailOverlay.transform, "Detail Deadline").text = FormatDeadline(item);
-            FindText(detailOverlay.transform, "Detail Description").text = item.Definition.Description;
+            (detailDeadlineText ?? FindText(detailOverlay.transform, "Detail Deadline")).text = FormatDeadline(item);
+            (detailDescriptionText ?? FindText(detailOverlay.transform, "Detail Description")).text = item.Definition.Description;
             ConfigureDetailButtons(item);
             detailOverlay.SetActive(true);
             detailOverlay.transform.SetAsLastSibling();
@@ -845,6 +853,7 @@ namespace LovePlus.Demo
                     if (LovePlusLoverTodoRuntime.TryReserve(state, girl, item.Definition.QuestId, now, out var error))
                     {
                         sessionNewlyOfferedLoverIds.Remove(item.Definition.QuestId);
+                        detailListDirty = true;
                         persistSeenState?.Invoke();
                         RefreshLoverOverviewPanel();
                         RefreshNewBadges();
@@ -905,6 +914,8 @@ namespace LovePlus.Demo
             currentDetailItem = null;
             detailOverlay.SetActive(false);
             RefreshLoverOverviewPanel();
+            if (!detailListDirty) return;
+            detailListDirty = false;
             if (activePage.activeSelf)
             {
                 RebuildTodoList(false);
@@ -936,7 +947,8 @@ namespace LovePlus.Demo
                 var girlId = loverGirlProvider != null ? loverGirlProvider() : -1;
                 var synced = specialItems.SyncOfflineAchievements(relationshipDays, girlId,
                     loverInventoryProvider?.Invoke(), photoCountProvider != null ? photoCountProvider() : -1,
-                    loverFriendshipProvider?.Invoke());
+                    loverFriendshipProvider?.Invoke(),
+                    lover ? walletBalanceProvider?.Invoke() : null);
                 var enabledItems = specialItems.EnablePendingNewItems(girlId);
                 if (synced.Length > 0 || enabledItems.Length > 0)
                 {
@@ -991,9 +1003,10 @@ namespace LovePlus.Demo
                     circleCenter, new Vector2(34f, 34f), TextAnchor.MiddleCenter);
                 number.fontStyle = FontStyle.Bold;
                 var condition = AddText(
-                    "Achievement Condition", row.transform, achievement.Condition,
-                    10, unlocked ? Ink : new Color32(170, 170, 170, 255),
+                    "Achievement Condition", row.transform, achievement.GetDisplayText(unlocked),
+                    9, unlocked ? Ink : new Color32(170, 170, 170, 255),
                     new Vector2(20f, 0f), new Vector2(150f, 39f), TextAnchor.MiddleLeft);
+                condition.lineSpacing = 0.95f;
                 condition.horizontalOverflow = HorizontalWrapMode.Wrap;
                 condition.verticalOverflow = VerticalWrapMode.Truncate;
             }
