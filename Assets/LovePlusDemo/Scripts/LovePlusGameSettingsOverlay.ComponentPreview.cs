@@ -89,6 +89,7 @@ namespace LovePlus.Demo
         private GameObject weatherTestEntry;
         private System.Action weatherTestStart;
         private LovePlusOptionMenuItem fpsToggleItem;
+        private LovePlusOptionMenuItem voiceTranscriptToggleItem;
         private LovePlusOptionMenuItem galleryUnlockToggleItem;
         private LovePlusOptionMenuItem extraResourcesToggleItem;
         private System.Action extraResourcesToggleAction;
@@ -106,6 +107,24 @@ namespace LovePlus.Demo
             settings.ShowDebugFps = !settings.ShowDebugFps;
             Play(cursorSound);
             RefreshDebugFpsToggle();
+            CommitChange();
+        }
+
+        private void RefreshDebugVoiceTranscriptToggle()
+        {
+            if (voiceTranscriptToggleItem == null || settings == null) return;
+            voiceTranscriptToggleItem.Label.text = settings.ShowDebugVoiceTranscript
+                ? "语音识别文字：开启"
+                : "语音识别文字：关闭";
+            voiceTranscriptToggleItem.Selected = settings.ShowDebugVoiceTranscript;
+        }
+
+        private void ToggleDebugVoiceTranscript()
+        {
+            if (settings == null) return;
+            settings.ShowDebugVoiceTranscript = !settings.ShowDebugVoiceTranscript;
+            Play(cursorSound);
+            RefreshDebugVoiceTranscriptToggle();
             CommitChange();
         }
 
@@ -159,6 +178,7 @@ namespace LovePlus.Demo
             ConfigureVoiceBlowEntry(null);
             ConfigureExtraResourcesToggle(null, null);
             RefreshDebugFpsToggle();
+            RefreshDebugVoiceTranscriptToggle();
             RefreshDebugGalleryUnlockToggle();
             SetMyroomDebugEntries(true);
             debugMenuRoot.GetComponent<Image>().color = host == LovePlusGameSettingsHost.Title
@@ -207,6 +227,7 @@ namespace LovePlus.Demo
                 voiceBlowTestEntry,
                 weatherTestEntry,
                 fpsToggleItem != null ? fpsToggleItem.gameObject : null,
+                voiceTranscriptToggleItem != null ? voiceTranscriptToggleItem.gameObject : null,
                 galleryUnlockToggleItem != null ? galleryUnlockToggleItem.gameObject : null,
                 extraResourcesToggleItem != null ? extraResourcesToggleItem.gameObject : null,
                 clockDebugButton != null ? clockDebugButton.gameObject : null,
@@ -454,6 +475,11 @@ namespace LovePlus.Demo
             fpsToggleItem.Label.resizeTextForBestFit = true;
             fpsToggleItem.Label.resizeTextMinSize = 9;
             fpsToggleItem.Label.resizeTextMaxSize = 13;
+            voiceTranscriptToggleItem = LovePlusOptionMenuItem.Create(debugMenuPanel, font, "Debug Voice Transcript Toggle", "语音识别文字：关闭",
+                Vector2.zero, ToggleDebugVoiceTranscript, width: 202, alignment: TextAnchor.MiddleCenter, height: debugItemHeight);
+            voiceTranscriptToggleItem.Label.resizeTextForBestFit = true;
+            voiceTranscriptToggleItem.Label.resizeTextMinSize = 9;
+            voiceTranscriptToggleItem.Label.resizeTextMaxSize = 13;
             galleryUnlockToggleItem = LovePlusOptionMenuItem.Create(debugMenuPanel, font, "Debug Gallery Unlock Toggle", "解锁图集：关闭",
                 Vector2.zero, ToggleDebugGalleryUnlock, width: 202, alignment: TextAnchor.MiddleCenter, height: debugItemHeight);
             galleryUnlockToggleItem.Label.resizeTextForBestFit = true;

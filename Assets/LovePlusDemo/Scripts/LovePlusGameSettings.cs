@@ -26,6 +26,7 @@ namespace LovePlus.Demo
         public const int MaximumTextSpeed = 4;
         public const int MinimumMicrophoneSensitivity = 1;
         public const int MaximumMicrophoneSensitivity = 4;
+        public const int DefaultMicrophoneSensitivity = 3; // High sensitivity by default for mobile microphones
         internal const bool DefaultHelpEveryTime = false; // Original settings initializer 3d84d4 clears +0x20.
 
         public string InterfaceFontId = LovePlusFonts.DefaultInterface;
@@ -35,7 +36,7 @@ namespace LovePlus.Demo
         public float BgmVolume = 1f;
         public float SoundEffectVolume = 1f;
         public float VoiceVolume = 1f;
-        public int MicrophoneSensitivity = 2;
+        public int MicrophoneSensitivity = DefaultMicrophoneSensitivity;
         public bool EnableMicrophoneBlow = true;
         public bool EnableVoiceRecognition = true;
         public bool UseHighDefinitionBackgrounds = true;
@@ -118,6 +119,7 @@ namespace LovePlus.Demo
         }
         public bool? DebugModeOverride;
         public bool ShowDebugFps = true;
+        public bool ShowDebugVoiceTranscript;
         public bool DebugUnlockAllGallery;
 
         public static bool IsDefaultDebugEnvironment()
@@ -176,7 +178,7 @@ namespace LovePlus.Demo
             BgmVolume = 1f;
             SoundEffectVolume = 1f;
             VoiceVolume = 1f;
-            MicrophoneSensitivity = 2;
+            MicrophoneSensitivity = DefaultMicrophoneSensitivity;
             EnableMicrophoneBlow = true;
             EnableVoiceRecognition = true;
             UseHighDefinitionBackgrounds = true;
@@ -186,6 +188,7 @@ namespace LovePlus.Demo
             ResetGraphics();
             DebugModeOverride = null;
             ShowDebugFps = true;
+            ShowDebugVoiceTranscript = false;
             DebugUnlockAllGallery = false;
         }
 
@@ -296,6 +299,7 @@ namespace LovePlus.Demo
         private const string HelpFrequencyKey = Prefix + "HelpFrequency";
         private const string DebugModeOverrideKey = Prefix + "DebugModeOverride";
         private const string ShowDebugFpsKey = Prefix + "ShowDebugFps";
+        private const string ShowDebugVoiceTranscriptKey = Prefix + "ShowDebugVoiceTranscript";
         private const string DebugUnlockAllGalleryKey = Prefix + "DebugUnlockAllGallery";
 
         public static LovePlusGameSettingsState Load() => Load(PlayerPrefs.GetInt, PlayerPrefs.GetFloat, PlayerPrefs.HasKey, PlayerPrefs.GetString);
@@ -318,7 +322,7 @@ namespace LovePlus.Demo
                 VoiceVolume = readFloat(Prefix + "VoiceVolume", 1f),
                 MicrophoneSensitivity = readInt(
                     Prefix + "MicrophoneSensitivity",
-                    2),
+                    LovePlusGameSettingsState.DefaultMicrophoneSensitivity),
                 EnableMicrophoneBlow = readInt(
                     Prefix + "EnableMicrophoneBlow",
                     1) != 0,
@@ -343,6 +347,7 @@ namespace LovePlus.Demo
                     ? readInt(DebugModeOverrideKey, 0) != 0
                     : (bool?)null,
                 ShowDebugFps = readInt(ShowDebugFpsKey, 1) != 0,
+                ShowDebugVoiceTranscript = readInt(ShowDebugVoiceTranscriptKey, 0) != 0,
                 DebugUnlockAllGallery = readInt(DebugUnlockAllGalleryKey, 0) != 0
             };
             if (hasKey(HighDefinitionAllKey))
@@ -398,6 +403,7 @@ namespace LovePlus.Demo
             else
                 deleteKey(DebugModeOverrideKey);
             writeInt(ShowDebugFpsKey, settings.ShowDebugFps ? 1 : 0);
+            writeInt(ShowDebugVoiceTranscriptKey, settings.ShowDebugVoiceTranscript ? 1 : 0);
             writeInt(DebugUnlockAllGalleryKey, settings.DebugUnlockAllGallery ? 1 : 0);
             deleteKey(HighDefinitionAllKey);
             commit();
@@ -498,6 +504,7 @@ namespace LovePlus.Demo
             DismissGraphicsModalImmediately();
             fromCategoryMenu = false;
             SelectCategory(soundPage);
+            ResetSoundDisplayScrollToTop();
             navigationHost = host;
             debugMenuFromHost = false;
             aboutFromHost = false;

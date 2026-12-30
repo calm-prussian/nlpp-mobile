@@ -554,9 +554,11 @@ namespace LovePlus.Demo
             {
                 if (LovePlusDreamSpeechCatalog.TryMatchPrompt(transcript, activeTextPrompt, out var dictIndex))
                 {
+                    microphoneService.Asr.RecordMatchResult(transcript.UtteranceSequence, matched: true);
                     SubmitSpeechResult(dictIndex);
                     return;
                 }
+                microphoneService.Asr.RecordMatchResult(transcript.UtteranceSequence, matched: false);
             }
         }
 

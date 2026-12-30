@@ -229,7 +229,7 @@ namespace LovePlus.Demo
         {
             var blowOn = settings == null || settings.EnableMicrophoneBlow;
             var voiceOn = settings == null || settings.EnableVoiceRecognition;
-            var sens = settings?.MicrophoneSensitivity ?? 2;
+            var sens = settings?.MicrophoneSensitivity ?? LovePlusGameSettingsState.DefaultMicrophoneSensitivity;
             var vol = mic != null && blowOn ? mic.Processor.ReadVolume3() : 0;
             var hasMicDevice = LovePlusMicrophoneService.HasCachedSystemMicrophone();
             var blowPart = !blowOn

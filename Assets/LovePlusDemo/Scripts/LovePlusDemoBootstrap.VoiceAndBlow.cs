@@ -121,15 +121,20 @@ namespace LovePlus.Demo
                                    (loverPhotographySpeechPanel == null || !loverPhotographySpeechPanel.activeInHierarchy);
             var scriptVoice = voiceSettingOn && (activeScriptRecVoiceLease != null || storyRecoveryVoiceLease != null);
             var lplusVoice = voiceSettingOn && lplusVoiceLease != null && activePlayMode == DemoPlayMode.LplusHome;
+            var dreamVoice = voiceSettingOn &&
+                             microphoneService != null &&
+                             microphoneService.HasActiveLeaseWithTag("dream-speech");
             // Original TripDream (code.bin 0x5a4c4c / 0x5a2c04 / 0x5a3030) displays the exact same
             // 7-frame Com_Mike_Ico_Anm indicator via 0x457c48 during active steam-blowing windows.
             var travelDreamBlow = blowSettingOn &&
                                   microphoneService != null &&
-                                  microphoneService.HasActiveLeaseWithTag("travel-dream-blow");
+                                  (microphoneService.HasActiveLeaseWithTag("travel-dream-blow") ||
+                                   microphoneService.HasActiveLeaseWithTag("dream-blow"));
 
-            var shouldShow = scriptVoice || lplusVoice || photographyVoice || travelDreamBlow;
+            var shouldShow = scriptVoice || lplusVoice || photographyVoice || dreamVoice || travelDreamBlow;
             if (!shouldShow)
             {
+                voiceRecognitionIndicator?.SetDebugTranscript(false, null);
                 voiceRecognitionIndicator?.SetState(false, 0f);
                 return;
             }
@@ -144,6 +149,17 @@ namespace LovePlus.Demo
                              microphoneService.ReadMeterVolume3() >= 8 ||
                              (travelDreamBlow && microphoneService.ReadBlowVolume10() >= 8));
 
+            var showDebugTranscript = IsDebugModeEnabled &&
+                                      gameSettings != null &&
+                                      gameSettings.ShowDebugVoiceTranscript;
+            var blowOnly = travelDreamBlow && !(scriptVoice || lplusVoice || photographyVoice || dreamVoice);
+            var debugTranscriptText = showDebugTranscript && microphoneService != null
+                ? microphoneService.Asr.FormatDebugHudText(
+                    isListeningSpeech: microphoneService.Vad.IsInSpeech,
+                    isBlowOnly: blowOnly,
+                    blowVolume: microphoneService.ReadBlowVolume10())
+                : null;
+
             // 1. L+ Mode: align center horizontally on the exact same line as LovePlusLplusHud's
             //    mail/call/alarm icons (TitleBar local y = -35f, size 24x24, symmetric right x = +100f).
             if (lplusVoice && lplusHomePanel?.TitleBar != null)
@@ -155,6 +171,7 @@ namespace LovePlus.Demo
                 var rightX = rightHudOccupied ? 72f : 100f;
                 var worldCenter = lplusHomePanel.TitleBar.transform.TransformPoint(new Vector3(rightX, -35f, 0f));
                 voiceRecognitionIndicator.SetStateWorldCenter(worldCenter, iconSize: 24f, speechActive: micActive);
+                voiceRecognitionIndicator.SetDebugTranscript(showDebugTranscript, debugTranscriptText, uiFont);
                 return;
             }
 
@@ -163,13 +180,15 @@ namespace LovePlus.Demo
             if (photographyVoice)
             {
                 voiceRecognitionIndicator.SetState(true, safeTop + 50f, rightInset: 10f, speechActive: micActive, iconSize: 24f);
+                voiceRecognitionIndicator.SetDebugTranscript(showDebugTranscript, debugTranscriptText, uiFont);
                 return;
             }
 
-            // 3. Travel Dream Blowing: top-right corner respecting safe-area top.
-            if (travelDreamBlow)
+            // 3. Travel Dream Blowing / Dream Speech: top-right corner respecting safe-area top.
+            if (travelDreamBlow || dreamVoice)
             {
                 voiceRecognitionIndicator.SetState(true, safeTop + 8f, rightInset: 8f, speechActive: micActive, iconSize: 24f);
+                voiceRecognitionIndicator.SetDebugTranscript(showDebugTranscript, debugTranscriptText, uiFont);
                 return;
             }
 
@@ -188,6 +207,7 @@ namespace LovePlus.Demo
             var topInset = topBarVisible ? ScenarioTopBarHeight + 1f : safeTop + 8f;
             var rightInset = fastForwardRightVisible ? 38f : (cameraBtnVisible ? 50f : 6f);
             voiceRecognitionIndicator.SetState(true, topInset, rightInset, speechActive: micActive, iconSize: 24f);
+            voiceRecognitionIndicator.SetDebugTranscript(showDebugTranscript, debugTranscriptText, uiFont);
         }
 
         private float ComputeSafeTopInsetInCanvas(RectTransform canvasRect)
@@ -277,6 +297,7 @@ namespace LovePlus.Demo
                 if (LovePlusBilingualSpeechMatcher.TryMatchBilingual(transcript, lplusVoiceCandidates, out var match, minScore: 0.69f) &&
                     match.CandidateId >= 0)
                 {
+                    mic.Asr.RecordMatchResult(transcript.UtteranceSequence, matched: true);
                     if (session.SubmitRecognizedVoiceKeyword(match.CandidateId, revision, showingAnswers))
                     {
                         Debug.Log($"LOVEPLUS_LPLUS_VOICE_RECOGNIZED: group={match.CandidateId}, lang={match.MatchedLanguage}, score={match.Score:F2}");
@@ -284,12 +305,16 @@ namespace LovePlus.Demo
                         return;
                     }
                 }
-                else if (HasMeaningfulUnmatchedSpeech(transcript) &&
-                         session.SubmitUnrecognizedVoiceKeyword(revision, showingAnswers))
+                else
                 {
-                    Debug.Log($"LOVEPLUS_LPLUS_VOICE_UNRECOGNIZED_FALLBACK: answer={showingAnswers}, ja='{transcript.JapaneseText}', zh='{transcript.ChineseText}'");
-                    ReleaseLplusVoiceLease();
-                    return;
+                    mic.Asr.RecordMatchResult(transcript.UtteranceSequence, matched: false);
+                    if (HasMeaningfulUnmatchedSpeech(transcript) &&
+                        session.SubmitUnrecognizedVoiceKeyword(revision, showingAnswers))
+                    {
+                        Debug.Log($"LOVEPLUS_LPLUS_VOICE_UNRECOGNIZED_FALLBACK: answer={showingAnswers}, ja='{transcript.JapaneseText}', zh='{transcript.ChineseText}'");
+                        ReleaseLplusVoiceLease();
+                        return;
+                    }
                 }
             }
         }
@@ -359,14 +384,17 @@ namespace LovePlus.Demo
                         {
                             if (!LovePlusScriptRecognitionVoiceSession.IsLoudEnoughForMode(dictMode, transcript))
                             {
+                                mic.Asr.RecordMatchResult(transcript.UtteranceSequence, matched: false, "音量偏小");
                                 Debug.Log($"LOVEPLUS_STORY_RECOVERY_VOICE_TOO_QUIET: mode={dictMode}, nativeVol={transcript.NativePeakVolume}, peak={transcript.PeakAmplitude:F3}");
                                 continue;
                             }
+                            mic.Asr.RecordMatchResult(transcript.UtteranceSequence, matched: true);
                             storyRecoveryVoiceCoroutine = null;
                             dialoguePresenter.HideScenarioContent();
                             finish(outcome.RecVoiceIndex);
                             yield break;
                         }
+                        mic.Asr.RecordMatchResult(transcript.UtteranceSequence, matched: false);
                     }
                     yield return null;
                 }
@@ -721,15 +749,18 @@ namespace LovePlus.Demo
                             {
                                 if (!recSession.IsLoudEnough(transcript))
                                 {
+                                    mic.Asr.RecordMatchResult(transcript.UtteranceSequence, matched: false, "音量偏小");
                                     Debug.Log($"LOVEPLUS_SCRIPT_VOICE_TOO_QUIET: mode={recSession.ActiveMode}, nativeVol={transcript.NativePeakVolume}, peak={transcript.PeakAmplitude:F3}");
                                     CompleteWith(null, unrecognizedSpeech: true);
                                     yield break;
                                 }
+                                mic.Asr.RecordMatchResult(transcript.UtteranceSequence, matched: true);
                                 Debug.Log($"LOVEPLUS_SCRIPT_VOICE_RECOGNIZED: mode={recSession.ActiveMode}, idx={matchedOutcome.RecVoiceIndex}, word={matchedOutcome.RecVoiceWordIndex}, minScore={recSession.MinScore}");
                                 CompleteWith(matchedOutcome);
                                 yield break;
                             }
 
+                            mic.Asr.RecordMatchResult(transcript.UtteranceSequence, matched: false);
                             if (HasMeaningfulUnmatchedSpeech(transcript))
                             {
                                 Debug.Log($"LOVEPLUS_SCRIPT_VOICE_UNRECOGNIZED: mode={recSession.ActiveMode}, ja='{transcript.JapaneseText}', zh='{transcript.ChineseText}'");

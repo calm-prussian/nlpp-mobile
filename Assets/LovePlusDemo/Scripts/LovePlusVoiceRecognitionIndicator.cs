@@ -19,15 +19,21 @@ namespace LovePlus.Demo
 
         private RectTransform iconRect;
         private RawImage iconImage;
+        private RectTransform debugBannerRect;
+        private Text debugBannerText;
         private CanvasGroup canvasGroup;
         private readonly Texture2D[] frames = new Texture2D[FrameCount];
         private int currentFrame;
         private float frameTimer;
         private bool isVisible;
         private bool isSpeechActive;
+        private bool debugTranscriptVisible;
+        private string debugTranscriptText = string.Empty;
 
         public bool IsShowing => isVisible && gameObject.activeSelf;
         public int CurrentFrameIndex => currentFrame;
+        public bool IsDebugTranscriptShowing => IsShowing && debugBannerRect != null && debugBannerRect.gameObject.activeSelf;
+        public string DebugTranscriptText => debugBannerText != null ? debugBannerText.text : string.Empty;
 
         public static LovePlusVoiceRecognitionIndicator Attach(RectTransform safeArea)
         {
@@ -59,14 +65,81 @@ namespace LovePlus.Demo
             var raw = iconGo.GetComponent<RawImage>();
             raw.raycastTarget = false;
 
+            var bannerGo = new GameObject("Voice Debug Transcript Banner", typeof(RectTransform), typeof(Image));
+            var bannerRect = (RectTransform)bannerGo.transform;
+            bannerRect.SetParent(rootRect, false);
+            bannerRect.anchorMin = new Vector2(1f, 1f);
+            bannerRect.anchorMax = new Vector2(1f, 1f);
+            bannerRect.pivot = new Vector2(1f, 1f);
+            bannerRect.sizeDelta = new Vector2(106f, 18f);
+            bannerRect.anchoredPosition = new Vector2(-8f, -70f);
+            var bannerBg = bannerGo.GetComponent<Image>();
+            bannerBg.color = new Color32(18, 28, 32, 208);
+            bannerBg.raycastTarget = false;
+
+            var textGo = new GameObject("Voice Debug Transcript Text", typeof(RectTransform), typeof(Text));
+            var textRect = (RectTransform)textGo.transform;
+            textRect.SetParent(bannerRect, false);
+            textRect.anchorMin = Vector2.zero;
+            textRect.anchorMax = Vector2.one;
+            textRect.offsetMin = new Vector2(4f, 1f);
+            textRect.offsetMax = new Vector2(-4f, -1f);
+            var bannerText = textGo.GetComponent<Text>();
+            bannerText.font = LovePlusFonts.Current(LovePlusFontRole.Interface) ?? Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            bannerText.fontSize = 9;
+            bannerText.resizeTextForBestFit = true;
+            bannerText.resizeTextMinSize = 6;
+            bannerText.resizeTextMaxSize = 9;
+            bannerText.alignment = TextAnchor.MiddleRight;
+            bannerText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            bannerText.verticalOverflow = VerticalWrapMode.Truncate;
+            bannerText.color = Color.white;
+            bannerText.raycastTarget = false;
+            bannerGo.SetActive(false);
+
             var indicator = root.AddComponent<LovePlusVoiceRecognitionIndicator>();
             indicator.iconRect = rect;
             indicator.iconImage = raw;
+            indicator.debugBannerRect = bannerRect;
+            indicator.debugBannerText = bannerText;
             indicator.canvasGroup = group;
             indicator.LoadOrBuildFrames();
             raw.texture = indicator.frames[0];
             root.SetActive(false);
             return indicator;
+        }
+
+        public void SetDebugTranscript(bool visible, string text, Font uiFont = null)
+        {
+            debugTranscriptVisible = visible;
+            debugTranscriptText = text ?? string.Empty;
+            if (debugBannerRect == null || debugBannerText == null)
+                return;
+            if (uiFont != null && debugBannerText.font != uiFont)
+                debugBannerText.font = uiFont;
+            var shouldShow = isVisible && visible && !string.IsNullOrEmpty(debugTranscriptText);
+            if (debugBannerRect.gameObject.activeSelf != shouldShow)
+                debugBannerRect.gameObject.SetActive(shouldShow);
+            if (shouldShow && !string.Equals(debugBannerText.text, debugTranscriptText, System.StringComparison.Ordinal))
+                debugBannerText.text = debugTranscriptText;
+            if (shouldShow)
+                SyncDebugBannerPosition();
+        }
+
+        private void SyncDebugBannerPosition()
+        {
+            if (debugBannerRect == null || iconRect == null)
+                return;
+            var iconSize = iconRect.sizeDelta;
+            debugBannerRect.anchorMin = iconRect.anchorMin;
+            debugBannerRect.anchorMax = iconRect.anchorMax;
+            debugBannerRect.pivot = new Vector2(1f, 1f);
+            // Align right edge with icon's right edge and sit 2px directly underneath the icon.
+            var rightX = iconRect.anchoredPosition.x + (1f - iconRect.pivot.x) * iconSize.x;
+            var bottomY = iconRect.anchoredPosition.y - iconRect.pivot.y * iconSize.y - 2f;
+            var targetPos = new Vector2(rightX, bottomY);
+            if ((debugBannerRect.anchoredPosition - targetPos).sqrMagnitude > 0.01f)
+                debugBannerRect.anchoredPosition = targetPos;
         }
 
         public void SetState(bool visible, float topInset, float rightInset = 8f, bool speechActive = false, float iconSize = 24f)
@@ -83,6 +156,7 @@ namespace LovePlus.Demo
             var targetPos = new Vector2(-rightInset, -topInset);
             if ((iconRect.anchoredPosition - targetPos).sqrMagnitude > 0.01f)
                 iconRect.anchoredPosition = targetPos;
+            SyncDebugBannerPosition();
         }
 
         public void SetStateWorldCenter(Vector3 worldCenter, float iconSize = 24f, bool speechActive = false)
@@ -100,6 +174,7 @@ namespace LovePlus.Demo
             iconRect.sizeDelta = new Vector2(iconSize, iconSize);
             if ((iconRect.anchoredPosition - localPos).sqrMagnitude > 0.01f)
                 iconRect.anchoredPosition = localPos;
+            SyncDebugBannerPosition();
         }
 
         private void ApplyVisibility(bool visible)

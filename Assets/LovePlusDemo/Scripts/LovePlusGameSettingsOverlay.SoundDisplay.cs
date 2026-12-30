@@ -11,6 +11,8 @@ namespace LovePlus.Demo
         private static readonly Color32 SettingLabelInk = new Color32(50, 52, 52, 255);
         private RectTransform soundPanel;
         private RectTransform soundPanelArea;
+        private RectTransform soundPanelContent;
+        private ScrollRect soundPanelScroll;
         private LovePlusTexturedButton everyTimeButton, onceButton;
         private LovePlusTexturedButton cgHd, cgOriginal, backgroundHd, backgroundOriginal;
         private LovePlusTexturedButton backgroundBlurOn, backgroundBlurOff;
@@ -38,9 +40,27 @@ namespace LovePlus.Demo
             Stretch(soundPanelArea);
             soundPanelArea.offsetMin = new Vector2(0, 43);
             soundPanelArea.offsetMax = new Vector2(0, -40);
-            var frame = LovePlusWindowFrame.Create(soundPanelArea, "Settings Panel", LovePlusWindowStyle.TelephonePlus,
-                Vector2.zero, SoundPanelSize);
+            soundPanelArea.gameObject.AddComponent<Image>().color = Color.clear;
+            soundPanelArea.gameObject.AddComponent<RectMask2D>();
+            soundPanelContent = (RectTransform)CreateRectObject("Sound Panel Content", soundPanelArea).transform;
+            soundPanelContent.anchorMin = new Vector2(0.5f, 1f);
+            soundPanelContent.anchorMax = new Vector2(0.5f, 1f);
+            soundPanelContent.pivot = new Vector2(0.5f, 1f);
+            soundPanelContent.sizeDelta = new Vector2(SoundPanelSize.x, SoundPanelSize.y + 12f);
+            soundPanelContent.anchoredPosition = Vector2.zero;
+            soundPanelScroll = soundPanelArea.gameObject.AddComponent<ScrollRect>();
+            soundPanelScroll.viewport = soundPanelArea;
+            soundPanelScroll.content = soundPanelContent;
+            soundPanelScroll.horizontal = false;
+            soundPanelScroll.vertical = true;
+            soundPanelScroll.movementType = ScrollRect.MovementType.Clamped;
+            soundPanelScroll.scrollSensitivity = 20f;
+            var frame = LovePlusWindowFrame.Create(soundPanelContent, "Settings Panel", LovePlusWindowStyle.TelephonePlus,
+                new Vector2(0f, -(6f + SoundPanelSize.y * 0.5f)), SoundPanelSize);
             soundPanel = frame.rectTransform;
+            soundPanel.anchorMin = new Vector2(0.5f, 1f);
+            soundPanel.anchorMax = new Vector2(0.5f, 1f);
+            soundPanel.pivot = new Vector2(0.5f, 0.5f);
             var panel = frame.transform;
 
             SectionLabel("Help View Label", "帮助视图", 250);
@@ -269,6 +289,48 @@ namespace LovePlus.Demo
             label.raycastTarget = false;
             label.GetComponent<Shadow>().enabled = false;
             return label;
+        }
+
+        private void FitSoundDisplayPanel()
+        {
+            if (soundPanel == null || soundPanelArea == null || !soundPanel.gameObject.activeInHierarchy)
+                return;
+            var bounds = soundPanelArea.rect;
+            if (bounds.width <= 1f || bounds.height <= 1f)
+                return;
+            var size = soundPanel.sizeDelta;
+            // Scale strictly by available width so tall Sound Display contents never shrink horizontally
+            // into a narrow strip; vertical overflow scrolls smoothly inside soundPanelArea.
+            var widthScale = Mathf.Clamp(bounds.width / size.x, .05f, 1f);
+            if (!Mathf.Approximately(soundPanel.localScale.x, widthScale))
+                soundPanel.localScale = Vector3.one * widthScale;
+
+            var scaledHeight = size.y * widthScale;
+            var needsScroll = scaledHeight + 8f > bounds.height;
+            if (soundPanelContent != null)
+            {
+                var contentHeight = needsScroll ? scaledHeight + 12f : bounds.height;
+                var targetContentSize = new Vector2(bounds.width, contentHeight);
+                if ((soundPanelContent.sizeDelta - targetContentSize).sqrMagnitude > 0.01f)
+                    soundPanelContent.sizeDelta = targetContentSize;
+                var targetPanelY = needsScroll ? -(6f + scaledHeight * 0.5f) : -bounds.height * 0.5f;
+                var targetPanelPos = new Vector2(0f, targetPanelY);
+                if ((soundPanel.anchoredPosition - targetPanelPos).sqrMagnitude > 0.01f)
+                    soundPanel.anchoredPosition = targetPanelPos;
+            }
+            if (soundPanelScroll != null)
+            {
+                soundPanelScroll.vertical = needsScroll;
+                if (!needsScroll && !Mathf.Approximately(soundPanelScroll.verticalNormalizedPosition, 1f))
+                    soundPanelScroll.verticalNormalizedPosition = 1f;
+            }
+        }
+
+        private void ResetSoundDisplayScrollToTop()
+        {
+            if (soundPanelScroll == null) return;
+            soundPanelScroll.StopMovement();
+            soundPanelScroll.verticalNormalizedPosition = 1f;
         }
 
         private static void FitSettingsPanel(RectTransform panel, RectTransform area)

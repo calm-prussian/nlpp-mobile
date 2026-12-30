@@ -72,7 +72,7 @@ namespace LovePlus.Demo
             if (interactionGirlsPanel != null && interactionGirlsArea != null) FitSettingsPanel(interactionGirlsPanel, interactionGirlsArea);
             if (componentMenuPanel != null && componentMenuArea != null) FitSettingsPanel(componentMenuPanel, componentMenuArea);
             if (componentDetailPanel != null && componentDetailArea != null) FitSettingsPanel(componentDetailPanel, componentDetailArea);
-            FitSettingsPanel(soundPanel, soundPanelArea);
+            FitSoundDisplayPanel();
             FitSettingsPanel(graphicsPanel, graphicsArea);
             if (graphicsBackendDialogPanel != null && graphicsModalArea != null)
                 FitSettingsPanel(graphicsBackendDialogPanel, graphicsModalArea);
