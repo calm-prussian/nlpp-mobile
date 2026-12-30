@@ -60,7 +60,20 @@ namespace LovePlus.Scenario.Editor
             VerifyRealtimeRelationshipAndPeriodicNotices(catalog);
             VerifyRealtimeScriptAndCalendarNotices(catalog);
             VerifyRealtimeMissedBandHolidayNotices(catalog);
+            VerifyPhotoMailStagingAndDelivery(catalog);
             Debug.Log("LoverResultMailSmokeTest passed: " + cases + " ARM selection/receipt cases, poll/reload/day-reset gates.");
+        }
+
+        public static void RunPhotoMailParityFromCommandLine()
+        {
+            var root = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
+            var conditionPath = Path.Combine(root, "unity-assets/content/LovePlusDemo/Runtime/Mail/condition.bytes");
+            var sendInfoPath = Path.Combine(root, "unity-assets/content/LovePlusDemo/Runtime/Mail/sendinfo.bytes");
+            var catalog = File.Exists(conditionPath) && File.Exists(sendInfoPath)
+                ? LovePlusFriendMailNativeCatalog.Parse(File.ReadAllBytes(conditionPath), File.ReadAllBytes(sendInfoPath))
+                : LovePlusFriendMailNativeCatalog.LoadFromResources();
+            VerifyPhotoMailStagingAndDelivery(catalog);
+            Debug.Log("LOVEPLUS_PHOTO_MAIL_PARITY_PASS: all 8 Lover Photo Mail rules, replies 495/500, and capture plans verified.");
         }
 
         public static void RunRealtimeCatchupHolidayMailFromCommandLine()
@@ -89,7 +102,184 @@ namespace LovePlus.Scenario.Editor
             VerifyRealtimeQuestNoticeRearm(catalog);
             VerifyRealtimeScriptAndCalendarNotices(catalog);
             VerifyRealtimeMissedBandHolidayNotices(catalog);
+            VerifyPhotoMailStagingAndDelivery(catalog);
             Debug.Log("LOVEPLUS_REALTIME_CATCHUP_HOLIDAY_MAIL_PASS: all RTM mail & 27e04c holiday catch-up checks passed.");
+        }
+
+        private static void VerifyPhotoMailStagingAndDelivery(LovePlusFriendMailNativeCatalog catalog)
+        {
+            // 0. Exhaustive FUN_00422f58 try-on outfit table & FUN_0027f564 capture plan verification.
+            Require(LovePlusPhotoMailRules.EligibleTryOnClothingBits.Count == 22, "Expected 22 casual try-on bits (0..14, 31..37)");
+            Require(!LovePlusPhotoMailRules.IsPhotoMailId(0x584), "0x584 is text-only in code.bin FUN_00284228/002861c4");
+            for (var girl = 0; girl < 3; girl++)
+            {
+                foreach (var bit in LovePlusPhotoMailRules.EligibleTryOnClothingBits)
+                {
+                    Require(LovePlusPhotoMailRules.TryResolveTryOnOutfit(girl, bit, out var clothSel, out var variant) &&
+                        clothSel > 0, $"Failed to resolve try-on outfit for girl={girl} bit={bit}");
+                    if (bit >= 32)
+                        Require(variant == (girl == 2 ? 101 + (bit - 32) % 2 : 1 + (bit - 32) % 2),
+                            $"Variant mismatch for girl={girl} bit={bit}: got {variant}");
+                }
+
+                var sampleAppearance = LovePlusLoverAppearanceState.CreateNew();
+                sampleAppearance.EnsureInitializedForFashion((uint)girl, 0u);
+                uint seq = 1u;
+                uint Rng(uint bound) => bound <= 1u ? 0u : (seq = seq * 1664525u + 1013904223u) % bound;
+                foreach (var id in new[] { 0x58B, 0x58C, 0x58D, 0x58E, 0x58F, 0x590, 0x597, 0x5A5 })
+                {
+                    var extra = id == 0x597 ? (byte)32 : id == 0x590 ? (byte)3 : (byte)0;
+                    var plan = LovePlusPhotoMailRules.BuildCapturePlan(id, girl, extra, sampleAppearance, Rng);
+                    Require(plan.SpotSelector > 0 && plan.MotionSelector > 0 && plan.CameraSelector > 0,
+                        $"Invalid capture plan for girl={girl} mail=0x{id:X}");
+                    if (id == 0x58B) Require(plan.ClockHour == 9 && plan.SpotSelector != 166, "0x58B morning spot/hour rule violated");
+                    if (id == 0x58C) Require(plan.ClockHour == 12 && plan.SpotSelector != 166, "0x58C midday spot/hour rule violated");
+                    if (id == 0x58D) Require(plan.ClockHour == 17 && plan.SpotSelector != 165, "0x58D afternoon spot/hour rule violated");
+                    if (id == 0x5A5) Require(plan.OverrideCloth0 == new short[] { 85, 170, 250 }[girl] && plan.ClearBottomSlot1 && plan.RemoveCoat,
+                        "0x5A5 Yukata override mismatch");
+                }
+            }
+
+            // 1. 0x5A5 (1445): 4th Sunday of August (2026-08-23), staged in morning, delivered only during 15:00..17:59 when festival flag is set.
+            {
+                var (game, prog) = CreateRealtimeQuestMailFixture();
+                prog.LoverMode.AddFriendshipDelta(255);
+                var cal = new LovePlusLoverCalendar(null, new DateTime(2025, 4, 1), 0);
+                var receiver = new LovePlusLoverResultMailDelivery(game, prog, catalog);
+                var augSunMorning = new DateTime(2026, 8, 23, 9, 10, 0);
+                Require(!receiver.Poll(augSunMorning, true, false, cal, stagePhotoMail: true).Any(m => m.NativeMailId == 0x5A5),
+                    "0x5A5 must not deliver at 09:10 before 15:00..17:59");
+                Require(LovePlusPhotoMailRules.TryReadStaged(game, out var stagedId, out _) && stagedId == 0x5A5,
+                    "0x5A5 must stage as highest-priority Photo Mail on 4th Sunday of August");
+                var augSunAfternoon = new DateTime(2026, 8, 23, 15, 30, 0);
+                Require(!receiver.Poll(augSunAfternoon, true, false, cal, stagePhotoMail: true).Any(m => m.NativeMailId == 0x5A5),
+                    "0x5A5 requires one of the summer festival story flags (0x94001f04 / 0x8b001f22 / 0x81001f0a)");
+                game.WriteBitFlag(0x94001f04u, 1);
+                var yukata = receiver.Poll(augSunAfternoon.AddMinutes(6), true, false, cal, stagePhotoMail: true)
+                    .SingleOrDefault(m => m.NativeMailId == 0x5A5);
+                Require(yukata != null && yukata.NativeHasAttachment && !LovePlusPhotoMailRules.TryReadStaged(game, out _, out _),
+                    "0x5A5 must deliver at 15:36 with NativeHasAttachment=true and clear staged slot");
+            }
+
+            // 2. 0x58E (1422, flags_20c & 0x80 != 0) & 0x597 (1431, flags_20c & 0x80 == 0 + Reply 500 clothing unlock + all-22-unlocked fallthrough).
+            {
+                var (shopGame, shopProg) = CreateRealtimeQuestMailFixture();
+                shopProg.LoverMode.AddFriendshipDelta(255); // rank 3 (< 750): must NOT stage 0x58E
+                shopProg.LoverMode.Appearance.EnsureInitializedForFashion(0u, 3u);
+                shopProg.LoverMode.Appearance.flags_20c |= 0x80u;
+                shopGame.WriteNativeValue(LovePlusLoverStatisticsState.ClockTotalsKnownKey, 1u);
+                shopGame.WriteNativeValue(LovePlusLoverStatisticsState.ClockTotalsKnownKey + 1u, 53u); // 53 % 30 == 23
+                var cal = new LovePlusLoverCalendar(null, new DateTime(2025, 4, 1), 0);
+                var tueMorning = new DateTime(2026, 10, 13, 9, 0, 0);
+                Require(!LovePlusPhotoMailRules.TryEvaluateStagingCascade(shopGame, shopProg, tueMorning, cal, out _, out _),
+                    "Rank 3 (< 750 friendship) must not stage 0x58E");
+                shopProg.LoverMode.AddFriendshipDelta(600); // 855 >= 750 -> rank 4
+                var shopReceiver = new LovePlusLoverResultMailDelivery(shopGame, shopProg, catalog);
+                shopReceiver.Poll(tueMorning, false, false, cal, stagePhotoMail: true);
+                Require(LovePlusPhotoMailRules.TryReadStaged(shopGame, out var stagedShop, out _) && stagedShop == 0x58E,
+                    "relDays%30==23 with rank>=4 and flags_20c&0x80 must stage 0x58E");
+                var shopMail = shopReceiver.Poll(new DateTime(2026, 10, 13, 15, 15, 0), false, false, cal, stagePhotoMail: true)
+                    .SingleOrDefault(m => m.NativeMailId == 0x58E);
+                Require(shopMail != null && shopMail.NativeHasAttachment, "0x58E must deliver in weekday band 4 with attachment");
+
+                var (tryGame, tryProg) = CreateRealtimeQuestMailFixture();
+                tryProg.LoverMode.AddFriendshipDelta(800); // rank 4 (>= 750)
+                tryProg.LoverMode.Appearance.EnsureInitializedForFashion(0u, 3u);
+                tryProg.LoverMode.Appearance.flags_20c &= ~0x80u;
+                tryGame.WriteNativeValue(LovePlusLoverStatisticsState.ClockTotalsKnownKey, 1u);
+                tryGame.WriteNativeValue(LovePlusLoverStatisticsState.ClockTotalsKnownKey + 1u, 23u);
+                var tryReceiver = new LovePlusLoverResultMailDelivery(tryGame, tryProg, catalog);
+                tryReceiver.Poll(tueMorning, false, false, cal, stagePhotoMail: true);
+                Require(LovePlusPhotoMailRules.TryReadStaged(tryGame, out var stagedTry, out var stagedBit) &&
+                    stagedTry == 0x597 && LovePlusPhotoMailRules.EligibleTryOnClothingBits.Contains(stagedBit),
+                    "relDays%30==23 with flags_20c&0x80==0 must stage 0x597 and a valid locked casual bit");
+                var tryAfternoon = new DateTime(2026, 10, 13, 15, 20, 0);
+                var tryMail = tryReceiver.Poll(tryAfternoon, false, false, cal, stagePhotoMail: true)
+                    .SingleOrDefault(m => m.NativeMailId == 0x597);
+                Require(tryMail != null && tryMail.NativeHasAttachment && tryMail.NativeDownloadedGroup == stagedBit,
+                    "0x597 must deliver with NativeHasAttachment=true and NativeDownloadedGroup=clothBit");
+
+                // Reply 500 unlocks clothing_unlock_2bc[clothBit] and enqueues 0x598!
+                tryProg.CommitPlayerActive(LovePlusPlayerActiveState.CreateNew());
+                var reply500 = new LovePlusLoverMailReplyTransaction(LovePlusSaveCodec.Capture(tryProg, tryGame, 1), catalog: catalog);
+                reply500.Send(tryMail.Id, 500, -1, tryAfternoon.AddMinutes(2), false, false);
+                var unlockedMask = reply500.Progression.LoverMode.Appearance.clothing_unlock_2bc[stagedBit >> 5];
+                Require((unlockedMask & (1u << (stagedBit & 31))) != 0u &&
+                    reply500.Progression.FriendMode.Communications.PendingMail.Count == 1,
+                    "Replying 500 to 0x597 must unlock clothing_unlock_2bc[clothBit] and queue 0x598");
+
+                // When all 22 casual bits are unlocked, 0x597 falls through to 0x58F (rank >= 5, friendship >= 1200)!
+                var (allUnlGame, allUnlProg) = CreateRealtimeQuestMailFixture();
+                allUnlProg.LoverMode.AddFriendshipDelta(1500); // rank 5 (>= 1200)
+                allUnlProg.LoverMode.Appearance.EnsureInitializedForFashion(0u, 3u);
+                foreach (var bit in LovePlusPhotoMailRules.EligibleTryOnClothingBits)
+                    allUnlProg.LoverMode.Appearance.clothing_unlock_2bc[bit >> 5] |= 1u << (bit & 31);
+                allUnlGame.WriteNativeValue(LovePlusLoverStatisticsState.ClockTotalsKnownKey, 1u);
+                allUnlGame.WriteNativeValue(LovePlusLoverStatisticsState.ClockTotalsKnownKey + 1u, 23u);
+                Require(LovePlusPhotoMailRules.TryEvaluateStagingCascade(allUnlGame, allUnlProg, tueMorning, cal, out var fallthroughId, out _) &&
+                    fallthroughId == 0x58F,
+                    "When all 22 casual outfits are unlocked, 0x597 must fall through to lower-priority Photo Mail");
+                var selfReceiver = new LovePlusLoverResultMailDelivery(allUnlGame, allUnlProg, catalog);
+                var selfEvening = new DateTime(2026, 10, 13, 18, 15, 0); // band 5 (18:00..20:59)
+                var selfMail = selfReceiver.Poll(selfEvening, false, false, cal, stagePhotoMail: true)
+                    .SingleOrDefault(m => m.NativeMailId == 0x58F);
+                Require(selfMail != null && selfMail.NativeHasAttachment,
+                    "0x58F milestone selfie must deliver in evening band 5 with NativeHasAttachment=true");
+            }
+
+            // 3. 0x590 (1424, Hairstyle Preview + Reply 495 sets appearance.hair_213).
+            {
+                var (hairGame, hairProg) = CreateRealtimeQuestMailFixture();
+                hairProg.LoverMode.AddFriendshipDelta(255);
+                hairProg.LoverMode.Appearance.EnsureInitializedForFashion(0u, 3u);
+                var initialHairChoice = hairProg.LoverMode.Appearance.hair_212;
+                var appts = hairProg.LoverMode.Appointments;
+                appts.BeginDraft(1);
+                appts.SelectDate(new DateTime(2026, 10, 18, 12, 0, 0));
+                appts.SelectSpot(201);
+                appts.CommitDraft(false);
+                new LovePlusLoverMailNotificationState(hairGame).ObserveReceived(0x4c4, 0, true);
+                var cal = new LovePlusLoverCalendar(null, new DateTime(2025, 4, 1), 0);
+                var hairReceiver = new LovePlusLoverResultMailDelivery(hairGame, hairProg, catalog);
+                var hairNow = new DateTime(2026, 10, 14, 12, 15, 0);
+                var hairMail = hairReceiver.Poll(hairNow, false, false, cal, stagePhotoMail: true)
+                    .SingleOrDefault(m => m.NativeMailId == 0x590);
+                Require(hairMail != null && hairMail.NativeHasAttachment && hairMail.NativeDownloadedGroup.HasValue &&
+                    hairMail.NativeDownloadedGroup.Value != initialHairChoice,
+                    "0x590 must stage & deliver distinct preview hair choice when slot 1 is active and 0x4c4 was received");
+
+                hairProg.CommitPlayerActive(LovePlusPlayerActiveState.CreateNew());
+                var reply495 = new LovePlusLoverMailReplyTransaction(LovePlusSaveCodec.Capture(hairProg, hairGame, 1), catalog: catalog);
+                reply495.Send(hairMail.Id, 495, -1, hairNow.AddMinutes(3), false, false);
+                Require(reply495.Progression.LoverMode.Appearance.hair_213 == unchecked((sbyte)hairMail.NativeDownloadedGroup.Value),
+                    "Replying 495 to 0x590 must assign appearance.hair_213 to the previewed hair choice");
+            }
+
+            // 4. 0x58B / 0x58C / 0x58D Sunday outing & date-busy suppression.
+            {
+                var (sunGame, sunProg) = CreateRealtimeQuestMailFixture();
+                var history = new LovePlusLoverMailNotificationState(sunGame);
+                history.ObserveReceived(0x58F, 0, true); // Isolate Sunday outing branch
+                var cal = new LovePlusLoverCalendar(null, new DateTime(2025, 4, 1), 0);
+                var sunDate = new DateTime(2026, 10, 18, 8, 30, 0); // Sunday
+                var sunReceiver = new LovePlusLoverResultMailDelivery(sunGame, sunProg, catalog);
+
+                // Busy with date today suppresses Sunday outing staging.
+                sunGame.WriteBitFlag(0x0400063cu, 1);
+                Require(!LovePlusPhotoMailRules.TryEvaluateStagingCascade(sunGame, sunProg, sunDate, cal, out _, out _),
+                    "Date-completed flag 0x0400063c must suppress Sunday outing Photo Mail");
+                sunGame.WriteBitFlag(0x0400063cu, 0);
+
+                sunReceiver.EnsureRealtimePhotoMailStagedForDay(sunDate, cal);
+                Require(LovePlusPhotoMailRules.TryReadStaged(sunGame, out var outingId, out _) &&
+                    outingId is 0x58B or 0x58C or 0x58D,
+                    "Free Sunday must stage one of 0x58B / 0x58C / 0x58D");
+                var targetHour = outingId == 0x58B ? 9 : outingId == 0x58C ? 12 : 15;
+                var outingMail = sunReceiver.Poll(new DateTime(2026, 10, 18, targetHour, 10, 0), true, false, cal, stagePhotoMail: true)
+                    .SingleOrDefault(m => m.NativeMailId == outingId);
+                Require(outingMail != null && outingMail.NativeHasAttachment,
+                    $"Staged Sunday outing 0x{outingId:X} must deliver in its target band ({targetHour}:10) with attachment");
+            }
         }
 
         private static void VerifyRealtimeMissedBandHolidayNotices(LovePlusFriendMailNativeCatalog catalog)

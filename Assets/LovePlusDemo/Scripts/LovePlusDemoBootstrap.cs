@@ -13895,6 +13895,7 @@ namespace LovePlus.Demo
             friendMailUi = friendMailRoot.AddComponent<LovePlusFriendMailUi>();
             friendMailUi.Initialize(persistentSession, uiFont,
                 null, ShowRoom, PlayUiSoundEffect);
+            friendMailUi.ConfigureAttachments(ResolveLoverMailPhotoAttachment, IsLoverMailPhotoCapturePending);
             friendMailRoot.SetActive(false);
 
             if (friendTelephoneRoot == null)

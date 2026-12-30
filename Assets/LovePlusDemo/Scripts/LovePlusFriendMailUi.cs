@@ -6,6 +6,7 @@ using LovePlus.Content;
 using LovePlus.Scenario;
 using LovePlus.UiAnimation;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace LovePlus.Demo
@@ -64,7 +65,13 @@ namespace LovePlus.Demo
         private int sortMode;
         private LovePlusFriendMailDirection boxDirection = LovePlusFriendMailDirection.Incoming;
         private Func<LovePlusFriendMail, LovePlusPhotoAlbumEntry> resolvePhotoAttachment;
+        private Func<LovePlusFriendMail, bool> isPhotoAttachmentPending;
         private Texture2D attachmentPreviewTexture;
+        private static Texture2D cachedMailPicFrameTexture;
+        private static Texture2D fallbackMailClipTexture;
+        private Coroutine attachmentFadeCoroutine;
+        private GameObject attachmentPostFadeOverlay;
+        private bool attachmentViewerOpen;
         private readonly List<RawImage> unreadBadges = new List<RawImage>();
         private readonly Dictionary<(string Id, uint Seq, int Girl, int MailId), string> fittedInboxSummaries =
             new Dictionary<(string, uint, int, int), string>();
@@ -113,8 +120,13 @@ namespace LovePlus.Demo
             session = owner;
         }
 
-        public void ConfigureAttachments(Func<LovePlusFriendMail, LovePlusPhotoAlbumEntry> resolver) =>
+        public void ConfigureAttachments(
+            Func<LovePlusFriendMail, LovePlusPhotoAlbumEntry> resolver,
+            Func<LovePlusFriendMail, bool> isCapturePending = null)
+        {
             resolvePhotoAttachment = resolver;
+            isPhotoAttachmentPending = isCapturePending;
+        }
 
         public void RefreshLiveMailView()
         {
@@ -463,7 +475,7 @@ namespace LovePlus.Demo
                     AddUnreadBadge(row, new Vector2(-77, 14));
                 if (mail.IsProtected) Texture(row, "Lock", ResourceRoot, "Mail_Fol01_Lock", new Vector2(-77, 0), new Vector2(24, 26));
                 if (mail.Direction == LovePlusFriendMailDirection.Incoming && HasAttachment(mail))
-                    Texture(row, "Clip", ResourceRoot, "MailClip01", new Vector2(86, 10), new Vector2(14, 14));
+                    AddInboxAttachmentClip(row);
                 // Clip the text region, not just the outer list: the white row
                 // ends before the list viewport and the grey scrollbar gutter.
                 var textClip = Rect("Text Clip", row, new Vector2(13, 0), new Vector2(144, 38));
@@ -550,7 +562,8 @@ namespace LovePlus.Demo
                 image.gameObject.SetActive(resource.Length > 0);
                 if (resource.Length > 0) image.texture = LovePlus.Content.LovePlusResources.Load<Texture2D>(ResourceRoot + resource);
             }
-            Label(letterRoot, FormatMailDate(mail), new Vector2(-43, 99), new Vector2(96, 22), 12);
+            var dateLabel = Label(letterRoot, FormatMailDate(mail), new Vector2(-43, 99), new Vector2(96, 22), 12);
+            dateLabel.name = "Mail Date";
             if (mail.Direction == LovePlusFriendMailDirection.Outgoing && mail.NativeEmojiIndex is int sentEmoji)
                 Texture(letterRoot, "Sent Emoji", ResourceRoot, $"emoji_{sentEmoji + 1:00}", new Vector2(76, 99), new Vector2(20, 20));
             var viewport = Rect("Letter Viewport", letterRoot, new Vector2(0, -8), new Vector2(180, 182));
@@ -605,13 +618,8 @@ namespace LovePlus.Demo
                     Vector2.zero, threadRoot.sizeDelta, 11, TextAnchor.MiddleCenter);
                 nextLeftX -= 54f;
             }
-            var attachment = ResolveAttachment(mail);
-            if (attachment != null)
-            {
-                var attachRoot = ToolbarButton("Attach", nextLeftX, new Color32(92, 188, 198, 255),
-                    () => ShowAttachmentOverlay(attachment), out _);
-                Label(attachRoot, "附件", Vector2.zero, attachRoot.sizeDelta, 11, TextAnchor.MiddleCenter);
-            }
+            if (HasAttachment(mail))
+                BuildAttachmentToolbarButton(parent, nextLeftX, mail);
 
             RectTransform ToolbarButton(string name, float x, Color border, Action action, out Button button)
             {
@@ -987,6 +995,217 @@ namespace LovePlus.Demo
         private LovePlusPhotoAlbumEntry ResolveAttachment(LovePlusFriendMail mail) =>
             HasAttachment(mail) ? resolvePhotoAttachment?.Invoke(mail) : null;
 
+        public bool IsAttachmentViewerOpen => attachmentViewerOpen && overlay != null;
+
+        private sealed class MailSpritePressState : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IPointerExitHandler
+        {
+            private RawImage target;
+            private Texture2D normal;
+            private Texture2D pressed;
+            private Button button;
+
+            public void Bind(RawImage image, Texture2D offTexture, Texture2D onTexture, Button owner)
+            {
+                target = image;
+                normal = offTexture;
+                pressed = onTexture != null ? onTexture : offTexture;
+                button = owner;
+                if (target != null) target.texture = normal;
+            }
+
+            public void OnPointerDown(PointerEventData eventData)
+            {
+                if (target != null && (button == null || button.IsInteractable()))
+                    target.texture = pressed;
+            }
+
+            public void OnPointerUp(PointerEventData eventData)
+            {
+                if (target != null) target.texture = normal;
+            }
+
+            public void OnPointerExit(PointerEventData eventData)
+            {
+                if (target != null) target.texture = normal;
+            }
+
+            private void OnDisable()
+            {
+                if (target != null && normal != null) target.texture = normal;
+            }
+        }
+
+        private static Texture2D LoadMailRomSprite(string baseName)
+        {
+            var packed = LovePlus.Content.LovePlusResources.Load<Texture2D>(ResourceRoot + baseName);
+            if (packed != null) return packed;
+            return LovePlusDokodemoOriginalArt.LoadTexture("Package_05197/Mail/timg/" + baseName + ".png", bilinear: true);
+        }
+
+        private static Texture2D GetFallbackMailClipTexture()
+        {
+            if (fallbackMailClipTexture != null) return fallbackMailClipTexture;
+            const int w = 18;
+            const int h = 19;
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false)
+            {
+                name = "MailClip01_Fallback",
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp
+            };
+            var clear = new Color32(0, 0, 0, 0);
+            var pixels = new Color32[w * h];
+            for (var i = 0; i < pixels.Length; i++) pixels[i] = clear;
+            var stroke = new Color32(84, 170, 184, 255);
+            void Plot(int x, int y)
+            {
+                if (x >= 0 && x < w && y >= 0 && y < h)
+                    pixels[y * w + x] = stroke;
+            }
+            for (var y = 3; y <= 14; y++) { Plot(5, y); Plot(6, y); }
+            for (var y = 4; y <= 15; y++) { Plot(12, y); Plot(13, y); }
+            for (var y = 6; y <= 13; y++) { Plot(8, y); Plot(9, y); }
+            for (var x = 6; x <= 12; x++) { Plot(x, 15); Plot(x, 16); }
+            for (var x = 6; x <= 9; x++) { Plot(x, 3); Plot(x, 4); }
+            for (var x = 8; x <= 12; x++) { Plot(x, 13); }
+            tex.SetPixels32(pixels);
+            tex.Apply(false, false);
+            fallbackMailClipTexture = tex;
+            return tex;
+        }
+
+        private static Texture2D GetOrCreateMailPicFrameTexture()
+        {
+            var romFrame = LovePlusDokodemoOriginalArt.LoadTexture("Package_05358/Mail_Pic_Flame.png", bilinear: true)
+                ?? LovePlusDokodemoOriginalArt.LoadTexture("Package_05356/Mail_Pic_Flame.png", bilinear: true);
+            if (romFrame != null) return romFrame;
+            if (cachedMailPicFrameTexture != null) return cachedMailPicFrameTexture;
+
+            // Exact 256x256 Mail_Pic_Flame fallback: 210x210 outer black rounded bezel (23..233)
+            // with 1px inner/outer white highlight rim and centered 144x192 (56..200 x 32..224) 3:4 cutout.
+            const int size = 256;
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                name = "Mail_Pic_Flame",
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp
+            };
+            var pixels = new Color32[size * size];
+            var transparent = new Color32(0, 0, 0, 0);
+            var bezel = new Color32(28, 30, 34, 255);
+            var rim = new Color32(245, 247, 250, 255);
+            const int minB = 23, maxB = 232, cornerR = 10;
+            const int holeMinX = 56, holeMaxX = 199, holeMinY = 32, holeMaxY = 223;
+
+            bool InsideRounded(int x, int y, int x0, int y0, int x1, int y1, int r)
+            {
+                if (x < x0 || x > x1 || y < y0 || y > y1) return false;
+                var cx = x < x0 + r ? x0 + r : (x > x1 - r ? x1 - r : x);
+                var cy = y < y0 + r ? y0 + r : (y > y1 - r ? y1 - r : y);
+                var dx = x - cx;
+                var dy = y - cy;
+                return dx * dx + dy * dy <= r * r;
+            }
+
+            for (var y = 0; y < size; y++)
+            {
+                for (var x = 0; x < size; x++)
+                {
+                    if (!InsideRounded(x, y, minB, minB, maxB, maxB, cornerR))
+                    {
+                        pixels[y * size + x] = transparent;
+                        continue;
+                    }
+                    if (x >= holeMinX && x <= holeMaxX && y >= holeMinY && y <= holeMaxY)
+                    {
+                        pixels[y * size + x] = transparent;
+                        continue;
+                    }
+                    var onHoleBorder = x >= holeMinX - 1 && x <= holeMaxX + 1 &&
+                                       y >= holeMinY - 1 && y <= holeMaxY + 1;
+                    var onOuterRim = !InsideRounded(x, y, minB + 2, minB + 2, maxB - 2, maxB - 2, Math.Max(1, cornerR - 2)) &&
+                                     InsideRounded(x, y, minB + 1, minB + 1, maxB - 1, maxB - 1, Math.Max(1, cornerR - 1));
+                    pixels[y * size + x] = onHoleBorder || onOuterRim ? rim : bezel;
+                }
+            }
+            tex.SetPixels32(pixels);
+            tex.Apply(false, false);
+            cachedMailPicFrameTexture = tex;
+            return tex;
+        }
+
+        private void AddInboxAttachmentClip(Transform row)
+        {
+            // Pts_Sel_Fol01.bclyt -> Pic_Clip: pos=(82, 9), size=(18, 19), texture=MailClip01.
+            var packed = LovePlus.Content.LovePlusResources.Load<Texture2D>(ResourceRoot + "MailClip01");
+            if (packed != null)
+            {
+                Texture(row, "Clip", ResourceRoot, "MailClip01", new Vector2(82, 9), new Vector2(18, 19));
+                return;
+            }
+            var tex = LoadMailRomSprite("MailClip01") ?? GetFallbackMailClipTexture();
+            var raw = Rect("Clip", row, new Vector2(82, 9), new Vector2(18, 19)).gameObject.AddComponent<RawImage>();
+            raw.texture = tex;
+            raw.raycastTarget = false;
+        }
+
+        private void BuildAttachmentToolbarButton(RectTransform parent, float x, LovePlusFriendMail mail)
+        {
+            // Pts_BtnAttach.bclyt: 52x34 sprite button (C_Btn_Open_Off / C_Btn_Open_On) with 56x38 Hit_Attach touch area.
+            var root = Rect("Pts_BtnAttach", parent, new Vector2(x, 137), new Vector2(52, 34));
+            var offTex = LoadMailRomSprite("C_Btn_Open_Off");
+            var onTex = LoadMailRomSprite("C_Btn_Open_On");
+            RawImage spriteImage = null;
+            if (offTex != null)
+            {
+                spriteImage = Rect("Pic_BtnAttach", root, Vector2.zero, root.sizeDelta).gameObject.AddComponent<RawImage>();
+                spriteImage.texture = offTex;
+                spriteImage.raycastTarget = false;
+            }
+            else
+            {
+                Rounded(root, "Pic_BtnAttach", Vector2.zero, root.sizeDelta, 7, new Color32(92, 188, 198, 255));
+                Rounded(root, "Face", Vector2.zero, new Vector2(48, 30), 5, Color.white);
+                var icon = Rect("Clip Icon", root, Vector2.zero, new Vector2(18, 19)).gameObject.AddComponent<RawImage>();
+                icon.texture = GetFallbackMailClipTexture();
+                icon.raycastTarget = false;
+            }
+
+            var button = Hit(root, new Vector2(56, 38), () => ActivateLetterAction(() => OpenPhotoAttachment(mail)));
+            BindPressSound(button);
+            if (spriteImage != null)
+                button.gameObject.AddComponent<MailSpritePressState>().Bind(spriteImage, offTex, onTex, button);
+        }
+
+        private void OpenPhotoAttachment(LovePlusFriendMail mail)
+        {
+            if (mail == null) return;
+            if (isPhotoAttachmentPending?.Invoke(mail) == true && ResolveAttachment(mail) == null)
+            {
+                Information("正在冲印照片附件，请稍候…", null);
+                return;
+            }
+            ShowAttachmentOverlay(ResolveAttachment(mail));
+        }
+
+        private void SetLetterChromeVisibleForAttachment(bool visible)
+        {
+            if (pageRoot == null || CurrentPage != Page.Letter) return;
+            var backFooter = pageRoot.Find("返回");
+            if (backFooter != null) backFooter.gameObject.SetActive(visible);
+            var letterLayout = pageRoot.Find("Letter Layout");
+            if (letterLayout != null)
+            {
+                foreach (var chromeName in new[] { "Pts_BtnLock", "Pts_BtnDelete", "Pts_BtnThread", "Pts_BtnAttach", "Mail Date", "Sent Emoji", "Letter Viewport" })
+                {
+                    var node = letterLayout.Find(chromeName);
+                    if (node != null) node.gameObject.SetActive(visible);
+                }
+            }
+            var replyFooter = pageRoot.Find("Reply Button");
+            if (replyFooter != null) replyFooter.gameObject.SetActive(visible);
+        }
+
         private void ShowAttachmentOverlay(LovePlusPhotoAlbumEntry entry)
         {
             if (entry == null || string.IsNullOrEmpty(entry.ImagePath) || !File.Exists(entry.ImagePath))
@@ -1003,31 +1222,155 @@ namespace LovePlus.Demo
                 Information("无法读取该照片附件。", null);
                 return;
             }
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
             attachmentPreviewTexture = tex;
-            overlay = CreateOverlay("Attachment Overlay", new Color(0, 0, 0, 0.72f), () =>
+            attachmentViewerOpen = true;
+
+            // Original 3DS Mail Home (0x004c8878 states 5 -> 6 -> 7):
+            // Transparent full-screen tap-anywhere catcher over the stationery paper (no dark modal or close button),
+            // hiding lower toolbar/footer controls and centering the 200x200 photo beneath Mail_Pic_Flame (256x256).
+            overlay = CreateOverlay("Attachment Overlay", new Color(1f, 1f, 1f, 0.001f), DismissAttachmentOverlay);
+
+            var letterScale = 1f;
+            var stageCenter = new Vector2(0f, 10f);
+            var letterLayout = pageRoot != null ? pageRoot.Find("Letter Layout") as RectTransform : null;
+            if (letterLayout != null)
             {
-                playUiSound?.Invoke(0x0100031bu);
-                ClearOverlay();
-            });
-            var frame = Rect("Attachment Frame", overlay, new Vector2(0, 8), new Vector2(216, 260));
-            Rounded(frame, "Border", Vector2.zero, frame.sizeDelta, 8, Color.white);
-            Rounded(frame, "Bg", Vector2.zero, new Vector2(210, 254), 6, new Color32(28, 30, 34, 255));
-            var maxW = 196f;
-            var maxH = 216f;
+                letterScale = letterLayout.localScale.x;
+                stageCenter = letterLayout.anchoredPosition + new Vector2(0f, -2f * letterScale);
+            }
+
+            var stage = Rect("Attachment Frame", overlay, stageCenter, new Vector2(256f, 256f));
+            stage.localScale = new Vector3(letterScale, letterScale, 1f);
+            var stageGroup = stage.gameObject.AddComponent<CanvasGroup>();
+            stageGroup.blocksRaycasts = false;
+
+            var photoClip = Rect("Attachment Photo Clip", stage, Vector2.zero, new Vector2(200f, 200f));
+            photoClip.gameObject.AddComponent<RectMask2D>();
             var aspect = tex.height > 0 ? (float)tex.width / tex.height : 1f;
-            var drawW = maxW;
-            var drawH = drawW / Mathf.Max(0.1f, aspect);
-            if (drawH > maxH) { drawH = maxH; drawW = drawH * aspect; }
-            var photoRect = Rect("Attachment Photo", frame, new Vector2(0, 8), new Vector2(drawW, drawH));
+            float drawW = 200f;
+            float drawH = 200f;
+            if (Mathf.Abs(aspect - 1f) > 0.01f)
+            {
+                if (aspect > 1f) { drawH = 200f; drawW = 200f * aspect; }
+                else { drawW = 200f; drawH = 200f / Mathf.Max(0.1f, aspect); }
+            }
+            var photoRect = Rect("Attachment Photo", photoClip, Vector2.zero, new Vector2(drawW, drawH));
             var raw = photoRect.gameObject.AddComponent<RawImage>();
             raw.texture = tex;
             raw.raycastTarget = false;
-            var close = LovePlusTexturedButton.CreateArced(overlay, font, "关闭附件", "关闭", Vector2.zero,
-                arcOnRight: true, onClick: () => { playUiSound?.Invoke(0x0100031bu); ClearOverlay(); });
-            BindPressSound(close);
-            var closeRect = (RectTransform)close.transform;
-            closeRect.anchorMin = closeRect.anchorMax = closeRect.pivot = new Vector2(0, 0);
-            closeRect.anchoredPosition = Vector2.zero;
+
+            var frameRect = Rect("Mail_Pic_Flame", stage, Vector2.zero, new Vector2(256f, 256f));
+            var frameImage = frameRect.gameObject.AddComponent<RawImage>();
+            frameImage.texture = GetOrCreateMailPicFrameTexture();
+            frameImage.raycastTarget = false;
+
+            if (Application.isPlaying && isActiveAndEnabled)
+            {
+                stageGroup.alpha = 0f;
+                attachmentFadeCoroutine = StartCoroutine(RunAttachmentWhiteOpenTransition(stageGroup));
+            }
+            else
+            {
+                stageGroup.alpha = 1f;
+                SetLetterChromeVisibleForAttachment(false);
+            }
+        }
+
+        private void DismissAttachmentOverlay()
+        {
+            if (!attachmentViewerOpen || overlay == null) return;
+            playUiSound?.Invoke(0x0100031bu);
+            if (Application.isPlaying && isActiveAndEnabled)
+            {
+                if (attachmentFadeCoroutine != null) StopCoroutine(attachmentFadeCoroutine);
+                attachmentFadeCoroutine = StartCoroutine(RunAttachmentWhiteCloseTransition());
+            }
+            else
+            {
+                ClearOverlay();
+            }
+        }
+
+        private System.Collections.IEnumerator RunAttachmentWhiteOpenTransition(CanvasGroup stageGroup)
+        {
+            var fadeRect = Rect("Attachment White Fade", overlay, Vector2.zero, Vector2.zero);
+            fadeRect.anchorMin = Vector2.zero;
+            fadeRect.anchorMax = Vector2.one;
+            var fadeImage = fadeRect.gameObject.AddComponent<Image>();
+            fadeImage.color = new Color(1f, 1f, 1f, 0f);
+            fadeImage.raycastTarget = false;
+
+            const float outDuration = 0.11f;
+            var elapsed = 0f;
+            while (elapsed < outDuration)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                fadeImage.color = new Color(1f, 1f, 1f, Mathf.Clamp01(elapsed / outDuration));
+                yield return null;
+            }
+            fadeImage.color = Color.white;
+            SetLetterChromeVisibleForAttachment(false);
+            if (stageGroup != null) stageGroup.alpha = 1f;
+
+            const float inDuration = 0.14f;
+            elapsed = 0f;
+            while (elapsed < inDuration)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                fadeImage.color = new Color(1f, 1f, 1f, 1f - Mathf.Clamp01(elapsed / inDuration));
+                yield return null;
+            }
+            if (fadeRect != null) Remove(fadeRect.gameObject);
+            attachmentFadeCoroutine = null;
+        }
+
+        private System.Collections.IEnumerator RunAttachmentWhiteCloseTransition()
+        {
+            attachmentViewerOpen = false;
+            var fadeRect = Rect("Attachment White Fade", transform, Vector2.zero, Vector2.zero);
+            fadeRect.anchorMin = Vector2.zero;
+            fadeRect.anchorMax = Vector2.one;
+            var fadeImage = fadeRect.gameObject.AddComponent<Image>();
+            fadeImage.color = new Color(1f, 1f, 1f, 0f);
+            fadeImage.raycastTarget = true;
+            attachmentPostFadeOverlay = fadeRect.gameObject;
+
+            const float outDuration = 0.11f;
+            var elapsed = 0f;
+            while (elapsed < outDuration)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                fadeImage.color = new Color(1f, 1f, 1f, Mathf.Clamp01(elapsed / outDuration));
+                yield return null;
+            }
+            fadeImage.color = Color.white;
+
+            if (overlay != null) Remove(overlay.gameObject);
+            overlay = null;
+            if (attachmentPreviewTexture != null)
+            {
+                Destroy(attachmentPreviewTexture);
+                attachmentPreviewTexture = null;
+            }
+            SetLetterChromeVisibleForAttachment(true);
+            fadeImage.raycastTarget = false;
+
+            const float inDuration = 0.14f;
+            elapsed = 0f;
+            while (elapsed < inDuration)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                fadeImage.color = new Color(1f, 1f, 1f, 1f - Mathf.Clamp01(elapsed / inDuration));
+                yield return null;
+            }
+            if (attachmentPostFadeOverlay != null)
+            {
+                Remove(attachmentPostFadeOverlay);
+                attachmentPostFadeOverlay = null;
+            }
+            attachmentFadeCoroutine = null;
         }
 
         private int SenderSelector(LovePlusFriendMail mail) =>
@@ -1054,6 +1397,17 @@ namespace LovePlus.Demo
 
         private void ClearOverlay()
         {
+            attachmentViewerOpen = false;
+            if (attachmentFadeCoroutine != null)
+            {
+                StopCoroutine(attachmentFadeCoroutine);
+                attachmentFadeCoroutine = null;
+            }
+            if (attachmentPostFadeOverlay != null)
+            {
+                Remove(attachmentPostFadeOverlay);
+                attachmentPostFadeOverlay = null;
+            }
             if (overlay != null) Remove(overlay.gameObject);
             overlay = null;
             if (attachmentPreviewTexture != null)
@@ -1062,6 +1416,7 @@ namespace LovePlus.Demo
                 else DestroyImmediate(attachmentPreviewTexture);
                 attachmentPreviewTexture = null;
             }
+            SetLetterChromeVisibleForAttachment(true);
         }
 
         private void OnDestroy()
@@ -1172,6 +1527,11 @@ namespace LovePlus.Demo
 
         private void Update()
         {
+            if (attachmentViewerOpen && overlay != null && Input.GetKeyDown(KeyCode.Escape))
+            {
+                DismissAttachmentOverlay();
+                return;
+            }
             if (unreadBadges.Count == 0) return;
             const float period = 1.6f;
             unreadBlinkTime = (unreadBlinkTime + Time.unscaledDeltaTime) % period;

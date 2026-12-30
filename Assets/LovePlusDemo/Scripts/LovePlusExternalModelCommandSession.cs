@@ -234,6 +234,66 @@ namespace LovePlus.Demo
         public void SetEyesTowardCamera(bool enabled, uint delay) => gazeState.SetEyes(enabled, delay);
         public void SetEyeDirection(int direction) => gazeState.SetDirection(direction);
         public void UnlockFaceColor() => gazeState.FaceColor.UnlockStrength();
+        internal void SetPhotoMailCheekBlush(float strength = 1f) => gazeState.FaceColor.LockStrength(strength, 1000f);
+
+        internal bool PlayDirectPhotoMailMotion(int motionListIndex, int physicalPackage, string clipName, uint faceSelector = 18u)
+        {
+            ThrowIfDisposed();
+            if (loaded == null || string.IsNullOrEmpty(clipName) || physicalPackage <= 0)
+                return false;
+            var primary = animationLibrary?.FindMotion(physicalPackage, clipName);
+            if (!IsPlayable(primary))
+                return false;
+            if (motionManager == null) motionManager = new LovePlusNativeMotionManagerState();
+            delayedMotion = null;
+            motionDelayRemainingSeconds = 0f;
+            motionNeedsRebind = false;
+            appearanceAwaitingFirstMotion = false;
+            foreach (var visual in publishedVisuals.Values)
+                if (visual != null) visual.SetActive(true);
+
+            var axis = loaded.Asset.Character.character_axis;
+            var variant = selectedGirl >= 0 && selectedGirl < motionVariantByGirl.Length ? motionVariantByGirl[selectedGirl] : 0;
+            var logicalPackage = physicalPackage + 8;
+            var target = new LovePlusMotionTargetData
+            {
+                runtime_group = variant * LovePlusCharacterAxes.CharacterCount + Math.Max(0, selectedGirl),
+                character_axis = axis,
+                model_variant_axis = variant,
+                package_id = physicalPackage,
+                native_logical_package = logicalPackage,
+                native_motion_list_index = motionListIndex,
+                native_auto_idle = false,
+                option_raw_u16 = (int)faceSelector,
+                property_raw_u16 = 1,
+                property_mode = 1,
+                initial_phase_group = 1,
+                phase_groups = new[]
+                {
+                    new LovePlusMotionPhaseGroupData
+                    {
+                        phase_group = 1,
+                        raw_resource_group_id = 1,
+                        primary_pack_descriptor_index_one_based = 1,
+                        name_suffix = "10",
+                        primary = clipName,
+                        native_resource = ((uint)logicalPackage << 16) | 1u,
+                        native_duration = Math.Max(1, primary.duration_frames),
+                        auxiliaries = Array.Empty<string>(),
+                        parallel_auxiliary_descriptor_indices_one_based = Array.Empty<int>()
+                    }
+                },
+                portable_distinct_phase_sequence = new[] { 1 },
+                portable_terminal_behavior = "hold_last_phase",
+                grouping_status = "native_pack_descriptor_groups",
+                unclassified_clips = Array.Empty<string>(),
+                clips = new[] { clipName }
+            };
+            var req = new LovePlusMotionPlaybackRequest((uint)motionListIndex, new[] { (uint)motionListIndex }, false, false);
+            StartMotionRequest(req, target);
+            ApplyFace(faceSelector, false);
+            return true;
+        }
 
         // Original renewal 0x56b3c0 state0/state2 and short-kind3 tail.
         // Cheek strength remains locked until the explicit native1162 command.

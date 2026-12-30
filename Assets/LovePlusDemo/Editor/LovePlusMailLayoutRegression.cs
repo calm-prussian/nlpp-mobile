@@ -159,6 +159,77 @@ namespace LovePlus.Demo.Editor
                     }
                     session.Progression.FriendMode.Communications.ReceiveNative(0, 448, 0, 0);
                     session.Progression.FriendMode.Communications.ReceiveNative(2, 448, 0, 0);
+
+                    // Verify Photo Mail attachment clip (Pts_Sel_Fol01 Pic_Clip), sprite toolbar button (Pts_BtnAttach),
+                    // and Mail_Pic_Flame (256x256) upper-screen viewer with hidden lower chrome & tap-anywhere close.
+                    var samplePhoto = new Texture2D(200, 200, TextureFormat.RGBA32, false);
+                    var samplePixels = Enumerable.Repeat(new Color32(236, 168, 186, 255), 200 * 200).ToArray();
+                    samplePhoto.SetPixels32(samplePixels);
+                    samplePhoto.Apply(false, false);
+                    var samplePng = samplePhoto.EncodeToPNG();
+                    UnityEngine.Object.DestroyImmediate(samplePhoto);
+
+                    var photoMail = session.Progression.FriendMode.Communications.ReceiveNative(0, 0x590, 0, 0);
+                    photoMail.ObserveNativeAttachment(true);
+                    var photoAlbum = new LovePlusPhotoAlbum(Path.Combine(saves, "photos-" + height + "-" + hd));
+                    photoAlbum.SaveGeneratedPhotoMail(samplePng, new DateTime(2026, 10, 14, 12, 0, 0),
+                        0, 200, 200, photoMail.NativeSlotIndex, "照片邮件 10/14 12:00");
+                    var photoEntry = photoAlbum.Read().Single();
+                    ui.ConfigureAttachments(m => m.Id == photoMail.Id ? photoEntry : null);
+
+                    ui.ShowInbox();
+                    Canvas.ForceUpdateCanvases();
+                    var photoRow = Find("Mail " + photoMail.Id);
+                    var clipRect = photoRow.Find("Clip") as RectTransform;
+                    Check(clipRect != null && clipRect.gameObject.activeInHierarchy &&
+                        clipRect.anchoredPosition == new Vector2(82, 9) && clipRect.sizeDelta == new Vector2(18, 19) &&
+                        clipRect.GetComponent<RawImage>()?.texture != null,
+                        "Inbox row with photo attachment must display 18x19 Pic_Clip at (82, 9)");
+
+                    ui.SelectMail(photoMail.Id);
+                    Canvas.ForceUpdateCanvases();
+                    var attachBtn = Find("Pts_BtnAttach");
+                    Check(attachBtn != null && attachBtn.gameObject.activeInHierarchy &&
+                        attachBtn.sizeDelta == new Vector2(52, 34) &&
+                        Mathf.Approximately(attachBtn.anchoredPosition.y, 137f) &&
+                        attachBtn.GetComponentsInChildren<Text>(true).Length == 0,
+                        "Letter toolbar must display graphical 52x34 Pts_BtnAttach without a fake text label");
+                    var attachPaperBounds = Bounds(Find("Pic_Baloon_Base"));
+                    Check(Bounds(attachBtn).yMin >= attachPaperBounds.yMax + 1,
+                        "Pts_BtnAttach must sit cleanly above the stationery balloon");
+
+                    attachBtn.Find("Touch").GetComponent<Button>().onClick.Invoke();
+                    Canvas.ForceUpdateCanvases();
+                    var attachOverlay = ui.transform.Find("Attachment Overlay") as RectTransform;
+                    var picFlame = attachOverlay?.Find("Attachment Frame/Mail_Pic_Flame") as RectTransform;
+                    var picPhoto = attachOverlay?.Find("Attachment Frame/Attachment Photo Clip/Attachment Photo") as RectTransform;
+                    Check(ui.IsAttachmentViewerOpen && attachOverlay != null &&
+                        picFlame != null && picFlame.sizeDelta == new Vector2(256, 256) && picFlame.GetComponent<RawImage>()?.texture != null &&
+                        picPhoto != null && picPhoto.sizeDelta == new Vector2(200, 200),
+                        "Clicking Pts_BtnAttach must open 200x200 photo framed by 256x256 Mail_Pic_Flame");
+                    var letterLayoutNow = ui.transform.Find("Mail Letter/Letter Layout");
+                    Check(letterLayoutNow != null &&
+                        !letterLayoutNow.Find("Pts_BtnLock").gameObject.activeSelf &&
+                        !letterLayoutNow.Find("Pts_BtnDelete").gameObject.activeSelf &&
+                        !letterLayoutNow.Find("Pts_BtnAttach").gameObject.activeSelf &&
+                        !ui.transform.Find("Mail Letter/返回").gameObject.activeSelf,
+                        "Photo viewer must hide lower toolbar and footer controls over the stationery paper");
+
+                    attachOverlay?.Find("Modal Input Blocker")?.GetComponent<Button>()?.onClick.Invoke();
+                    Canvas.ForceUpdateCanvases();
+                    Check(!ui.IsAttachmentViewerOpen && ui.CurrentPage == LovePlusFriendMailUi.Page.Letter &&
+                        ui.transform.Find("Attachment Overlay") == null &&
+                        letterLayoutNow != null && letterLayoutNow.Find("Pts_BtnAttach").gameObject.activeSelf &&
+                        ui.transform.Find("Mail Letter/返回").gameObject.activeSelf,
+                        "Tapping anywhere on the photo viewer must close it and restore Letter toolbar and footers");
+
+                    // Also verify Back() while viewer is open closes viewer back to Letter rather than popping to Inbox.
+                    Find("Pts_BtnAttach").Find("Touch").GetComponent<Button>().onClick.Invoke();
+                    Check(ui.IsAttachmentViewerOpen, "Pts_BtnAttach must reopen photo viewer");
+                    ui.Back();
+                    Check(!ui.IsAttachmentViewerOpen && ui.CurrentPage == LovePlusFriendMailUi.Page.Letter,
+                        "Back() during photo viewer must return to Page.Letter instead of Page.Inbox");
+
                     ui.ShowContacts();
                     var confirm = Find("确定").GetComponent<LovePlusTexturedButton>();
                     Check(!confirm.interactable, "Multiple contacts require a selection before the confirm button is enabled.");
