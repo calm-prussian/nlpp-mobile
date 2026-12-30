@@ -947,8 +947,7 @@ namespace LovePlus.Demo
             backgroundWarmupDepth++;
             try
             {
-                yield return LovePlus.Content.LovePlusResources.MountDeferredResourcesInBackground(
-                    includeLegacyRomGltfs: startupPerformanceLibrary == null);
+                yield return LovePlus.Content.LovePlusResources.MountDeferredResourcesInBackground();
             }
             finally
             {
@@ -1593,9 +1592,6 @@ namespace LovePlus.Demo
             }
             while (!backgroundResourcePreparation.IsCompleted) yield return null;
             backgroundResourcePreparation.GetAwaiter().GetResult();
-            LovePlusPerformanceLibrary.ReleasePreloadedBuiltInCatalogs();
-            LovePlusAudioContentLibrary.ReleasePreloadedBuiltInCatalogs();
-            LovePlusBackgroundContentLibrary.ReleasePreloadedBuiltInCatalogs();
             demoInitialized = true;
         }
 

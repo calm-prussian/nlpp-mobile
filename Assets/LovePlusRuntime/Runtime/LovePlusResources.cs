@@ -182,7 +182,7 @@ namespace LovePlus.Content
         /// Incrementally mounts deferred gameplay AssetBundles and warms remaining
         /// embedded ROM GLBs during post-Title idle frames without blocking startup.
         /// </summary>
-        public static IEnumerator MountDeferredResourcesInBackground(bool includeLegacyRomGltfs = true)
+        public static IEnumerator MountDeferredResourcesInBackground()
         {
             var bundleKeys = deferredBundlePaths.Keys.ToArray();
             for (var i = 0; i < bundleKeys.Length; i++)
@@ -206,7 +206,7 @@ namespace LovePlus.Content
                 }
                 yield return null;
             }
-            if (includeLegacyRomGltfs && romStore != null && deferredRomGltfs.Count > 0)
+            if (romStore != null && deferredRomGltfs.Count > 0)
             {
                 var gltfs = deferredRomGltfs.ToArray();
                 deferredRomGltfs.Clear();
@@ -217,10 +217,6 @@ namespace LovePlus.Content
                     if (warm != null && !warm.isDone) yield return warm;
                     yield return null;
                 }
-            }
-            else
-            {
-                deferredRomGltfs.Clear();
             }
         }
         private static readonly Dictionary<string, string> ShaderAliases = new Dictionary<string, string>(StringComparer.Ordinal)

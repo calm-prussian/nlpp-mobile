@@ -174,14 +174,16 @@ namespace LovePlus.Models
                 throw new InvalidDataException("MOT header ranges are invalid.");
             }
             var nativeHandle = LovePlusNativeAnimationBridge.TryParseMot(bytes);
-            if (!Application.isEditor &&
+#if !UNITY_EDITOR
+            if (!LovePlusNativeAnimationBridge.ForceManagedFallbackForTesting &&
                 nativeHandle != null &&
                 !nativeHandle.IsInvalid &&
                 !nativeHandle.IsClosed)
             {
                 // Native C++ parseMot already validated all offsets, channel masks,
                 // sorted keyframes, alignment markers, and Hermite/linear table bounds.
-                // Skip duplicate managed curve allocations on mobile devices.
+                // Use compile-time #if !UNITY_EDITOR (never Application.isEditor, which
+                // throws UnityException on Task.Run worker threads!).
                 var lightTracks = new Track[trackCount];
                 for (var trackIndex = 0; trackIndex < trackCount; trackIndex++)
                 {
@@ -195,6 +197,7 @@ namespace LovePlus.Models
                 }
                 return new LovePlusMotClip(frameCount, lightTracks, nativeHandle);
             }
+#endif
             var offsets = new int[trackCount];
             for (var index = 0; index < trackCount; index++)
             {

@@ -43,6 +43,9 @@ namespace LovePlus.Content.Editor
                 var bikeMotClip = LovePlusMotClip.Parse(bikeMotBytes);
                 Require(bikeMotClip.DurationFrames == 96 && bikeMotClip.TrackCount == 7,
                     $"Unexpected i_00010.mot metadata from ROM direct store: frames={bikeMotClip.DurationFrames}, tracks={bikeMotClip.TrackCount}.");
+                var workerMotClip = await Task.Run(() => LovePlusMotClip.Parse(bikeMotBytes));
+                Require(workerMotClip.DurationFrames == 96 && workerMotClip.TrackCount == 7,
+                    "Off-thread Task.Run LovePlusMotClip.Parse failed.");
 
                 // 4. Texture2D + Sprite
                 var tex = LovePlusResources.Load<Texture2D>("LovePlusDemo/SceneEffects/cherry_blossom");
@@ -224,6 +227,20 @@ namespace LovePlus.Content.Editor
                     await Task.Yield();
                 }
                 Require(!LovePlusResources.HasLooseExtraStore || yields >= 0, "Loose sprite prewarm failed.");
+
+                // Verify worker-thread MOT parsing and deferred background ROM GLB warmup.
+                var bikeMotBytes = LovePlusResources.LoadBytes("LovePlusDemo/Animations/i_00010");
+                Require(bikeMotBytes != null && bikeMotBytes.Length == 1808,
+                    "Failed to load bit-exact i_00010.mot bytes from rom/.");
+                var workerMotClip = await Task.Run(() => LovePlusMotClip.Parse(bikeMotBytes));
+                Require(workerMotClip.DurationFrames == 96 && workerMotClip.TrackCount == 7,
+                    "Off-thread Task.Run LovePlusMotClip.Parse failed.");
+                var rinkoReq = LovePlusResources.LoadAsync<GameObject>("LovePlusDemo/Characters/rinko_opening_presentation_animated");
+                Require(rinkoReq != null, "Expected non-null LoadAsync<GameObject> request for rinko_opening_presentation_animated.");
+                while (!rinkoReq.isDone) await Task.Yield();
+                var rinkoGlb = LovePlusResources.Load<GameObject>("LovePlusDemo/Characters/rinko_opening_presentation_animated");
+                Require(rinkoGlb != null && rinkoGlb.GetComponentsInChildren<Renderer>(true).Length > 0,
+                    "ROM GLB warmup failed for rinko_opening_presentation_animated.");
 
                 // Verify real deflate-compressed NativeMotions streams cleanly via on-disk cache.
                 var motionArchiveEntries = 0;

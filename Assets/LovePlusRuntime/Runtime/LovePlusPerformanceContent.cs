@@ -114,14 +114,6 @@ namespace LovePlus.Models
             builtInCatalogsPreloaded = true;
         }
 
-        public static void ReleasePreloadedBuiltInCatalogs()
-        {
-            cachedBuiltInCatalogJson = null;
-            cachedBuiltInPresentationBytes = null;
-            cachedBuiltInFashionBytes = null;
-            builtInCatalogsPreloaded = false;
-        }
-
         private readonly LovePlusContentScanResult scan;
         private readonly Dictionary<string, LovePlusPerformanceCharacterEntry> charactersById;
         private readonly Dictionary<string, LovePlusPerformanceVisualVariantEntry> variantsById;

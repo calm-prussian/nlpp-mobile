@@ -43,7 +43,7 @@ namespace LovePlus.Demo
 
         public void RefreshViewport()
         {
-            if (portraitCamera == null || image == null || (originalLayers.Count == 0 && target == null)) return;
+            if (portraitCamera == null || image == null) return;
             var rect = image.rectTransform.rect;
             if (rect.width <= 0f || rect.height <= 0f) return;
             var scale = LovePlusWorldResolution.CurrentResolutionPercent / 100f;
@@ -232,20 +232,26 @@ namespace LovePlus.Demo
             }
         }
 
+        private void OnGraphicsScaleChanged()
+        {
+            if (originalLayers.Count > 0)
+                RefreshViewport();
+        }
+
         private void OnEnable()
         {
-            LovePlusWorldResolution.GraphicsScaleChanged += RefreshViewport;
+            LovePlusWorldResolution.GraphicsScaleChanged += OnGraphicsScaleChanged;
         }
 
         private void OnDisable()
         {
-            LovePlusWorldResolution.GraphicsScaleChanged -= RefreshViewport;
+            LovePlusWorldResolution.GraphicsScaleChanged -= OnGraphicsScaleChanged;
             ReleaseCharacter();
         }
 
         private void OnDestroy()
         {
-            LovePlusWorldResolution.GraphicsScaleChanged -= RefreshViewport;
+            LovePlusWorldResolution.GraphicsScaleChanged -= OnGraphicsScaleChanged;
             ReleaseCharacter();
             if (portraitCamera != null)
             {
