@@ -16,6 +16,8 @@ namespace LovePlus.Demo
         private static readonly int OutlineNativeCharacterClipRangeId = Shader.PropertyToID("_NativeCharacterClipRange");
         private static readonly int OutlineNativeDepthAttachmentId = Shader.PropertyToID("_NativeDepthAttachment");
         private static readonly int OutlineNativeColorMaskId = Shader.PropertyToID("_NativeColorMask");
+        private static readonly int OutlineNativeZWriteId = Shader.PropertyToID("_NativeZWrite");
+        private static readonly int OutlineNativeStencilWriteMaskId = Shader.PropertyToID("_NativeStencilWriteMask");
 
         private sealed class CachedOutlineDepthMaterial
         {
@@ -202,6 +204,10 @@ namespace LovePlus.Demo
             {
                 var sourceMat = regularOutlineSharedMaterialsScratch[submesh];
                 if (sourceMat == null || !TryGetDepthShader(sourceMat.shader, out var depthVariant))
+                    continue;
+                var zWrite = sourceMat.HasFloat(OutlineNativeZWriteId) ? sourceMat.GetFloat(OutlineNativeZWriteId) : 1f;
+                var stencilWrite = sourceMat.HasFloat(OutlineNativeStencilWriteMaskId) ? sourceMat.GetFloat(OutlineNativeStencilWriteMaskId) : 0f;
+                if (zWrite == 0f && stencilWrite == 0f)
                     continue;
                 Material depthMat;
                 if (!regularOutlineDepthMaterials.TryGetValue(sourceMat, out var cached) || cached?.Material == null)

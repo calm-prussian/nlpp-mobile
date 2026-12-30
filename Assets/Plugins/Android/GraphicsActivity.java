@@ -257,7 +257,10 @@ public final class GraphicsActivity extends UnityPlayerActivity {
 
     private static void applySurfaceFrameRate(Surface surface, float frameRateHz) {
         if (Build.VERSION.SDK_INT >= 30 && surface != null && surface.isValid() && frameRateHz > 0f) {
-            surface.setFrameRate(frameRateHz, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+            int compatibility = (Build.VERSION.SDK_INT >= 31 && frameRateHz >= 85f)
+                ? Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE
+                : Surface.FRAME_RATE_COMPATIBILITY_DEFAULT;
+            surface.setFrameRate(frameRateHz, compatibility);
         }
     }
 

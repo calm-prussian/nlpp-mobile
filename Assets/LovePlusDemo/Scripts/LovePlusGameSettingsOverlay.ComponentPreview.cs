@@ -194,6 +194,7 @@ namespace LovePlus.Demo
             if (debugMenuPanel == null) return;
             var entries = new[]
             {
+                debugBenchmarkEntry,
                 debugUiComponentsEntry,
                 scriptBankEntry,
                 prismTestEntry,
@@ -234,6 +235,7 @@ namespace LovePlus.Demo
         public void Back()
         {
             if (currentSubpage == null) { BackFromCategory(); return; }
+            if (benchmarkPage != null && currentSubpage == benchmarkPage) { BackFromBenchmarkPage(); return; }
 #if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
             if (currentSubpage == labPage) { ExitLab(); return; }
             if (currentSubpage == diagnosticPage) { OpenTools(); return; }
@@ -417,6 +419,8 @@ namespace LovePlus.Demo
             debugMenuPanel = debugFrame.rectTransform;
 
             const float debugItemHeight = 27f;
+            debugBenchmarkEntry = LovePlusOptionMenuItem.Create(debugMenuPanel, font, "Debug Performance Benchmark", "性能与启动测试",
+                Vector2.zero, OpenBenchmarkFromDebugMenu, width: 202, alignment: TextAnchor.MiddleCenter, height: debugItemHeight).gameObject;
             debugUiComponentsEntry = LovePlusOptionMenuItem.Create(debugMenuPanel, font, "Debug UI Components", "UI 组件预览",
                 Vector2.zero, OpenPreview, width: 202, alignment: TextAnchor.MiddleCenter, height: debugItemHeight).gameObject;
             scriptBankEntry = LovePlusOptionMenuItem.Create(debugMenuPanel, font, "Debug Script Bank", "脚本播放",

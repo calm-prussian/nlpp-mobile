@@ -137,13 +137,23 @@ Shader "LovePlus/Character Unlit Hair Photography Depth"
                 // Composite inverse references must be corrected at binding.
                 viewPosition.z += max(0.0, _HairCameraOffset);
                 output.position = mul(UNITY_MATRIX_P, viewPosition);
-                output.worldNormal = UnityObjectToWorldNormal(input.normal);
-                output.nativeQuaternion = NativeSkinQuaternion(input.nativeNormal, input.nativeIndices, input.nativeWeights,
-                    input.firstNormal, input.firstIndices, input.firstWeights);
                 output.worldPosition = mul(unity_ObjectToWorld, input.vertex).xyz;
                 output.position.xy +=
                     (_BackgroundPixelOffset.xy * 2.0 / _ScreenParams.xy) *
                 output.position.w;
+                UNITY_BRANCH
+                if (IsOpaqueColorMaskedDepthPass())
+                {
+                    output.worldNormal = 0;
+                    output.nativeQuaternion = 0;
+                    output.uv = 0;
+                    output.color = 0;
+                    UNITY_TRANSFER_FOG(output, output.position);
+                    return output;
+                }
+                output.worldNormal = UnityObjectToWorldNormal(input.normal);
+                output.nativeQuaternion = NativeSkinQuaternion(input.nativeNormal, input.nativeIndices, input.nativeWeights,
+                    input.firstNormal, input.firstIndices, input.firstWeights);
                 output.uv = TRANSFORM_TEX(input.uv, _MainTex);
                 output.color = input.color;
                 UNITY_TRANSFER_FOG(output, output.position);
@@ -158,7 +168,8 @@ Shader "LovePlus/Character Unlit Hair Photography Depth"
                 NativeSkinLighting(input.nativeQuaternion, input.worldNormal, input.worldPosition, primary, secondary);
                 if (_NativeTevCount > 0)
                 {
-                    float4 native = EvaluateNativeTevConstants(input.uv, tex2D(_MainTex, input.uv),
+                    float4 fallbackTex0 = _NativeSamplerCount > 0 ? float4(1, 1, 1, 1) : tex2D(_MainTex, input.uv);
+                    float4 native = EvaluateNativeTevConstants(input.uv, fallbackTex0,
                         input.color, primary, secondary, _NativeConstant0, _HairColor);
                     NativeAlphaTest(native.a, _Cutoff);
                     native.rgb = lerp(native.rgb, _FadeColor.rgb, saturate(_FadeAmount));
@@ -194,6 +205,12 @@ Shader "LovePlus/Character Unlit Hair Photography Depth"
             }
             NativePhotoFragment captureFrag(Varyings input)
             {
+                UNITY_BRANCH
+                if (IsOpaqueColorMaskedDepthPass())
+                {
+                    NativeCharacterClip(input.worldPosition);
+                    return NativePhotoOutput(float4(0, 0, 0, 1), input.worldPosition);
+                }
                 // Execute the unchanged original material fragment first: alpha
                 // rejection, TEV, UV routing and all discard paths are retained.
                 return NativePhotoOutput(frag(input), input.worldPosition);

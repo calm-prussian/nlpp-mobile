@@ -135,6 +135,16 @@ namespace LovePlus.Scenario
             PauseOnScriptCall = false;
         }
 
+        internal bool HasActiveBeforeChecks =>
+            PauseOnEntry ||
+            PauseOnScriptCall ||
+            runMode != ScenarioDebugRunMode.Continue ||
+            ignoredLocationKey != null ||
+            nativeBreakpoints.Count > 0 ||
+            sourceOffsetBreakpoints.Count > 0;
+
+        internal void NoteEntryObserved() => entryObserved = true;
+
         internal void ResetExecution()
         {
             runMode = ScenarioDebugRunMode.Continue;

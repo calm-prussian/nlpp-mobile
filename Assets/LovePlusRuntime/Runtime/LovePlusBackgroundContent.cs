@@ -248,6 +248,12 @@ namespace LovePlus.Scenario
             if (asset != null) cachedBuiltInBackgroundContractJson = asset.text;
             builtInCatalogsPreloaded = true;
         }
+
+        public static void ReleasePreloadedBuiltInCatalogs()
+        {
+            cachedBuiltInBackgroundContractJson = null;
+            builtInCatalogsPreloaded = false;
+        }
         public const string ContractFileId = "background-contract";
         public const string AssetsFileId = "background-assets";
         public const string AllAssetsFileId = "background-all-assets";

@@ -316,6 +316,14 @@ namespace LovePlus.Demo.Editor
                 Require(Shader.GetGlobalFloat("_LovePlusDiagnostic") == 0 &&
                     state.Optimizations == LovePlusGameSettingsState.Optimization.All, "Test reset changed settings.");
                 ClickTest("Back Diagnostics");
+                ClickTest("Open Benchmark");
+                Require(RequireTransform(root, "Developer Benchmark Page").gameObject.activeInHierarchy,
+                    "Benchmark page did not open from developer tools.");
+                Require(RequireTransform(root, "Benchmark Report Body").GetComponent<Text>().text.Contains("【设备与当前画质规格】"),
+                    "Benchmark report body was not populated.");
+                ClickTest("Benchmark Back");
+                Require(RequireTransform(root, "Developer Page").gameObject.activeInHierarchy,
+                    "Benchmark back did not return to developer tools.");
                 ClickTest("Tools Back");
                 entryButton.onClick.Invoke();
                 RequireTransform(root, "Reset Optimizations").GetComponent<Button>().onClick.Invoke();

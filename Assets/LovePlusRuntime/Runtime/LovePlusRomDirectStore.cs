@@ -148,6 +148,7 @@ namespace LovePlus.Content
                 throw new InvalidDataException("ROM direct resource index is missing or incompatible.");
             CaptureTemporaryCachePathSafe();
             var packs = new Dictionary<string, string>(StringComparer.Ordinal);
+            var packSizes = new Dictionary<string, long>(StringComparer.Ordinal);
             var fingerprints = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var pack in index.packs ?? Array.Empty<LovePlusRomPack>())
             {
@@ -156,12 +157,14 @@ namespace LovePlus.Content
                 if (packs.ContainsKey(pack.path))
                     throw new InvalidDataException("Duplicate ROM pack: " + pack.path);
                 var full = LovePlusOfflineContent.SafeCombine(root, pack.path);
-                if (!File.Exists(full) || new FileInfo(full).Length != pack.size)
+                var packInfo = new FileInfo(full);
+                if (!packInfo.Exists || packInfo.Length != pack.size)
                     throw new InvalidDataException("Missing or incomplete ROM pack: " + pack.path);
                 packs.Add(pack.path, full);
+                packSizes.Add(pack.path, pack.size);
                 fingerprints.Add(pack.path, !string.IsNullOrWhiteSpace(pack.sha256)
                     ? pack.sha256
-                    : $"{pack.size}:{File.GetLastWriteTimeUtc(full).Ticks}");
+                    : $"{pack.size}:{packInfo.LastWriteTimeUtc.Ticks}");
             }
             var lookup = new Dictionary<string, LovePlusRomEntry>(StringComparer.Ordinal);
             foreach (var entry in index.entries)
@@ -176,9 +179,8 @@ namespace LovePlus.Content
                     throw new InvalidDataException("ROM entry must specify either path or pack: " + entry.resource);
                 if (hasPack)
                 {
-                    if (!packs.TryGetValue(entry.pack, out var fullPack))
+                    if (!packSizes.TryGetValue(entry.pack, out var packLength))
                         throw new InvalidDataException("ROM entry references unknown pack: " + entry.pack);
-                    var packLength = new FileInfo(fullPack).Length;
                     if (entry.offset < 0 || entry.length < 0 || entry.offset > packLength || entry.length > packLength - entry.offset)
                         throw new InvalidDataException("ROM packed entry range is invalid: " + entry.resource);
                 }

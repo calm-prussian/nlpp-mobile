@@ -89,11 +89,16 @@ std::size_t channelCount(std::uint16_t mask) {
     return count;
 }
 
-std::vector<std::size_t> channelIndices(std::uint16_t mask) {
-    std::vector<std::size_t> result;
+struct ChannelIndices {
+    std::array<std::uint8_t, 9> data{};
+    std::size_t count = 0;
+};
+
+ChannelIndices channelIndices(std::uint16_t mask) {
+    ChannelIndices result;
     for (std::size_t index = 0; index < kChannelMasks.size(); ++index) {
         if ((mask & kChannelMasks[index]) != 0) {
-            result.push_back(index);
+            result.data[result.count++] = static_cast<std::uint8_t>(index);
         }
     }
     return result;
@@ -303,6 +308,7 @@ SkeletalClip parseMot(const std::uint8_t* data, std::size_t size) {
         if (boneMapOffset < linearOffset || (boneMapOffset - linearOffset) % 4 != 0) {
             throw FormatError("MOT linear table extent is invalid");
         }
+        linearValues.reserve((boneMapOffset - linearOffset) / 4);
         for (std::size_t offset = linearOffset; offset < boneMapOffset; offset += 4) {
             linearValues.push_back(
                 {Storage::Linear, reader.f32(offset, "MOT linear value"), 0.0F, 0.0F}
@@ -400,6 +406,7 @@ MaterialClip parseManm(const std::uint8_t* data, std::size_t size) {
     }
 
     std::vector<MaterialKey> keys;
+    keys.reserve((size - keyTableOffset) / 16);
     for (std::size_t offset = keyTableOffset; offset < size; offset += 16) {
         MaterialKey key{
             reader.f32(offset, "MANM key frame"),
@@ -487,7 +494,7 @@ EvaluatedTrack evaluateTrack(const Track& track, float frame) {
         return result;
     }
     const auto indices = channelIndices(track.channelMask);
-    const std::size_t channels = indices.size();
+    const std::size_t channels = indices.count;
     if (track.values.size() != track.frames.size() * channels) {
         throw FormatError("MOT track key storage is inconsistent");
     }
@@ -506,7 +513,7 @@ EvaluatedTrack evaluateTrack(const Track& track, float frame) {
     }
 
     for (std::size_t channel = 0; channel < channels; ++channel) {
-        const auto channelIndex = indices[channel];
+        const auto channelIndex = indices.data[channel];
         result.present[channelIndex] = true;
         const auto& start = track.values[left * channels + channel];
         if (left == right) {

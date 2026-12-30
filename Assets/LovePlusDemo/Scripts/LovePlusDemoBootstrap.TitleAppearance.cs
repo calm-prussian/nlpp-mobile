@@ -235,6 +235,7 @@ namespace LovePlus.Demo
                     titlePresentation.VisitCount > 1, visibleBody, actor);
                 titlePresentation.RegisterTitleGirlPlayback(titleGirlPlayback, worldCamera, cameraPresentation.OriginalFieldOfViewDegrees);
                 titlePresentation.SetTitleGirlResourcesReady(true);
+                LovePlusStartupTimingHistory.NoteTitleGirl3dReady(Time.realtimeSinceStartupAsDouble);
                 if (selection.FriendMode)
                     Debug.Log($"LOVEPLUS_TITLE_FRIEND_OUTFIT: girl={selection.Girl}, month={input.Clock.Month}, body={visibleBody}");
                 else

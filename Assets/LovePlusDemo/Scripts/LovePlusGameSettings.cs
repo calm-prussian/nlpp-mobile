@@ -548,6 +548,7 @@ namespace LovePlus.Demo
 
         private void Update()
         {
+            if (benchmarkRunning) { TickBenchmark(); return; }
 #if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
             if (labRunning) { TickLab(); return; }
 #endif
@@ -555,6 +556,7 @@ namespace LovePlus.Demo
             {
                 return;
             }
+            TickBenchmark();
             TickVoiceMicMeter();
             var charactersPerSecond = settings.TypewriterCharactersPerSecond;
             var typingSeconds = TextSpeedPreviewMessage.Length / charactersPerSecond;
@@ -590,6 +592,7 @@ namespace LovePlus.Demo
             BuildComponentPreview();
             BuildTutorialBrowser();
             BuildAboutPage();
+            BuildBenchmarkPage();
         }
 
         private void HideHostObjects(GameObject[] objects)

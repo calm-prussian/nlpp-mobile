@@ -41,6 +41,31 @@ namespace LovePlus.Scenario
                 samples[index] = ProcessSample(samples[index]);
         }
 
+        public static void ProcessNativeSamplesInPlace(System.IntPtr pcm, int sampleCount)
+        {
+            if (pcm == System.IntPtr.Zero || sampleCount <= 0) return;
+            const int chunkSize = 16384;
+            var scratch = System.Buffers.ArrayPool<float>.Shared.Rent(chunkSize);
+            try
+            {
+                var offset = 0;
+                while (offset < sampleCount)
+                {
+                    var count = System.Math.Min(chunkSize, sampleCount - offset);
+                    var ptr = System.IntPtr.Add(pcm, offset * sizeof(float));
+                    System.Runtime.InteropServices.Marshal.Copy(ptr, scratch, 0, count);
+                    for (var i = 0; i < count; i++)
+                        scratch[i] = ProcessSample(scratch[i]);
+                    System.Runtime.InteropServices.Marshal.Copy(scratch, 0, ptr, count);
+                    offset += count;
+                }
+            }
+            finally
+            {
+                System.Buffers.ArrayPool<float>.Shared.Return(scratch);
+            }
+        }
+
         /// <summary>
         /// Pre-applies +2 dB soft-knee BGM gain directly onto an uncompressed AudioClip once,
         /// allowing mobile Title/FileSelect BGM to run with zero managed OnAudioFilterRead callbacks.

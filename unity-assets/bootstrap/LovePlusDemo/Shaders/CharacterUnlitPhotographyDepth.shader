@@ -134,13 +134,24 @@ Shader "LovePlus/Character Unlit Cutout Photography Depth"
             {
                 Varyings output;
                 output.position = UnityObjectToClipPos(input.vertex);
-                output.worldNormal = UnityObjectToWorldNormal(input.normal);
-                output.nativeQuaternion = NativeSkinQuaternion(input.nativeNormal, input.nativeIndices, input.nativeWeights,
-                    input.firstNormal, input.firstIndices, input.firstWeights);
                 output.worldPosition = mul(unity_ObjectToWorld, input.vertex).xyz;
                 output.position.xy +=
                     (_BackgroundPixelOffset.xy * 2.0 / _ScreenParams.xy) *
                 output.position.w;
+                UNITY_BRANCH
+                if (IsOpaqueColorMaskedDepthPass())
+                {
+                    output.worldNormal = 0;
+                    output.nativeQuaternion = 0;
+                    output.uv = 0;
+                    output.uv1 = 0;
+                    output.color = 0;
+                    UNITY_TRANSFER_FOG(output, output.position);
+                    return output;
+                }
+                output.worldNormal = UnityObjectToWorldNormal(input.normal);
+                output.nativeQuaternion = NativeSkinQuaternion(input.nativeNormal, input.nativeIndices, input.nativeWeights,
+                    input.firstNormal, input.firstIndices, input.firstWeights);
                 output.uv = TRANSFORM_TEX(input.uv, _MainTex);
                 // Static SMES meshes use TEXCOORD1 for their second UV set.
                 // Skinned character GLBs use that same channel for the
@@ -170,11 +181,7 @@ Shader "LovePlus/Character Unlit Cutout Photography Depth"
                 if (_NativeTevCount > 0)
                 {
                     float2 uv1 = _NativeUvSetCount > 1 ? input.uv1 : input.uv;
-#if defined(_NATIVE_HW_SAMPLER)
                     float4 fallbackTex0 = _NativeSamplerCount > 0 ? float4(1, 1, 1, 1) : tex2D(_MainTex, input.uv);
-#else
-                    float4 fallbackTex0 = tex2D(_MainTex, input.uv);
-#endif
                     float4 native = EvaluateNativeTevCoordinates(input.uv, uv1, input.uv,
                         fallbackTex0, input.color, primary, secondary,
                         _NativeConstant0, _NativeTevConstants[1]);
@@ -202,6 +209,12 @@ Shader "LovePlus/Character Unlit Cutout Photography Depth"
             }
             NativePhotoFragment captureFrag(Varyings input)
             {
+                UNITY_BRANCH
+                if (IsOpaqueColorMaskedDepthPass())
+                {
+                    NativeCharacterClip(input.worldPosition);
+                    return NativePhotoOutput(float4(0, 0, 0, 1), input.worldPosition);
+                }
                 // Execute the unchanged original material fragment first: alpha
                 // rejection, TEV, UV routing and all discard paths are retained.
                 return NativePhotoOutput(frag(input), input.worldPosition);

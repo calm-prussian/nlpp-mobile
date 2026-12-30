@@ -2553,7 +2553,7 @@ namespace LovePlus.Demo
             disposed = true;
         }
 
-        public async Task PrepareResourcesAsync()
+        public async Task PrepareResourcesAsync(int? onlyStoryGirlAxis = null)
         {
             var timing = LovePlusModelLoadTiming.Start();
             if (!await EnsureLibrariesAsync()) return;
@@ -2562,7 +2562,10 @@ namespace LovePlus.Demo
             // All jobs return to the Unity thread and share the existing frame
             // budget. Overlap file reads and decode jobs across the catalog's
             // baseline characters, without publishing instances or appearance.
-            var characters = performanceLibrary.Characters.Select(PrepareCharacterResourcesAsync).ToArray();
+            var candidates = onlyStoryGirlAxis.HasValue
+                ? performanceLibrary.Characters.Where(c => c.story_girl_axis == onlyStoryGirlAxis.Value)
+                : performanceLibrary.Characters;
+            var characters = candidates.Select(PrepareCharacterResourcesAsync).ToArray();
             await Task.WhenAll(characters.Append(motions));
             LovePlusModelLoadTiming.Mark(timing, "startup/characters-and-standby");
         }

@@ -16,6 +16,7 @@ namespace LovePlus.Demo
                 if (currentSubpage == voiceMicSettingsRoot) return new[] { voiceMicPanelArea };
                 if (currentSubpage == tutorialBrowserRoot) return new[] { tutorialPanelArea };
                 if (currentSubpage == aboutPageRoot) return new[] { aboutPanelArea };
+                if (currentSubpage == benchmarkPage) return new[] { benchmarkArea };
                 var items = currentSubpage.GetComponentsInChildren<LovePlusOptionMenuItem>();
                 return items.Length > 0 ? items.Select(item => (RectTransform)item.transform).ToArray()
                     : new[] { (RectTransform)currentSubpage.transform };
@@ -57,6 +58,7 @@ namespace LovePlus.Demo
         private void OnDisable()
         {
             StopSettingsMeterLease();
+            StopBenchmarkRunIfActive(restorePanel: false);
 #if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
             StopLab();
 #endif
@@ -80,6 +82,7 @@ namespace LovePlus.Demo
 #endif
             FitSettingsPanel(fontPanel, fontPanelArea);
             if (voiceMicPanel != null && voiceMicPanelArea != null) FitSettingsPanel(voiceMicPanel, voiceMicPanelArea);
+            if (benchmarkPanel != null && benchmarkArea != null) FitSettingsPanel(benchmarkPanel, benchmarkArea);
             FitSettingsPanel(tutorialPanel, tutorialPanelArea);
             if (aboutPanel != null && aboutPanelArea != null) FitSettingsPanel(aboutPanel, aboutPanelArea);
             if (aboutDialogArea != null)
@@ -239,6 +242,10 @@ namespace LovePlus.Demo
             if (currentSubpage == aboutPageRoot)
             {
                 DismissAboutDialogImmediately();
+            }
+            if (currentSubpage == benchmarkPage)
+            {
+                StopBenchmarkRunIfActive(restorePanel: true);
             }
 #if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
             if (currentSubpage == labPage) StopLab();

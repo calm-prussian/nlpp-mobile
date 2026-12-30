@@ -33,7 +33,7 @@ namespace LovePlus.Demo
         }
         private void LateUpdate()
         {
-            if (portraitCamera == null || framingCamera == null) return;
+            if (portraitCamera == null || framingCamera == null || originalLayers.Count == 0) return;
             RefreshViewport();
             portraitCamera.transform.SetPositionAndRotation(framingCamera.transform.position, framingCamera.transform.rotation);
             portraitCamera.orthographic = framingCamera.orthographic;
@@ -43,7 +43,7 @@ namespace LovePlus.Demo
 
         public void RefreshViewport()
         {
-            if (portraitCamera == null || image == null) return;
+            if (portraitCamera == null || image == null || (originalLayers.Count == 0 && target == null)) return;
             var rect = image.rectTransform.rect;
             if (rect.width <= 0f || rect.height <= 0f) return;
             var scale = LovePlusWorldResolution.CurrentResolutionPercent / 100f;
@@ -214,6 +214,22 @@ namespace LovePlus.Demo
                 }
             }
             originalCoverage.Clear();
+            ReleaseRenderTarget();
+        }
+
+        private void ReleaseRenderTarget()
+        {
+            if (portraitCamera != null)
+                portraitCamera.targetTexture = null;
+            if (image != null)
+                image.texture = null;
+            if (target != null)
+            {
+                target.Release();
+                if (Application.isPlaying) Destroy(target);
+                else DestroyImmediate(target);
+                target = null;
+            }
         }
 
         private void OnEnable()

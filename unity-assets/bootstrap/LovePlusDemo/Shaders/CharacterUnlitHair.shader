@@ -170,7 +170,8 @@ Shader "LovePlus/Character Unlit Hair"
                     NativeSkinLighting(input.nativeQuaternion, input.worldNormal, input.worldPosition, primary, secondary);
                 if (_NativeTevCount > 0)
                 {
-                    float4 native = EvaluateNativeTevConstants(input.uv, tex2D(_MainTex, input.uv),
+                    float4 fallbackTex0 = _NativeSamplerCount > 0 ? float4(1, 1, 1, 1) : tex2D(_MainTex, input.uv);
+                    float4 native = EvaluateNativeTevConstants(input.uv, fallbackTex0,
                         input.color, primary, secondary, _NativeConstant0, _HairColor);
                     NativeAlphaTest(native.a, _Cutoff);
                     native.rgb = lerp(native.rgb, _FadeColor.rgb, saturate(_FadeAmount));

@@ -620,7 +620,7 @@ namespace LovePlus.Demo
                 filterMode = FilterMode.Bilinear,
                 wrapMode = TextureWrapMode.Clamp
             };
-            if (!texture.LoadImage(File.ReadAllBytes(path), false))
+            if (!texture.LoadImage(File.ReadAllBytes(path), !Application.isEditor))
             {
                 Destroy(texture);
                 throw new InvalidDataException(

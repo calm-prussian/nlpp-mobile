@@ -593,6 +593,7 @@ namespace LovePlus.Demo
             LovePlusHighDefinitionUi.Changed += RefreshMaterials;
             LovePlusWorldResolution.GraphicsScaleChanged += OnGraphicsQualityChanged;
             if (scene != null) scene.SetActive(true);
+            if (cameraOwner != null && target == null) ResizeTarget();
             RefreshMaterials();
         }
         private void OnDisable()
@@ -601,6 +602,16 @@ namespace LovePlus.Demo
             LovePlusHighDefinitionUi.Changed -= RefreshMaterials;
             LovePlusWorldResolution.GraphicsScaleChanged -= OnGraphicsQualityChanged;
             pointers.Clear(); gesture = false;
+            if (cameraOwner != null) cameraOwner.targetTexture = null;
+            var raw = GetComponent<RawImage>();
+            if (raw != null) raw.texture = null;
+            if (target != null)
+            {
+                target.Release();
+                if (Application.isPlaying) Destroy(target);
+                else DestroyImmediate(target);
+                target = null;
+            }
             if (scene != null) scene.SetActive(false);
         }
         private void OnRectTransformDimensionsChange()

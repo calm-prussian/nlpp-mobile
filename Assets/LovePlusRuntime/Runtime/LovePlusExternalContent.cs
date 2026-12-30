@@ -387,7 +387,51 @@ namespace LovePlus.Content
             int totalFileCount,
             long totalBytes)
         {
-            var results = new List<LovePlusContentFileResult>();
+            if (!verifyHashes && progress == null && totalFileCount >= 64)
+            {
+                var workItems = new (string PackageId, LovePlusContentFile File, string FullPath)[totalFileCount];
+                var writeIdx = 0;
+                foreach (var package in catalog.packages)
+                {
+                    foreach (var file in package.files)
+                    {
+                        workItems[writeIdx++] = (package.id, file, ResolveSafePath(root, file.path));
+                    }
+                }
+                var parallelResults = new LovePlusContentFileResult[writeIdx];
+                var degree = Math.Min(6, Math.Max(2, Environment.ProcessorCount));
+                System.Threading.Tasks.Parallel.For(
+                    0,
+                    writeIdx,
+                    new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = degree },
+                    idx =>
+                    {
+                        var item = workItems[idx];
+                        var res = new LovePlusContentFileResult
+                        {
+                            PackageId = item.PackageId,
+                            FileId = item.File.id,
+                            RelativePath = item.File.path,
+                            FullPath = item.FullPath,
+                            ExpectedSize = item.File.size,
+                            ExpectedSha256 = item.File.sha256,
+                            Status = LovePlusContentFileStatus.Missing
+                        };
+                        var info = new FileInfo(item.FullPath);
+                        if (info.Exists)
+                        {
+                            var length = info.Length;
+                            res.ActualSize = length;
+                            res.Status = length == item.File.size
+                                ? LovePlusContentFileStatus.Available
+                                : LovePlusContentFileStatus.SizeMismatch;
+                        }
+                        parallelResults[idx] = res;
+                    });
+                return new List<LovePlusContentFileResult>(parallelResults);
+            }
+
+            var results = new List<LovePlusContentFileResult>(Math.Max(0, totalFileCount));
             var completedFileCount = 0;
             var completedBytes = 0L;
             var cachedFileCount = 0;
@@ -417,11 +461,12 @@ namespace LovePlus.Content
                         ExpectedSha256 = file.sha256,
                         Status = LovePlusContentFileStatus.Missing
                     };
-                    if (File.Exists(fullPath))
+                    var information = new FileInfo(fullPath);
+                    if (information.Exists)
                     {
-                        var information = new FileInfo(fullPath);
-                        result.ActualSize = information.Length;
-                        if (information.Length != file.size)
+                        var actualLength = information.Length;
+                        result.ActualSize = actualLength;
+                        if (actualLength != file.size)
                         {
                             result.Status = LovePlusContentFileStatus.SizeMismatch;
                         }
@@ -435,7 +480,7 @@ namespace LovePlus.Content
                             {
                                 LovePlusContentValidationCacheFile cached;
                                 if (cache.TryGetValue(file.path, out cached) &&
-                                    cached.size == information.Length &&
+                                    cached.size == actualLength &&
                                     cached.modifiedUtcTicks == information.LastWriteTimeUtc.Ticks &&
                                     cached.expectedSha256 == file.sha256)
                                 {
@@ -470,7 +515,7 @@ namespace LovePlus.Content
                                 nextCache.files.Add(new LovePlusContentValidationCacheFile
                                 {
                                     path = file.path,
-                                    size = information.Length,
+                                    size = actualLength,
                                     modifiedUtcTicks = information.LastWriteTimeUtc.Ticks,
                                     expectedSha256 = file.sha256,
                                     actualSha256 = result.ActualSha256
@@ -500,11 +545,15 @@ namespace LovePlus.Content
             LovePlusContentCatalog catalog,
             IReadOnlyList<LovePlusContentFileResult> files)
         {
-            var ownFilesAvailable = catalog.packages.ToDictionary(
-                package => package.id,
-                package => files
-                    .Where(file => file.PackageId == package.id)
-                    .All(file => file.Status == LovePlusContentFileStatus.Available));
+            var ownFilesAvailable = new Dictionary<string, bool>(catalog.packages.Count, StringComparer.Ordinal);
+            foreach (var package in catalog.packages)
+                ownFilesAvailable[package.id] = true;
+            for (var i = 0; i < files.Count; i++)
+            {
+                var file = files[i];
+                if (file.Status != LovePlusContentFileStatus.Available)
+                    ownFilesAvailable[file.PackageId] = false;
+            }
             var packageById = catalog.packages.ToDictionary(package => package.id);
             var available = new Dictionary<string, bool>();
 

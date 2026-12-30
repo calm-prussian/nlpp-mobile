@@ -1702,18 +1702,34 @@ namespace LovePlus.Scenario
                     {
                         var decodeTask = System.Threading.Tasks.Task.Run(() =>
                         {
-                            var pcm = LovePlusVorbisDecoder.DecodeToPcm(File.ReadAllBytes(localVorbisPath));
-                            if (prebakeBgm)
-                                LovePlusBgmOutputGain.ProcessSamplesInPlace(pcm.Samples);
-                            return pcm;
+                            var pcm = LovePlusVorbisDecoder.DecodeToNativePcm(File.ReadAllBytes(localVorbisPath));
+                            try
+                            {
+                                if (prebakeBgm)
+                                    LovePlusBgmOutputGain.ProcessNativeSamplesInPlace(pcm.Buffer, pcm.SampleCount);
+                                return pcm;
+                            }
+                            catch
+                            {
+                                pcm.Dispose();
+                                throw;
+                            }
                         });
                         while (!decodeTask.IsCompleted) yield return null;
-                        if (group.Stopped) yield break;
+                        if (group.Stopped)
+                        {
+                            if (decodeTask.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)
+                                decodeTask.Result?.Dispose();
+                            yield break;
+                        }
                         if (!decodeTask.IsFaulted)
                         {
                             group.PendingLoads--;
-                            clip = LovePlusVorbisDecoder.CreateClip(
-                                Path.GetFileNameWithoutExtension(localVorbisPath), decodeTask.Result);
+                            using (var nativePcm = decodeTask.Result)
+                            {
+                                clip = LovePlusVorbisDecoder.CreateClip(
+                                    Path.GetFileNameWithoutExtension(localVorbisPath), nativePcm);
+                            }
                             decodedLocally = true;
                             prebakedClip = prebakeBgm;
                         }

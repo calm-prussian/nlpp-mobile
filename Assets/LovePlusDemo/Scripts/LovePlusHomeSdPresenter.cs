@@ -479,8 +479,15 @@ namespace LovePlus.Demo
             pendingActivation = null;
             cancellation?.Cancel();
             phase = 4;
-            if (image != null) image.enabled = false;
-            ClearTarget();
+            if (image != null) { image.enabled = false; image.texture = null; }
+            if (camera != null) camera.targetTexture = null;
+            if (target != null)
+            {
+                target.Release();
+                if (Application.isPlaying) Destroy(target);
+                else DestroyImmediate(target);
+                target = null;
+            }
             if (stage != null) stage.SetActive(false);
         }
         private void DestroyModel()

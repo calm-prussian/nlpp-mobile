@@ -894,6 +894,7 @@ namespace LovePlus.Demo
             }
 
             startupSequence.ShowLoading();
+            LovePlusStartupTimingHistory.NotePostCopyrightLoadingStarted(loadingPhaseStartedAt);
             TrackHeartFrame();
             yield return InitializeDemoCoroutine();
             TrackHeartFrame();
@@ -929,6 +930,7 @@ namespace LovePlus.Demo
                 TrackHeartFrame();
             }
             startupSequence.HideLoading();
+            LovePlusStartupTimingHistory.NoteTitleVisible(Time.realtimeSinceStartupAsDouble);
             titlePresentation?.EnsureBgmStarted();
             if (!synchronousLoading)
             {
@@ -945,7 +947,8 @@ namespace LovePlus.Demo
             backgroundWarmupDepth++;
             try
             {
-                yield return LovePlus.Content.LovePlusResources.MountDeferredResourcesInBackground();
+                yield return LovePlus.Content.LovePlusResources.MountDeferredResourcesInBackground(
+                    includeLegacyRomGltfs: startupPerformanceLibrary == null);
             }
             finally
             {
@@ -1469,12 +1472,13 @@ namespace LovePlus.Demo
             }
             while (!titlePackPreparation.IsCompleted) yield return null;
             titlePresentationPack = titlePackPreparation.GetAwaiter().GetResult();
-            // Pre-decode heavy HD UI PNGs across frames (<=10ms slice) before each screen
-            // and yield between screen constructions so the 5 FPS loading heart never stalls.
+            // Pre-decode heavy HD UI PNGs across frames (<=18ms slice while covered by Loading)
+            // before each screen so the 5 FPS loading heart stays smooth with half the yield overhead.
             var uiBudget = System.Diagnostics.Stopwatch.StartNew();
+            const int loadingUiSliceBudgetMs = 18;
             bool ShouldYieldUiSlice()
             {
-                if (synchronousLoading || uiBudget.ElapsedMilliseconds < 10)
+                if (synchronousLoading || uiBudget.ElapsedMilliseconds < loadingUiSliceBudgetMs)
                     return false;
                 uiBudget.Restart();
                 return true;
@@ -1483,9 +1487,9 @@ namespace LovePlus.Demo
             if (!synchronousLoading)
             {
                 yield return LovePlusHighDefinitionUi.PrewarmCatalogTexturesCoroutine(
-                    "LovePlusDemo/HighDefinition/UI/Title/", uiBudget, 10);
+                    "LovePlusDemo/HighDefinition/UI/Title/", uiBudget, loadingUiSliceBudgetMs);
                 yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
-                    "LovePlusDemo/UI/Title", uiBudget, 10);
+                    "LovePlusDemo/UI/Title", uiBudget, loadingUiSliceBudgetMs);
                 if (ShouldYieldUiSlice()) yield return null;
             }
             CreateTitleScreen();
@@ -1493,9 +1497,9 @@ namespace LovePlus.Demo
             if (!synchronousLoading)
             {
                 yield return LovePlusHighDefinitionUi.PrewarmCatalogTexturesCoroutine(
-                    "LovePlusDemo/HighDefinition/UI/FileSelect/", uiBudget, 10);
+                    "LovePlusDemo/HighDefinition/UI/FileSelect/", uiBudget, loadingUiSliceBudgetMs);
                 yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
-                    "LovePlusDemo/UI/FileSelect", uiBudget, 10);
+                    "LovePlusDemo/UI/FileSelect", uiBudget, loadingUiSliceBudgetMs);
                 if (ShouldYieldUiSlice()) yield return null;
             }
             CreateSaveSelectScreen();
@@ -1506,7 +1510,7 @@ namespace LovePlus.Demo
             if (!synchronousLoading)
             {
                 yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
-                    "LovePlusDemo/UI/Schedule", uiBudget, 10);
+                    "LovePlusDemo/UI/Schedule", uiBudget, loadingUiSliceBudgetMs);
                 if (ShouldYieldUiSlice()) yield return null;
             }
             CreateDailyScreen();
@@ -1532,9 +1536,9 @@ namespace LovePlus.Demo
             if (!synchronousLoading)
             {
                 yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
-                    "LovePlusDemo/UI/StoryFooterRedraw", uiBudget, 10);
+                    "LovePlusDemo/UI/StoryFooterRedraw", uiBudget, loadingUiSliceBudgetMs);
                 yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
-                    "LovePlusDemo/UI/StoryWindowRedraw", uiBudget, 10);
+                    "LovePlusDemo/UI/StoryWindowRedraw", uiBudget, loadingUiSliceBudgetMs);
                 if (ShouldYieldUiSlice()) yield return null;
             }
             CreateDialogueScreen();
@@ -1542,9 +1546,9 @@ namespace LovePlus.Demo
             if (!synchronousLoading)
             {
                 yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
-                    "LovePlusDemo/UI/RoomIconRedraw", uiBudget, 10);
+                    "LovePlusDemo/UI/RoomIconRedraw", uiBudget, loadingUiSliceBudgetMs);
                 yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
-                    "LovePlusDemo/UI/Myroom", uiBudget, 10);
+                    "LovePlusDemo/UI/Myroom", uiBudget, loadingUiSliceBudgetMs);
                 if (ShouldYieldUiSlice()) yield return null;
             }
             CreateRoomScreen();
@@ -1589,6 +1593,9 @@ namespace LovePlus.Demo
             }
             while (!backgroundResourcePreparation.IsCompleted) yield return null;
             backgroundResourcePreparation.GetAwaiter().GetResult();
+            LovePlusPerformanceLibrary.ReleasePreloadedBuiltInCatalogs();
+            LovePlusAudioContentLibrary.ReleasePreloadedBuiltInCatalogs();
+            LovePlusBackgroundContentLibrary.ReleasePreloadedBuiltInCatalogs();
             demoInitialized = true;
         }
 
@@ -1607,13 +1614,20 @@ namespace LovePlus.Demo
             try
             {
                 // Let the Title Girl finish her off-screen outfit load uncontested
-                // before prewarming the remaining heroines in the background.
+                // before prewarming baseline character resources in the background.
                 while (titleLoverAppearanceLoading)
                     await Task.Yield();
                 backgroundWarmupDepth++;
                 try
                 {
-                    await scenarioFashionSession.PrepareResourcesAsync();
+                    int? onlyLoverAxis = null;
+                    if (persistentSession?.HasLoadedSave == true)
+                    {
+                        var loverGirl = persistentSession.Progression.FriendMode.LoverGirlId;
+                        if (loverGirl >= 0 && loverGirl < OpeningCharacterResources.Length)
+                            onlyLoverAxis = loverGirl;
+                    }
+                    await scenarioFashionSession.PrepareResourcesAsync(onlyLoverAxis);
                 }
                 finally
                 {
@@ -2253,8 +2267,11 @@ namespace LovePlus.Demo
             }
             try
             {
-                ObserveFriendModeDebugBoundary(
-                    LovePlusFriendModeDebugWriteSource.HostWrite(reason));
+                if (ShouldCaptureScenarioDebugTrace())
+                {
+                    ObserveFriendModeDebugBoundary(
+                        LovePlusFriendModeDebugWriteSource.HostWrite(reason));
+                }
                 LovePlusSaveDocument SaveBoundary()
                 {
                     if (!IsSkipHome && persistentSession.Progression.LoverMode.IsActive &&
@@ -8847,11 +8864,31 @@ namespace LovePlus.Demo
             driver.Faulted -= OnScenarioFaulted;
         }
 
+        private static bool? cachedHasFriendTraceExportArg;
+
+        private bool ShouldCaptureScenarioDebugTrace()
+        {
+            if (ShouldAllowDeveloperTools(Application.isEditor, Debug.isDebugBuild))
+                return true;
+            if (instructionDebugPage != null && instructionDebugPage.gameObject.activeInHierarchy)
+                return true;
+            if (!cachedHasFriendTraceExportArg.HasValue)
+            {
+                var args = Environment.GetCommandLineArgs();
+                cachedHasFriendTraceExportArg = Array.IndexOf(args, "-loveplusFriendTraceExport") >= 0;
+            }
+            return cachedHasFriendTraceExportArg.Value;
+        }
+
         private void SubscribeScenarioDebugTrace(
             ScenarioRuntimeDriver driver,
             NativeCommandRegistry commands)
         {
             UnsubscribeScenarioDebugTrace();
+            if (!ShouldCaptureScenarioDebugTrace())
+            {
+                return;
+            }
             debugTraceRuntime = driver?.Runtime;
             debugTraceCommands = commands;
             if (debugTraceRuntime == null)
@@ -16329,7 +16366,7 @@ namespace LovePlus.Demo
 
         private void UpdateTitleFullscreenLayout()
         {
-            if (titleFullscreenVerticalBarRoot == null || titleRoot == null)
+            if (titleFullscreenVerticalBarRoot == null || titleRoot == null || !titleRoot.activeInHierarchy)
             {
                 return;
             }
