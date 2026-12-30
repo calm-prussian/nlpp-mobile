@@ -14,6 +14,14 @@ namespace LovePlus.Scenario.Editor
    RunAll(Path.GetFullPath(Path.Combine(Application.dataPath,"..")));
    Debug.Log("LOVEPLUS_CAMERA_SMOKE_PASS");
   }
+  public static void RunEventPhotographyFromCommandLine()
+  {
+   Album.Run();
+   Equipment.Run();
+   VerifyStoryCameraCommands();
+   Capture.VerifyEventPhotographAlbumPersistence();
+   Debug.Log("LOVEPLUS_EVENT_PHOTOGRAPHY_SMOKE_PASS");
+  }
   public static void RunAll(string repositoryRoot)
   {
    CameraStudioSmokeTest.RunAll(repositoryRoot); CameraToneSmokeTest.RunAll(repositoryRoot); CameraPoseSmokeTest.RunAll(repositoryRoot); CameraFramingSmokeTest.RunAll(repositoryRoot); CameraSoftFocusSmokeTest.RunAll(repositoryRoot); OriginalWork.Run(repositoryRoot); Album.Run(); VerifyMiniGameMenu(); Capture.Run(repositoryRoot); Equipment.Run(); VerifyVm(); VerifyBackground(repositoryRoot); VerifySceneFilm(repositoryRoot);
@@ -312,7 +320,54 @@ private static class Capture
     var record=filtered.Capture(album,png,DateTime.Now,1,1);
     if(record.camera_filter_item!=filter)throw new Exception("Photo index lost actual filter selection.");
    }
+   VerifyEventPhotographAlbumPersistence();
    System.Diagnostics.Debug.WriteLine("PHOTOGRAPHY_PASS_"+count+"_NATIVE_10_LIFECYCLE_12_FILTER_BOUNDARIES");
+  }finally{if(Directory.Exists(root))Directory.Delete(root,true);}
+ }
+
+ public static void VerifyEventPhotographAlbumPersistence()
+ {
+  var root=Path.Combine(Path.GetTempPath(),"event-photo-session-"+Guid.NewGuid().ToString("N"));
+  try
+  {
+   var album=new LovePlusPhotoAlbum(root);
+   var png=Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jF6kAAAAASUVORK5CYII=");
+   // Issue #41 regression (FUN_00172f28 + FUN_00170464): 1108 event photograph view buffers frame for 1109:showPhoto
+   // AND saves to PhotoAlbum when storage is available, while falling back to RAM-only when StorageUnavailable is true.
+   var evState=new ScenarioGameState();LovePlusCameraWork.InitializeNewPlayer(evState);
+   var evCommands=LovePlusNativeCommands.CreateDefault(null);
+   byte[] evPresented=null;
+   var evSession=new LovePlusPhotographySession(evState);
+   evSession.BindPoseOwners(_=>2u,()=>201,_=>0,false);
+   evSession.ConfigureStoryCameraCommands(evCommands,_=>{});
+   evSession.ConfigureEventPhotographCommands(evCommands,_=>{},f=>evPresented=f);
+   uint RunEv(params ScenarioOperation[] ops)
+   {
+    var res=new ScenarioExpression{kind="operation_result",operation="call_native",source_offset=ops.Last().source_offsets[0]};
+    var prog=new ScenarioObjectIr{entry_points=new[]{new ScenarioEntryPoint{selector=0,target="main"}},
+     blocks=new[]{new ScenarioBasicBlock{label="main",operations=ops,state_out=new ScenarioBlockState{accumulator=res,condition_flag=new ScenarioExpression{kind="constant",value=0}},terminator=new ScenarioTerminator{op="return",value=res}}}};
+    var rt=new ScenarioRuntime(evState,evCommands){RejectGenericPortableCommands=true};
+    if(rt.Start(prog)!=ScenarioRuntimeStatus.Completed)throw new Exception("Event camera command failed: "+rt.Error);
+    return rt.ReturnValue;
+   }
+   evSession.Create();RunEv(Call(1108,0));evSession.Prepare2D(0,60);evSession.MarkPresentationReady();
+   var beforeAlbumCount=album.Read().Count;
+   var evRecord=evSession.Capture(album,png,DateTime.Now,1,1);
+   if(evRecord==null||album.Read().Count!=beforeAlbumCount+1||evSession.CompletedPhotographs!=1)
+    throw new Exception("1108 event photograph failed to persist to PhotoAlbum when storage is available.");
+   evSession.Finish();
+   if(RunEv(Call(1109,0))!=1||!ReferenceEquals(evPresented,png)||RunEv(Call(1109,0,0))!=1)
+    throw new Exception("1108 event photograph lost its 1109:showPhoto RAM buffer after saving to PhotoAlbum.");
+   var fullSession=new LovePlusPhotographySession(evState){StorageUnavailable=true};
+   fullSession.BindPoseOwners(_=>2u,()=>201,_=>0,false);
+   fullSession.ConfigureStoryCameraCommands(evCommands,_=>{});
+   fullSession.ConfigureEventPhotographCommands(evCommands,_=>{},f=>evPresented=f);
+   fullSession.Create();RunEv(Call(1108,0));fullSession.Prepare2D(0,60);fullSession.MarkPresentationReady();
+   if(fullSession.Capture(album,png,DateTime.Now,1,1)!=null||album.Read().Count!=beforeAlbumCount+1)
+    throw new Exception("StorageUnavailable event photograph must fall back to RAM-only without softlocking.");
+   fullSession.Finish();
+   if(RunEv(Call(1109,0))!=1||!ReferenceEquals(evPresented,png)||RunEv(Call(1109,0,0))!=1)
+    throw new Exception("StorageUnavailable event photograph failed 1109:showPhoto RAM preview.");
   }finally{if(Directory.Exists(root))Directory.Delete(root,true);}
  }
 }

@@ -132,10 +132,11 @@ namespace LovePlus.Demo.Editor
                         live.ScenarioState.ReadBitFlag(EnoshimaOutingDaily) == 1 &&
                         live.ScenarioState.ReadU8Flag(0x04000208) == enoshimaCount + 1,
                         "Complete Enoshima return failed normal disk reload.");
+                    LovePlusPhotoAlbum.WaitPendingSaves();
                     var album = new LovePlusPhotoAlbum(Path.Combine(Get<string>("gallerySaveRoot"), "photographs"));
                     Require(enoshimaPhotographs == 2 && enoshimaFilm == 5 && enoshimaEventPhotographSeen &&
                         Get<GameObject>("scheduledPhotographView") == null &&
-                        album.Read().Count(entry => entry.IsAvailable && entry.Record.girl == 0) == 1,
+                        album.Read().Count(entry => entry.IsAvailable && entry.Record.girl == 0) == 2,
                         "Enoshima lost photos from its scripted camera stops.");
                     Capture("enoshima-reloaded");
                     WriteEnoshimaEvidence();
@@ -207,15 +208,17 @@ namespace LovePlus.Demo.Editor
                 if (enoshimaFilm == 0) { enoshimaFilm = owner.Remaining; Capture("enoshima-camera"); }
                 var before = owner.Remaining;
                 var eventPhotograph = owner.HasEventPhotographView;
+                var beforeCompleted = owner.CompletedPhotographs;
                 if (!TryClick(buttons.Single(b => b.name == "Photography Shutter"))) return true;
+                LovePlusPhotoAlbum.WaitPendingSaves();
                 var album = new LovePlusPhotoAlbum(Path.Combine(Get<string>("gallerySaveRoot"), "photographs"));
                 var photos = album.Read();
                 enoshimaPhotographs++;
-                Require(owner.Remaining == before - 1 && owner.CompletedPhotographs == 1 &&
-                    photos.Count(entry => entry.IsAvailable && entry.Record.girl == 0) == 1 &&
+                Require(owner.Remaining == before - 1 && owner.CompletedPhotographs == beforeCompleted + 1 &&
+                    photos.Count(entry => entry.IsAvailable && entry.Record.girl == 0) == enoshimaPhotographs &&
                     (!eventPhotograph || owner.CapturedFilterItem == 0),
                     "Enoshima's shutter lost film accounting, capture ownership or the special filter.");
-                enoshimaPhotograph ??= photos.Single().ImagePath;
+                enoshimaPhotograph ??= photos.First().ImagePath;
                 enoshimaLastShotView = root;
                 WriteEnoshimaEvidence();
                 return true;

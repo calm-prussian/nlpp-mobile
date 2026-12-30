@@ -453,7 +453,8 @@ namespace LovePlus.Demo
                     yield break;
                 }
                 eventPhoto = owner.HasEventPhotographView;
-                location = eventPhoto ? null : owner.ReserveStoryPhotograph();
+                var saveEventToAlbum = eventPhoto && !IsTravelGalleryPlaying && !owner.StorageUnavailable;
+                location = (!eventPhoto || saveEventToAlbum) ? owner.ReserveStoryPhotograph() : null;
             }
             catch (Exception error)
             {
@@ -462,11 +463,12 @@ namespace LovePlus.Demo
                 FailStoryPhotography(error);
                 yield break;
             }
-            if (!eventPhoto) RefreshStoryPhotographyFilm(owner);
+            if (!eventPhoto || (!IsTravelGalleryPlaying && !owner.StorageUnavailable)) RefreshStoryPhotographyFilm(owner);
             PlayStoryPhotographyShutterFeedback();
             ShowStoryPhotographyThumbnail(thumbnailTexture);
             if (eventPhoto)
             {
+                var saveEventToAlbum = !IsTravelGalleryPlaying && !owner.StorageUnavailable;
                 var encodeTask = Task.Run(() =>
                     EncodeCapturedPhotographPng(rawPixels, rawFormat, width, height, alphaAlreadyOpaque));
                 var eventFlashStarted = Time.realtimeSinceStartupAsDouble;
@@ -478,7 +480,29 @@ namespace LovePlus.Demo
                     FailStoryPhotography(encodeTask.Exception?.GetBaseException() ?? encodeTask.Exception);
                     yield break;
                 }
-                owner.CaptureEventPhotograph(encodeTask.Result);
+                if (saveEventToAlbum)
+                {
+                    owner.BufferEventPhotographPreview(encodeTask.Result);
+                    var eventAlbum = PhotoAlbum;
+                    var eventClock = LoverLocalNow;
+                    var eventGirl = owner.Girl;
+                    var eventFilter = owner.CapturedFilterItem;
+                    var eventSave = eventAlbum.EnqueueSave(
+                        () => encodeTask.Result,
+                        eventClock, eventGirl, width, height, "original-story-camera", eventFilter, location);
+                    while (!eventSave.IsCompleted) yield return null;
+                    if (!OwnsStoryPhotographyDialogue()) yield break;
+                    if (!eventSave.IsFaulted && !eventSave.IsCanceled)
+                    {
+                        owner.CompleteStoryPhotograph();
+                        owner.StorageUnavailable = ++storyPhotographyAlbumCount >= LovePlusPhotoAlbum.MaxCameraPhotographs;
+                        loverPhotographyStatus.text = "照片已保存。";
+                    }
+                }
+                else
+                {
+                    owner.CaptureEventPhotograph(encodeTask.Result);
+                }
                 RefreshStoryPhotographyFilm(owner);
                 var remainingWait = .5 - (Time.realtimeSinceStartupAsDouble - eventFlashStarted);
                 if (remainingWait > 0) yield return new WaitForSecondsRealtime((float)remainingWait);
