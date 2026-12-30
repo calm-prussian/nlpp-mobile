@@ -1059,6 +1059,58 @@ namespace LovePlus.Content
             return asset;
         }
 
+        public bool TryGetCachedAudioClip(string resource, out AudioClip clip)
+        {
+            clip = null;
+            if (disposed || string.IsNullOrEmpty(resource))
+                return false;
+            if (audioCache.TryGetValue(resource, out var cached) && cached != null)
+            {
+                TouchLru(audioLru, audioLruNodes, resource);
+                clip = cached;
+                return true;
+            }
+            return false;
+        }
+
+        public void RegisterCachedAudioClip(string resource, AudioClip clip)
+        {
+            if (disposed || string.IsNullOrEmpty(resource) || clip == null || !entries.ContainsKey(resource))
+                return;
+            CacheAudioClip(resource, clip);
+        }
+
+        public Task<(string Name, LovePlusVorbisDecoder.NativeDecodedPcm Pcm)> DecodeVorbisEntryToNativePcmAsync(
+            string resource,
+            Action<IntPtr, int> postProcessNativePcm = null)
+        {
+            if (disposed || string.IsNullOrEmpty(resource) || !entries.TryGetValue(resource, out var entry) || entry.kind != "audio")
+                return Task.FromResult<(string, LovePlusVorbisDecoder.NativeDecodedPcm)>((null, null));
+            return Task.Run(() =>
+            {
+                var bytes = ReadEntryBytes(entry);
+                if (!IsVorbisPayload(entry, bytes))
+                    return ((string)null, (LovePlusVorbisDecoder.NativeDecodedPcm)null);
+                var name = AssetName(entry.resource);
+                var nativePcm = LovePlusVorbisDecoder.DecodeToNativePcm(bytes);
+                try
+                {
+                    postProcessNativePcm?.Invoke(nativePcm.Buffer, nativePcm.SampleCount);
+                    return (name, nativePcm);
+                }
+                catch
+                {
+                    nativePcm.Dispose();
+                    throw;
+                }
+            });
+        }
+
+        private static bool IsVorbisPayload(LovePlusRomEntry entry, byte[] bytes) =>
+            string.Equals(entry.format, "ogg", StringComparison.OrdinalIgnoreCase) ||
+            (bytes != null && bytes.Length >= 4 &&
+             bytes[0] == (byte)'O' && bytes[1] == (byte)'g' && bytes[2] == (byte)'g' && bytes[3] == (byte)'S');
+
         private AudioClip LoadAudioClip(LovePlusRomEntry entry)
         {
             if (audioCache.TryGetValue(entry.resource, out var cached) && cached != null)
@@ -1073,8 +1125,19 @@ namespace LovePlus.Content
                 TouchLru(audioLru, audioLruNodes, entry.resource);
                 return completedClip;
             }
-            var pcm = DecodeAudioEntryToPcm(entry, out var name);
-            var clip = LovePlusVorbisDecoder.CreateClip(name, pcm);
+            var bytes = ReadEntryBytes(entry);
+            var name = AssetName(entry.resource);
+            AudioClip clip;
+            if (IsVorbisPayload(entry, bytes))
+            {
+                using var nativePcm = LovePlusVorbisDecoder.DecodeToNativePcm(bytes);
+                clip = LovePlusVorbisDecoder.CreateClip(name, nativePcm);
+            }
+            else
+            {
+                var pcm = DecodePcm16WaveToPcm(bytes, name);
+                clip = LovePlusVorbisDecoder.CreateClip(name, pcm);
+            }
             CacheAudioClip(entry.resource, clip);
             return clip;
         }
@@ -1088,37 +1151,33 @@ namespace LovePlus.Content
                     TouchLru(audioLru, audioLruNodes, entry.resource);
                     return cached;
                 }
-                var (name, pcm) = await Task.Run(() =>
+                var (name, nativeVorbis, wavePcm) = await Task.Run(() =>
                 {
-                    var decoded = DecodeAudioEntryToPcm(entry, out var clipName);
-                    return (clipName, decoded);
+                    var bytes = ReadEntryBytes(entry);
+                    var clipName = AssetName(entry.resource);
+                    if (IsVorbisPayload(entry, bytes))
+                        return (clipName, LovePlusVorbisDecoder.DecodeToNativePcm(bytes), default(LovePlusVorbisDecoder.DecodedPcm));
+                    return (clipName, (LovePlusVorbisDecoder.NativeDecodedPcm)null, DecodePcm16WaveToPcm(bytes, clipName));
                 });
-                if (disposed) return null;
-                if (audioCache.TryGetValue(entry.resource, out cached) && cached != null)
+                using (nativeVorbis)
                 {
-                    TouchLru(audioLru, audioLruNodes, entry.resource);
-                    return cached;
+                    if (disposed) return null;
+                    if (audioCache.TryGetValue(entry.resource, out cached) && cached != null)
+                    {
+                        TouchLru(audioLru, audioLruNodes, entry.resource);
+                        return cached;
+                    }
+                    var clip = nativeVorbis != null
+                        ? LovePlusVorbisDecoder.CreateClip(name, nativeVorbis)
+                        : LovePlusVorbisDecoder.CreateClip(name, wavePcm);
+                    CacheAudioClip(entry.resource, clip);
+                    return clip;
                 }
-                var clip = LovePlusVorbisDecoder.CreateClip(name, pcm);
-                CacheAudioClip(entry.resource, clip);
-                return clip;
             }
             finally
             {
                 inFlightAudio.Remove(entry.resource);
             }
-        }
-
-        private LovePlusVorbisDecoder.DecodedPcm DecodeAudioEntryToPcm(LovePlusRomEntry entry, out string name)
-        {
-            var bytes = ReadEntryBytes(entry);
-            name = AssetName(entry.resource);
-            if (string.Equals(entry.format, "ogg", StringComparison.OrdinalIgnoreCase) ||
-                (bytes.Length >= 4 && bytes[0] == (byte)'O' && bytes[1] == (byte)'g' && bytes[2] == (byte)'g' && bytes[3] == (byte)'S'))
-            {
-                return LovePlusVorbisDecoder.DecodeToPcm(bytes);
-            }
-            return DecodePcm16WaveToPcm(bytes, name);
         }
 
         private void CacheAudioClip(string resource, AudioClip clip)

@@ -943,6 +943,7 @@ namespace LovePlus.Demo
             titlePresentation?.EnsureBgmStarted();
             if (!synchronousLoading)
             {
+                StartCoroutine(FinishDeferredTitleBgmLoopCoroutine());
                 StartCoroutine(RunPostTitleBackgroundWarmup());
             }
         }
@@ -1206,10 +1207,18 @@ namespace LovePlus.Demo
         private string copyrightSavePreviewCursor;
         private Coroutine copyrightVisualPrewarmCoroutine;
         private ResourceRequest embeddedFallbackFontPreload;
+        private const string TitleBgmIntroResource = "LovePlusDemo/Audio/Title/STRM_BGM_NLPP_001_intro";
+        private const string TitleBgmLoopResource = "LovePlusDemo/Audio/Title/STRM_BGM_NLPP_001_loop";
         private LovePlus.Content.LovePlusResourceRequest startupFontRequest;
         private LovePlus.Content.LovePlusResourceRequest startupCharacterRequest;
         private LovePlus.Content.LovePlusResourceRequest titleBgmIntroRequest;
         private LovePlus.Content.LovePlusResourceRequest titleBgmLoopRequest;
+        private Task<(string Name, LovePlus.Content.LovePlusVorbisDecoder.NativeDecodedPcm Pcm)> titleBgmIntroNativeDecode;
+        private Task<(string Name, LovePlus.Content.LovePlusVorbisDecoder.NativeDecodedPcm Pcm)> titleBgmLoopNativeDecode;
+        private AudioClip preparedTitleBgmIntroClip;
+        private AudioClip preparedTitleBgmLoopClip;
+        private bool titleBgmPrebakedOffThread;
+        private readonly HashSet<string> prewarmedTitlePackSprites = new HashSet<string>(StringComparer.Ordinal);
 
         private static readonly string[] StartupLooseTexturePrewarmPrefixes =
         {
@@ -1380,6 +1389,8 @@ namespace LovePlus.Demo
             TryKickoffOpeningGirlLoad();
             if (StillInCopyright())
             {
+                LovePlusTitleOrnamentArt.EnsureCatalogLoaded();
+                LovePlusTitleMenuArt.EnsureCatalogLoaded();
                 int? previewTitleVariant = null;
                 if (TryResolvePreviewTitleBackgroundVariantDuringCopyright(out var resolvedPreviewVariant))
                     previewTitleVariant = resolvedPreviewVariant;
@@ -1387,6 +1398,17 @@ namespace LovePlus.Demo
                 yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
                     "LovePlusDemo/UI/Title", budget, 8, budgetResolver, copyrightTitleFilter);
             }
+            TryKickoffOpeningGirlLoad();
+            TryMaterializePreparedTitleBgmIntro();
+            while (StillInCopyright() && titlePackPreparation != null && !titlePackPreparation.IsCompleted)
+                yield return null;
+            if (StillInCopyright() && titlePackPreparation?.IsCompletedSuccessfully == true)
+            {
+                var prewarmVariant = TryResolvePreviewTitleBackgroundVariantDuringCopyright(out var v) ? v : 7;
+                yield return PrewarmTitlePackSpritesCoroutine(
+                    titlePackPreparation.Result, prewarmVariant, budget, 8, budgetResolver, StillInCopyright);
+            }
+            TryMaterializePreparedTitleBgmIntro();
             TryKickoffOpeningGirlLoad();
             if (StillInCopyright())
             {
@@ -1498,10 +1520,28 @@ namespace LovePlus.Demo
                         embeddedFallbackFontPreload,
                         () => embeddedFallbackFontPreload.asset)
                     : LovePlus.Content.LovePlusResources.LoadAsync<Font>(LovePlusFonts.FallbackResource);
-                titleBgmIntroRequest = LovePlus.Content.LovePlusResources.LoadAsync<AudioClip>(
-                    "LovePlusDemo/Audio/Title/STRM_BGM_NLPP_001_intro");
-                titleBgmLoopRequest = LovePlus.Content.LovePlusResources.LoadAsync<AudioClip>(
-                    "LovePlusDemo/Audio/Title/STRM_BGM_NLPP_001_loop");
+                titleBgmPrebakedOffThread = Application.isMobilePlatform && !Application.isEditor;
+                var prebakeCallback = titleBgmPrebakedOffThread
+                    ? (Action<IntPtr, int>)LovePlusBgmOutputGain.ProcessNativeSamplesInPlace
+                    : null;
+                if (LovePlus.Content.LovePlusResources.IsRomDirect(TitleBgmIntroResource))
+                {
+                    titleBgmIntroNativeDecode = LovePlus.Content.LovePlusResources.DecodeRomVorbisToNativePcmAsync(
+                        TitleBgmIntroResource, prebakeCallback);
+                }
+                else
+                {
+                    titleBgmIntroRequest = LovePlus.Content.LovePlusResources.LoadAsync<AudioClip>(TitleBgmIntroResource);
+                }
+                if (LovePlus.Content.LovePlusResources.IsRomDirect(TitleBgmLoopResource))
+                {
+                    titleBgmLoopNativeDecode = LovePlus.Content.LovePlusResources.DecodeRomVorbisToNativePcmAsync(
+                        TitleBgmLoopResource, prebakeCallback);
+                }
+                else
+                {
+                    titleBgmLoopRequest = LovePlus.Content.LovePlusResources.LoadAsync<AudioClip>(TitleBgmLoopResource);
+                }
             }
             else
             {
@@ -1591,11 +1631,14 @@ namespace LovePlus.Demo
             }
             if (!synchronousLoading)
             {
-                while ((titleBgmIntroRequest != null && !titleBgmIntroRequest.isDone) ||
-                       (titleBgmLoopRequest != null && !titleBgmLoopRequest.isDone))
+                // Only await the short ~11s intro clip before showing Title; the ~115s loop
+                // clip finishes off-thread decode + gain prebake and attaches seamlessly during intro.
+                while ((titleBgmIntroNativeDecode != null && !titleBgmIntroNativeDecode.IsCompleted) ||
+                       (titleBgmIntroRequest != null && !titleBgmIntroRequest.isDone))
                 {
                     yield return null;
                 }
+                TryMaterializePreparedTitleBgmIntro();
             }
             while (!titlePackPreparation.IsCompleted) yield return null;
             titlePresentationPack = titlePackPreparation.GetAwaiter().GetResult();
@@ -1618,12 +1661,18 @@ namespace LovePlus.Demo
             if (!synchronousLoading)
             {
                 Func<string, bool> activeTitleOrnamentFilter = null;
+                var resolvedTitleVariant = 7;
                 if (TryResolveInitialTitleBackgroundVariantForPrewarm(titlePresentationPack, out var activeTitleVariant))
+                {
+                    resolvedTitleVariant = activeTitleVariant;
                     LovePlusTitleOrnamentArt.TryBuildPrewarmFilter(activeTitleVariant, out activeTitleOrnamentFilter);
+                }
                 yield return LovePlusHighDefinitionUi.PrewarmCatalogTexturesCoroutine(
                     "LovePlusDemo/HighDefinition/UI/Title/", uiBudget, loadingUiSliceBudgetMs);
                 yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
                     "LovePlusDemo/UI/Title", uiBudget, loadingUiSliceBudgetMs, null, activeTitleOrnamentFilter);
+                yield return PrewarmTitlePackSpritesCoroutine(
+                    titlePresentationPack, resolvedTitleVariant, uiBudget, loadingUiSliceBudgetMs, null, null);
                 if (ShouldYieldUiSlice()) yield return null;
             }
             CreateTitleScreen();
@@ -10993,13 +11042,13 @@ namespace LovePlus.Demo
                 new Color(0.25f, 0.48f, 0.49f), new Vector2(0f, -140f),
                 new Vector2(220f, 16f), TextAnchor.MiddleCenter);
 
-            var titleBgmIntroClip = LovePlus.Content.LovePlusResources.Load<AudioClip>(
-                "LovePlusDemo/Audio/Title/STRM_BGM_NLPP_001_intro");
-            var titleBgmLoopClip = LovePlus.Content.LovePlusResources.Load<AudioClip>(
-                "LovePlusDemo/Audio/Title/STRM_BGM_NLPP_001_loop");
-            var usePrebakedTitleBgm = Application.isMobilePlatform && !Application.isEditor &&
+            var titleBgmIntroClip = ResolvePreparedTitleBgmIntroClip();
+            var titleBgmLoopClip = ResolveImmediateTitleBgmLoopClip();
+            var wantMobilePrebakedTitleBgm = Application.isMobilePlatform && !Application.isEditor;
+            var usePrebakedTitleBgm = wantMobilePrebakedTitleBgm &&
+                titleBgmIntroClip != null &&
                 LovePlusBgmOutputGain.TryPrebakeClipInPlace(titleBgmIntroClip) &&
-                LovePlusBgmOutputGain.TryPrebakeClipInPlace(titleBgmLoopClip);
+                (titleBgmLoopClip == null || LovePlusBgmOutputGain.TryPrebakeClipInPlace(titleBgmLoopClip));
             var bgmSource = usePrebakedTitleBgm
                 ? LovePlusBgmOutputGain.CreatePrebakedSource(transform)
                 : LovePlusBgmOutputGain.CreateSource(transform);
@@ -11156,24 +11205,339 @@ namespace LovePlus.Demo
             }
         }
 
+        private AudioClip TryMaterializePreparedTitleBgmIntro()
+        {
+            if (preparedTitleBgmIntroClip != null)
+                return preparedTitleBgmIntroClip;
+            if (LovePlus.Content.LovePlusResources.TryGetCachedRomAudioClip(TitleBgmIntroResource, out var cached) && cached != null)
+            {
+                preparedTitleBgmIntroClip = cached;
+                return cached;
+            }
+            if (titleBgmIntroNativeDecode == null || !titleBgmIntroNativeDecode.IsCompleted)
+                return null;
+            var decodeTask = titleBgmIntroNativeDecode;
+            titleBgmIntroNativeDecode = null;
+            if (decodeTask.IsCompletedSuccessfully)
+            {
+                var (clipName, nativePcm) = decodeTask.Result;
+                if (nativePcm != null)
+                {
+                    using (nativePcm)
+                    {
+                        var clip = LovePlus.Content.LovePlusVorbisDecoder.CreateClip(clipName, nativePcm);
+                        if (titleBgmPrebakedOffThread)
+                            LovePlusBgmOutputGain.MarkClipPrebaked(clip);
+                        LovePlus.Content.LovePlusResources.RegisterCachedRomAudioClip(TitleBgmIntroResource, clip);
+                        preparedTitleBgmIntroClip = clip;
+                        return clip;
+                    }
+                }
+            }
+            else if (decodeTask.IsFaulted)
+            {
+                _ = decodeTask.Exception;
+            }
+            return null;
+        }
+
+        private AudioClip ResolvePreparedTitleBgmIntroClip()
+        {
+            var clip = TryMaterializePreparedTitleBgmIntro();
+            if (clip != null)
+                return clip;
+            if (titleBgmIntroRequest != null && titleBgmIntroRequest.isDone)
+                clip = titleBgmIntroRequest.asset as AudioClip;
+            clip ??= LovePlus.Content.LovePlusResources.Load<AudioClip>(TitleBgmIntroResource);
+            preparedTitleBgmIntroClip = clip;
+            return clip;
+        }
+
+        private AudioClip ResolveImmediateTitleBgmLoopClip()
+        {
+            if (preparedTitleBgmLoopClip != null)
+                return preparedTitleBgmLoopClip;
+            if (LovePlus.Content.LovePlusResources.TryGetCachedRomAudioClip(TitleBgmLoopResource, out var cached) && cached != null)
+            {
+                preparedTitleBgmLoopClip = cached;
+                return cached;
+            }
+            if (!synchronousLoading)
+                return null;
+            var clip = LovePlus.Content.LovePlusResources.Load<AudioClip>(TitleBgmLoopResource);
+            preparedTitleBgmLoopClip = clip;
+            return clip;
+        }
+
+        private IEnumerator FinishDeferredTitleBgmLoopCoroutine()
+        {
+            if (preparedTitleBgmLoopClip != null)
+            {
+                titlePresentation?.AttachDeferredBgmLoop(preparedTitleBgmLoopClip);
+                yield break;
+            }
+
+            AudioClip loopClip = null;
+            if (titleBgmLoopNativeDecode != null)
+            {
+                while (titleBgmLoopNativeDecode != null && !titleBgmLoopNativeDecode.IsCompleted)
+                    yield return null;
+                if (this == null)
+                    yield break;
+                var decodeTask = titleBgmLoopNativeDecode;
+                titleBgmLoopNativeDecode = null;
+                if (decodeTask != null && decodeTask.IsCompletedSuccessfully)
+                {
+                    var (clipName, nativePcm) = decodeTask.Result;
+                    if (nativePcm != null)
+                    {
+                        using (nativePcm)
+                        {
+                            yield return LovePlus.Content.LovePlusVorbisDecoder.CreateClipChunkedCoroutine(
+                                clipName,
+                                nativePcm,
+                                maxSliceMs: 2,
+                                created => loopClip = created);
+                        }
+                        if (loopClip != null)
+                        {
+                            if (titleBgmPrebakedOffThread)
+                                LovePlusBgmOutputGain.MarkClipPrebaked(loopClip);
+                            LovePlus.Content.LovePlusResources.RegisterCachedRomAudioClip(TitleBgmLoopResource, loopClip);
+                        }
+                    }
+                }
+                else if (decodeTask != null && decodeTask.IsFaulted)
+                {
+                    _ = decodeTask.Exception;
+                }
+            }
+            else if (titleBgmLoopRequest != null)
+            {
+                while (!titleBgmLoopRequest.isDone)
+                    yield return null;
+                if (this == null)
+                    yield break;
+                loopClip = titleBgmLoopRequest.asset as AudioClip;
+                if (loopClip != null && Application.isMobilePlatform && !Application.isEditor)
+                    LovePlusBgmOutputGain.TryPrebakeClipInPlace(loopClip);
+            }
+
+            if (this == null)
+                yield break;
+            if (loopClip == null)
+            {
+                loopClip = LovePlus.Content.LovePlusResources.Load<AudioClip>(TitleBgmLoopResource);
+                if (loopClip != null && Application.isMobilePlatform && !Application.isEditor)
+                    LovePlusBgmOutputGain.TryPrebakeClipInPlace(loopClip);
+            }
+            preparedTitleBgmLoopClip = loopClip;
+            if (loopClip != null)
+                titlePresentation?.AttachDeferredBgmLoop(loopClip);
+        }
+
+        private void DisposeUnconsumedTitleBgmNativeDecodes()
+        {
+            static void DisposeDecodeTask(Task<(string Name, LovePlus.Content.LovePlusVorbisDecoder.NativeDecodedPcm Pcm)> task)
+            {
+                if (task == null)
+                    return;
+                if (task.IsCompletedSuccessfully)
+                {
+                    task.Result.Pcm?.Dispose();
+                }
+                else if (task.IsFaulted)
+                {
+                    _ = task.Exception;
+                }
+                else
+                {
+                    _ = task.ContinueWith(t =>
+                    {
+                        if (t.IsCompletedSuccessfully)
+                            t.Result.Pcm?.Dispose();
+                        else if (t.IsFaulted)
+                            _ = t.Exception;
+                    }, TaskScheduler.Default);
+                }
+            }
+
+            var introTask = titleBgmIntroNativeDecode;
+            titleBgmIntroNativeDecode = null;
+            DisposeDecodeTask(introTask);
+
+            var loopTask = titleBgmLoopNativeDecode;
+            titleBgmLoopNativeDecode = null;
+            DisposeDecodeTask(loopTask);
+        }
+
+        private IEnumerator PrewarmTitlePackSpritesCoroutine(
+            LovePlusTitlePresentationPack pack,
+            int activeVariant,
+            System.Diagnostics.Stopwatch budget,
+            long maxFrameMs,
+            Func<long> dynamicBudgetMs,
+            Func<bool> shouldContinue)
+        {
+            if (!IsValidTitlePresentationPack(pack))
+                yield break;
+            LovePlusTitleOrnamentArt.EnsureCatalogLoaded();
+            LovePlusTitleMenuArt.EnsureCatalogLoaded();
+
+            var resources = CollectTitlePackSpriteResources(pack, activeVariant);
+            for (var i = 0; i < resources.Count; i++)
+            {
+                if (shouldContinue != null && !shouldContinue())
+                    yield break;
+                var id = resources[i];
+                if (!prewarmedTitlePackSprites.Add(id))
+                    continue;
+                var limitMs = dynamicBudgetMs?.Invoke() ?? maxFrameMs;
+                if (budget != null && budget.ElapsedMilliseconds >= limitMs)
+                {
+                    yield return null;
+                    budget.Restart();
+                    if (shouldContinue != null && !shouldContinue())
+                        yield break;
+                }
+                LoadTitleTextureSprite(id);
+            }
+        }
+
+        private static List<string> CollectTitlePackSpriteResources(LovePlusTitlePresentationPack pack, int activeVariant)
+        {
+            var unique = new HashSet<string>(StringComparer.Ordinal)
+            {
+                "LovePlusDemo/UI/Title/Backgrounds/BG07/C_com_bg_07_01",
+            };
+
+            static void AddTexture(HashSet<string> target, string prefix, string rawTexture)
+            {
+                if (string.IsNullOrEmpty(rawTexture))
+                    return;
+                var stem = Path.GetFileNameWithoutExtension(rawTexture);
+                if (!string.IsNullOrEmpty(stem))
+                    target.Add(prefix + stem);
+            }
+
+            static void AddLayoutAndActs(
+                HashSet<string> target,
+                string prefix,
+                LovePlusUiLayoutDocument layout,
+                bool skipLiveTextPanes,
+                IEnumerable<LovePlus.UiAnimation.LovePlusBclanDocument> acts)
+            {
+                if (layout?.panes != null)
+                {
+                    for (var i = 0; i < layout.panes.Length; i++)
+                    {
+                        var pane = layout.panes[i];
+                        if (pane == null || pane.type != "pic1" || string.IsNullOrEmpty(pane.default_texture))
+                            continue;
+                        if (skipLiveTextPanes && (pane.name == "Pic_btn01_text" || pane.name == "Pic_Copyright"))
+                            continue;
+                        AddTexture(target, prefix, pane.default_texture);
+                    }
+                }
+                if (layout?.textures != null)
+                {
+                    for (var i = 0; i < layout.textures.Length; i++)
+                        AddTexture(target, prefix, layout.textures[i]);
+                }
+                if (acts == null)
+                    return;
+                foreach (var act in acts)
+                {
+                    var textures = act?.sections?.pai1?.textures;
+                    if (textures == null)
+                        continue;
+                    for (var i = 0; i < textures.Length; i++)
+                        AddTexture(target, prefix, textures[i]);
+                }
+            }
+
+            var bgAsset = pack.backgrounds.FirstOrDefault(a => a != null && a.variant == activeVariant) ??
+                          pack.backgrounds.FirstOrDefault(a => a != null && a.variant == 7) ??
+                          pack.backgrounds[0];
+            if (bgAsset != null)
+            {
+                AddLayoutAndActs(
+                    unique,
+                    $"LovePlusDemo/UI/Title/Backgrounds/BG{bgAsset.variant:00}/",
+                    bgAsset.layout,
+                    skipLiveTextPanes: false,
+                    bgAsset.animation != null ? new[] { bgAsset.animation } : null);
+            }
+
+            var common = pack.common_background;
+            if (common != null)
+            {
+                const string commonPrefix = "LovePlusDemo/UI/Title/Backgrounds/Common/";
+                if (common.horizontal_line != null)
+                    AddLayoutAndActs(unique, commonPrefix, common.horizontal_line.layout, false, new[] { common.horizontal_line.animation });
+                if (common.vertical_line != null)
+                    AddLayoutAndActs(unique, commonPrefix, common.vertical_line.layout, false, new[] { common.vertical_line.animation });
+                if (common.highlight_marks != null)
+                    AddLayoutAndActs(unique, commonPrefix, common.highlight_marks.layout, false, new[] { common.highlight_marks.animation });
+            }
+
+            const string titlePrefix = "LovePlusDemo/UI/Title/";
+            var stateA = pack.state_a;
+            if (stateA != null)
+            {
+                if (stateA.logo != null)
+                    AddLayoutAndActs(unique, titlePrefix, stateA.logo.layout, true, new[] { stateA.logo.animation });
+                if (stateA.touch != null)
+                    AddLayoutAndActs(unique, titlePrefix, stateA.touch.layout, true, new[] { stateA.touch.animation });
+                if (stateA.copyright != null)
+                    AddLayoutAndActs(unique, titlePrefix, stateA.copyright.layout, true, new[] { stateA.copyright.animation });
+            }
+
+            var menu = pack.menu;
+            if (menu != null)
+            {
+                if (menu.heading != null)
+                    AddLayoutAndActs(unique, titlePrefix, menu.heading.layout, true, menu.heading.acts?.Values);
+                if (menu.button != null)
+                    AddLayoutAndActs(unique, titlePrefix, menu.button.layout, true, menu.button.acts?.Values);
+                if (menu.buttons != null)
+                {
+                    for (var i = 0; i < menu.buttons.Length; i++)
+                    {
+                        var b = menu.buttons[i];
+                        if (b == null) continue;
+                        AddTexture(unique, titlePrefix, b.icon);
+                        AddTexture(unique, titlePrefix, b.text);
+                    }
+                }
+            }
+
+            var sorted = new List<string>(unique);
+            sorted.Sort(StringComparer.Ordinal);
+            return sorted;
+        }
+
         private bool CreateOriginalTitleBackgroundVariants()
         {
-            var source = LovePlus.Content.LovePlusResources.Load<TextAsset>(
-                "LovePlusDemo/Runtime/title_presentation_pack_v1");
-            if (source == null)
+            var pack = titlePresentationPack;
+            if (pack == null)
             {
-                Debug.LogWarning("LOVEPLUS_TITLE_BCLAN_FALLBACK: presentation pack missing");
-                return false;
-            }
-            LovePlusTitlePresentationPack pack;
-            try
-            {
-                pack = titlePresentationPack ?? JsonConvert.DeserializeObject<LovePlusTitlePresentationPack>(source.text);
-            }
-            catch (JsonException exception)
-            {
-                Debug.LogWarning("LOVEPLUS_TITLE_BCLAN_FALLBACK: " + exception.Message);
-                return false;
+                var source = LovePlus.Content.LovePlusResources.Load<TextAsset>(
+                    "LovePlusDemo/Runtime/title_presentation_pack_v1");
+                if (source == null)
+                {
+                    Debug.LogWarning("LOVEPLUS_TITLE_BCLAN_FALLBACK: presentation pack missing");
+                    return false;
+                }
+                try
+                {
+                    pack = JsonConvert.DeserializeObject<LovePlusTitlePresentationPack>(source.text);
+                }
+                catch (JsonException exception)
+                {
+                    Debug.LogWarning("LOVEPLUS_TITLE_BCLAN_FALLBACK: " + exception.Message);
+                    return false;
+                }
             }
             if (pack?.schema != "loveplus-title-presentation-pack-v1" ||
                 pack.backgrounds == null || pack.backgrounds.Length != 8 ||
@@ -16837,6 +17201,7 @@ namespace LovePlus.Demo
             appearanceLoadingHold?.Dispose();
             scenarioLoadingHold?.Dispose();
             saveSlotLoadingHold?.Dispose();
+            DisposeUnconsumedTitleBgmNativeDecodes();
             if (importBudget != null) GLTFast.GltfImport.UnsetDefaultDeferAgent(importBudget);
         }
 

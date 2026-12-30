@@ -174,5 +174,68 @@ namespace LovePlus.Content
             }
             return clip;
         }
+
+        /// <summary>
+        /// Uploads a large <see cref="NativeDecodedPcm"/> buffer into a new <see cref="AudioClip"/>
+        /// across multiple frames within <paramref name="maxSliceMs"/> so multi-minute BGM loops
+        /// never stall high-refresh UI animations on the Unity main thread.
+        /// </summary>
+        public static System.Collections.IEnumerator CreateClipChunkedCoroutine(
+            string name,
+            NativeDecodedPcm pcm,
+            long maxSliceMs,
+            Action<AudioClip> onCompleted)
+        {
+            if (pcm == null || pcm.Buffer == IntPtr.Zero)
+                throw new ArgumentNullException(nameof(pcm));
+            var clip = AudioClip.Create(name, pcm.Frames, pcm.Channels, pcm.SampleRate, false);
+            const int chunkFrames = 65536;
+            var channels = pcm.Channels;
+            var maxChunkSamples = chunkFrames * channels;
+            float[] exactTail = null;
+            var rented = System.Buffers.ArrayPool<float>.Shared.Rent(maxChunkSamples);
+            var sliceWatch = System.Diagnostics.Stopwatch.StartNew();
+            var completed = false;
+            try
+            {
+                var fullChunk = rented.Length == maxChunkSamples ? rented : new float[maxChunkSamples];
+                var frameOffset = 0;
+                while (frameOffset < pcm.Frames)
+                {
+                    if (pcm.Buffer == IntPtr.Zero)
+                        yield break;
+                    var framesThisChunk = Math.Min(chunkFrames, pcm.Frames - frameOffset);
+                    var samplesThisChunk = framesThisChunk * channels;
+                    float[] targetBuffer;
+                    if (samplesThisChunk == maxChunkSamples)
+                    {
+                        targetBuffer = fullChunk;
+                    }
+                    else
+                    {
+                        exactTail = new float[samplesThisChunk];
+                        targetBuffer = exactTail;
+                    }
+                    var srcPtr = IntPtr.Add(pcm.Buffer, frameOffset * channels * sizeof(float));
+                    Marshal.Copy(srcPtr, targetBuffer, 0, samplesThisChunk);
+                    if (!clip.SetData(targetBuffer, frameOffset))
+                        throw new InvalidOperationException("Unity rejected decoded Vorbis samples.");
+                    frameOffset += framesThisChunk;
+                    if (frameOffset < pcm.Frames && maxSliceMs > 0 && sliceWatch.ElapsedMilliseconds >= maxSliceMs)
+                    {
+                        yield return null;
+                        sliceWatch.Restart();
+                    }
+                }
+                completed = true;
+                onCompleted?.Invoke(clip);
+            }
+            finally
+            {
+                System.Buffers.ArrayPool<float>.Shared.Return(rented);
+                if (!completed && clip != null)
+                    UnityEngine.Object.Destroy(clip);
+            }
+        }
     }
 }

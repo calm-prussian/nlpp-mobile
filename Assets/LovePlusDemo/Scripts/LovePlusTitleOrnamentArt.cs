@@ -15,24 +15,54 @@ namespace LovePlus.Demo
         [Serializable] private sealed class Source { public string resource; public string drawing; }
         [Serializable] private sealed class Catalog { public string schema; public Source[] sources; }
         private static Dictionary<string, string> sources;
+        private static string cachedCatalogJson;
+        private static string cachedCatalogRoot;
+        private static bool catalogLoadAttempted;
         private static readonly Dictionary<string, Texture2D> Textures = new();
 
-        public static bool TryBuildPrewarmFilter(int? variant, out Func<string, bool> include)
+        public static void EnsureCatalogLoaded()
         {
-            include = null;
-            string jsonText = null;
+            var currentRoot = LovePlusResources.MountedRoot;
+            if (catalogLoadAttempted && string.Equals(cachedCatalogRoot, currentRoot, StringComparison.Ordinal))
+                return;
+            cachedCatalogRoot = currentRoot;
+            catalogLoadAttempted = true;
+            cachedCatalogJson = null;
+            sources = new Dictionary<string, string>(StringComparer.Ordinal);
+
             if (LovePlusResources.TryReadDirectBytes(Prefix + "catalog", out var rawBytes) &&
                 rawBytes != null && rawBytes.Length > 0)
             {
-                jsonText = System.Text.Encoding.UTF8.GetString(rawBytes);
+                cachedCatalogJson = System.Text.Encoding.UTF8.GetString(rawBytes);
             }
             else
             {
                 var asset = LovePlusResources.Load<TextAsset>(Prefix + "catalog");
                 if (asset != null)
-                    jsonText = asset.text;
+                    cachedCatalogJson = asset.text;
             }
-            return TryBuildPrewarmFilterFromCatalogJson(jsonText, variant, out include);
+
+            if (string.IsNullOrWhiteSpace(cachedCatalogJson))
+                return;
+            var normalized = cachedCatalogJson[0] == '\uFEFF' ? cachedCatalogJson.Substring(1) : cachedCatalogJson;
+            try
+            {
+                var catalog = JsonUtility.FromJson<Catalog>(normalized);
+                foreach (var item in catalog?.sources ?? Array.Empty<Source>())
+                {
+                    if (item != null && !string.IsNullOrEmpty(item.resource) && !sources.ContainsKey(item.resource))
+                        sources.Add(item.resource, item.drawing);
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        public static bool TryBuildPrewarmFilter(int? variant, out Func<string, bool> include)
+        {
+            EnsureCatalogLoaded();
+            return TryBuildPrewarmFilterFromCatalogJson(cachedCatalogJson, variant, out include);
         }
 
         public static bool TryBuildPrewarmFilterFromCatalogJson(
@@ -129,14 +159,8 @@ namespace LovePlus.Demo
         public static void Register(Sprite original, string logicalResource)
         {
             if (original == null) return;
-            if (sources == null)
-            {
-                sources = new Dictionary<string, string>(StringComparer.Ordinal);
-                var json = LovePlusResources.Load<TextAsset>(Prefix + "catalog");
-                var catalog = json == null ? null : JsonUtility.FromJson<Catalog>(json.text);
-                foreach (var item in catalog?.sources ?? Array.Empty<Source>())
-                    sources.Add(item.resource, item.drawing);
-            }
+            if (sources == null || !string.Equals(cachedCatalogRoot, LovePlusResources.MountedRoot, StringComparison.Ordinal))
+                EnsureCatalogLoaded();
             if (!sources.TryGetValue(logicalResource, out var drawing)) return;
             if (!Textures.TryGetValue(drawing, out var texture))
             {

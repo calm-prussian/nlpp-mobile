@@ -692,6 +692,28 @@ namespace LovePlus.Content
         public static bool IsLooseExtra(string path) => ActiveLooseExtraStore()?.Contains(path) == true;
         public static bool IsDirectBytes(string path) => IsLooseExtra(path) || IsRomDirect(path);
 
+        public static bool TryGetCachedRomAudioClip(string path, out AudioClip clip)
+        {
+            var activeRom = ActiveRomStore();
+            if (activeRom != null && activeRom.TryGetCachedAudioClip(path, out clip))
+                return true;
+            clip = null;
+            return false;
+        }
+
+        public static void RegisterCachedRomAudioClip(string path, AudioClip clip) =>
+            ActiveRomStore()?.RegisterCachedAudioClip(path, clip);
+
+        public static Task<(string Name, LovePlusVorbisDecoder.NativeDecodedPcm Pcm)> DecodeRomVorbisToNativePcmAsync(
+            string path,
+            Action<IntPtr, int> postProcessNativePcm = null)
+        {
+            var activeRom = ActiveRomStore();
+            return activeRom != null
+                ? activeRom.DecodeVorbisEntryToNativePcmAsync(path, postProcessNativePcm)
+                : Task.FromResult<(string, LovePlusVorbisDecoder.NativeDecodedPcm)>((null, null));
+        }
+
         // Thread-safe raw file/pack byte read that never touches UnityEngine.Object APIs,
         // allowing startup catalog preparation to run off the Unity main thread.
         public static bool TryReadDirectBytes(string path, out byte[] bytes)

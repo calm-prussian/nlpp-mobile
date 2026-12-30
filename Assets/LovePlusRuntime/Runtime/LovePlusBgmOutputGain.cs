@@ -9,6 +9,15 @@ namespace LovePlus.Scenario
         public const float Gain = 1.2589254f; // +2 dB, applied to music only.
         private static readonly HashSet<int> PrebakedClipIds = new HashSet<int>();
 
+        public static void MarkClipPrebaked(AudioClip clip)
+        {
+            if (clip != null)
+                PrebakedClipIds.Add(clip.GetInstanceID());
+        }
+
+        public static bool IsClipPrebaked(AudioClip clip) =>
+            clip != null && PrebakedClipIds.Contains(clip.GetInstanceID());
+
         public static AudioSource CreateSource(Transform parent)
         {
             var host = new GameObject("Background Music Output");

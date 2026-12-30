@@ -12,6 +12,7 @@ using Newtonsoft.Json.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace LovePlus.Demo.Editor
 {
@@ -32,6 +33,7 @@ namespace LovePlus.Demo.Editor
                 VerifyPr4RandomAudioOffThreadParseAndBindingRefresh();
                 VerifyFastMountSnapshotCacheAndInvalidation();
                 VerifyFontsCatalogZeroEagerOptionalFontLoads();
+                VerifyTitleDeferredBgmLoopAndBenchmarkCap();
                 Debug.Log("LOVEPLUS_P2_TIER1_REGRESSION_OK");
                 exitCode = 0;
             }
@@ -897,6 +899,83 @@ namespace LovePlus.Demo.Editor
             }
             Require(unselectedLoaded == 0,
                 "Startup font configuration eagerly requested/loaded unselected optional CJK fonts: count=" + unselectedLoaded);
+        }
+
+        private static void VerifyTitleDeferredBgmLoopAndBenchmarkCap()
+        {
+            // 1. Verify DateBenchmarkMaxSamples was expanded to 65536 for 144Hz full-date coverage.
+            var maxSamplesField = typeof(LovePlusDemoBootstrap).GetField(
+                "DateBenchmarkMaxSamples", BindingFlags.Static | BindingFlags.NonPublic);
+            Require(maxSamplesField != null && (int)maxSamplesField.GetRawConstantValue() == 65536,
+                "Expected DateBenchmarkMaxSamples == 65536.");
+
+            // 2. Verify deferred Title BGM loop attachment schedules seamless DSP loop handoff
+            // and marks off-thread prebaked clips without redundant GetData/SetData.
+            var host = new GameObject("TitleDeferredBgmSmoke");
+            AudioClip introClip = null;
+            AudioClip loopClip = null;
+            try
+            {
+                introClip = AudioClip.Create("SmokeIntro", 44100 * 4, 2, 44100, false);
+                loopClip = AudioClip.Create("SmokeLoop", 44100 * 8, 2, 44100, false);
+                LovePlusBgmOutputGain.MarkClipPrebaked(introClip);
+                Require(LovePlusBgmOutputGain.IsClipPrebaked(introClip), "MarkClipPrebaked failed.");
+                Require(LovePlusBgmOutputGain.TryPrebakeClipInPlace(introClip), "TryPrebakeClipInPlace should fast-return true.");
+
+                var titleRoot = new GameObject("TitleRoot", typeof(RectTransform));
+                titleRoot.transform.SetParent(host.transform, false);
+                CanvasGroup MakeGroup(string name)
+                {
+                    var g = new GameObject(name, typeof(RectTransform), typeof(CanvasGroup));
+                    g.transform.SetParent(titleRoot.transform, false);
+                    return g.GetComponent<CanvasGroup>();
+                }
+
+                var bgmSource = LovePlusBgmOutputGain.CreatePrebakedSource(host.transform);
+                var controller = host.AddComponent<LovePlusTitlePresentationController>();
+                controller.Initialize(
+                    titleRoot,
+                    MakeGroup("Intro"),
+                    MakeGroup("Touch"),
+                    MakeGroup("TouchSurface"),
+                    MakeGroup("Menu"),
+                    Array.Empty<RectTransform>(),
+                    Array.Empty<Image>(),
+                    Array.Empty<RectTransform>(),
+                    null,
+                    null,
+                    bgmSource,
+                    introClip,
+                    musicLoop: null,
+                    _ => { },
+                    _ => { });
+
+                controller.Show(new DateTime(2026, 7, 10, 12, 0, 0), false, false, 7, deferBgm: false);
+                var expectedEndField = typeof(LovePlusTitlePresentationController).GetField("bgmIntroExpectedEndDsp", PrivateInstance);
+                var scheduledLoopField = typeof(LovePlusTitlePresentationController).GetField("bgmLoopScheduledDsp", PrivateInstance);
+                var loopSourceField = typeof(LovePlusTitlePresentationController).GetField("bgmLoopSource", PrivateInstance);
+                Require(expectedEndField != null && scheduledLoopField != null && loopSourceField != null,
+                    "Missing Title BGM reflection fields.");
+
+                var expectedEnd = (double)expectedEndField.GetValue(controller);
+                Require(expectedEnd > AudioSettings.dspTime + 1.0, "Intro DSP end timestamp was not recorded.");
+                Require((double)scheduledLoopField.GetValue(controller) == 0d, "Loop should not be scheduled before AttachDeferredBgmLoop.");
+
+                LovePlusBgmOutputGain.MarkClipPrebaked(loopClip);
+                controller.AttachDeferredBgmLoop(loopClip);
+                var scheduledLoop = (double)scheduledLoopField.GetValue(controller);
+                var loopSource = loopSourceField.GetValue(controller) as AudioSource;
+                Require(Math.Abs(scheduledLoop - expectedEnd) < 1e-6,
+                    $"AttachDeferredBgmLoop did not schedule exact intro end DSP ({scheduledLoop} vs {expectedEnd}).");
+                Require(loopSource != null && ReferenceEquals(loopSource.clip, loopClip) && loopSource.loop,
+                    "Loop AudioSource was not bound to deferred loopClip.");
+            }
+            finally
+            {
+                if (introClip != null) UnityEngine.Object.DestroyImmediate(introClip);
+                if (loopClip != null) UnityEngine.Object.DestroyImmediate(loopClip);
+                UnityEngine.Object.DestroyImmediate(host);
+            }
         }
 
         private static void Require(bool condition, string message)

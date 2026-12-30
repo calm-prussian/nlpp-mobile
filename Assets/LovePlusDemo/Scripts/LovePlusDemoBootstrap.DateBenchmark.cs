@@ -14,7 +14,7 @@ namespace LovePlus.Demo
     public sealed partial class LovePlusDemoBootstrap
     {
         private const int LiveHouseSpotId = 101;
-        private const int DateBenchmarkMaxSamples = 32768;
+        private const int DateBenchmarkMaxSamples = 65536;
         private const int DateBenchmarkWarmupFrames = 4;
         private const int DateBenchmarkPhaseCount = 5;
 
@@ -237,9 +237,12 @@ namespace LovePlus.Demo
                 activeOpeningProfile = testSession.Progression.OpeningProfile;
                 RefreshDialogueTextResolver();
 
-                dateBenchmarkFrameDurations ??= new double[DateBenchmarkMaxSamples];
-                dateBenchmarkFramePhases ??= new byte[DateBenchmarkMaxSamples];
-                dateBenchmarkSortScratch ??= new double[DateBenchmarkMaxSamples];
+                if (dateBenchmarkFrameDurations == null || dateBenchmarkFrameDurations.Length < DateBenchmarkMaxSamples)
+                {
+                    dateBenchmarkFrameDurations = new double[DateBenchmarkMaxSamples];
+                    dateBenchmarkFramePhases = new byte[DateBenchmarkMaxSamples];
+                    dateBenchmarkSortScratch = new double[DateBenchmarkMaxSamples];
+                }
                 ResetDateBenchmarkRunState();
 
                 dateBenchmarkRunning = true;
@@ -476,7 +479,7 @@ namespace LovePlus.Demo
 
                 if (dateBenchmarkSampleCount >= DateBenchmarkMaxSamples)
                 {
-                    FinishDateBenchmarkCore(cancelled: false, failureReason: "已达采样帧上限 (32768 帧)");
+                    FinishDateBenchmarkCore(cancelled: false, failureReason: $"已达采样帧上限 ({DateBenchmarkMaxSamples} 帧)");
                     yield break;
                 }
 

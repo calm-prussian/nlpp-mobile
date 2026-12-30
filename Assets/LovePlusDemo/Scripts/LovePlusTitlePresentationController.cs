@@ -135,6 +135,7 @@ namespace LovePlus.Demo
         private AudioSource bgmLoopSource;
         private AudioClip bgmIntro;
         private AudioClip bgmLoop;
+        private double bgmIntroExpectedEndDsp;
         private double bgmLoopScheduledDsp;
         private float bgmUserVolume = 1f;
         private float bgmArchiveGain = 1f;
@@ -361,6 +362,7 @@ namespace LovePlus.Demo
                 bgmLoopSource?.Stop();
                 bgmPlaybackStarted = false;
                 bgmLoopStarted = false;
+                bgmIntroExpectedEndDsp = 0d;
                 bgmLoopScheduledDsp = 0d;
             }
             RefreshSelection();
@@ -402,6 +404,7 @@ namespace LovePlus.Demo
                 bgmLoopSource?.Stop();
                 bgmPlaybackStarted = false;
                 bgmLoopStarted = false;
+                bgmIntroExpectedEndDsp = 0d;
                 bgmLoopScheduledDsp = 0d;
                 bgmCurrentDuck = 1f;
             }
@@ -787,10 +790,55 @@ namespace LovePlus.Demo
             }
         }
 
+        public void AttachDeferredBgmLoop(AudioClip loopClip)
+        {
+            if (loopClip == null)
+                return;
+            bgmLoop = loopClip;
+            EnsureBgmLoopSource();
+            EnsureClipAudioLoaded(bgmLoop);
+            if (bgmLoopSource != null &&
+                bgmLoopSource.GetComponent<LovePlusPrebakedBgmSource>() != null &&
+                !LovePlusBgmOutputGain.IsClipPrebaked(bgmLoop) &&
+                bgmLoopSource.GetComponent<LovePlusBgmOutputGain>() == null)
+            {
+                bgmLoopSource.gameObject.AddComponent<LovePlusBgmOutputGain>();
+            }
+            if (!bgmPlaybackStarted || bgmLoopStarted || bgmSource == null || bgmLoopScheduledDsp > 0d)
+                return;
+            ApplyEffectiveBgmVolume();
+            if (bgmLoopSource != null && bgmIntro != null && bgmIntroExpectedEndDsp > AudioSettings.dspTime + 0.02d)
+            {
+                bgmLoopSource.volume = bgmSource.volume;
+                bgmLoopSource.clip = bgmLoop;
+                bgmLoopSource.loop = true;
+                bgmLoopSource.PlayScheduled(bgmIntroExpectedEndDsp);
+                bgmLoopScheduledDsp = bgmIntroExpectedEndDsp;
+            }
+            else if (!bgmSource.isPlaying)
+            {
+                bgmLoopStarted = true;
+                if (bgmLoopSource != null)
+                {
+                    bgmLoopSource.volume = bgmSource.volume;
+                    bgmLoopSource.clip = bgmLoop;
+                    bgmLoopSource.loop = true;
+                    bgmLoopSource.Play();
+                }
+                else
+                {
+                    bgmSource.clip = bgmLoop;
+                    bgmSource.loop = true;
+                    bgmSource.Play();
+                }
+            }
+        }
+
         private void StartBgm()
         {
             bgmPlaybackStarted = false;
             bgmLoopStarted = false;
+            bgmIntroExpectedEndDsp = 0d;
             bgmLoopScheduledDsp = 0d;
             if (bgmSource == null)
             {
@@ -802,7 +850,7 @@ namespace LovePlus.Demo
             bgmSource.Stop();
             bgmLoopSource?.Stop();
             ApplyEffectiveBgmVolume();
-            if (bgmIntro != null && bgmLoop != null && bgmLoopSource != null)
+            if (bgmIntro != null)
             {
                 var startDsp = AudioSettings.dspTime + 0.05d;
                 var introDuration = bgmIntro.frequency > 0 && bgmIntro.samples > 0
@@ -811,21 +859,25 @@ namespace LovePlus.Demo
                 bgmSource.clip = bgmIntro;
                 bgmSource.loop = false;
                 bgmSource.PlayScheduled(startDsp);
-                bgmLoopSource.volume = bgmSource.volume;
-                bgmLoopSource.clip = bgmLoop;
-                bgmLoopSource.loop = true;
-                bgmLoopSource.PlayScheduled(startDsp + introDuration);
-                bgmLoopScheduledDsp = startDsp + introDuration;
+                bgmIntroExpectedEndDsp = startDsp + introDuration;
+                if (bgmLoop != null && bgmLoopSource != null)
+                {
+                    bgmLoopSource.volume = bgmSource.volume;
+                    bgmLoopSource.clip = bgmLoop;
+                    bgmLoopSource.loop = true;
+                    bgmLoopSource.PlayScheduled(bgmIntroExpectedEndDsp);
+                    bgmLoopScheduledDsp = bgmIntroExpectedEndDsp;
+                }
                 bgmPlaybackStarted = true;
                 return;
             }
-            bgmSource.loop = bgmIntro == null;
-            bgmSource.clip = bgmIntro != null ? bgmIntro : bgmLoop;
+            bgmSource.loop = true;
+            bgmSource.clip = bgmLoop;
             if (bgmSource.clip != null)
             {
                 bgmSource.Play();
                 bgmPlaybackStarted = true;
-                bgmLoopStarted = bgmIntro == null;
+                bgmLoopStarted = true;
             }
         }
 
