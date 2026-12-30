@@ -66,6 +66,9 @@ namespace LovePlus.Demo
         private Func<LovePlusFriendMail, LovePlusPhotoAlbumEntry> resolvePhotoAttachment;
         private Texture2D attachmentPreviewTexture;
         private readonly List<RawImage> unreadBadges = new List<RawImage>();
+        private readonly Dictionary<(string Id, uint Seq, int Girl, int MailId), string> fittedInboxSummaries =
+            new Dictionary<(string, uint, int, int), string>();
+        private Font fittedInboxSummaryFont;
         private float unreadBlinkTime;
         public Page CurrentPage { get; private set; }
         public int SelectedPhrase => selectedPhrase;
@@ -106,6 +109,7 @@ namespace LovePlus.Demo
             ringtoneHasSelection = false;
             if (ringtoneConfirm != null) ringtoneConfirm.SetActive(false);
             ringtoneHighlights.Clear();
+            fittedInboxSummaries.Clear();
             session = owner;
         }
 
@@ -469,10 +473,22 @@ namespace LovePlus.Demo
                     : textCatalog.Resolve(0x5000, SenderSelector(mail));
                 var sender = Label(textClip, headerText, new Vector2(0, 9), new Vector2(144, 20), 11);
                 sender.horizontalOverflow = HorizontalWrapMode.Overflow;
-                var summaryText = Body(mail).Replace('\n', ' ');
-                var summary = Label(textClip, summaryText, new Vector2(0, -7), new Vector2(144, 20), 10);
+                var activeFont = LovePlusFonts.Current(LovePlusFontRole.Interface) ?? font;
+                if (!ReferenceEquals(fittedInboxSummaryFont, activeFont))
+                {
+                    fittedInboxSummaries.Clear();
+                    fittedInboxSummaryFont = activeFont;
+                }
+                var summaryKey = (mail.Id ?? string.Empty, mail.NativeSequence, mail.GirlSelector, mail.NativeMailId);
+                var hasCachedSummary = fittedInboxSummaries.TryGetValue(summaryKey, out var cachedSummary);
+                var summaryText = hasCachedSummary ? cachedSummary : Body(mail).Replace('\n', ' ');
+                var summary = Label(textClip, hasCachedSummary ? cachedSummary : string.Empty, new Vector2(0, -7), new Vector2(144, 20), 10);
                 summary.horizontalOverflow = HorizontalWrapMode.Overflow;
-                FitSingleLineWithEllipsis(summary, summaryText, 144f);
+                if (!hasCachedSummary)
+                {
+                    FitSingleLineWithEllipsis(summary, summaryText, 144f);
+                    fittedInboxSummaries[summaryKey] = summary.text;
+                }
                 var button = Hit(row, row.sizeDelta, () =>
                 {
                     playUiSound?.Invoke(0x0100031au);
@@ -868,10 +884,25 @@ namespace LovePlus.Demo
 
         private static void FitSingleLineWithEllipsis(Text label, string fullText, float maxWidth)
         {
-            if (label == null || string.IsNullOrEmpty(fullText) || label.preferredWidth <= maxWidth)
+            if (label == null) return;
+            if (string.IsNullOrEmpty(fullText))
+            {
+                label.text = string.Empty;
                 return;
+            }
+            // Bound layout measurement to characters that can plausibly fit on one line
+            // so multi-paragraph letters do not rasterize 200+ hidden glyphs per inbox row.
+            var maxCharsCeiling = Mathf.Max(16, Mathf.CeilToInt(maxWidth / 3f));
+            if (fullText.Length <= maxCharsCeiling)
+            {
+                label.text = fullText;
+                if (fullText.Length <= 11 || label.preferredWidth <= maxWidth)
+                    return;
+            }
             var low = 0;
-            var high = fullText.Length;
+            var high = Mathf.Min(fullText.Length, maxCharsCeiling);
+            if (high < fullText.Length && high > 0 && char.IsHighSurrogate(fullText[high - 1]))
+                high--;
             var best = "…";
             while (low <= high)
             {

@@ -10,6 +10,10 @@ namespace LovePlus.Demo
     public sealed partial class LovePlusDemoBootstrap
     {
         private string gallerySaveRoot;
+        private string galleryObservedSlotRoot;
+        private readonly (bool Observed, bool PrimaryExists, long PrimaryTicks, long PrimaryLength,
+            bool BackupExists, long BackupTicks, long BackupLength)[] galleryObservedSlotStamps =
+            new (bool, bool, long, long, bool, long, long)[LovePlusJsonSaveStore.StorySlotCount];
         private LovePlusEventGalleryCatalog eventGalleryCatalog;
         private LovePlusEventGalleryProgress eventGalleryProgress;
         private LovePlusEventGalleryUi eventGalleryUi;
@@ -318,27 +322,33 @@ namespace LovePlus.Demo
 
         private void EnsureEventGalleryProgress()
         {
+            if (eventGalleryProgress == null || dreamGalleryProgress == null || bonusCollectionProgress == null ||
+                !string.Equals(galleryObservedSlotRoot, gallerySaveRoot, StringComparison.Ordinal))
+            {
+                Array.Clear(galleryObservedSlotStamps, 0, galleryObservedSlotStamps.Length);
+                galleryObservedSlotRoot = gallerySaveRoot;
+            }
             if (eventGalleryProgress == null)
             {
-                eventGalleryCatalog = LovePlusEventGalleryCatalog.LoadResource();
+                eventGalleryCatalog ??= LovePlusEventGalleryCatalog.LoadResource();
                 eventGalleryProgress = LovePlusEventGalleryProgress.Load(eventGalleryCatalog,
                     Path.Combine(gallerySaveRoot, "event-gallery.json"));
             }
             if (specialGalleryProgress == null)
             {
-                specialGalleryCatalog = LovePlusSpecialGalleryCatalog.LoadResource();
+                specialGalleryCatalog ??= LovePlusSpecialGalleryCatalog.LoadResource();
                 specialGalleryProgress = LovePlusSpecialGalleryProgress.Load(specialGalleryCatalog,
                     Path.Combine(gallerySaveRoot, "special-gallery.json"));
             }
             if (dreamGalleryProgress == null)
             {
-                dreamGalleryCatalog = LovePlusDreamGalleryCatalog.LoadResource();
+                dreamGalleryCatalog ??= LovePlusDreamGalleryCatalog.LoadResource();
                 dreamGalleryProgress = LovePlusDreamGalleryProgress.Load(dreamGalleryCatalog,
                     Path.Combine(gallerySaveRoot, "dream-gallery.json"));
             }
             if (bonusCollectionProgress == null)
             {
-                bonusCollectionCatalog = LovePlusBonusCollectionCatalog.CreateDefault();
+                bonusCollectionCatalog ??= LovePlusBonusCollectionCatalog.CreateDefault();
                 bonusCollectionProgress = LovePlusBonusCollectionProgress.Load(bonusCollectionCatalog,
                     Path.Combine(gallerySaveRoot, "bonus-collection.json"));
             }
@@ -369,9 +379,25 @@ namespace LovePlus.Demo
             var travelChanged = travel != null && travel.ObserveFlags(persistentSession.ScenarioState);
             if (includeOtherSlots)
             {
+                saveStore.WaitForPendingBackgroundWrites();
+                var localRoot = saveStore.LocalRoot;
                 for (var slot = 0; slot < LovePlusJsonSaveStore.StorySlotCount; slot++)
                 {
-                    if (saveStore.TryLoad(SaveSlotName(slot), out var document))
+                    var slotName = SaveSlotName(slot);
+                    var primaryInfo = new FileInfo(Path.Combine(localRoot, slotName + ".json"));
+                    var backupInfo = new FileInfo(Path.Combine(localRoot, slotName + ".bak"));
+                    var stamp = (
+                        Observed: true,
+                        PrimaryExists: primaryInfo.Exists,
+                        PrimaryTicks: primaryInfo.Exists ? primaryInfo.LastWriteTimeUtc.Ticks : 0L,
+                        PrimaryLength: primaryInfo.Exists ? primaryInfo.Length : 0L,
+                        BackupExists: backupInfo.Exists,
+                        BackupTicks: backupInfo.Exists ? backupInfo.LastWriteTimeUtc.Ticks : 0L,
+                        BackupLength: backupInfo.Exists ? backupInfo.Length : 0L);
+                    if (galleryObservedSlotStamps[slot] == stamp)
+                        continue;
+                    if ((stamp.PrimaryExists || stamp.BackupExists) &&
+                        saveStore.TryLoad(slotName, out var document))
                     {
                         var state = ScenarioGameState.FromSnapshot(document.scenario_state);
                         var slotLoverInventory = document.progression?.lover_mode?.inventory;
@@ -380,6 +406,8 @@ namespace LovePlus.Demo
                         bonusChanged |= bonusCollectionProgress.MergeFrom(state, slotLoverInventory);
                         if (travel != null) travelChanged |= travel.ObserveFlags(state);
                     }
+                    if (travel != null)
+                        galleryObservedSlotStamps[slot] = stamp;
                 }
             }
             if (travel != null && travelChanged) saveStore.SaveTravelGallery(travel);

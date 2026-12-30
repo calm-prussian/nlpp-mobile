@@ -237,6 +237,7 @@ namespace LovePlus.Scenario
             LovePlusStorySessionRecovery before, LovePlusStorySessionRecovery recovery,
             uint? friendReminderBitFlag = null, ScenarioGameState liveState = null)
         {
+            WaitForPendingBackgroundWrites();
             if (!IsStorySlot(slot)) throw new InvalidOperationException("Story recovery requires a story slot.");
             var document = Load(slot);
             if (document.revision != revision ||

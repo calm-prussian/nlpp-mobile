@@ -991,6 +991,25 @@ namespace LovePlus.Demo
             {
                 yield return LovePlus.Content.LovePlusResources.MountDeferredResourcesInBackground();
                 _ = LovePlus.Content.LovePlusResources.PrefetchLooseTextureBytesAsync(PostTitleLooseTexturePrewarmPrefixes);
+                // Prewarm Title-reachable Gallery & shared Components HD UI + catalogs first (<=4ms/frame)
+                // so entering Gallery and stepping into submenus never hitches on cold PNG decoding or JSON parsing.
+                const int gentleSliceMs = 4;
+                yield return LovePlusHighDefinitionUi.PrewarmCatalogTexturesCoroutine(
+                    "LovePlusDemo/HighDefinition/UI/Components/", postTitleUiBudget, gentleSliceMs);
+                yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
+                    "LovePlusDemo/UI/Components", postTitleUiBudget, gentleSliceMs);
+                yield return LovePlusHighDefinitionUi.PrewarmCatalogTexturesCoroutine(
+                    "LovePlusDemo/HighDefinition/UI/Gallery/", postTitleUiBudget, gentleSliceMs);
+                yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
+                    "LovePlusDemo/UI/Gallery", postTitleUiBudget, gentleSliceMs);
+                eventGalleryCatalog ??= LovePlusEventGalleryCatalog.LoadResource();
+                yield return null;
+                specialGalleryCatalog ??= LovePlusSpecialGalleryCatalog.LoadResource();
+                dreamGalleryCatalog ??= LovePlusDreamGalleryCatalog.LoadResource();
+                bonusCollectionCatalog ??= LovePlusBonusCollectionCatalog.CreateDefault();
+                yield return null;
+                capsuleCatalog ??= LovePlusCapsuleGalleryCatalog.LoadResource();
+                yield return null;
                 if (!dailyScreenBuilt)
                 {
                     yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
@@ -1017,6 +1036,12 @@ namespace LovePlus.Demo
                     CreateTodoScreen();
                     yield return null;
                 }
+                yield return LovePlusHighDefinitionUi.PrewarmCatalogTexturesCoroutine(
+                    "LovePlusDemo/HighDefinition/UI/Mail/", postTitleUiBudget, gentleSliceMs);
+                yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
+                    "LovePlusDemo/UI/Mail", postTitleUiBudget, gentleSliceMs);
+                loverMailNativeCatalog ??= LovePlusFriendMailNativeCatalog.LoadFromResources();
+                yield return null;
                 if (!friendCommunicationsScreensBuilt)
                 {
                     CreateFriendCommunicationsScreens();
@@ -1232,9 +1257,15 @@ namespace LovePlus.Demo
 
         private static readonly string[] PostTitleLooseTexturePrewarmPrefixes =
         {
+            "LovePlusDemo/HighDefinition/UI/Components/",
+            "LovePlusDemo/UI/Components",
+            "LovePlusDemo/HighDefinition/UI/Gallery/",
+            "LovePlusDemo/UI/Gallery",
             "LovePlusDemo/UI/Schedule",
             "LovePlusDemo/UI/RoomIconRedraw",
             "LovePlusDemo/UI/Myroom",
+            "LovePlusDemo/HighDefinition/UI/Mail/",
+            "LovePlusDemo/UI/Mail",
             "LovePlusDemo/HighDefinition/UI/TownMap/",
             "LovePlusDemo/UI/TownMap",
         };
@@ -2388,6 +2419,42 @@ namespace LovePlus.Demo
                 try { await pending.Write; }
                 finally { session.CompleteIdleHomeSave(pending); }
                 loverHomeSaveNeedsRetry = false;
+                InvalidateTitleSaveSummaries();
+                TrySyncEventGalleryProgress();
+                RefreshPersistentUi();
+                Debug.Log($"LOVEPLUS_MOBILE_SAVE_WRITTEN: reason={reason}, revision={session.Revision}");
+                return true;
+            }
+            catch (Exception error)
+            {
+                loverHomeSaveNeedsRetry = true;
+                Debug.LogError($"LOVEPLUS_MOBILE_SAVE_FAILED: reason={reason}, error={error.Message}");
+                return false;
+            }
+        }
+
+        private async Task<bool> SaveRoomBoundaryAsync(bool returnToTitle)
+        {
+            var reason = returnToTitle ? "room-save-and-return" : "room-manual-save";
+            if (IsMyroomDebugTest || IsSkipHome || profilePreviewOnly ||
+                IsDreamGalleryPlaying || capsulePlayback != null || IsTravelGalleryPlaying ||
+                persistentSession == null || !persistentSession.CanSave || persistentSession.HasScheduledEventCheckpoint)
+            {
+                return TrySaveStoryBoundary(reason, returnToTitle);
+            }
+            var session = persistentSession;
+            try
+            {
+                if (ShouldCaptureScenarioDebugTrace())
+                {
+                    ObserveFriendModeDebugBoundary(
+                        LovePlusFriendModeDebugWriteSource.HostWrite(reason));
+                }
+                var pending = session.BeginIdleBoundarySave(returnToTitle);
+                try { await pending.Write; }
+                finally { session.CompleteIdleHomeSave(pending); }
+                loverHomeSaveNeedsRetry = false;
+                InvalidateTitleSaveSummaries();
                 TrySyncEventGalleryProgress();
                 RefreshPersistentUi();
                 Debug.Log($"LOVEPLUS_MOBILE_SAVE_WRITTEN: reason={reason}, revision={session.Revision}");
@@ -13661,6 +13728,7 @@ namespace LovePlus.Demo
                 roomTopBar,
                 roomStatusBar);
             roomSaveDialog.UseSaveAndReturn(() => TrySaveStoryBoundary("room-save-and-return", returnToTitle: true));
+            roomSaveDialog.SaveWhileShowingProgress = SaveRoomBoundaryAsync;
             roomSaveDialog.UseWhiteSaveTransition(canvas);
             roomRoot.SetActive(false);
         }
@@ -13761,8 +13829,22 @@ namespace LovePlus.Demo
                 loverHomeMenuRevision == persistentSession.Revision;
             try
             {
+                if (Application.isPlaying && !synchronousLoading && !persistentSession.HasScheduledEventCheckpoint)
+                {
+                    if (persistentSession.TrySaveInBackground(error =>
+                        {
+                            loverHomeSaveNeedsRetry = true;
+                            Debug.LogWarning($"LOVEPLUS_BROWSING_PERSIST_FAILED: reason={reason}, error={error.Message}");
+                        }))
+                    {
+                        if (preserveHomeResume) loverHomeMenuRevision = persistentSession.Revision;
+                        InvalidateTitleSaveSummaries();
+                        return;
+                    }
+                }
                 persistentSession.Save();
                 if (preserveHomeResume) loverHomeMenuRevision = persistentSession.Revision;
+                InvalidateTitleSaveSummaries();
             }
             catch (Exception error)
             {
@@ -17201,6 +17283,7 @@ namespace LovePlus.Demo
             appearanceLoadingHold?.Dispose();
             scenarioLoadingHold?.Dispose();
             saveSlotLoadingHold?.Dispose();
+            saveStore?.WaitForPendingBackgroundWrites();
             DisposeUnconsumedTitleBgmNativeDecodes();
             if (importBudget != null) GLTFast.GltfImport.UnsetDefaultDeferAgent(importBudget);
         }
@@ -17209,6 +17292,7 @@ namespace LovePlus.Demo
         {
             LovePlusPhotoAlbum.WaitPendingSaves();
             FlushPendingBrowsingFlagsIfNeeded("browsing-flags-quit-flush");
+            saveStore?.WaitForPendingBackgroundWrites();
             isQuitting = true;
             if (scenarioFashionSession != null)
             {
@@ -17235,6 +17319,7 @@ namespace LovePlus.Demo
             {
                 LovePlusPhotoAlbum.WaitPendingSaves();
                 FlushPendingBrowsingFlagsIfNeeded("browsing-flags-pause-flush");
+                saveStore?.WaitForPendingBackgroundWrites();
                 ResetFriendPendingMailPacing();
             }
             SyncLplusSystemNotifications(forceReschedule: paused);

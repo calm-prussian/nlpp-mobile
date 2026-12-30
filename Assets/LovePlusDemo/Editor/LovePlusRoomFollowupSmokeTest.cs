@@ -56,6 +56,29 @@ namespace LovePlus.Demo.Editor
                 Directory.Delete(Path.Combine(root,"autosave.tmp"));
                 pending=session.BeginIdleHomeSave(); pending.Write.GetAwaiter().GetResult(); session.CompleteIdleHomeSave(pending);
                 Require(session.Revision==revision+1,"Home save did not recover after failure.");
+
+                var boundarySession = new LovePlusPersistentSession(store, "save01");
+                boundarySession.StartNewGame();
+                boundarySession.StartNewStorySession(DateTimeOffset.UtcNow);
+                boundarySession.StoryMode.BeginOpening();
+                boundarySession.StoryMode.CompleteOpening();
+                boundarySession.ScenarioState.WriteNativeValue(key, 777);
+                Require(boundarySession.TrySaveInBackground(), "Background browsing save must queue cleanly outside LoverHome.");
+                var afterBackgroundRevision = boundarySession.Revision;
+                boundarySession.ScenarioState.WriteNativeValue(key, 888);
+                var boundaryPending = boundarySession.BeginIdleBoundarySave(returnToTitle: true);
+                Require(!boundarySession.CanSave && boundarySession.Revision == afterBackgroundRevision,
+                    "Pending boundary save must lock CanSave and defer revision publication.");
+                boundarySession.ScenarioState.WriteNativeValue(key, 999);
+                Require(boundaryPending.Write.Wait(10000), "Boundary save worker did not finish.");
+                boundarySession.CompleteIdleHomeSave(boundaryPending);
+                var persistedBoundary = store.Load("save01");
+                Require(boundarySession.CanSave &&
+                    persistedBoundary.revision == afterBackgroundRevision + 1 &&
+                    persistedBoundary.story_session_recovery != null &&
+                    !persistedBoundary.story_session_recovery.Unfinished &&
+                    ScenarioGameState.FromSnapshot(persistedBoundary.scenario_state).ReadNativeValue(key) == 888,
+                    "FIFO background mail/browsing save + async room/retrospect boundary save did not preserve snapshot order or recovery metadata.");
             }
             finally { if(Directory.Exists(root))Directory.Delete(root,true); }
             Debug.Log("LOVEPLUS_ROOM_FOLLOWUP_OK: native30/legacy clips, private Home save, deferred publication, failure/retry");

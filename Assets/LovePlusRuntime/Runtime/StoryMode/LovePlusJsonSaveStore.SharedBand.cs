@@ -20,6 +20,7 @@ namespace LovePlus.Scenario
 
         public LovePlusSharedBandSettingsSnapshot LoadSharedBandSettings(bool allowNativeConstructor = false)
         {
+            WaitForPendingBackgroundWrites();
             foreach (var path in new[] { SharedBandPath, SharedBandPath + ".bak" })
             {
                 if (!File.Exists(path)) continue;
@@ -45,6 +46,7 @@ namespace LovePlus.Scenario
         public void SaveWithSharedBandSettings(string slot, LovePlusSaveDocument document, LovePlusSharedBandSettings settings,
             bool updateTitleSelection = true)
         {
+            WaitForPendingBackgroundWrites();
             var snapshot = settings?.Capture();
             if (snapshot?.pending_write != true || !snapshot.band.HasValue) { Save(slot, document, updateTitleSelection); return; }
             ValidateSlot(slot);
@@ -75,6 +77,7 @@ namespace LovePlus.Scenario
         //the associated slot and its private replay state are never serialized.
         public void SaveCapsuleBandSettings(LovePlusSharedBandSettingsSnapshot snapshot)
         {
+            WaitForPendingBackgroundWrites();
             if (snapshot == null || !snapshot.band.HasValue)
                 throw new ArgumentException("Capsule exit needs an observed common Band byte.");
             var frozen = new LovePlusSharedBandSettingsSnapshot { band = snapshot.band };

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading.Tasks;
 using Newtonsoft.Json;
 
 namespace LovePlus.Scenario
@@ -439,6 +440,42 @@ namespace LovePlus.Scenario
         private readonly object knownValidBytesLock = new object();
         private readonly Dictionary<string, (long Length, ulong Low, ulong High)> knownValidBytes =
             new Dictionary<string, (long Length, ulong Low, ulong High)>(StringComparer.Ordinal);
+        private readonly object backgroundWriteLock = new object();
+        private Task pendingBackgroundWrites = Task.CompletedTask;
+        [ThreadStatic] private static LovePlusJsonSaveStore activeBackgroundWriteOwner;
+
+        public void WaitForPendingBackgroundWrites()
+        {
+            if (ReferenceEquals(activeBackgroundWriteOwner, this)) return;
+            Task pending;
+            lock (backgroundWriteLock) pending = pendingBackgroundWrites;
+            if (pending == null || pending.IsCompleted) return;
+            try { pending.GetAwaiter().GetResult(); }
+            catch { /* Observed by the operation that queued the write. */ }
+        }
+
+        internal Task<T> EnqueueBackgroundWrite<T>(Func<T> action)
+        {
+            if (action == null) throw new ArgumentNullException(nameof(action));
+            lock (backgroundWriteLock)
+            {
+                var previous = pendingBackgroundWrites;
+                var next = Task.Run(async () =>
+                {
+                    if (previous != null && !previous.IsCompleted)
+                    {
+                        try { await previous.ConfigureAwait(false); }
+                        catch { /* Earlier background failure must not deadlock subsequent writes. */ }
+                    }
+                    var priorOwner = activeBackgroundWriteOwner;
+                    activeBackgroundWriteOwner = this;
+                    try { return action(); }
+                    finally { activeBackgroundWriteOwner = priorOwner; }
+                });
+                pendingBackgroundWrites = next;
+                return next;
+            }
+        }
 
         private static (long Length, ulong Low, ulong High) ComputeByteDigest(byte[] bytes)
         {
@@ -501,6 +538,7 @@ namespace LovePlus.Scenario
 
         private void SaveCore(string slot, LovePlusSaveDocument document, bool updateTitleSelection, bool rotateBackup)
         {
+            WaitForPendingBackgroundWrites();
             ValidateSlot(slot);
             var json = LovePlusSaveCodec.SerializeAndRestore(document, out var restoredRaw, out var restoredDisplayInfo);
             var utf8Bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(json);
@@ -565,6 +603,7 @@ namespace LovePlus.Scenario
 
         public bool SlotHasFiles(string slot)
         {
+            WaitForPendingBackgroundWrites();
             ValidateSlot(slot);
             return SaveFilesOccupied(slot) || PathOccupied(Original3dsImportDirectory(slot)) || PathOccupied(SlotPhotoDirectory(slot));
         }
@@ -584,6 +623,7 @@ namespace LovePlus.Scenario
 
         internal bool TryImportEmptySlot(string slot, LovePlusSaveDocument document, Action<string> stagePersonalData)
         {
+            WaitForPendingBackgroundWrites();
             if (SlotHasFiles(slot)) return false;
             var json = LovePlusSaveCodec.SerializeAndRestore(document, out var restoredRaw, out var restoredDisplayInfo);
             var utf8Bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(json);
@@ -635,6 +675,7 @@ namespace LovePlus.Scenario
 
         public LovePlusSaveDocument Load(string slot)
         {
+            WaitForPendingBackgroundWrites();
             ValidateSlot(slot);
             RecoverInterruptedImport(slot);
             var primary = PathFor(slot, ".json");
@@ -655,6 +696,7 @@ namespace LovePlus.Scenario
 
         public bool TryLoad(string slot, out LovePlusSaveDocument document)
         {
+            WaitForPendingBackgroundWrites();
             ValidateSlot(slot);
             RecoverInterruptedImport(slot);
             var primary = PathFor(slot, ".json");
@@ -667,6 +709,7 @@ namespace LovePlus.Scenario
 
         internal bool TryLoadAndRestore(string slot, out LovePlusSaveDocument document, out LovePlusLoadedSave loaded)
         {
+            WaitForPendingBackgroundWrites();
             ValidateSlot(slot);
             RecoverInterruptedImport(slot);
             var primary = PathFor(slot, ".json");
@@ -679,6 +722,7 @@ namespace LovePlus.Scenario
 
         public void Delete(string slot)
         {
+            WaitForPendingBackgroundWrites();
             ValidateSlot(slot);
             foreach (var extension in new[] { ".bak", ".tmp", ".json" })
             {
@@ -746,6 +790,7 @@ namespace LovePlus.Scenario
 
         public LovePlusFileSelectSlotSummary[] LoadFileSelectSummaries()
         {
+            WaitForPendingBackgroundWrites();
             var results = new LovePlusFileSelectSlotSummary[StorySlotCount];
             var dirty = false;
             lock (summaryCacheLock)
@@ -765,6 +810,7 @@ namespace LovePlus.Scenario
 
         public LovePlusFileSelectSlotSummary LoadFileSelectSummary(string slot)
         {
+            WaitForPendingBackgroundWrites();
             ValidateSlot(slot);
             lock (summaryCacheLock)
             {
@@ -1653,11 +1699,13 @@ namespace LovePlus.Scenario
             }
         }
 
+        [ThreadStatic] private static JsonSerializer fingerprintSerializer;
+
         internal static (ulong Low, ulong High, long Length) ComputeSnapshotFingerprint(object value)
         {
             using var writer = new SnapshotFingerprintWriter();
             using var json = new JsonTextWriter(writer) { Formatting = Formatting.None };
-            JsonSerializer.CreateDefault().Serialize(json, value);
+            (fingerprintSerializer ??= JsonSerializer.CreateDefault()).Serialize(json, value);
             json.Flush();
             return writer.Digest;
         }
