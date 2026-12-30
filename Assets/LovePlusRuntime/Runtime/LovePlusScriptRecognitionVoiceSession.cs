@@ -140,14 +140,63 @@ namespace LovePlus.Scenario
         private static readonly string[] HeroineGivenKatakana = { "マナカ", "リンコ", "ネネ" };
         private static readonly string[] HeroineGivenChinese = { "爱花", "凛子", "宁宁" };
 
+        public const int DefaultNativeMinScore = 20;
+        public const int MinimumLoudNativeVolume = 28;
+        public const float MinimumLoudPeakAmplitude = 0.085f;
+
         public int ActiveGirl { get; private set; }
         public int ActiveMode { get; private set; }
-        public int MinScore { get; private set; } = 20;
+        public int MinScore { get; private set; } = DefaultNativeMinScore;
+        public float EffectiveMatchThreshold => ResolveMatchThreshold(MinScore);
+        public bool RequiresLoudVoice => ModeRequiresLoudVoice(ActiveMode);
         public float TimeoutSeconds { get; private set; } = 10f;
         public bool IsInitialized { get; private set; }
         public bool IsListening { get; private set; }
         public uint LastResultIndex { get; private set; } = 0xffu;
         public uint LastWordIndex { get; private set; }
+
+        /// <summary>
+        /// Maps 3DS LiteSpeech minScore (code.bin 0x3e74e4..0x3e74ec, baseline 20 on 0..100 scale)
+        /// into the bilingual phonetic matcher threshold [0.56..0.88] centered at 0.68 for minScore=20.
+        /// </summary>
+        public static float ResolveMatchThreshold(int nativeMinScore)
+        {
+            var clamped = nativeMinScore <= 0 ? DefaultNativeMinScore : Math.Clamp(nativeMinScore, 1, 100);
+            return Mathf.ClampSafe(0.68f + (clamped - DefaultNativeMinScore) * 0.005f, 0.56f, 0.88f);
+        }
+
+        public static bool ModeRequiresLoudVoice(int dictMode) => dictMode >= 4 && dictMode <= 8;
+
+        public static bool IsLoudEnoughForMode(int dictMode, LovePlusBilingualTranscript transcript)
+        {
+            if (!ModeRequiresLoudVoice(dictMode) || !transcript.HasMeasuredLoudness)
+                return true;
+            if (transcript.NativePeakVolume >= 0 && transcript.NativePeakVolume >= MinimumLoudNativeVolume)
+                return true;
+            if (transcript.PeakAmplitude >= MinimumLoudPeakAmplitude)
+                return true;
+            return false;
+        }
+
+        public bool IsLoudEnough(LovePlusBilingualTranscript transcript) =>
+            IsLoudEnoughForMode(ActiveMode, transcript);
+
+        public static bool TryGetHeroineCallingAliases(
+            int girl,
+            int wordIndex,
+            out string katakana,
+            out string[] chineseAliases)
+        {
+            katakana = null;
+            chineseAliases = null;
+            if (girl < 0 || girl >= HeroineKatakanaNames.Length)
+                return false;
+            if (wordIndex < 0 || wordIndex >= HeroineKatakanaNames[girl].Length)
+                return false;
+            katakana = HeroineKatakanaNames[girl][wordIndex];
+            chineseAliases = HeroineChineseNameAliases[girl][wordIndex];
+            return true;
+        }
 
         public void Initialize()
         {
@@ -412,9 +461,18 @@ namespace LovePlus.Scenario
             LovePlusBilingualTranscript transcript,
             string playerFullName,
             string playerKanaReading,
-            out MatchOutcome outcome)
+            out MatchOutcome outcome) =>
+            TryMatchTranscript(transcript, playerFullName, playerKanaReading, out outcome, out _);
+
+        public bool TryMatchTranscript(
+            LovePlusBilingualTranscript transcript,
+            string playerFullName,
+            string playerKanaReading,
+            out MatchOutcome outcome,
+            out bool rejectedByLowVolume)
         {
             outcome = default;
+            rejectedByLowVolume = false;
             var candidates = BuildCandidates(
                 playerFullName,
                 playerKanaReading,
@@ -423,10 +481,24 @@ namespace LovePlus.Scenario
                 out _,
                 out _);
 
-            if (!LovePlusBilingualSpeechMatcher.TryMatchBilingual(transcript, candidates, out var match, minScore: 0.68f))
+            if (!LovePlusBilingualSpeechMatcher.TryMatchBilingual(
+                    transcript,
+                    candidates,
+                    out var match,
+                    minScore: EffectiveMatchThreshold))
                 return false;
 
-            return outcomeMap.TryGetValue(match.CandidateId, out outcome);
+            if (!outcomeMap.TryGetValue(match.CandidateId, out var matched))
+                return false;
+
+            if (!IsLoudEnough(transcript))
+            {
+                rejectedByLowVolume = true;
+                return false;
+            }
+
+            outcome = matched;
+            return true;
         }
 
         private static class Mathf

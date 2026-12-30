@@ -67,7 +67,8 @@ namespace LovePlus.Demo
             var body = paper.transform;
             LovePlusTexturedButton.Create(body, font, "Import Copy Instructions", "说明",
                 new Vector2(-81, 124), new Vector2(38, 27), ShowImportInstructions, fontSize: 11).interactable = !importBusy;
-            Label(body, "Original Slot Heading", "3DS 存档", new Vector2(-10, 124), new Vector2(82, 24), 12);
+            var archiveTitle = originalArchive?.IsPredecessorArchive == true ? "前作引继" : "3DS 存档";
+            Label(body, "Original Slot Heading", archiveTitle, new Vector2(-10, 124), new Vector2(82, 24), 12);
             LovePlusTexturedButton.Create(body, font, "Choose Save Zip", "选择存档ZIP",
                 new Vector2(66, 124), new Vector2(72, 27), ChooseZip, fontSize: 10).interactable = !importBusy;
             for (var i = 0; i < LovePlusOriginal3dsArchive.SlotCount; i++)
@@ -104,14 +105,19 @@ namespace LovePlus.Demo
 
         private string DefaultImportStatus()
         {
-            if (originalArchive == null) return "请选择已解密的存档 ZIP。\n仅可导入本游戏的空闲存档位。";
-            var sd = originalArchive.ExtensionStatus == LovePlusOriginal3dsArchive.SdStatus.Missing
-                ? "未附 SD 扩展资料，仅迁移主档。"
-                : originalArchive.ExtensionStatus == LovePlusOriginal3dsArchive.SdStatus.MismatchedIdentifier
-                    ? "SD 与主档不配对，将跳过 SD 仅导入主档。"
-                    : "已匹配 SD 扩展资料。";
+            if (originalArchive == null) return "请选择已解密的 3DS / 前作存档 ZIP。\n仅可导入本游戏的空闲存档位。";
+            var sd = originalArchive.IsPredecessorArchive
+                ? "已识别《NEW LovePlus》前作存档，导入将自动发放引继特典。"
+                : originalArchive.ExtensionStatus == LovePlusOriginal3dsArchive.SdStatus.Missing
+                    ? "未附 SD 扩展资料，仅迁移主档。"
+                    : originalArchive.ExtensionStatus == LovePlusOriginal3dsArchive.SdStatus.MismatchedIdentifier
+                        ? "SD 与主档不配对，将跳过 SD 仅导入主档。"
+                        : "已匹配 SD 扩展资料。";
+            var transferTag = importSource >= 0 && originalArchive.HasSlotTransferHistory(importSource)
+                ? "［含前作引继］"
+                : "";
             var selection = importSource < 0 ? "请选择要导入的 3DS 存档。" : importTarget < 0 ? "请选择本游戏的空闲存档位。" :
-                "3DS " + (importSource + 1).ToString("00") + " → 本游戏 " + (importTarget + 1).ToString("00");
+                "3DS " + (importSource + 1).ToString("00") + transferTag + " → 本游戏 " + (importTarget + 1).ToString("00");
             return selection + "\n" + sd;
         }
 
@@ -308,9 +314,12 @@ namespace LovePlus.Demo
             }
             importBusy = false;
             importTarget = -1;
-            var summary = "已导入本游戏的存档 " + (target + 1).ToString("00") + "。" + (result.HasSd
-                ? "\n日记 " + result.DiaryDays + " 天，相册 " + result.Photos + " 张，照片邮件 " + result.PhotoMail + " 张。"
-                : "\n未附 SD，仅迁移主档。");
+            var summary = "已导入本游戏的存档 " + (target + 1).ToString("00") + "。" +
+                (archive.IsPredecessorArchive
+                    ? "\n已完成前作《NEW LovePlus》存档引继并发放地点 Lv.2、约会券与限定相机配件特典。"
+                    : result.HasSd
+                        ? "\n日记 " + result.DiaryDays + " 天，相册 " + result.Photos + " 张，照片邮件 " + result.PhotoMail + " 张。"
+                        : "\n未附 SD，仅迁移主档。");
             var dialogMessage = summary;
             if (result.Warnings.Count > 0)
             {

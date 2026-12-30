@@ -32,9 +32,11 @@ namespace LovePlus.Demo
         public bool UseHighDefinitionBackgrounds = true;
         public bool UseHighDefinitionCg = true;
         public bool BlurSceneBackgrounds;
+        public bool UseNativeSkinshipTuning;
         public int ResolutionPercent = 100;
         public int WorldSamples = 1;
         public int HairQuality = 0; // 0 original, 1 exact specialization, 2 diffuse only
+        public bool EnableCharacterOutline = true; // Original PICA200 cmd 0x39 depth outline
         public static bool ValidScale(int value) => value >= 50 && value <= 100 && value % 5 == 0;
         [Flags]
         public enum Optimization
@@ -119,6 +121,7 @@ namespace LovePlus.Demo
             UseHighDefinitionBackgrounds = true;
             UseHighDefinitionCg = true;
             BlurSceneBackgrounds = false;
+            UseNativeSkinshipTuning = false;
             ResetGraphics();
             DebugModeOverride = null;
             ShowDebugFps = true;
@@ -130,6 +133,7 @@ namespace LovePlus.Demo
             Optimizations = Optimization.None;
             TargetFps = DefaultTargetFps;
             HairQuality = 0;
+            EnableCharacterOutline = true;
             WorldSamples = 1;
             ResolutionPercent = 100;
         }
@@ -182,9 +186,11 @@ namespace LovePlus.Demo
                 Optimizations = (LovePlusGameSettingsState.Optimization)readInt(Prefix + "Optimizations", 0),
                 TargetFps = readInt(Prefix + "TargetFps", LovePlusGameSettingsState.DefaultTargetFps),
                 HairQuality = readInt(Prefix + "HairQuality", 0),
+                EnableCharacterOutline = readInt(Prefix + "EnableCharacterOutline", 1) != 0,
                 WorldSamples = readInt(Prefix + "WorldSamples", readInt(Prefix + "WorldAA", 0) == 1 ? 4 : 1),
                 ResolutionPercent = readInt(Prefix + "ResolutionPercent", 100),
                 BlurSceneBackgrounds = readInt(Prefix + "BlurSceneBackgrounds", 0) != 0,
+                UseNativeSkinshipTuning = readInt(Prefix + "UseNativeSkinshipTuning", 0) != 0,
                 DebugModeOverride = hasKey(DebugModeOverrideKey)
                     ? readInt(DebugModeOverrideKey, 0) != 0
                     : (bool?)null,
@@ -234,9 +240,11 @@ namespace LovePlus.Demo
             writeInt(Prefix + "Optimizations", (int)settings.Optimizations);
             writeInt(Prefix + "TargetFps", settings.TargetFps);
             writeInt(Prefix + "HairQuality", settings.HairQuality);
+            writeInt(Prefix + "EnableCharacterOutline", settings.EnableCharacterOutline ? 1 : 0);
             writeInt(Prefix + "WorldSamples", settings.WorldSamples);
             writeInt(Prefix + "ResolutionPercent", settings.ResolutionPercent);
             writeInt(Prefix + "BlurSceneBackgrounds", settings.BlurSceneBackgrounds ? 1 : 0);
+            writeInt(Prefix + "UseNativeSkinshipTuning", settings.UseNativeSkinshipTuning ? 1 : 0);
             if (settings.DebugModeOverride.HasValue)
                 writeInt(DebugModeOverrideKey, settings.DebugModeOverride.Value ? 1 : 0);
             else
@@ -392,7 +400,7 @@ namespace LovePlus.Demo
 
         private void Update()
         {
-#if UNITY_ANDROID || UNITY_EDITOR
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
             if (labRunning) { TickLab(); return; }
 #endif
             if (!IsVisible || textSpeedPreview == null)
@@ -426,7 +434,7 @@ namespace LovePlus.Demo
             blocker.color = Color.clear;
             BuildSoundDisplay();
             BuildGraphics();
-#if UNITY_ANDROID || UNITY_EDITOR
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
             BuildOptimizationPage();
 #endif
             BuildFontSettings();

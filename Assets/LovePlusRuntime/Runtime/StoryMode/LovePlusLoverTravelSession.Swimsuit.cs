@@ -8,6 +8,9 @@ namespace LovePlus.Scenario
         //It is independent from both archived departure outfit descriptors.
         private readonly LovePlusLoverSwimsuit.Cache travelSwimsuit = new LovePlusLoverSwimsuit.Cache();
         private LovePlusCoordinateAppearance recordedSwimsuit;
+        private byte travelExposureGate6d;
+        private byte travelExposureGate6e;
+        private short? travelExposureSelector50;
 
         private void PrepareTravelSwimsuit(DateTime clock, int background)
         {
@@ -21,6 +24,15 @@ namespace LovePlus.Scenario
                 State.NextRandom, travelSwimsuit, State, HomeOutfit.Coordinate.Temporary, HomeOutfit.Casual,
                 HomeOutfit.Coordinate.ChangeFlags, HomeOutfit.Coordinate.AccessoryToCheck);
             lover.ApplyPreparedDateAppearance(prepared);
+            if (!IsReplay)
+            {
+                if (LovePlusMapBackgroundRules.MainMap(unchecked((uint)background)) == 305 || Kind == 1)
+                    travelExposureGate6d = 1;
+                var effectiveWeather = runtime?.ScriptWeather ?? State.NativeWeather.weather;
+                if (effectiveWeather == 0u)
+                    travelExposureGate6e = 1;
+                travelExposureSelector50 = travelSwimsuit.Selector;
+            }
             HomeOutfit = new LovePlusLoverTravelCoordinate.Prepared
             {
                 Context = 4,

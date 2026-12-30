@@ -84,6 +84,7 @@ namespace LovePlus.Demo
 
         public static void Configure(LovePlusGameSettingsState settings, Font originalFont = null)
         {
+            settings ??= new LovePlusGameSettingsState();
             settings.Clamp();
             var changed = interfaceId != settings.InterfaceFontId || storyId != settings.StoryFontId ||
                 (originalFont != null && fallback != originalFont);

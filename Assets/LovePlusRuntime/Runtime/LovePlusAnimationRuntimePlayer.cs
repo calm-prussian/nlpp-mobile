@@ -136,15 +136,21 @@ namespace LovePlus.Models
         private static readonly int[] ChannelMasks =
             { 0x100, 0x080, 0x040, 0x020, 0x010, 0x008, 0x004, 0x002, 0x001 };
 
-        private LovePlusMotClip(int durationFrames, Track[] tracks)
+        private LovePlusMotClip(
+            int durationFrames,
+            Track[] tracks,
+            LovePlusNativeAnimationBridge.NativeMotHandle nativeHandle = null)
         {
             DurationFrames = durationFrames;
             Tracks = tracks;
+            NativeHandle = nativeHandle;
         }
 
         public int DurationFrames { get; }
         public int TrackCount => Tracks.Length;
+        public bool HasNativeHandle => NativeHandle != null && !NativeHandle.IsInvalid && !NativeHandle.IsClosed;
         internal Track[] Tracks { get; }
+        internal LovePlusNativeAnimationBridge.NativeMotHandle NativeHandle { get; }
 
         public static LovePlusMotClip Parse(byte[] bytes)
         {
@@ -262,7 +268,10 @@ namespace LovePlus.Models
                     Values = values
                 };
             }
-            return new LovePlusMotClip(frameCount, tracks);
+            return new LovePlusMotClip(
+                frameCount,
+                tracks,
+                LovePlusNativeAnimationBridge.TryParseMot(bytes));
         }
     }
 
@@ -302,15 +311,33 @@ namespace LovePlus.Models
             }
         }
 
-        internal LovePlusManmClip(int durationFrames, Track[] tracks)
+        internal LovePlusManmClip(
+            int durationFrames,
+            Track[] tracks,
+            LovePlusNativeAnimationBridge.NativeManmHandle nativeHandle = null)
         {
             DurationFrames = durationFrames;
             Tracks = tracks;
+            NativeHandle = nativeHandle;
         }
 
         public int DurationFrames { get; }
         public int TrackCount => Tracks.Length;
+        public bool HasNativeHandle => NativeHandle != null && !NativeHandle.IsInvalid && !NativeHandle.IsClosed;
         internal Track[] Tracks { get; }
+        internal LovePlusNativeAnimationBridge.NativeManmHandle NativeHandle { get; }
+
+        public void EvaluateAll(float frame, float[] destination)
+        {
+            if (destination == null || destination.Length < Tracks.Length)
+                throw new ArgumentException("Destination buffer is smaller than MANM track count.", nameof(destination));
+            if (Tracks.Length == 0) return;
+            var clamped = Mathf.Clamp(frame, 0f, DurationFrames);
+            if (LovePlusNativeAnimationBridge.TryEvaluateManmFlat(NativeHandle, clamped, destination, Tracks.Length))
+                return;
+            for (var i = 0; i < Tracks.Length; i++)
+                destination[i] = Tracks[i].Evaluate(clamped);
+        }
 
         public static LovePlusManmClip Parse(byte[] bytes)
         {
@@ -382,7 +409,10 @@ namespace LovePlus.Models
                     throw new InvalidDataException("MANM target extent is invalid.");
                 }
             }
-            return new LovePlusManmClip(duration, tracks.ToArray());
+            return new LovePlusManmClip(
+                duration,
+                tracks.ToArray(),
+                LovePlusNativeAnimationBridge.TryParseManm(bytes));
         }
     }
 
@@ -390,6 +420,7 @@ namespace LovePlus.Models
     {
         private sealed class BoundTrack
         {
+            public int TrackIndex;
             public LovePlusMotClip.Track Track;
             public Transform Transform;
             public Vector3 BaseTranslation;
@@ -410,6 +441,8 @@ namespace LovePlus.Models
         private readonly LovePlusManmClip manm;
         private readonly List<BoundTrack> boundTracks = new List<BoundTrack>();
         private readonly List<RestorePose> restorePoses = new List<RestorePose>();
+        private LovePlusNativeAnimationBridge.NativeBoundTrack[] nativeBindings;
+        private LovePlusNativeAnimationBridge.NativeUnityPose[] nativePoses;
         private bool disposed;
         private float currentFrame;
 
@@ -521,8 +554,9 @@ namespace LovePlus.Models
             // BONE skeleton only supplies the global-ID-to-slot map; applying its
             // face-component transforms here would pull every other component away
             // from the bind pose used by its skin.
-            foreach (var track in mot.Tracks)
+            for (var trackIdx = 0; trackIdx < mot.Tracks.Length; trackIdx++)
             {
+                var track = mot.Tracks[trackIdx];
                 // 0x6a04bc includes every declared bone, and 0x7409d4
                 // returns its reference pose when the track has zero frames.
                 // Dropping it changes native two-input bone membership.
@@ -540,6 +574,7 @@ namespace LovePlus.Models
                 CaptureRestorePose(transform);
                 boundTracks.Add(new BoundTrack
                 {
+                    TrackIndex = trackIdx,
                     Track = track,
                     Transform = transform,
                     BaseTranslation = UnityToSourceTranslation(transform.localPosition),
@@ -547,6 +582,7 @@ namespace LovePlus.Models
                     BaseScale = transform.localScale
                 });
             }
+            RebuildNativeBindingBuffers();
             Sample();
         }
 
@@ -556,18 +592,54 @@ namespace LovePlus.Models
             Restore();
             boundTracks.Clear();
             restorePoses.Clear();
-            foreach (var track in mot.Tracks)
+            for (var trackIdx = 0; trackIdx < mot.Tracks.Length; trackIdx++)
             {
+                var track = mot.Tracks[trackIdx];
                 if (!bones.TryGetValue(track.BoneId, out var bone)) continue;
                 CaptureRestorePose(bone);
                 boundTracks.Add(new BoundTrack
                 {
+                    TrackIndex = trackIdx,
                     Track = track, Transform = bone,
                     BaseTranslation = UnityToSourceTranslation(bone.localPosition),
                     BaseEuler = UnityToSourceEuler(bone.localRotation), BaseScale = bone.localScale
                 });
             }
+            RebuildNativeBindingBuffers();
             Sample();
+        }
+
+        private void RebuildNativeBindingBuffers()
+        {
+            var count = boundTracks.Count;
+            if (count == 0)
+            {
+                nativeBindings = null;
+                nativePoses = null;
+                return;
+            }
+            if (nativeBindings == null || nativeBindings.Length < count)
+            {
+                nativeBindings = new LovePlusNativeAnimationBridge.NativeBoundTrack[count];
+                nativePoses = new LovePlusNativeAnimationBridge.NativeUnityPose[count];
+            }
+            for (var i = 0; i < count; i++)
+            {
+                var bt = boundTracks[i];
+                nativeBindings[i] = new LovePlusNativeAnimationBridge.NativeBoundTrack
+                {
+                    TrackIndex = bt.TrackIndex,
+                    BaseTx = bt.BaseTranslation.x,
+                    BaseTy = bt.BaseTranslation.y,
+                    BaseTz = bt.BaseTranslation.z,
+                    BaseRx = bt.BaseEuler.x,
+                    BaseRy = bt.BaseEuler.y,
+                    BaseRz = bt.BaseEuler.z,
+                    BaseSx = bt.BaseScale.x,
+                    BaseSy = bt.BaseScale.y,
+                    BaseSz = bt.BaseScale.z,
+                };
+            }
         }
 
         public void Tick(float deltaSeconds)
@@ -672,6 +744,29 @@ namespace LovePlus.Models
         {
             if (disposed || mot == null) return;
             frame = Mathf.Clamp(frame, 0f, DurationFrames);
+            var count = boundTracks.Count;
+            if (count == 0) return;
+
+            if (nativeBindings != null &&
+                LovePlusNativeAnimationBridge.TrySampleMotBatch(
+                    mot.NativeHandle,
+                    frame,
+                    nativeBindings,
+                    count,
+                    nativePoses))
+            {
+                for (var i = 0; i < count; i++)
+                {
+                    ref readonly var pose = ref nativePoses[i];
+                    publish(
+                        boundTracks[i].Transform,
+                        pose.Position,
+                        pose.Rotation,
+                        pose.Scale);
+                }
+                return;
+            }
+
             foreach (var value in boundTracks)
             {
                 var translation = value.BaseTranslation;

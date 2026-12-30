@@ -331,8 +331,8 @@ namespace LovePlus.Demo.Editor
             Click("Myroom Save No Button");
             Require(!savePreview.IsVisible && Get<GameObject>("loverInventoryRoot").activeInHierarchy,
                 "Save cancel did not restore the original host.");
-            Require(Get<GameObject>("loverInventoryRoot").GetComponentsInChildren<Button>().Count(b => b.name != "Back Button" && b.GetComponent<LovePlusOptionMenuItem>() != null) == 6,
-                "Lover options must include the debug menu and About row alongside the other shared My Data rows");
+            Require(Get<GameObject>("loverInventoryRoot").GetComponentsInChildren<Button>().Count(b => b.name != "Back Button" && b.GetComponent<LovePlusOptionMenuItem>() != null) == 7,
+                "Lover options must include Graphics, debug menu and About rows alongside the other shared My Data rows");
             Capture(camera, 530, "lover-settings");
             Click("Lover UI Debug Settings");
             Require(overlay.IsVisible, "Lover options did not open the debug menu.");

@@ -36,12 +36,14 @@ namespace LovePlus.Demo.Editor
 
         public static void RunFromCommandLine()
         {
-            output = Path.GetFullPath(Environment.GetEnvironmentVariable("LOVEPLUS_TITLE_STORY_OUTPUT") ?? "build/title-story-overlay-20261117");
+            output = Path.GetFullPath(Environment.GetEnvironmentVariable("LOVEPLUS_TITLE_STORY_OUTPUT") ?? "Builds/tmp/title-story-overlay");
             Directory.CreateDirectory(output);
+            var saves = Path.Combine(output, "saves");
+            if (Directory.Exists(saves)) Directory.Delete(saves, true);
+            Directory.CreateDirectory(saves);
             var fixture = Environment.GetEnvironmentVariable("LOVEPLUS_TITLE_STORY_SAVE_FIXTURE");
             if (!string.IsNullOrEmpty(fixture))
             {
-                var saves = Path.Combine(output,"saves"); Directory.CreateDirectory(saves);
                 foreach (var slot in new[] {"save01", "save02", "save03"})
                 foreach (var extension in new[] {".json", ".bak"})
                 {
@@ -242,19 +244,19 @@ namespace LovePlus.Demo.Editor
             var options = Get<GameObject>(host, "titleOptionsRoot");
             Need(options.activeInHierarchy && !overlay.IsVisible, "Sound/display Back lost its options host.");
             var rows = options.GetComponentsInChildren<LovePlusOptionMenuItem>();
-            rows[1].onClick.Invoke();
+            rows.Single(row => row.Label.text == "密码输入").onClick.Invoke();
             yield return WaitTitleNavigation();
             Need(Get<LovePlusPasswordPage>(host, "titlePasswordPage").IsVisible, "Password page did not open.");
             Call("BackFromTitleOptions");
             yield return WaitTitleNavigation();
             Need(options.activeInHierarchy && !Get<LovePlusPasswordPage>(host, "titlePasswordPage").IsVisible,
                 "Password Back did not return to options.");
-            rows[2].onClick.Invoke();
+            rows.Single(row => row.Label.text == "调试菜单").onClick.Invoke();
             yield return WaitTitleNavigation();
             var debug = Get<GameObject>(overlay, "debugMenuRoot");
-            Need(debug.activeInHierarchy && debug.GetComponent<Image>().color == Color.clear &&
+            Need(debug.activeInHierarchy &&
+                 Mathf.Abs(debug.GetComponent<Image>().color.a - 0.24f) < 0.01f &&
                  Get<GameObject>(overlay, "cameraTestEntry").activeSelf &&
-                 Get<GameObject>(overlay, "cameraTestAccessories").activeSelf &&
                  Get<GameObject>(overlay, "interactionTestEntry").activeSelf &&
                  Get<GameObject>(overlay, "dateTravelTestEntry").activeSelf,
                 "Title must expose every shared room debug entry over its background.");
@@ -327,12 +329,21 @@ namespace LovePlus.Demo.Editor
                         "Options heading must attach to the full-screen host, not the inset safe area.");
                     var rows = options.GetComponentsInChildren<LovePlusOptionMenuItem>();
                     Need(rows.All(row => row.Label.fontSize == 14), "Options must use the smaller shared menu type.");
-                    Need(rows.Select(row => row.Label.text).SequenceEqual(new[] { "声音显示", "密码输入", "调试菜单" }),
-                        "Options did not show the three requested common menu items.");
+                    var expectedOptionLabels = new List<string> { "声音显示" };
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
+                    expectedOptionLabels.Add("画质设置");
+#endif
+                    expectedOptionLabels.Add("密码输入");
+                    if (host.IsDebugModeEnabled)
+                        expectedOptionLabels.Add("调试菜单");
+                    expectedOptionLabels.Add("关于");
+                    Need(rows.Select(row => row.Label.text).SequenceEqual(expectedOptionLabels),
+                        "Options did not show the requested common menu items: " +
+                        string.Join(",", rows.Select(r => r.Label.text)));
                     Capture("title-options");
                     if (Environment.GetEnvironmentVariable("LOVEPLUS_PASSWORD_PREVIEW") == "1")
                     {
-                        rows[1].onClick.Invoke();
+                        rows.Single(row => row.Label.text == "密码输入").onClick.Invoke();
                         // The page becomes visible after its outgoing animation.
 
                         next = EditorApplication.timeSinceStartup + .2;

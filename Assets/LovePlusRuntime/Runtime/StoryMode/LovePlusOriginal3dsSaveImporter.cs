@@ -155,8 +155,14 @@ namespace LovePlus.Scenario
                     ImportEventHistoryExtended(s21, s15, state);
                 });
             }
+            if (archive.HasSection(slot, 1))
+                TryRunOptional(warnings, "前作继承履历子段异常，已跳过",
+                    () => LovePlusPredecessorSaveTransfer.ImportSection01History(archive.Section(slot, 1).Span, state));
             if (archive.HasSection(slot, 20))
                 ImportSection20Raw(archive.Section(slot, 20).Span, state);
+            if (archive.HasSection(slot, 13))
+                TryRunOptional(warnings, "房间壁纸或主页控制记录异常，已跳过",
+                    () => ImportSection13(archive.Section(slot, 13).Span, state));
 
             var progression = stage.Progression.CaptureSnapshot();
             // Profile writer/reader +0x92 -> original Profile RAM +0x30.
@@ -300,6 +306,27 @@ namespace LovePlus.Scenario
                 }
             }
             ImportPlayerDetails(player, state, progression.opening_profile, progression.friend_mode);
+
+            if (archive.IsPredecessorArchive)
+            {
+                var transferGirl = hasLover
+                    ? (progression.lover_mode?.girl_id ?? -1)
+                    : progression.opening_profile.character;
+                var transferFriendship = hasLover && progression.lover_mode?.friendship.HasValue == true
+                    ? (uint)Math.Max(0, progression.lover_mode.friendship.Value)
+                    : 0u;
+                var transferDays = hasLover && archive.HasSection(slot, 6)
+                    ? (int)Math.Min(0x3fffffffu, U32(statistics, 4))
+                    : (int)days;
+                LovePlusPredecessorSaveTransfer.ApplyPredecessorTransferRewards(
+                    state,
+                    progression.lover_mode?.inventory,
+                    saved,
+                    transferGirl,
+                    transferDays,
+                    transferFriendship,
+                    fromNewLovePlus3ds: true);
+            }
 
             var mailFallbackGirl = hasLover
                 ? (progression.lover_mode?.girl_id is >= 0 and < 3 ? progression.lover_mode.girl_id : 0)

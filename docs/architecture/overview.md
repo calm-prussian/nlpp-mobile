@@ -1,7 +1,7 @@
 # 系统架构总览
 
 本项目是 3DS《New Love Plus+》的 Unity 移动端开源重实现：
-- **引擎与渲染**：Unity `2022.3.62f3c1` + Universal Render Pipeline (URP `14.0.11`) + 定制帧预算补丁版 `com.unity.cloud.gltfast` (`6.1.0`)。
+- **引擎与渲染**：Unity `2022.3.62f3c1` + **Built-in Render Pipeline**（Gamma 色彩空间，自定义 PICA200 TEV / 光照 LUT / `CameraEvent` CommandBuffer 管线）+ 定制帧预算补丁版 `com.unity.cloud.gltfast` (`6.1.0`)。
 - **目标平台**：主平台为 **Android 竖屏（ARM64 / IL2CPP）**；**iOS** 共用全部 C# 游戏与表现逻辑，通过独立平台桥接与静态音频插件适配。
 - **零原版版权素材入仓**：代码仓库仅保存原创源码、着色器、配置模板与零版权解包配方。运行时所需的模型、贴图、音频与剧本数据，均由用户在本地使用自备合法 3DS 镜像，通过离线资源构建器重建为 `.lpk` 资源包后导入设备。
 
@@ -40,8 +40,9 @@ flowchart TB
 
         subgraph Native["原生插件与平台桥接 (runtime/ & Assets/Plugins)"]
             VORBIS["libloveplus_vorbis (C)\n有界内存流式 Ogg Vorbis 语音/音频解码"]
-            ANIM["runtime/native (C++17)\n平台无关 MOT / BONE / MANM 求值核心"]
-            BRIDGE["平台桥接\nAndroid Java / iOS ObjC++\n系统文件选择器与相册导出"]
+            ASR["libloveplus_asr (C++17)\nwhisper.cpp 离线双语语音识别"]
+            ANIM["libloveplus_anim (C++17)\n平台无关 MOT / BONE / MANM 批量求值核心"]
+            BRIDGE["平台桥接\nAndroid Java / iOS ObjC++\n系统文件选择器、本地通知与相册导出"]
         end
 
         BOOT --> PRES
@@ -54,7 +55,9 @@ flowchart TB
         PRES --> RES
         VM --> RES
         MODEL --> RES
+        MODEL --> ANIM
         VM --> VORBIS
+        VM --> ASR
         BOOT --> BRIDGE
         PERSIST --> BRIDGE
     end
@@ -100,7 +103,7 @@ flowchart LR
 
 - **`LovePlusRomDirectStore`**（[`LovePlusRomDirectStore.cs`](../../Assets/LovePlusRuntime/Runtime/LovePlusRomDirectStore.cs)）：直接按偏移读取 `rom/packs/*.lpar`（支持未压缩与 `deflate`），内置纹理（`48 MiB` / `256` 项）、原始字节（`16 MiB`）、音频与文本 LRU 缓存，并在主菜单进入后通过 `MountDeferredResourcesInBackground()` 在空闲帧渐进预热模型与延迟包。
 - **`LovePlusLooseExtraStore`**（[`LovePlusLooseExtraStore.cs`](../../Assets/LovePlusRuntime/Runtime/LovePlusLooseExtraStore.cs)）：扫描 `<contentRoot>/extra/` 与 `other/` 中的 `.png`/`.jpg`/`.json`/`.ttf`/`.otf`/`.ttc`，按规则映射到逻辑资源 ID（如 `extra/HighDefinition/Backgrounds/...`、`extra/HighDefinition/UI/...`），实现即放即用的高清覆盖。
-- **专用大库直读**：`rom/images/patch-overlay/` 与 `rom/images/all/image-*.lpar`（外置汉化 UI 贴图覆盖层优先于全量解包图库，供物品图标与汉化补丁 `CESA_240X400.png` 校验按偏移直读）、`rom/audio/voice/voice-*.lpar`（9 万余条 Vorbis 语音分片库）、`rom/scenarios/`（剧本包）、`rom/models/`（GLB 角色/道具/场景模型）、`rom/performance/`（LPAP 动画与口型包）以及 **`LovePlusRomRawTailStore`**（`rom/raw-archive/raw-tail-*.lpar`，按需惰性挂载 100% 原始兜底 `.bclyt` / `.bclan` / 旧版 `.sbin2` / 词典与 `img.bin` 数据表，冷启动零额外内存占用）。
+- **专用大库直读**：`rom/images/patch-overlay/` 与 `rom/images/all/image-*.lpar`（外置汉化 UI 贴图覆盖层优先于全量解包图库，供物品图标、名片台纸/贴纸、配角头像窗与汉化补丁 `CESA_240X400.png` 校验按偏移直读）、`rom/audio/voice/voice-*.lpar`（9 万余条 Vorbis 语音分片库）、`rom/scenarios/`（剧本包）、`rom/models/`（GLB 角色/道具/场景模型）、`rom/performance/`（LPAP 动画与口型包）、可选 `<contentRoot>/movies/`（离线转码的 `CD/DVD` `.mp4` 收藏影片）以及 **`LovePlusRomRawTailStore`**（`rom/raw-archive/raw-tail-*.lpar`，按需惰性挂载 100% 原始兜底 `.bclyt` / `.bclan` / `.sealdat` 贴纸表 / 旧版 `.sbin2` / 词典与 `img.bin` 数据表，冷启动零额外内存占用）。
 
 ---
 
@@ -124,7 +127,8 @@ flowchart LR
 | **对话与全屏过渡** | `LovePlusDialoguePresenter.cs`、`LovePlusDialogueWindowCollapseController.cs` | 原版对话框排版、打字机、语音同步自动推进、折叠栏与选项布局；配合 `UnityScenarioScreenSink` 实现覆盖顶栏/底栏的全屏黑/白屏过渡及黑屏独白层级切换 |
 | **事件 CG 与道具** | `LovePlusEventSpritePresentationController.cs`、`LovePlusEventBackgroundSpritePresentationController.cs`、`LovePlusItemSpritePresenter.cs` | 2D 事件立绘/CG、背景叠加图、手持/桌面 3D 与 2D 道具展示 |
 | **相机取景与拍照** | `LovePlusDemoBootstrap.StoryPhotography*.cs`、`LoverPhotography*.cs`、`PhotographyCapture.cs`、`LovePlusPhotographyPreview.cs` | 日常相机与景点摄影、陀螺仪微动、scene9 深度/模板/描边通道、快门闪光反馈、GPU 轻量缩略图降采样及异步后台 PNG 编码保存 |
-| **公共 UI 与设置** | `LovePlusHighDefinitionUi*.cs`、`LovePlusTexturedButton.cs`、`LovePlusStandardButton.cs`、`LovePlusGameSettingsOverlay*.cs`、`LovePlusSafeArea.cs`、`LovePlusFonts.cs`、`LovePlusDiagnosticLogBuffer.cs` | 安全区适配、通用按钮/弹窗/列表组件（见 [`docs/guide/ui-components.md`](../guide/ui-components.md)）、音量/画质/字体/已知问题/调试日志设置浮层与高清 UI 动态替换 |
+| **外围模式与影音剧场** | `LovePlusDokodemoDateUi.cs`、`LovePlusMeishiUi.cs`、`LovePlusMediaVideoPlayerUi.cs` | `どこでもデート`（实景/剪影取景、前景遮罩画笔与 `BeforeImageEffects` 景深合成约会）、`通信 -> 名刺`（155+ 台纸/闪卡、`.sealdat` 贴纸拖拽与 200 张名片夹）、收藏 `CD/DVD` 全屏 `VideoPlayer` 与原声放映厅 |
+| **公共 UI 与设置** | `LovePlusHighDefinitionUi*.cs`、`LovePlusTexturedButton.cs`、`LovePlusStandardButton.cs`、`LovePlusGameSettingsOverlay*.cs`、`LovePlusSafeArea.cs`、`LovePlusFonts.cs`、`LovePlusDiagnosticLogBuffer.cs` | 安全区适配、通用按钮/弹窗/列表组件（见 [`docs/guide/ui-components.md`](../guide/ui-components.md)）、音量/画质/语音吹气/字体/已知问题/调试日志设置浮层与高清 UI 动态替换 |
 
 ---
 
@@ -150,15 +154,15 @@ flowchart LR
 ### 4.3 3D 角色装配、材质动画与原版物理
 - **模块化角色装配**：通过 `LovePlusExternalModelCommandSession` 与 `LovePlusOriginalFashionState` / `LovePlusVisibleFashion` 按原版服装、发型、发色、晒黑度与饰品规则动态组装 GLB 部件；借助 `Packages/com.unity.cloud.gltfast/` 定制补丁按帧预算分片解析动画通道，避免切装卡顿。
 - **原生骨骼与材质求值**：
-  - `LovePlusNativeBoneMatrices`：以仿射矩阵双 TRS 分解还原原版骨骼非均匀缩放/旋转语义，支持头发成长偏移（`ApplyHairGrowth`）。
-  - `LovePlusNativeMaterialState`：按原版材质槽位驱动自定义 URP 角色着色器（`CharacterUnlit` / `CharacterUnlitPhotographyDepth`）、面部表情贴图切换、MANM 材质动画、口型与眨眼/视线控制。
+  - `LovePlusNativeBoneMatrices` & `LovePlusNativeAnimationBridge`：以仿射矩阵双 TRS 分解还原原版骨骼非均匀缩放/旋转语义，支持头发成长偏移（`ApplyHairGrowth`）、`LovePlusControllerSkinMesh` / `LovePlusNativeVertexSkin` PICA 四元数插值拓扑模板共享缓存，以及 `libloveplus_anim` 原生 C++17 批量采样（自动托管回退）。
+  - `LovePlusNativeMaterialState`：按原版材质槽位驱动自定义 Built-in Render Pipeline `CGPROGRAM` 角色着色器（`CharacterUnlit*` / `CharacterUnlitPhotographyDepth`）、面部表情贴图切换、MANM 材质动画、口型与眨眼/视线控制。
 - **原版 Verlet 发丝与衣物物理**：
   - `LovePlusNativePhysicsController` & `LovePlusNativePhysicsSolver`：读取 `NativePhysics.json` 中的骨骼链、弹簧、阻尼、球体/胶囊体碰撞体与场景风场；内置切后台/失焦/超时帧原地动量冻结与步长钳制（`OnApplicationPause` / `OnApplicationFocus` / 超时帧保持已收敛平衡姿态并清零动量，仅在锚点大跨度瞬移时回退完整重置）及慢帧回快帧的 Verlet 时间比速度缩放，防止移动端（尤其 iOS 焦点恢复阶段）切回前台时头发与裙摆拍回绑定姿态再自由落体抖动。
 
 ### 4.4 存档、异步相册与 3DS 迁移
 - **6 槽位 JSON 存档**：`LovePlusJsonSaveStore` 统一管理 6 个故事档位（`save01..save06`）与设置档，保存原子化。
 - **高并发安全异步相册**：`LovePlusPhotoAlbum` 采用单张照片独立目录 + `.pending-<guid>` 原子重命名发布机制；支持 `EnqueueSave` 将 Alpha 修正、PNG 编码与 `fsync` 落盘完全移至后台线程，并通过 `WaitPendingSaves()` 在 `Read()` / `CountEntries()` / `Delete()` 以及 `OnApplicationPause` / `OnApplicationQuit` 自动建立读写屏障，确保零丢图、零竞态。
-- **3DS 原版存档导入**：全程只读解析原版 3DS Save 与 ExtData，仅导入至空闲槽位，并将个人照片/媒体按槽位隔离存放（`<slot>.3ds`）。详见 [`docs/architecture/original-3ds-save-format.md`](original-3ds-save-format.md)。
+- **3DS 原版存档导入与前作引继**：全程只读解析原版《New Love Plus+》3DS Save 与 ExtData（含相册、彩信、日记、自制约会路线 `LP_NET_*DATEEDIT` 与名片夹 `LP_NET_*CARD`），同时支持识别前作《NEW LovePlus》（`CTR-P-ALPJ`）存档并发放全套继承特典（`LovePlusPredecessorSaveTransfer`），仅导入至空闲槽位并按槽隔离存放（`<slot>.3ds`）。详见 [`docs/architecture/original-3ds-save-format.md`](original-3ds-save-format.md)。
 
 ---
 
@@ -168,7 +172,7 @@ flowchart LR
 | --- | --- | --- |
 | [`runtime/audio/`](../../runtime/audio/README.md) → `Assets/Plugins/{Android,iOS,macOS}/libloveplus_vorbis.*` | C + 静态链接 `libogg` / `libvorbisfile` | 有界内存流式解码打包后的 Ogg Vorbis 语音与音频（Android ARM64 对齐 16 KiB ELF 页，iOS 静态库 `__Internal` 链接），由 `python3 -m tools.LovePlusBuildVorbis` 构建 |
 | [`runtime/asr/`](../../runtime/asr/README.md) → `Assets/Plugins/{Android,iOS,macOS}/libloveplus_asr.*` | C++17 + 静态链接 `whisper.cpp` / `ggml` | 本地离线双语（中文 / 日语）语音转写插件，配合闭合词表音素模糊匹配与原版 3DS 16 ms 麦克风吹气幅值服务，由 `python3 -m tools.LovePlusBuildAsr` 构建 |
-| [`runtime/native/`](../../runtime/native/README.md) | 零依赖 C++17 | 平台无关 `BONE` / `MOT` / `MANM` 曲线求值、全局骨骼别名映射与分层混合核心库（附 `ctest` 回归测试） |
+| [`runtime/native/`](../../runtime/native/README.md) → `Assets/Plugins/{Android,iOS,macOS}/libloveplus_anim.*` | 零依赖 C++17（C ABI `loveplus_anim`） | 平台无关 `BONE` / `MOT` / `MANM` 曲线批量求值、全局骨骼别名映射与分层混合核心库（由 `LovePlusNativeAnimationBridge` 绑定并带托管 C# 回退，`python3 -m tools.LovePlusBuildNativeAnim` 构建并自动运行 `ctest`） |
 | `Assets/Plugins/Android/` | Java (`ContentPicker.java`, `PhotoGallery.java`) | Android SAF 文件选择导入 `.lpk`/存档，以及通过 MediaStore 导出游戏照片至系统相册 |
 | `Assets/Plugins/iOS/` | Objective-C++ (`LovePlusContentPicker.mm`, `LovePlusPhotoGallery.mm`) | iOS `UIDocumentPicker` 导入资源包/存档及导出照片至系统相册 |
 | `Packages/com.unity.cloud.gltfast/` | C# (`6.1.0` 本地嵌入式定制包) | 针对大批量角色动画通道增加了帧预算检查点与首帧时间锚定补丁（详见包内 [`LOVEPLUS_PATCHES.md`](../../Packages/com.unity.cloud.gltfast/LOVEPLUS_PATCHES.md)，不可当作缓存删除） |
@@ -187,7 +191,7 @@ flowchart LR
   - `LovePlusPlayerPack.py`：生成并校验单包 `LovePlus-resources-{version}.lpk` 与独立 `extra.lpk`。
 
 ### 6.2 开发者构建、同步与辅助工具
-- **构建与真机同步**：`LovePlusOfflineRelease.py`（资源组织、APK/Bundle 编排）、`LovePlusResourceSync.py`（基于 SHA-256 的真机增量同步与原子切换）、`LovePlusDevPipeline.py`（带锁的版本递增与真机交付流水线）、`LovePlusBuildVorbis.py`（编译全平台原生音频插件）、`LovePlusBuildAsr.py`（编译全平台离线语音识别原生插件）。
+- **构建与真机同步**：`LovePlusOfflineRelease.py`（资源组织、APK/Bundle 编排）、`LovePlusResourceSync.py`（基于 SHA-256 的真机增量同步与原子切换）、`LovePlusDevPipeline.py`（带锁的版本递增与真机交付流水线）、`LovePlusBuildVorbis.py`（编译全平台原生音频插件）、`LovePlusBuildAsr.py`（编译全平台离线语音识别原生插件）、`LovePlusBuildNativeAnim.py`（编译全平台原生 C++17 动画求值插件 `libloveplus_anim`）、`LovePlusMoflexTranscode.py`（离线将 3DS `.moflex` 收藏影片转码为 `.mp4` 并生成 `movies/index.json`）。
 - **原版格式解析与离线重建组件**：`LovePlus3dsTextures.py`、`LovePlusBcsarExtractor.py`、`LovePlusNlpModelParser.py`、`LovePlusMotParser.py`、`LovePlusManmParser.py`、`LovePlusAnimationCatalog.py`、`LovePlusAnimationPack.py`、`LovePlusGltfExporter.py`、`LovePlusModelCatalog.py`、`LovePlusCharacterAssembler.py`、`SirenVoiceBatchExtractor.py`、`VoiceDialogueMapper.py`。
 - **可视化审查工具**：[`tools/bclyt-preview/`](../../tools/bclyt-preview/README.md)（只读 `.bclyt` 原版界面布局预览）、`tools/redraw-studio/`（高清重绘规格与像素质检工具）。
 
@@ -200,7 +204,7 @@ flowchart LR
 | 路径 | Git 边界 | 职责 |
 | --- | --- | --- |
 | `Assets/`、`Packages/`、`ProjectSettings/`、`runtime/`、`tools/`、`tests/`、`docs/`、`licenses/` | 纳入版本控制（原生编译产物 `.so`/`.a`/`.dylib` 除外，仅保留 `.meta`） | 全部原创源码、定制包补丁、零版权配方、测试与文档 |
-| `Builds/` | 忽略（**唯一**允许的本地构建与临时输出根目录） | `compiled/<platform>/`、`audio-native/`、`Release/`、`iOS/`、`PlayerDist/`、`tmp/`；严禁新建 `build/`，全目录必须可随时 `rm -rf` 重建 |
+| `Builds/` | 忽略（**唯一**允许的本地构建与临时输出根目录） | `compiled/<platform>/`、`audio-native/`、`asr-native/`、`anim-native/`、`Release/`、`iOS/`、`PlayerDist/`、`tmp/`；严禁新建 `build/`，全目录必须可随时 `rm -rf` 重建 |
 | `resource/`、`unity-assets/`、`extracted/`、`game/` | 本地素材目录（原版版权内容严格忽略） | 开发机本地重建资源、Unity 导入源、原版解包输入与镜像；操作前须核对 Git 边界，不可随意删除 |
 
 ### 7.2 合规与工程红线
@@ -210,8 +214,8 @@ flowchart LR
 
 ### 7.3 分级验证体系
 项目严格区分四个验证级别，不可互相替代：
-1. **Python 单元测试**：`tests/test_*.py`（42 个测试模块），覆盖仓库边界、离线打包、ROM 重建、音频解码、资源构建器与各类逆向契约校验。
-2. **原生 C++ 单元测试**：`runtime/native/tests/animation_runtime_test.cpp`（通过 `ctest` 运行）。
+1. **Python 单元测试**：`tests/test_*.py`（45+ 个测试模块），覆盖仓库边界、离线打包、ROM 重建、音频解码、影片转码、资源构建器与各类逆向契约校验。
+2. **原生 C++ 单元测试**：`runtime/native/tests/animation_runtime_test.cpp` 与 `animation_c_api_test.cpp`（通过 `ctest` / `LovePlusBuildNativeAnim` 运行）。
 3. **Unity Batchmode 冒烟测试**：`Assets/LovePlusDemo/Editor/*SmokeTest.cs` 与 `Assets/LovePlusRuntime/Editor/*SmokeTest.cs`，在无界面或离屏渲染模式下验证启动序列、场景过渡、相机预设、剧本 VM、物理、摄影、相册、存档导入及各玩法 UI。
 4. **真机 Release 验收**：默认构建 IL2CPP Release（`OptimizeSpeed` + Release C++）正式签名包并在真机核对安装包与存档哈希完整性。
 

@@ -1,4 +1,4 @@
-#if UNITY_ANDROID || UNITY_EDITOR
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
 using UnityEngine;
 using UnityEngine.UI;
 using Option = LovePlus.Demo.LovePlusGameSettingsState.Optimization;

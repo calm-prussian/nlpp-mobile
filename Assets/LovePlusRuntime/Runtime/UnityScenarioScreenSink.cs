@@ -7,12 +7,17 @@ using UnityEngine.UI;
 
 namespace LovePlus.Scenario
 {
+    public interface IScenarioAutoFadeScreenSink
+    {
+        void AutoFadeInOnSceneDispatch();
+    }
+
     /// <summary>
     /// Original full-screen fade-controller semantics projected onto Unity's
     /// single portrait viewport, plus the original submenu stack.
     /// </summary>
     public sealed class UnityScenarioScreenSink : MonoBehaviour, IScenarioScreenSink, IScenarioNormalizedSubMenuSink,
-        IScenarioTicketCompletionSource, IScenarioMiniDreamScreenSink
+        IScenarioTicketCompletionSource, IScenarioMiniDreamScreenSink, IScenarioAutoFadeScreenSink
     {
         // 8a8030, through the highest staged GameUI mode. 456b90 applies
         // these bits to child controls; the phone uses the matching controls.
@@ -38,6 +43,7 @@ namespace LovePlus.Scenario
         private bool miniDreamFadeFinished;
         private Func<bool> revealBlocked;
         private float coveredSinceRealtime;
+        private bool fadeOutActive;
 
         public bool HasRetainedBoundaryCover { get; private set; }
 
@@ -215,6 +221,7 @@ namespace LovePlus.Scenario
             }
 
             HasRetainedBoundaryCover = false;
+            fadeOutActive = fadeOut;
             lastFadeMode = mode;
             ConfigureFadeMode(fadeOut, mode);
             if (durationMilliseconds == 0)
@@ -268,6 +275,7 @@ namespace LovePlus.Scenario
             }
             SetAlpha(1f);
             ApplyFadeColor();
+            fadeOutActive = true;
             HasRetainedBoundaryCover = true;
             if (subMenus.Count > 0)
             {
@@ -289,13 +297,30 @@ namespace LovePlus.Scenario
             ConfigureFadeMode(true, mode);
             SetAlpha(1f);
             if (Application.isPlaying) coveredSinceRealtime = Time.realtimeSinceStartup;
+            fadeOutActive = true;
             HasRetainedBoundaryCover = true;
+        }
+
+        /// <summary>
+        /// Mirrors original 3DS ScriptProcess::Step (FUN_003ea3ac cases 5/6 with
+        /// ScriptProcess+0x30c == 1 from FUN_003efbec): when a dialogue or choice
+        /// record dispatches while ScreenFade is faded out or fading out, execute
+        /// fadein(duration_ms: 500, mode: 0) via FUN_003e95f4.
+        /// </summary>
+        public void AutoFadeInOnSceneDispatch()
+        {
+            if (fadeImage == null || !fadeOutActive) return;
+            if (HasRetainedBoundaryCover)
+                Fade(false, lastFadeMode, 550u);
+            else
+                Fade(false, 0u, 500u);
         }
 
         public void ResetAtPortableBoundary()
         {
             ReleaseMiniDream();
             pendingFadeWait = null;
+            fadeOutActive = false;
             HasRetainedBoundaryCover = false;
             if (fadeImage == null)
             {
@@ -350,12 +375,9 @@ namespace LovePlus.Scenario
         private IEnumerator FadeCoroutine(bool fadeOut, uint durationMilliseconds)
         {
             var interactive = Application.isPlaying && !Application.isBatchMode;
-            if (!fadeOut && (OverlayAlpha > 0f || revealBlocked?.Invoke() == true))
+            if (!fadeOut && OverlayAlpha > 0f)
             {
-                if (OverlayAlpha <= 0f && revealBlocked?.Invoke() == true)
-                {
-                    SetAlpha(1f);
-                }
+                var wasRevealBlocked = revealBlocked?.Invoke() == true;
                 while (revealBlocked?.Invoke() == true) yield return null;
                 if (interactive && OverlayAlpha >= 0.99f && durationMilliseconds > 1u)
                 {
@@ -367,6 +389,14 @@ namespace LovePlus.Scenario
                     yield return null;
                     yield return new WaitForEndOfFrame();
                     yield return null;
+                    yield return null;
+                }
+                else if (interactive && OverlayAlpha >= 0.99f && wasRevealBlocked)
+                {
+                    // 1 ms instant cuts that waited behind full opaque cover for async
+                    // model/background staging still need one end-of-frame GPU skinning
+                    // pass before uncovering so an unposed frame never flashes.
+                    yield return new WaitForEndOfFrame();
                     yield return null;
                 }
             }

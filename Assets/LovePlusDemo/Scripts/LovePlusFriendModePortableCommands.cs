@@ -82,7 +82,8 @@ namespace LovePlus.Demo
             {
                 if (context.Arguments.Count == 0)
                 {
-                    trace("setFaceWindow => skipped (no arguments)");
+                    showFaceWindow?.Invoke(0u);
+                    trace("setFaceWindow => cleared (no arguments)");
                     return ScenarioCommandResult.Completed();
                 }
                 var selector = context.RequireLastArgument();

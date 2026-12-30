@@ -207,9 +207,7 @@ namespace LovePlus.Scenario
             if (disposed || !situationResolved || lover?.IsActive != true || girl != lover.GirlId ||
                 (mode != 1 && mode != 2) || tasks.Occupied) return;
             var task = source?.ResolveSkinshipLowerMotion(girl)?.BeginSkinship(Situation);
-            if (task == null) return;
-            if (mode == 1) tasks.BindFirst(task);
-            else tasks.BindSecond(task);
+            if (task != null) tasks.BindLowerMotion(mode, task);
         }
         public void InitializeInterrupt()
         {

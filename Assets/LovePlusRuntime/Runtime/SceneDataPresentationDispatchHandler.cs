@@ -15,10 +15,15 @@ namespace LovePlus.Scenario
         private readonly SceneDataPresentationBinding presentationBinding;
         private readonly SceneDataPresentationCatalog catalog;
         private readonly IScenarioPresentationSink presentation;
+        private readonly IScenarioScreenSink screen;
+        private readonly bool autoFadeInOnDispatch;
+
         public SceneDataPresentationDispatchHandler(
             SceneDataDispatchBinding dispatchBinding,
             SceneDataPresentationBinding presentationBinding,
-            IScenarioPresentationSink presentation)
+            IScenarioPresentationSink presentation,
+            IScenarioScreenSink screen = null,
+            bool autoFadeInOnDispatch = true)
         {
             this.dispatchBinding = dispatchBinding ??
                 throw new ArgumentNullException(nameof(dispatchBinding));
@@ -26,15 +31,21 @@ namespace LovePlus.Scenario
                 throw new ArgumentNullException(nameof(presentationBinding));
             this.presentation = presentation ??
                 throw new ArgumentNullException(nameof(presentation));
+            this.screen = screen;
+            this.autoFadeInOnDispatch = autoFadeInOnDispatch;
         }
 
         public SceneDataPresentationDispatchHandler(
             SceneDataPresentationCatalog catalog,
-            IScenarioPresentationSink presentation)
+            IScenarioPresentationSink presentation,
+            IScenarioScreenSink screen = null,
+            bool autoFadeInOnDispatch = true)
         {
             this.catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
             this.presentation = presentation ??
                 throw new ArgumentNullException(nameof(presentation));
+            this.screen = screen;
+            this.autoFadeInOnDispatch = autoFadeInOnDispatch;
         }
 
         public ScenarioCommandResult Execute(
@@ -56,6 +67,8 @@ namespace LovePlus.Scenario
 
             if (resolution.Operation == "dispatch_id_group")
             {
+                if (autoFadeInOnDispatch)
+                    (screen as IScenarioAutoFadeScreenSink)?.AutoFadeInOnSceneDispatch();
                 (presentation as IScenarioVoiceSequenceSink)?.StopVoiceSequence();
                 activePresentation.PresentChoiceRecords(resolution.Records, presentation);
                 return ScenarioCommandResult.Suspended(
@@ -68,6 +81,8 @@ namespace LovePlus.Scenario
 
             if (resolution.Records.Count == 1)
             {
+                if (autoFadeInOnDispatch)
+                    (screen as IScenarioAutoFadeScreenSink)?.AutoFadeInOnSceneDispatch();
                 var record = resolution.Records[0];
                 var line = activePresentation.PresentSingleRecord(record.index, presentation);
                 (presentation as IScenarioDialogueCacheSink)?.CacheDispatchedDialogue(line);

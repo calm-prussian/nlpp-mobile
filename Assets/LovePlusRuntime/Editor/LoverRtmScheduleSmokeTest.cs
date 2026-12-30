@@ -48,6 +48,8 @@ namespace LovePlus.Scenario.Editor
             Debug.Log("LOVEPLUS_RTM_SCHEDULE_DIRECTORY_OK: 284 native helper cases; appointment/fixed/forced/ordinary precedence");
         }
 
+        public static void RunMyroomDebugCopiesFromCommandLine() => VerifyMyroomDebugCopies();
+
         private static void VerifyMyroomDebugCopies()
         {
             var root = Path.Combine(Application.temporaryCachePath, "LovePlusDebugCopyTest-" + Guid.NewGuid().ToString("N"));
@@ -107,6 +109,56 @@ namespace LovePlus.Scenario.Editor
                 var completedCopy = live.CreateMyroomDebugTestCopy(new LovePlusJsonSaveStore(Path.Combine(root, "completed")), 2);
                 Require(completedCopy.Progression.LoverMode.GirlId == 2 && completedCopy.Progression.FriendMode.LoverGirlId == 2,
                     "debug copy keeps a completed Friend Mode record consistent with the selected heroine");
+
+                // Issue #25 regression: depleted Action Points (0), executed main date today (status 6),
+                // and unfinished sleep on the live slot must not prevent preparing the temporary debug copy's classroom event.
+                document.progression.player_active = new LovePlusPlayerActiveSnapshot
+                {
+                    schema = 1, current = 0, base_maximum = 30, relationship_bonus = 4
+                };
+                document.progression.lover_mode.appointments = new LovePlusLoverAppointmentSnapshot
+                {
+                    schema = 1,
+                    draft_kind = -1,
+                    draft = new LovePlusLoverAppointmentRecordSnapshot { spot = -1, status = 0, native_empty_date_known = true },
+                    records = new[]
+                    {
+                        new LovePlusLoverAppointmentRecordSnapshot { date = clock.Date.AddHours(10).ToString("O"), spot = 201, status = 6, native_empty_date_known = false },
+                        new LovePlusLoverAppointmentRecordSnapshot { spot = -1, status = 0, native_empty_date_known = true },
+                        new LovePlusLoverAppointmentRecordSnapshot { spot = -1, status = 0, native_empty_date_known = true },
+                        new LovePlusLoverAppointmentRecordSnapshot { spot = -1, status = 0, native_empty_date_known = true },
+                    }
+                };
+                liveStore.Save(live.SlotName, document);
+                Require(live.TryLoad(), "depleted-active + executed-date debug fixture loads");
+                var cameraCopy = live.CreateMyroomDebugTestCopy(new LovePlusJsonSaveStore(Path.Combine(root, "camera-issue25")));
+                Require(cameraCopy.Progression.PlayerActive.Effective >= LovePlusLoverSchedulePlanState.OrdinaryCost(12),
+                    "debug copy replenishes Action Points for classroom test");
+                Require(!cameraCopy.Progression.LoverMode.Appointments.TryGetExecutedMainDateAction(clock.Date, out _, out _),
+                    "debug copy clears executed main-date lock on copied day");
+                Require(live.Progression.PlayerActive.Effective == 0 &&
+                    live.Progression.LoverMode.Appointments.TryGetExecutedMainDateAction(clock.Date, out _, out _),
+                    "live slot retains 0 Action Points and executed main-date record");
+                var planner = new LovePlusLoverSchedulePlanningSession(cameraCopy.Progression, cameraCopy.ScenarioState,
+                    cameraCopy.StoryMode.LoverCurrentDay, (_, __) => new IReadOnlyList<LovePlusLoverScheduleCandidate>[]
+                    {
+                        new[] { new LovePlusLoverScheduleCandidate(12) }, new[] { new LovePlusLoverScheduleCandidate(0) },
+                        new[] { new LovePlusLoverScheduleCandidate(0) }, new[] { new LovePlusLoverScheduleCandidate(0) }
+                    });
+                var normalAction = new LovePlusNormalActionDefinition("debug-classroom", "Debug Classroom",
+                    new LovePlusScheduleAction(0x0c), Array.Empty<int>(), new[] { 0, 1, 2, 3 },
+                    new[] { 100, 0, 0, 0, 0 },
+                    Enumerable.Range(0, 5).Select(_ => (IReadOnlyList<int>)new[] { 0, 0, 0, 0 }).ToArray(),
+                    0, 0, LovePlusStoryContentStatus.Verified, "Issue #25 debug copy schedule fixture", null);
+                var session = new LovePlusStoryModeSession(cameraCopy.Progression, cameraCopy.ScenarioState,
+                    cameraCopy.StoryMode, new LovePlusScheduleContent(
+                        new[] { normalAction },
+                        Array.Empty<LovePlusStoryEventCondition>()));
+                Require(planner.TryCommit(null, null, out _) &&
+                    session.TryBeginDueLoverAction(cameraCopy.StoryMode.LoverCurrentDay.Date.AddHours(10),
+                        (_, __, ___, time) => new LovePlusLoverScheduleEvent(3, 1, 0x1400610000000000ul, time),
+                        out var selectedClassroom, out _) && selectedClassroom != null,
+                    "Issue #25 classroom schedule preparation must succeed on depleted/post-date live slot");
                 Debug.Log("LOVEPLUS_MYROOM_DEBUG_COPY_OK: camera and interaction copies after a settled action");
             }
             finally

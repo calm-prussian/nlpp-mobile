@@ -21,6 +21,8 @@ namespace LovePlus.Scenario
         private int? pendingFood;
         private LovePlusProcessKvs processKvs;
         private bool processKvsBound;
+        private bool dateEditFoodMode;
+        public void EnableDateEditFoodMode() => dateEditFoodMode = true;
         public void BindProcessKvs(LovePlusProcessKvs kvs)
         {
             if (disposed) throw new ObjectDisposedException(nameof(LovePlusLoverFoodMenuSession));
@@ -73,6 +75,12 @@ namespace LovePlus.Scenario
             Menu = menu;
             Multiplier = readGlobalDateSkill == null ? 1f : readGlobalDateSkill(21) != 0 ? 1.5f : readGlobalDateSkill(22) != 0 ? .75f : 1f;
             if (coupons.HasDiscount(Category, processClock)) Multiplier *= .5f;
+            if (dateEditFoodMode)
+            {
+                if (Category == -1 || !LovePlusLoverFoodMenuCatalog.CanOpen(Category))
+                    Category = 11;
+                Multiplier = 0f;
+            }
             //4cb7f0 returns state8 before constructing the UI for these inputs.
             if (Category == -1 || menu == 0 || !LovePlusLoverFoodMenuCatalog.CanOpen(Category))
             {

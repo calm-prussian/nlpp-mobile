@@ -225,7 +225,7 @@ namespace LovePlus.Demo
             ConfigureRenewalInterludes(commands, debugTransition: true);
             var child = myroomDebugTransitionDriver = gameObject.AddComponent<ScenarioRuntimeDriver>();
             child.Initialize(loverRenewalParent.GameState, commands,
-                new SceneDataPresentationDispatchHandler(loaded.Presentations, scenarioPresentation),
+                new SceneDataPresentationDispatchHandler(loaded.Presentations, scenarioPresentation, screenPresentation),
                 loaded.Scripts, new ScenarioTicketCompletionSet(barrier, scenarioPresentation, audioPresentation,
                     backgroundPresentation, screenPresentation));
             child.SetPaused(loverRenewalPaused);

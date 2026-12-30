@@ -21,12 +21,12 @@ namespace LovePlus.Demo
         private Dictionary<int,Transform> loverPhotographyBones;
         private bool loverPhotographyShutterObserved, loverPhotographyHeadHit, loverPhotographyChestHit, loverPhotographyHipHit;
         private double loverPhotographyCloseStarted = -1;
+        private Image loverPhotographyWhiteFadeOverlay;
+        private Coroutine loverPhotographyWhiteFadeCoroutine;
 
         private bool InitializeLoverPhotographyFeedback(LovePlusPhotographySession owner)
         {
-            //Normal3D poses use the original independent upper-body turn owner.
-            //Close-pose500 feedback remains unavailable.
-            if (!owner.HasFeedbackPersonality || owner.Pose == 6 || owner.Pose == 7 || loverPhotographyFeedback != null) return false;
+            if (!owner.HasFeedbackPersonality || loverPhotographyFeedback != null) return false;
             var visual = scenarioFashionSession.ActiveVisual;
             if (visual == null) throw new InvalidOperationException("摄影反馈角色尚未加载。");
             loverPhotographyGaze = visual.GetComponent<LovePlusNativeGazeController>();
@@ -89,7 +89,9 @@ namespace LovePlus.Demo
                     ? scenarioFashionSession.PollMotionCompletion(true) : scenarioFashionSession.IsMotionComplete;
                 var model = new LovePlusPhotographyActionWait.ModelStatus(nativeMotion?.Kind==1,completed,
                     nativeMotion != null && !nativeMotion.Blending && !nativeMotion.HasPrevious && nativeMotion.Phase != 0 &&
-                    (nativeMotion.PropertyRaw==1 || nativeMotion.PropertyRaw==2&&nativeMotion.Phase==2 || nativeMotion.PropertyRaw==4));
+                    (nativeMotion.PropertyRaw==1 || nativeMotion.PropertyRaw==2&&nativeMotion.Phase==2 || nativeMotion.PropertyRaw==4),
+                    scenarioFashionSession.IsMotionResourceReady(1169),
+                    scenarioFashionSession.IsMotionResourceReady(1170));
                 var settings = owner.FeedbackSettings;
                 var hasLiveRec = false;
                 var liveRecId = -1;
@@ -189,11 +191,59 @@ namespace LovePlus.Demo
                 else if(command.NativeAddress==0x1fccb4) loverPhotographyGaze.State.FaceColor.LockStrength(output.FaceColor??0,1000);
                 else throw new NotSupportedException("摄影收尾呈现未恢复："+command.NativeAddress.ToString("x"));
             }
+            if(output.WhiteFadeOut.HasValue)
+                ApplyLoverPhotographyWhiteFade(output.WhiteFadeOut.Value, output.WhiteFadeMilliseconds);
             if(output.Voice>=0) PlayLoverPhotographyFeedbackVoice(output.Voice);
+        }
+        private void ApplyLoverPhotographyWhiteFade(bool fadeOut, int durationMilliseconds)
+        {
+            if (loverPhotographyRoot == null) return;
+            if (loverPhotographyWhiteFadeOverlay == null)
+            {
+                var overlay = CreateRectObject("Photography Close White Fade", loverPhotographyRoot.transform);
+                Stretch((RectTransform)overlay.transform);
+                overlay.transform.SetAsFirstSibling();
+                loverPhotographyWhiteFadeOverlay = overlay.AddComponent<Image>();
+                loverPhotographyWhiteFadeOverlay.color = new Color(1f, 1f, 1f, 0f);
+                loverPhotographyWhiteFadeOverlay.raycastTarget = false;
+            }
+            if (loverPhotographyWhiteFadeCoroutine != null)
+            {
+                StopCoroutine(loverPhotographyWhiteFadeCoroutine);
+                loverPhotographyWhiteFadeCoroutine = null;
+            }
+            loverPhotographyWhiteFadeCoroutine = StartCoroutine(
+                RunLoverPhotographyWhiteFade(fadeOut ? 1f : 0f, Mathf.Max(0.001f, durationMilliseconds * 0.001f)));
+        }
+        private IEnumerator RunLoverPhotographyWhiteFade(float targetAlpha, float durationSeconds)
+        {
+            if (loverPhotographyWhiteFadeOverlay == null) yield break;
+            var startAlpha = loverPhotographyWhiteFadeOverlay.color.a;
+            var elapsed = 0f;
+            while (elapsed < durationSeconds && loverPhotographyWhiteFadeOverlay != null)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                var alpha = Mathf.Lerp(startAlpha, targetAlpha, Mathf.Clamp01(elapsed / durationSeconds));
+                loverPhotographyWhiteFadeOverlay.color = new Color(1f, 1f, 1f, alpha);
+                yield return null;
+            }
+            if (loverPhotographyWhiteFadeOverlay != null)
+                loverPhotographyWhiteFadeOverlay.color = new Color(1f, 1f, 1f, targetAlpha);
+            loverPhotographyWhiteFadeCoroutine = null;
         }
         private void ReleaseLoverPhotographyFeedback()
         {
             if(loverPhotographyFeedback==null)return;
+            if (loverPhotographyWhiteFadeCoroutine != null)
+            {
+                StopCoroutine(loverPhotographyWhiteFadeCoroutine);
+                loverPhotographyWhiteFadeCoroutine = null;
+            }
+            if (loverPhotographyWhiteFadeOverlay != null)
+            {
+                Destroy(loverPhotographyWhiteFadeOverlay.gameObject);
+                loverPhotographyWhiteFadeOverlay = null;
+            }
             ReleaseLoverPhotographySpeechPanel();
             loverPhotographyMicLease?.Dispose();
             loverPhotographyMicLease = null;

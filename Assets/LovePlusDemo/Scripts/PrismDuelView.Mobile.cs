@@ -119,17 +119,29 @@ namespace LovePlus.Demo.Experiments
             return Mathf.Max(28f, cutoutPx / Mathf.Max(.01f, s) + 8f);
         }
 
+        float GetPartnerCompanionMaxBottom480(float w, float h, Rect safeArea)
+        {
+            GetLandscapePadRects(w, h, safeArea, out _, out _, out var btnUp, out _, out var btnA, out _);
+            return h > w ? (Mathf.Min(btnUp.yMin, btnA.yMin) - 8f) : (btnA.yMin - 6f);
+        }
+
         Rect GetPartnerPipRect480(float w, float h, Rect safeArea)
         {
-            GetLandscapePadRects(w, h, safeArea, out _, out _, out _, out _, out var btnA, out _);
-            return Bee.ArcadeCompanion.ComputeTopRightPipRect(Mathf.Max(1f, w), Mathf.Max(1f, h), 2f, btnA.yMin - 6f);
+            if (h > w)
+            {
+                Bee.ArcadeCompanion.ComputePortraitFallbackLayout(
+                    Mathf.Max(1f, w), Mathf.Max(1f, h), safeArea, 2f,
+                    out _, out _, out _, out var pip);
+                return pip;
+            }
+            return Bee.ArcadeCompanion.ComputeTopRightPipRect(
+                Mathf.Max(1f, w), Mathf.Max(1f, h), 2f, GetPartnerCompanionMaxBottom480(w, h, safeArea));
         }
 
         Rect GetPartnerPipZone480(float w, float h, Rect safeArea)
         {
             var r = GetPartnerPipRect480(w, h, safeArea);
-            GetLandscapePadRects(w, h, safeArea, out _, out _, out _, out _, out var btnA, out _);
-            float maxBottom = btnA.yMin - 6f;
+            float maxBottom = GetPartnerCompanionMaxBottom480(w, h, safeArea);
             return new Rect(r.x, r.y, r.width, Mathf.Max(r.height, maxBottom - r.y));
         }
 
@@ -142,6 +154,17 @@ namespace LovePlus.Demo.Experiments
             // Match A/B button size (58x58) and place Switch / Pause on the same row to the right of Exit with a clean gap.
             const float btnSize = 58f, gapX = 14f, stepY = 68f;
             float leftX = -halfW + sideMargin;
+            if (h > w)
+            {
+                Bee.ArcadeCompanion.ComputePortraitFallbackLayout(
+                    Mathf.Max(1f, w), Mathf.Max(1f, h), safeArea, 2f,
+                    out float portraitTopY, out _, out _, out _);
+                exitRect = new Rect(leftX, portraitTopY, btnSize, btnSize);
+                secondRect = new Rect(leftX + (btnSize + gapX), portraitTopY, btnSize, btnSize);
+                thirdRect = new Rect(leftX + 2f * (btnSize + gapX), portraitTopY, btnSize, btnSize);
+                fourthRect = new Rect(leftX + 3f * (btnSize + gapX), portraitTopY, btnSize, btnSize);
+                return;
+            }
             const float topY = -222f;
             exitRect = new Rect(leftX, topY, btnSize, btnSize);
             secondRect = new Rect(leftX + btnSize + gapX, topY, btnSize, btnSize);
@@ -161,7 +184,13 @@ namespace LovePlus.Demo.Experiments
             const float dSize = 58f, dStep = 50f;
             float dHalfSpan = dStep + dSize * 0.5f; // 79u
             float dCx = -halfW + sideMargin + dHalfSpan;
-            const float centerY = 92f;
+            float centerY = 92f;
+            if (h > w)
+            {
+                Bee.ArcadeCompanion.ComputePortraitFallbackLayout(
+                    Mathf.Max(1f, w), Mathf.Max(1f, h), safeArea, 2f,
+                    out _, out _, out centerY, out _);
+            }
             left = new Rect(dCx - dStep - dSize * 0.5f, centerY - dSize * 0.5f, dSize, dSize);
             right = new Rect(dCx + dStep - dSize * 0.5f, centerY - dSize * 0.5f, dSize, dSize);
             up = new Rect(dCx - dSize * 0.5f, centerY - dStep - dSize * 0.5f, dSize, dSize);
@@ -171,8 +200,8 @@ namespace LovePlus.Demo.Experiments
             const float abSize = 58f;
             float ax = halfW - sideMargin - abSize * 0.5f;
             float bx = ax - 62f;
-            const float ay = centerY - 34f; // 58f
-            const float by = centerY + 34f; // 126f -> (58 + 126) / 2 == 92f == dCy
+            float ay = centerY - 34f;
+            float by = centerY + 34f;
             btnA = new Rect(ax - abSize * 0.5f, ay - abSize * 0.5f, abSize, abSize);
             btnB = new Rect(bx - abSize * 0.5f, by - abSize * 0.5f, abSize, abSize);
         }
@@ -293,7 +322,19 @@ namespace LovePlus.Demo.Experiments
             }
         }
 
-        Rect PlayerBoardUiRect => new Rect(-400f + 32f, -240f + FieldTop, BoardWidth, FieldHeight);
+        float ActiveGameCenterY480
+        {
+            get
+            {
+                if (Screen.height <= Screen.width) return 0f;
+                Bee.ArcadeCompanion.ComputePortraitFallbackLayout(
+                    Mathf.Max(1f, Screen.width), Mathf.Max(1f, Screen.height), Screen.safeArea, 2f,
+                    out _, out float gameCenterY, out _, out _);
+                return gameCenterY;
+            }
+        }
+
+        Rect PlayerBoardUiRect => new Rect(-400f + 32f, ActiveGameCenterY480 - 240f + FieldTop, BoardWidth, FieldHeight);
 
         void HandleBoardGesture(Vector2 uiPoint, int pointerId, TouchPhase phase)
         {
@@ -551,22 +592,22 @@ namespace LovePlus.Demo.Experiments
             return Hit(hit);
         }
 
-        static void MaskOutsideCenterViewport(float sw, float sh, float viewPxW, float viewPxH)
+        static void MaskOutsideViewport(float sw, float sh, Vector2 viewCenterPx, float viewPxW, float viewPxH)
         {
             if (Event.current.type != EventType.Repaint) return;
             GUI.matrix = Matrix4x4.identity;
-            float leftW = Mathf.Floor((sw - viewPxW) * 0.5f);
+            float leftW = Mathf.Floor(viewCenterPx.x - viewPxW * 0.5f);
             if (leftW > 0.5f)
-            {
                 Fill(new Rect(0f, 0f, leftW, sh), Color.black);
-                Fill(new Rect(sw - leftW, 0f, leftW + 2f, sh), Color.black);
-            }
-            float topH = Mathf.Floor((sh - viewPxH) * 0.5f);
+            float rightX = Mathf.Ceil(viewCenterPx.x + viewPxW * 0.5f);
+            if (sw - rightX > 0.5f)
+                Fill(new Rect(rightX, 0f, sw - rightX + 2f, sh), Color.black);
+            float topH = Mathf.Floor(viewCenterPx.y - viewPxH * 0.5f);
             if (topH > 0.5f)
-            {
                 Fill(new Rect(0f, 0f, sw, topH), Color.black);
-                Fill(new Rect(0f, sh - topH, sw, topH + 2f), Color.black);
-            }
+            float bottomY = Mathf.Ceil(viewCenterPx.y + viewPxH * 0.5f);
+            if (sh - bottomY > 0.5f)
+                Fill(new Rect(0f, bottomY, sw, sh - bottomY + 2f), Color.black);
         }
 
         bool KeyCap(Rect hit, string label)
@@ -679,15 +720,25 @@ namespace LovePlus.Demo.Experiments
                                (PartnerMode && (pipRect.Contains(uiPt) || (Companion?.Chat?.Asking == true && pipZone.Contains(uiPt))));
             }
 
-            // 1. Center game viewport strictly scaled by full Screen.height (zero top/bottom black bars).
+            // 1. Game viewport: full Screen.height in Landscape; clean upper-band stack in Portrait fallback.
+            bool portraitWindow = sh > sw;
+            float gameCenterY480 = 0f;
+            if (portraitWindow)
+            {
+                Bee.ArcadeCompanion.ComputePortraitFallbackLayout(
+                    Mathf.Max(1f, sw), Mathf.Max(1f, sh), Screen.safeArea, 2f,
+                    out _, out gameCenterY480, out _, out _);
+            }
+            var gameCenterPx = new Vector2(sw * 0.5f, sh * 0.5f + gameCenterY480 * uiScale);
+
             float activeViewPxW, activeViewPxH;
             if (menu || openingTime < .44f)
             {
                 float w = page == Page.Instructions ? 320f : 400f;
-                float viewScale = Mathf.Min(sh / 240f, sw / w);
+                float viewScale = portraitWindow ? Mathf.Min(uiScale * 2f, sw / w) : Mathf.Min(sh / 240f, sw / w);
                 activeViewPxW = w * viewScale;
                 activeViewPxH = 240f * viewScale;
-                GUI.matrix = Matrix4x4.TRS(screenCenter, Quaternion.identity, new Vector3(viewScale, viewScale, 1));
+                GUI.matrix = Matrix4x4.TRS(gameCenterPx, Quaternion.identity, new Vector3(viewScale, viewScale, 1));
                 GUI.BeginGroup(new Rect(-w * .5f, -120f, w, 240f));
                 if (page <= Page.Title) { Intro(); if (!pointerOnPad && !IsPointerOverUgui(-1)) ok |= Hit(new Rect(0, 0, w, 240)); }
                 else
@@ -707,10 +758,10 @@ namespace LovePlus.Demo.Experiments
             else
             {
                 bool ending = Finished && resultAge >= ResultDelay;
-                float duelScale = Mathf.Min(sh / 480f, sw / 800f);
+                float duelScale = portraitWindow ? Mathf.Min(uiScale, sw / 800f) : Mathf.Min(sh / 480f, sw / 800f);
                 activeViewPxW = 800f * duelScale;
                 activeViewPxH = 480f * duelScale;
-                GUI.matrix = Matrix4x4.TRS(screenCenter, Quaternion.identity, new Vector3(duelScale, duelScale, 1));
+                GUI.matrix = Matrix4x4.TRS(gameCenterPx, Quaternion.identity, new Vector3(duelScale, duelScale, 1));
                 GUI.BeginGroup(new Rect(-400f, -240f, 800f, 480f));
                 if (ending)
                 {
@@ -747,13 +798,13 @@ namespace LovePlus.Demo.Experiments
                 GUI.EndGroup();
             }
 
-            // Strictly mask outside the active center game viewport so rotated leaves/rings/particles never bleed onto black rails.
-            MaskOutsideCenterViewport(sw, sh, activeViewPxW, activeViewPxH);
+            // Strictly mask outside the active game viewport so rotated leaves/rings/particles never bleed onto black rails.
+            MaskOutsideViewport(sw, sh, gameCenterPx, activeViewPxW, activeViewPxH);
 
             if (!menu && paused)
             {
-                float pauseScale = Mathf.Min(sh / 240f, sw / 400f);
-                GUI.matrix = Matrix4x4.TRS(screenCenter, Quaternion.identity, new Vector3(pauseScale, pauseScale, 1));
+                float pauseScale = portraitWindow ? Mathf.Min(uiScale * 2f, sw / 400f) : Mathf.Min(sh / 240f, sw / 400f);
+                GUI.matrix = Matrix4x4.TRS(gameCenterPx, Quaternion.identity, new Vector3(pauseScale, pauseScale, 1));
                 Fill(new Rect(-200, -120, 400, 240), new Color(0, 0, 0, .55f));
                 if (dy != 0 || dx != 0) quit = !quit;
                 dx = dy = 0;
@@ -820,7 +871,8 @@ namespace LovePlus.Demo.Experiments
 
             if (PartnerMode && Companion != null)
             {
-                Companion.DrawStreamerPip(pipRect, mobileFont, !paused && !Finished, maxBottomY: rA.yMin - 6f);
+                Companion.DrawStreamerPip(pipRect, mobileFont, !paused && !Finished,
+                    maxBottomY: GetPartnerCompanionMaxBottom480(sw, sh, Screen.safeArea));
                 if (testing && !menu && !paused && !Finished && Companion.Ready && !Companion.Chat.Asking)
                 {
                     float halfW = (sw * 0.5f) / uiScale;

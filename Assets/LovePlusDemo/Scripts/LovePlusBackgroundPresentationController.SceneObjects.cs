@@ -20,12 +20,13 @@ namespace LovePlus.Demo
         private bool adjustMemoryDeskHeight;
         private Vector3 sceneObjectPosition = Vector3.down * 10f;
 
-        internal void BindSceneObjects(Transform coordinates, LovePlusContentScanResult scan, IDeferAgent deferAgent)
+        internal void BindSceneObjects(Transform coordinates, LovePlusContentScanResult scan, IDeferAgent deferAgent,
+            Func<GameObject, IDisposable> registerSurface = null)
         {
             sceneObjectCoordinates = coordinates;
             sceneObjectRoot = new GameObject("Original background model").transform;
             sceneObjectRoot.gameObject.layer = coordinates.gameObject.layer;
-            sceneObject = new LovePlusLplusSceneObjectPresenter(sceneObjectRoot, scan, deferAgent);
+            sceneObject = new LovePlusLplusSceneObjectPresenter(sceneObjectRoot, scan, deferAgent, registerSurface);
             sceneWeatherEffects = new LovePlusSceneWeatherEffects(coordinates, worldCamera);
         }
 

@@ -1,6 +1,7 @@
 package dev.loveplus.content;
 
 import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Looper;
@@ -21,6 +22,16 @@ public final class GraphicsActivity extends UnityPlayerActivity {
     private SharedPreferences prefs;
     private volatile int requestedFps = 60;
     private SurfaceView hookedSurfaceView;
+    private static volatile boolean activityResumed = false;
+    private static volatile boolean lplusForegroundActive = false;
+
+    public static void setLplusForegroundActive(boolean active) {
+        lplusForegroundActive = active;
+    }
+
+    public static boolean isLplusForegroundActive() {
+        return activityResumed && lplusForegroundActive;
+    }
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         prefs = getSharedPreferences("graphics_backend", MODE_PRIVATE);
@@ -48,8 +59,14 @@ public final class GraphicsActivity extends UnityPlayerActivity {
 
     @Override protected void onResume() {
         super.onResume();
+        activityResumed = true;
         applyJumpCutRotationAnimation();
         applyWindowRefreshRate(requestedFps);
+    }
+
+    @Override protected void onPause() {
+        activityResumed = false;
+        super.onPause();
     }
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
@@ -61,15 +78,42 @@ public final class GraphicsActivity extends UnityPlayerActivity {
     }
 
     public void prepareInstantOrientationSwitch() {
-        if (isFinishing() || isDestroyed()) return;
-        if (Looper.myLooper() == Looper.getMainLooper()) {
+        runOrientationActionSync(() -> applyJumpCutRotationAnimation());
+    }
+
+    public void requestLandscapeOrientation(final boolean preferReverse) {
+        runOrientationActionSync(() -> {
             applyJumpCutRotationAnimation();
+            setRequestedOrientation(preferReverse
+                ? ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+                : ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+        });
+    }
+
+    public void requestUserLandscapeOrientation() {
+        runOrientationActionSync(() -> {
+            applyJumpCutRotationAnimation();
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE);
+        });
+    }
+
+    public void requestPortraitOrientation() {
+        runOrientationActionSync(() -> {
+            applyJumpCutRotationAnimation();
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        });
+    }
+
+    private void runOrientationActionSync(final Runnable action) {
+        if (isFinishing() || isDestroyed() || action == null) return;
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            action.run();
             return;
         }
         final CountDownLatch latch = new CountDownLatch(1);
         runOnUiThread(() -> {
             try {
-                applyJumpCutRotationAnimation();
+                if (!isFinishing() && !isDestroyed()) action.run();
             } finally {
                 latch.countDown();
             }

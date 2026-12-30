@@ -19,6 +19,28 @@ namespace LovePlus.Scenario
             day.plan = fresh.plan;
             day.grades = fresh.grades;
             day.categories = fresh.categories;
+            if (document.progression?.lover_mode != null)
+            {
+                // The isolated debug copy schedules slot 0 classroom action (cost 2).
+                // Clear any unfinished sleep or executed main-date lock on the copied day,
+                // and replenish Action Points on the temporary copy without touching live data.
+                document.progression.lover_mode.sleep = null;
+                var appointments = document.progression.lover_mode.appointments;
+                if (appointments?.records != null)
+                {
+                    for (var index = 0; index < Math.Min(2, appointments.records.Length); index++)
+                    {
+                        var record = appointments.records[index];
+                        if (record != null && record.status == 6)
+                        {
+                            record.date = null;
+                            record.spot = -1;
+                            record.status = 0;
+                            record.native_empty_date_known = true;
+                        }
+                    }
+                }
+            }
             if (interactionGirl.HasValue && interactionGirl.Value != Progression.LoverMode.GirlId)
             {
                 var girl = interactionGirl.Value;
@@ -32,6 +54,17 @@ namespace LovePlus.Scenario
                     friend.lover_girl_id = girl;
             }
             var copy = LovePlusSaveCodec.Restore(document);
+            if (copy.Progression.PlayerActive == null ||
+                copy.Progression.PlayerActive.Maximum < LovePlusLoverSchedulePlanState.OrdinaryCost(12))
+            {
+                copy.Progression.CommitPlayerActive(LovePlusPlayerActiveState.CreateNew());
+            }
+            else
+            {
+                var refreshedActive = copy.Progression.PlayerActive.Copy();
+                refreshedActive.Add(refreshedActive.Maximum);
+                copy.Progression.CommitPlayerActive(refreshedActive);
+            }
             return new LovePlusPersistentSession(temporaryStore, slot, localNowProvider)
             {
                 Progression = copy.Progression,

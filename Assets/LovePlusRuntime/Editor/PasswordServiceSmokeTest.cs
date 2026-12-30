@@ -42,7 +42,18 @@ namespace LovePlus.Scenario.Editor
             Need(service.Redeem("u58R653223").ClaimIndex == 27, "FEC codes use ordinary claim27.");
             Need(service.Redeem(LovePlusPasswordData.SpecialPasswords[1]).Status == LovePlusPasswordStatus.Duplicate,
                 "Different FEC codes share the original one-time claim.");
-            Need(service.Redeem("LV h6363z2").Status == LovePlusPasswordStatus.LegacyRequiresUi, "LV has its own prefix and suffix table.");
+            var lvOrdinary = service.Redeem("LV h6363z2");
+            Need(lvOrdinary.Status == LovePlusPasswordStatus.Success &&
+                 lvOrdinary.ClaimIndex == 24 &&
+                 lvOrdinary.RewardKind == LovePlusPasswordRewardKind.LegacyLinkage &&
+                 lvOrdinary.LegacyVoiceCode == -1,
+                "Ordinary LV linkage password must claim index 24 (boar umbrella).");
+            var lvSpecial = service.Redeem("LV0f398572");
+            Need(lvSpecial.Status == LovePlusPasswordStatus.Success &&
+                 lvSpecial.RewardKind == LovePlusPasswordRewardKind.LegacyLinkage &&
+                 lvSpecial.LegacyVoiceCode == 50000 &&
+                 store.LoadLegacyPasswordVoiceCode() == 50000,
+                "EVSDB LV password must resolve and persist normalized special nickname voice override.");
             Need(service.Redeem("h6363z2").Status == LovePlusPasswordStatus.Invalid, "A bare LV suffix cannot redeem.");
             var successes = 0;
             Parallel.For(0, 8, iteration =>
@@ -191,6 +202,11 @@ namespace LovePlus.Scenario.Editor
             session.StartNewGame(deleteExistingSave: false);
             Need(session.PendingPasswordRewardNotifications == LovePlusPasswordReceiptKind.None,
                 "Retiring a loaded slot clears its transient receipt notices.");
+            Need(service.Redeem("ＬＶ-ｆ３９８５７２").Status == LovePlusPasswordStatus.Success &&
+                store.LoadLegacyPasswordVoiceCode() == 50000 &&
+                service.Redeem("ＬＶ－ｐ８７６７２９").Status == LovePlusPasswordStatus.Success &&
+                store.LoadLegacyPasswordVoiceCode() == 30002,
+                "Mixed full-width LV prefix with half/full-width separator must normalize and switch EVS voice code.");
         }
 
         private static void Need(bool condition, string message)

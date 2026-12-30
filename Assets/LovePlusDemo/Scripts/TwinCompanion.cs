@@ -843,6 +843,49 @@ namespace LovePlus.Demo.Bee
         }
 
         /// <summary>
+        /// Fallback vertical 3-zone stack used only when the host window remains in Portrait (sh &gt; sw,
+        /// e.g. clamshell foldable Flex mode, split-screen, or OS orientation lock):
+        /// Top HUD bar -> Game viewport -> Centered 4:3 Girlfriend PiP + subtitles/Q&amp;A -> Lower controller pad,
+        /// all expressed in the same (screenCenter, LandscapeUiScale) coordinate system with zero overlap.
+        /// </summary>
+        internal static void ComputePortraitFallbackLayout(
+            float sw, float sh, Rect safeArea, float unitScale,
+            out float topHudY, out float gameCenterY, out float padCenterY, out Rect pipRect)
+        {
+            float u = Mathf.Max(0.5f, unitScale);
+            float baseScale = Mathf.Max(0.01f, Mathf.Min(sh / (240f * u), sw / (400f * u)));
+            float halfH = (sh * 0.5f) / baseScale;
+            Rect sa = (safeArea.width >= 1f && safeArea.height >= 1f) ? safeArea : new Rect(0f, 0f, sw, sh);
+            float topInsetPx = Mathf.Max(0f, sh - sa.yMax);
+            float bottomInsetPx = Mathf.Max(0f, sa.yMin);
+            float safeTopY = -halfH + topInsetPx / baseScale;
+            float safeBottomY = halfH - bottomInsetPx / baseScale;
+
+            float btnSize = 29f * u;
+            topHudY = safeTopY + 6f * u;
+            float gameTopY = topHudY + btnSize + 6f * u;
+            float gameH = 240f * u;
+            gameCenterY = gameTopY + gameH * 0.5f;
+            float gameBottomY = gameTopY + gameH;
+
+            float padHalfSpan = 42f * u;
+            float maxPadCenterY = safeBottomY - (padHalfSpan + 10f * u);
+            float minPadCenterY = gameBottomY + padHalfSpan + 6f * u;
+            padCenterY = maxPadCenterY >= minPadCenterY
+                ? Mathf.Clamp(safeBottomY - 94f * u, minPadCenterY, maxPadCenterY)
+                : (gameBottomY + safeBottomY) * 0.5f;
+
+            float pipTopY = gameBottomY + 8f * u;
+            float maxPipZoneBottomY = padCenterY - padHalfSpan - 4f * u;
+            float availZoneH = Mathf.Max(48f * u, maxPipZoneBottomY - pipTopY);
+            float subtitleReserve = Mathf.Clamp(availZoneH * 0.36f, 34f * u, 60f * u);
+            float pipH = Mathf.Clamp(availZoneH - subtitleReserve, 48f * u, 114f * u);
+            float pipW = Mathf.Min(184f * u, pipH / 0.75f);
+            pipH = pipW * 0.75f;
+            pipRect = new Rect(-pipW * 0.5f, pipTopY, pipW, pipH);
+        }
+
+        /// <summary>
         /// Draws a borderless rounded-corner 4:3 (320x240) live PiP window in the top-right corner of landscape gameplay,
         /// keeping subtitles and choice plates strictly inside [pipRect.yMax .. maxBottomY] above the A/B buttons.
         /// </summary>

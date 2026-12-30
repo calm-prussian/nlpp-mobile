@@ -143,6 +143,7 @@ namespace LovePlus.Demo
             if (!capsuleBusy) capsuleSelection?.Cancel();
             if (CurrentPage == Page.Slideshow) specialMusic?.Invoke(null);
             ReleaseCg();
+            ReleaseBonusTextures();
         }
 
         private void ReleaseCg()

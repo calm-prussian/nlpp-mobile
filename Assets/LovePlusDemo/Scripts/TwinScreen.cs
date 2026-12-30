@@ -731,12 +731,26 @@ namespace LovePlus.Demo.Bee
                 GUI.matrix=Matrix4x4.identity;
                 if(overlayCanvas==null) Box(new Rect(0,0,Screen.width,Screen.height),Color.black);
                 bool showTestSetup = !InRound && testing && !previewIntro;
-                float activeViewPxW = 0f, activeViewPxH = 0f;
+                float activeViewPxW = 0f, activeViewPxH = 0f, activeViewTopPx = 0f;
                 if(PortraitLayout || showTestSetup)
                 {
                     Frame(out float scale,out var origin);
                     GUI.matrix=Matrix4x4.TRS(origin,Quaternion.identity,new Vector3(scale,scale,1));
                     Box(PortraitLayout?new Rect(-150,0,300,578):new Rect(-212,0,424,240),Navy);
+                }
+                else if(IsPortraitWindow)
+                {
+                    float viewW = LandscapeViewWidth240;
+                    float uiScale = LandscapeUiScale(Screen.width, Screen.height);
+                    float viewScale = Mathf.Min(uiScale, Screen.width / viewW);
+                    ArcadeCompanion.ComputePortraitFallbackLayout(
+                        Screen.width, Screen.height, Screen.safeArea, 1f,
+                        out _, out float gameCenterY, out _, out _);
+                    activeViewPxW = viewW * viewScale;
+                    activeViewPxH = 240f * viewScale;
+                    activeViewTopPx = Screen.height * .5f + gameCenterY * uiScale - activeViewPxH * .5f;
+                    var origin = new Vector2(Screen.width * .5f, activeViewTopPx);
+                    GUI.matrix = Matrix4x4.TRS(origin, Quaternion.identity, new Vector3(viewScale, viewScale, 1));
                 }
                 else
                 {
@@ -744,7 +758,8 @@ namespace LovePlus.Demo.Bee
                     float viewScale = Mathf.Min(Screen.height / 240f, Screen.width / viewW);
                     activeViewPxW = viewW * viewScale;
                     activeViewPxH = 240f * viewScale;
-                    var origin = new Vector2(Screen.width * .5f, (Screen.height - 240f * viewScale) * .5f);
+                    activeViewTopPx = (Screen.height - activeViewPxH) * .5f;
+                    var origin = new Vector2(Screen.width * .5f, activeViewTopPx);
                     GUI.matrix = Matrix4x4.TRS(origin, Quaternion.identity, new Vector3(viewScale, viewScale, 1));
                 }
 
@@ -795,12 +810,12 @@ namespace LovePlus.Demo.Bee
                         Box(new Rect(0, 0, leftW, Screen.height), Color.black);
                         Box(new Rect(Screen.width - leftW, 0, leftW + 2f, Screen.height), Color.black);
                     }
-                    float topH = Mathf.Floor((Screen.height - activeViewPxH) * .5f);
+                    float topH = Mathf.Floor(activeViewTopPx);
                     if(topH > .5f)
-                    {
                         Box(new Rect(0, 0, Screen.width, topH), Color.black);
-                        Box(new Rect(0, Screen.height - topH, Screen.width, topH + 2f), Color.black);
-                    }
+                    float bottomY = Mathf.Ceil(activeViewTopPx + activeViewPxH);
+                    if(Screen.height - bottomY > .5f)
+                        Box(new Rect(0, bottomY, Screen.width, Screen.height - bottomY + 2f), Color.black);
                     GUI.matrix = prevMat;
                 }
 

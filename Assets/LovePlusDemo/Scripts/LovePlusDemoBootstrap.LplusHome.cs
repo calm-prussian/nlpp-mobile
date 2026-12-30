@@ -10,6 +10,8 @@ namespace LovePlus.Demo
     public sealed partial class LovePlusDemoBootstrap
     {
         private LovePlusLplusHomeSession lplusHomeSession;
+        private readonly LovePlusLplusNotificationCoordinator lplusNotificationCoordinator =
+            new LovePlusLplusNotificationCoordinator();
         private IDisposable lplusAppearanceMode;
         private LovePlusLplusHomePanel lplusHomePanel;
         private Coroutine lplusHomeCoroutine;
@@ -91,7 +93,9 @@ namespace LovePlus.Demo
 #if UNITY_EDITOR
             if(lplusEditorClock!=null)return lplusEditorClock();
 #endif
-            return LoverLocalNow;
+            // Original 3DS manual & 0x1f875c: L+ Mode always tracks hardware real-time clock,
+            // never the Lover Mode in-game time-adjustment offset.
+            return LoverDeviceNow;
         }
         private sealed class LplusScriptWait : LovePlusLplusHomeSession.IWait
         {
@@ -173,6 +177,7 @@ namespace LovePlus.Demo
                 lplusEntryRevealed=false;
                 fullBleedBackdrop.SetActive(false);backgroundPresentation.SetBackgroundVisible(true);
                 scenarioSessionActive=true;scenarioRuntimeCompleted=false;ConfigureStoryFashionContext();
+                SyncLplusSystemNotifications();
                 lplusHomeCoroutine=StartCoroutine(RunLplusHome());
             }
             catch(Exception error)
@@ -216,6 +221,7 @@ namespace LovePlus.Demo
                 Exception failure=null;
                 try
                 {
+                    ConsumePendingLidWakeInLplus(session);
                     session.Tick(Mathf.Min(Time.unscaledDeltaTime, 1f / 15f)); TickLplusLiveVoiceInput(session); TickLplusActivityMotion(); lplusHomePanel.Refresh(session);
                     var idleInteractive = (session.CanTouchKeywords && lplusHomePanel.HasReplyBubbles) ||
                         ((session.CanExit || session.CanEndConversation || session.CanOpenTools) &&
@@ -223,6 +229,7 @@ namespace LovePlus.Demo
                     if (idleInteractive && dialogueRoot.activeSelf)
                         dialoguePresenter.HideScenarioContent();
                     lplusToolsPanel?.Refresh();
+                    SyncLplusSystemNotifications();
                 }
                 catch(Exception error){failure=error;}
                 if(failure!=null)
@@ -284,6 +291,7 @@ namespace LovePlus.Demo
                     RecreateStoryModeSession();
                 if(activePlayMode==DemoPlayMode.LplusHome)
                     activePlayMode=DemoPlayMode.Story;
+                SyncLplusSystemNotifications();
 #if UNITY_EDITOR
                 lplusEditorStopped?.Invoke();
 #endif
@@ -294,6 +302,56 @@ namespace LovePlus.Demo
                 finally{lplusHomeStopping=false;}
             }
         }
+        private byte LplusWeekdayForNotification(DateTime at)
+        {
+            if (lplusCalendar != null)
+            {
+                try { return LplusNativeWeekday(at); }
+                catch { return (byte)at.DayOfWeek; }
+            }
+            var lover = persistentSession?.Progression?.LoverMode;
+            var profile = persistentSession?.StoryMode?.Profile;
+            if (lover != null && lover.IsActive && profile != null)
+            {
+                try
+                {
+                    var calendar = new LovePlusLoverCalendar(
+                        profile, persistentSession.Progression.ProfileConfessionDate, lover.GirlId);
+                    foreach (var query in new[] { 115, 121, 127, 111 })
+                        if (calendar.TryIsDay(at, query, out var holiday) && holiday)
+                            return 0;
+                }
+                catch
+                {
+                    // Fallback to standard DayOfWeek when calendar tables are unmounted in headless fixtures.
+                }
+            }
+            return (byte)at.DayOfWeek;
+        }
+
+        private void SyncLplusSystemNotifications(bool forceReschedule = false)
+        {
+            if (lplusNotificationCoordinator == null) return;
+            var lplusForeground = !applicationPaused &&
+                activePlayMode == DemoPlayMode.LplusHome &&
+                lplusHomeSession != null &&
+                !lplusHomeStopping;
+            lplusNotificationCoordinator.SetLplusForegroundActive(lplusForeground);
+
+            var state = activePlayMode == DemoPlayMode.LplusHome && activeScenarioState != null
+                ? activeScenarioState
+                : persistentSession?.ScenarioState;
+            var shared = state?.LplusShared;
+            var lover = persistentSession?.Progression?.LoverMode;
+            var girlId = lover != null && lover.IsActive ? lover.GirlId : -1;
+            lplusNotificationCoordinator.Sync(
+                shared,
+                girlId,
+                ReadLplusClock(),
+                LplusWeekdayForNotification,
+                forceReschedule);
+        }
+
         private void ReturnLplusHome(string status = null)
         {
             if (voiceBlowDebugOriginal != null)
@@ -406,7 +464,7 @@ namespace LovePlus.Demo
                 {UnsubscribeScenarioDebugTrace();UnsubscribeScenarioDriver(scenarioDriver);Destroy(scenarioDriver);}
                 scenarioDriver=gameObject.AddComponent<ScenarioRuntimeDriver>();
                 scenarioDriver.Initialize(activeScenarioState,commands,loaded.Presentations==null?null:
-                    new SceneDataPresentationDispatchHandler(loaded.Presentations,scenarioPresentation),loaded.Scripts,
+                    new SceneDataPresentationDispatchHandler(loaded.Presentations,scenarioPresentation,screenPresentation),loaded.Scripts,
                     new ScenarioTicketCompletionSet(scenarioPresentation,audioPresentation,touchPresentation,
                         backgroundPresentation,eventSpritePresentation,screenPresentation,AllPresentationBarrier));
                 ConfigureLoverShopRuntime(commands);ConfigureLoverItemRuntime(commands);ConfigurePlayerActiveRuntime(commands);
@@ -420,9 +478,15 @@ namespace LovePlus.Demo
                 BindLplusScriptContext(pending, runtime);
                 ConfigureLplusScriptTable(commands, pending, context.Girl);
                 ConfigureReviewedStateQueryOwners(commands);
+                if (persistentSession?.Progression?.LoverMode?.IsActive == true)
+                {
+                    var activeLover = persistentSession.Progression.LoverMode;
+                    commands.Register(493, c => LovePlusLoverAppearanceRequests.ReadFashionType(c, activeLover), replace: true);
+                }
                 ConfigureSceneScriptTextCommands(commands, borrowedHome: true);
-                //Original interrupt table row38 in each heroine bank.
-                if (pending.Mode == 1 && lplusObjectSelection?.Row == 38 && lplusObjectSelection.ScriptToken == token)
+                // Original 0x004a7908 mounts food/KVS owners for interrupt rows 38..40 (0x26..0x28:
+                // obento row 38, weekday breakfast/lunch row 39, holiday lunch/dinner row 40).
+                if (pending.Mode == 1 && lplusObjectSelection?.Row is 38 or 39 or 40 && lplusObjectSelection.ScriptToken == token)
                     ConfigureLplusObento(commands, pending, runtime);
                 scenarioDriver.Suspended+=OnScenarioSuspended;
                 scenarioDriver.Completed+=_=>CompleteLplusScript(pending, runtime);
@@ -608,6 +672,12 @@ namespace LovePlus.Demo
                         {Owner=prepared.Owner,Relationship=prepared.Relationship});
                     owner.fashionPresentation.ApplyLplusAlternateCoordinate((uint)context.Girl,prepared);
                 }
+                else if(category==6)
+                {
+                    // 0x1f3664 -> 0x419320 case 6 -> 0x41cecc (Activity 1 sleeping, Activity 2 waking, Sunday Activity 3 breakfast).
+                    owner.fashionPresentation.ApplyLplusSchoolCoordinate((uint)context.Girl, context.Clock,
+                        props.CoordinateBackground, owner.persistentSession.Progression.LoverMode, owner.activeScenarioState);
+                }
                 else if(category==2)
                     owner.fashionPresentation.PrepareActivityCasualOutfit((uint)context.Girl, context.Clock,
                         owner.persistentSession.Progression, owner.activeScenarioState);
@@ -635,7 +705,13 @@ namespace LovePlus.Demo
                         {Owner=appearance,Relationship=relationship});
                     owner.fashionPresentation.ApplyMeetingOutfit((uint)context.Girl,prepared);
                 }
-                else owner.fashionPresentation.CoordinateLplusActivity((uint)context.Girl,props);
+                else if(category < 0 || category > byte.MaxValue ||
+                    !owner.fashionPresentation.ApplyLplusFixedCoordinate((uint)context.Girl, (byte)category,
+                        context.Clock, props.CoordinateBackground,
+                        owner.persistentSession.Progression.LoverMode, owner.activeScenarioState))
+                {
+                    owner.fashionPresentation.CoordinateLplusActivity((uint)context.Girl,props);
+                }
                 //1f3664 clears79 after the actual coordinate producer, before
                 //the candidate comparison/resource publication decision.
                 owner.lplusHomeSession.AcknowledgeContextAppearancePrepared();

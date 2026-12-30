@@ -29,6 +29,7 @@ namespace LovePlus.Demo
         private Image nextIndicatorImage;
         private LovePlusSubtitleText subtitleText;
         private LovePlusDialogueWindowCollapseController collapseController;
+        private LovePlusFaceWindowPresenter faceWindowPresenter;
         private LovePlusDialogueTextScroller lineScroller;
         private Image fallbackSpeakerGlyph;
         private Sprite autoModeOnSprite;
@@ -106,6 +107,11 @@ namespace LovePlus.Demo
                 CancelScenarioAutoAdvance();scenarioLineActive=false;scenarioLineReadyForAdvance=false;scenarioLineVersion++;
                 scenarioLineAdvance.Invoke();
             }
+        }
+
+        public void BindFaceWindowPresenter(LovePlusFaceWindowPresenter presenter)
+        {
+            faceWindowPresenter = presenter;
         }
 
         public void SetTextResolver(LovePlusDialogueTextResolver resolver)
@@ -350,6 +356,7 @@ namespace LovePlus.Demo
 
         private void ClearScenarioPresentation(bool stopVoice)
         {
+            if (stopVoice) faceWindowPresenter?.ClearImmediate();
             ClearOptions();
             StopScenarioLineTypewriter();
             scenarioLineActive=false;
@@ -381,6 +388,7 @@ namespace LovePlus.Demo
                 throw new ArgumentNullException(nameof(line));
             }
 
+            faceWindowPresenter?.OnDialogueLineStarting();
             ClearOptions();
             StopScenarioLineTypewriter();
             RestoreAdvanceFadeTargets();

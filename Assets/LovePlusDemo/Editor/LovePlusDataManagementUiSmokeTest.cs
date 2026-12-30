@@ -108,7 +108,7 @@ namespace LovePlus.Demo.Editor
                     camera.orthographicSize = height / 6f;
                     ((RectTransform)root.transform).sizeDelta = new Vector2(240, height / 3f);
                     ui.ShowHome();
-                    Require(!root.GetComponentsInChildren<Transform>().Any(t => t.name == "Gallery Data Delete"), "gallery deletion entry removed");
+                    Require(!Button("Gallery Data Delete").IsInteractable(), "gallery deletion disabled while story saves exist");
                     Require(Button("Local Save Transfer").IsInteractable(), "local save transfer card is available on all platforms");
                     Require(Button("Resource Patch Import").IsInteractable(), "resource patch import card is available on all platforms");
                     Render("home");
@@ -242,7 +242,21 @@ namespace LovePlus.Demo.Editor
                     ui.Back(); ui.ShowSlots(); Click("Save Slot 5"); Click("确定"); Click("是");
                     Require(!store.TryLoad("save06", out _), "backup-only slot six deleted");
                     Render("empty");
-                    ui.Back(); ui.Back(); Require(exits == 1 && !ui.IsVisible, "home Back returns to title");
+                    ui.Back();
+                    Require(Button("Gallery Data Delete").IsInteractable(), "gallery deletion unlocked once all six slots are empty");
+                    Click("Gallery Data Delete");
+                    Require(ui.GalleryConfirmationVisible, "gallery deletion opens warning confirmation");
+                    Click("否");
+                    Require(!ui.GalleryConfirmationVisible, "gallery deletion cancel hides dialog");
+                    foreach (var gallery in new[] { "event", "dream", "special" })
+                        Require(File.ReadAllText(Path.Combine(directory, gallery + "-gallery.json")) == "gallery sentinel " + gallery,
+                            "gallery cancel preserves common gallery files");
+                    Click("Gallery Data Delete");
+                    Click("是");
+                    foreach (var gallery in new[] { "event", "dream", "special" })
+                        Require(!File.Exists(Path.Combine(directory, gallery + "-gallery.json")),
+                            "gallery confirmation deletes common gallery file " + gallery);
+                    ui.Back(); Require(exits == 1 && !ui.IsVisible, "home Back returns to title");
                     session.StartNewGame(false); session.Save();
                     Require(session.CanSave && session.HasLoadedSave, "explicit new game can reuse slot");
                 }

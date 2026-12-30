@@ -19,6 +19,7 @@ namespace LovePlus.Demo.Editor
             VerifyCapsuleStaffRollPortraitViewportAndOutline();
             VerifyVoiceLedDialogueReappearsAfterHide();
             VerifyScenarioFadeOverlaySitsBelowDialogue();
+            VerifyAutoFadeInOnSceneDispatch();
             VerifyTravelCallingNameWithoutDaily();
             VerifyTravelReplayRecordedChoiceDetection();
             VerifyTravelStaffRollHasDarkOutline();
@@ -106,6 +107,81 @@ namespace LovePlus.Demo.Editor
                 Need(shown == 6, "Explicit dispatch after intervening p900 line must re-present original t061:13 record 9.");
             }
             finally { UnityEngine.Object.DestroyImmediate(host); }
+        }
+
+        private static void VerifyAutoFadeInOnSceneDispatch()
+        {
+            // Issue #24 regression: Nene a107:205 dispatches dialogue/choices after fadeout() without
+            // an explicit fadein(). Original ScriptProcess+0x30c (0x3ea3ac -> 0x3e95f4) auto-fades-in
+            // (500ms, mode 0), whereas Travel Overnight (0x5a9990, +0x30c = 0) keeps the screen shaded.
+            var content = Environment.GetEnvironmentVariable("LOVEPLUS_EXTERNAL_CONTENT_ROOT") ??
+                Path.Combine(Directory.GetCurrentDirectory(), "resource/runtime-content/v1");
+            var scan = LovePlusExternalContentScanner.Scan(content);
+            var catalog = LovePlusScenarioPlayerLoader.LoadCatalog(scan);
+            var a107 = LovePlusScenarioPlayerLoader.Load(scan, catalog, catalog.RequireEntry("script/a107"), 205, 0);
+
+            var root = new GameObject("Issue24 AutoFade QA", typeof(Canvas));
+            try
+            {
+                var canvas = root.GetComponent<Canvas>();
+                var dialogueRoot = new GameObject("Dialogue UI");
+                dialogueRoot.transform.SetParent(root.transform, false);
+                var presentation = root.AddComponent<UnityScenarioPresentationSink>();
+                presentation.Initialize(null, dialogueRoot, null, null, null);
+                var screen = root.AddComponent<UnityScenarioScreenSink>();
+                screen.Initialize(canvas);
+
+                // 1. Travel Overnight mode (autoFadeInOnDispatch: false) preserves static black shade.
+                screen.Fade(true, 0u, 1u);
+                Need(screen.OverlayAlpha >= 0.99f && !screen.IsFading, "Expected static faded-out black cover.");
+                var overnightHandler = new SceneDataPresentationDispatchHandler(
+                    a107.Presentations, presentation, screen, autoFadeInOnDispatch: false);
+                var commandsNoAuto = LovePlusNativeCommands.CreateDefault(presentation, screen: screen,
+                    sceneDataCatalog: a107.Presentations);
+                var runtimeNoAuto = new ScenarioRuntime(new ScenarioGameState(), commandsNoAuto, overnightHandler, a107.Scripts);
+                var statusNoAuto = runtimeNoAuto.Start(a107.ScenarioObject, 0);
+                while (statusNoAuto == ScenarioRuntimeStatus.Suspended &&
+                       runtimeNoAuto.PendingTicket?.Kind == ScenarioTicketKind.Motion)
+                {
+                    statusNoAuto = runtimeNoAuto.Resume(runtimeNoAuto.PendingTicket);
+                }
+                Need(statusNoAuto == ScenarioRuntimeStatus.Suspended &&
+                     runtimeNoAuto.PendingTicket?.Kind == ScenarioTicketKind.Dialogue,
+                    "a107:205 should suspend on its opening dialogue line.");
+                Need(screen.OverlayAlpha >= 0.99f && !screen.IsFading,
+                    "autoFadeInOnDispatch=false must preserve static black cover for Travel Overnight.");
+
+                // 2. Standard ScriptProcess mode (autoFadeInOnDispatch: true) triggers fadein(500, mode 0).
+                var fadeInCount = 0;
+                uint observedMode = 99u;
+                uint observedDuration = 0u;
+                screen.FadeRequested += (fadeOut, mode, dur) =>
+                {
+                    if (!fadeOut)
+                    {
+                        fadeInCount++;
+                        observedMode = mode;
+                        observedDuration = dur;
+                    }
+                };
+                var standardHandler = new SceneDataPresentationDispatchHandler(
+                    a107.Presentations, presentation, screen, autoFadeInOnDispatch: true);
+                var commandsAuto = LovePlusNativeCommands.CreateDefault(presentation, screen: screen,
+                    sceneDataCatalog: a107.Presentations);
+                var runtimeAuto = new ScenarioRuntime(new ScenarioGameState(), commandsAuto, standardHandler, a107.Scripts);
+                var statusAuto = runtimeAuto.Start(a107.ScenarioObject, 0);
+                while (statusAuto == ScenarioRuntimeStatus.Suspended &&
+                       runtimeAuto.PendingTicket?.Kind == ScenarioTicketKind.Motion)
+                {
+                    statusAuto = runtimeAuto.Resume(runtimeAuto.PendingTicket);
+                }
+                Need(statusAuto == ScenarioRuntimeStatus.Suspended &&
+                     runtimeAuto.PendingTicket?.Kind == ScenarioTicketKind.Dialogue,
+                    "a107:205 should suspend on its opening dialogue line with auto-fade.");
+                Need(fadeInCount == 1 && observedMode == 0u && observedDuration == 500u,
+                    $"Expected auto fadein(mode=0, 500ms) on a107:205 dispatch, got count={fadeInCount}, mode={observedMode}, dur={observedDuration}.");
+            }
+            finally { UnityEngine.Object.DestroyImmediate(root); }
         }
 
         private static void VerifyScenarioFadeOverlaySitsBelowDialogue()

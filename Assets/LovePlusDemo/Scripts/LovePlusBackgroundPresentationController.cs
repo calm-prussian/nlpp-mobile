@@ -29,9 +29,9 @@ namespace LovePlus.Demo
         public const float SourceRotationDegrees = 90f;
         public const float CameraEffectOverscan = 1.08f;
         public const float FarOutpaintedBackdropStartCentimeters = 215f;
-        public const float FarOutpaintedBackdropFullCentimeters = 260f;
-        public const float FarOutpaintedBackdropMaxScaleMultiplier = 1.55f;
-        public const float FarOutpaintedBackdropHorizonShiftFraction = -0.075f;
+        public const float FarOutpaintedBackdropFullCentimeters = 320f;
+        public const float FarOutpaintedBackdropMaxScaleMultiplier = 1.12f;
+        public const float FarOutpaintedBackdropHorizonShiftFraction = -0.025f;
 
         private readonly struct VibrationProfile
         {
@@ -165,6 +165,7 @@ namespace LovePlus.Demo
         private bool currentStaticImageIsHighDefinition;
         private uint staticImageBackgroundId;
         private Func<bool> seatedRoomCamera;
+        private Func<Vector2> seatedTableViewportShift;
         private Func<float> cameraSubjectDistanceCentimeters;
         private bool roomBackdropReframed;
 
@@ -174,6 +175,8 @@ namespace LovePlus.Demo
         private bool keepStaticUntilDynamicReady;
 
         internal void BindSeatedRoomCamera(Func<bool> active) => seatedRoomCamera = active;
+        public void BindSeatedTableViewportShift(Func<Vector2> shiftResolver) =>
+            seatedTableViewportShift = shiftResolver;
         internal void BindCameraSubjectDistance(Func<float> distanceResolver) =>
             cameraSubjectDistanceCentimeters = distanceResolver;
         public void BindScriptBackgroundLoading(Func<bool> defer) => deferScriptBackground = defer;
@@ -765,7 +768,8 @@ namespace LovePlus.Demo
 
         private bool HasStaticBackgroundFadePlane => spriteRenderer != null &&
             (Current?.Resource.status != "dynamic_special" ||
-             Current.Resource.background_id == 11104u || Current.Resource.background_id == 11105u);
+             Current.Resource.background_id == 11104u || Current.Resource.background_id == 11105u ||
+             Current.Resource.background_id == 30000u);
 
         public void FadeBackground(bool fadeOut, uint mode, uint durationMilliseconds, uint targetState)
         {
@@ -963,6 +967,28 @@ namespace LovePlus.Demo
                 }
                 else RestoreRoomBackdropPose();
             }
+            else if (HasVisibleSceneObject &&
+                     sprite != solidColorSprite &&
+                     storyPhotographyViewRotation.Equals(Quaternion.identity) &&
+                     seatedTableViewportShift != null)
+            {
+                var tableShift = seatedTableViewportShift() / Mathf.Max(0.01f, backdropMagnification);
+                if (Mathf.Abs(tableShift.x) > 0.001f || Mathf.Abs(tableShift.y) > 0.001f)
+                {
+                    var leftShiftWorld = tableShift.x * cameraWidth;
+                    var downShiftWorld = tableShift.y * cameraHeight;
+                    scale = Mathf.Max(scale,
+                        (cameraWidth * CameraEffectOverscan + 2f * Mathf.Abs(leftShiftWorld)) / visibleWidth);
+                    scale = Mathf.Max(scale,
+                        (cameraHeight * CameraEffectOverscan + 2f * Mathf.Abs(downShiftWorld)) / visibleHeight);
+                    spriteRenderer.transform.localPosition = new Vector3(
+                        -leftShiftWorld,
+                        -downShiftWorld,
+                        BackgroundDistance);
+                    roomBackdropReframed = true;
+                }
+                else RestoreRoomBackdropPose();
+            }
             else if (currentStaticImageIsHighDefinition &&
                      sprite != solidColorSprite &&
                      sprite.rect.height > sprite.rect.width &&
@@ -1101,6 +1127,9 @@ namespace LovePlus.Demo
                 spriteMaterial.SetColor("_FadeColor", backgroundFadeColor);
                 spriteMaterial.SetFloat("_FadeAmount", backgroundFadeAmount);
             }
+            dynamicPresentation?.SetBackgroundFade(
+                backgroundFadeColor,
+                HasStaticBackgroundFadePlane ? backgroundFadeAmount : 0f);
         }
 
         private void ResetBackgroundMotionEffects()

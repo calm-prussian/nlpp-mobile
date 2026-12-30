@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using LovePlus.Models;
 using LovePlus.Scenario;
 using UnityEngine;
 
@@ -11,6 +12,33 @@ namespace LovePlus.Demo
         private LovePlusLplusStandaloneTable standaloneLplusTable;
         private LovePlusLplusSceneObjectPresenter standaloneLplusTablePresenter;
         private Func<uint> standaloneLplusTableGirl;
+        private GameObject lplusBedActor;
+        private Transform lplusBedHeadBone;
+        private Transform lplusBedChestBone;
+
+        private (bool Active, Vector3 Head, Vector3 Chest) LplusActivityBed()
+        {
+            if (!LplusOwnsChrome || lplusPendingScript != null || lplusHomeSession?.Current.Mode != 0 ||
+                scenarioFashionSession?.HasVisiblePublishedAppearance != true)
+                return default;
+            var actor = scenarioFashionSession.ActiveVisual;
+            if (actor == null) return default;
+            if (lplusBedActor != actor)
+            {
+                lplusBedActor = actor;
+                lplusBedHeadBone = null;
+                lplusBedChestBone = null;
+                var bones = actor.GetComponent<LovePlusModelIdentity>()?.BoneTransforms();
+                if (bones != null)
+                {
+                    bones.TryGetValue(33, out lplusBedHeadBone);
+                    bones.TryGetValue(21, out lplusBedChestBone);
+                }
+            }
+            if (lplusBedHeadBone == null || lplusBedChestBone == null)
+                return default;
+            return (true, lplusBedHeadBone.position, lplusBedChestBone.position);
+        }
 
         private (Transform Surface, bool SideBook, bool Leaning) LplusActivityTable()
         {

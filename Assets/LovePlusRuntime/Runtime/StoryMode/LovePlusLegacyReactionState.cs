@@ -129,12 +129,16 @@ namespace LovePlus.Scenario
         public byte FirstControllerState { get; set; } = 1;
         public byte SecondControllerState { get; set; } = 29;
         //5793a8 selects the unsigned byte of the shared child at +104 or +105.
-        internal uint ReadNaughtyStatus() => Mode switch
+        public uint ReadNaughtyStatus() => Mode switch
         {
             1 => FirstControllerState,
             2 => SecondControllerState,
             _ => 0u
         };
+        //57a3c0 checks Mode 1 -> +104 == 0x19 (25), Mode 2 -> +105 == 0x24 (36).
+        public bool CheckNaughtyTouchFinished() => Mode == 1
+            ? FirstControllerState == 0x19
+            : Mode == 2 && SecondControllerState == 0x24;
         public byte Success { get; set; }
         public byte SkinshipPhase { get; set; }
         public byte ApproachType { get; set; } = 1;

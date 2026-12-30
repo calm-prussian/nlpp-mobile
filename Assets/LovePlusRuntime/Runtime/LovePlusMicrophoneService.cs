@@ -224,9 +224,12 @@ namespace LovePlus.Content
         private const int FrameSize = LovePlus3dsMicProcessor.FrameSamples16k; // 256 samples = 16 ms
         private const int PreRollFrames = 15;       // 240 ms pre-roll so initial plosives are kept
         private const int OnsetConfirmFrames = 3;   // 48 ms above threshold to enter speech
-        private const int MinSpeechFrames = 14;     // 224 ms minimum voiced duration
-        private const int TrailingSilenceFrames = 22; // 352 ms silence closes utterance
+        private const int MinSpeechFrames = 14;             // 224 ms minimum voiced duration
+        private const int ShortCommandSilenceFrames = 14;   // 224 ms adaptive tail silence for <= 1.04 s commands
+        private const int TrailingSilenceFrames = 22;       // 352 ms silence closes longer utterances
+        private const int MaxShortCommandVoicedFrames = 65; // ~1.04 s voiced command ceiling
         private const int MaxUtteranceFrames = 220; // 3.52 s maximum utterance window
+        private const int PostUtteranceCooldownFrames = 20; // 320 ms anti-echo/BGM cooldown
 
         private readonly float[][] preRoll = new float[PreRollFrames][];
         private readonly List<float> activeUtterance = new List<float>(FrameSize * MaxUtteranceFrames);
@@ -238,6 +241,8 @@ namespace LovePlus.Content
         private int consecutiveQuiet;
         private int voicedFramesInUtterance;
         private int totalFramesInUtterance;
+        private int peakTickInUtterance;
+        private int cooldownFramesRemaining;
         private float adaptiveNoiseFloor = 3.5f;
 
         public event Action<float[], int> UtteranceCompleted;
@@ -259,6 +264,8 @@ namespace LovePlus.Content
             consecutiveQuiet = 0;
             voicedFramesInUtterance = 0;
             totalFramesInUtterance = 0;
+            peakTickInUtterance = 0;
+            cooldownFramesRemaining = 0;
             activeUtterance.Clear();
             adaptiveNoiseFloor = 3.5f;
         }
@@ -268,25 +275,36 @@ namespace LovePlus.Content
             if (frame256 == null || count <= 0)
                 return;
 
-            var onsetThreshold = Mathf.Clamp(Math.Max(8f, adaptiveNoiseFloor * 2.35f), 8f, 28f);
+            // Allow onset threshold to scale up to 72 when phone loudspeaker BGM elevates
+            // the ambient noise floor, preventing non-stop background Whisper loops.
+            var onsetThreshold = Mathf.Clamp(Math.Max(9f, adaptiveNoiseFloor * 2.4f), 9f, 72f);
             var sustainThreshold = Mathf.Max(5.5f, onsetThreshold * 0.68f);
 
             if (!inSpeech)
             {
                 if (rawTickVolume < onsetThreshold)
                     adaptiveNoiseFloor = Mathf.Lerp(adaptiveNoiseFloor, rawTickVolume, 0.04f);
+                else
+                    adaptiveNoiseFloor = Mathf.Lerp(adaptiveNoiseFloor, Mathf.Min(rawTickVolume, 36f), 0.008f);
 
                 Array.Copy(frame256, 0, preRoll[preRollWrite], 0, Math.Min(count, FrameSize));
                 preRollWrite = (preRollWrite + 1) % PreRollFrames;
                 if (preRollFilled < PreRollFrames)
                     preRollFilled++;
 
+                if (cooldownFramesRemaining > 0)
+                {
+                    cooldownFramesRemaining--;
+                    consecutiveActive = 0;
+                    return;
+                }
+
                 if (rawTickVolume >= onsetThreshold)
                 {
                     consecutiveActive++;
                     if (consecutiveActive >= OnsetConfirmFrames)
                     {
-                        BeginUtteranceFromPreRoll();
+                        BeginUtteranceFromPreRoll(rawTickVolume);
                     }
                 }
                 else
@@ -298,6 +316,8 @@ namespace LovePlus.Content
 
             AppendSamples(frame256, count);
             totalFramesInUtterance++;
+            if (rawTickVolume > peakTickInUtterance)
+                peakTickInUtterance = rawTickVolume;
 
             if (rawTickVolume >= sustainThreshold)
             {
@@ -309,7 +329,13 @@ namespace LovePlus.Content
                 consecutiveQuiet++;
             }
 
-            if (consecutiveQuiet >= TrailingSilenceFrames || totalFramesInUtterance >= MaxUtteranceFrames)
+            var requiredSilence =
+                voicedFramesInUtterance >= MinSpeechFrames &&
+                voicedFramesInUtterance <= MaxShortCommandVoicedFrames &&
+                rawTickVolume <= adaptiveNoiseFloor * 1.4f
+                    ? ShortCommandSilenceFrames
+                    : TrailingSilenceFrames;
+            if (consecutiveQuiet >= requiredSilence || totalFramesInUtterance >= MaxUtteranceFrames)
             {
                 FinishUtterance();
             }
@@ -321,12 +347,13 @@ namespace LovePlus.Content
                 FinishUtterance();
         }
 
-        private void BeginUtteranceFromPreRoll()
+        private void BeginUtteranceFromPreRoll(int initialPeak)
         {
             inSpeech = true;
             consecutiveQuiet = 0;
             voicedFramesInUtterance = consecutiveActive;
             totalFramesInUtterance = preRollFilled;
+            peakTickInUtterance = initialPeak;
             activeUtterance.Clear();
 
             var start = (preRollWrite - preRollFilled + PreRollFrames) % PreRollFrames;
@@ -342,15 +369,20 @@ namespace LovePlus.Content
 
         private void FinishUtterance()
         {
-            var valid = voicedFramesInUtterance >= MinSpeechFrames && activeUtterance.Count >= FrameSize * MinSpeechFrames;
+            var minProminence = Math.Max(13f, adaptiveNoiseFloor * 2.6f);
+            var valid = voicedFramesInUtterance >= MinSpeechFrames &&
+                        activeUtterance.Count >= FrameSize * MinSpeechFrames &&
+                        peakTickInUtterance >= minProminence;
             float[] payload = null;
             if (valid)
             {
-                // Pad 0.25s silence on front and 0.35s silence on tail so Whisper has clean word boundaries.
-                const int frontPad = 4000;
-                const int backPad = 5600;
+                // Pre-roll (240 ms) and trailing silence (224-352 ms) are already inside activeUtterance;
+                // add a compact 100 ms digital-zero guard without diluting utterance RMS energy.
+                const int frontPad = 1600;
+                const int backPad = 1600;
                 payload = new float[frontPad + activeUtterance.Count + backPad];
                 activeUtterance.CopyTo(0, payload, frontPad, activeUtterance.Count);
+                cooldownFramesRemaining = PostUtteranceCooldownFrames;
             }
 
             inSpeech = false;
@@ -358,6 +390,7 @@ namespace LovePlus.Content
             consecutiveQuiet = 0;
             voicedFramesInUtterance = 0;
             totalFramesInUtterance = 0;
+            peakTickInUtterance = 0;
             activeUtterance.Clear();
 
             if (payload != null)
@@ -405,13 +438,17 @@ namespace LovePlus.Content
         }
 
         private const int ClipLengthSeconds = 4;
+        private const int MaxCatchupSamples = LovePlus3dsMicProcessor.TargetSampleRate / 2;
 
         private readonly List<Lease> leases = new List<Lease>();
-        private readonly float[] readScratch = new float[LovePlus3dsMicProcessor.TargetSampleRate];
+        // Keep GetData scratch compact (1024 floats = 4 KB instead of 64 KB) because
+        // Unity AudioClip.GetData always copies the entire array length from FMOD.
+        private readonly float[] readScratch = new float[1024];
 
         private AudioClip recordingClip;
         private string activeDeviceName;
         private int lastSamplePosition;
+        private int lastPolledFrame = -1;
         private bool hardwareCapturing;
         private bool applicationPaused;
         private bool androidPermissionRequested;
@@ -426,10 +463,36 @@ namespace LovePlus.Content
         public bool DisableHardwareMicrophoneForTests { get; set; }
 
         public bool IsHardwareCapturing => hardwareCapturing;
-        public bool HasAnySpeechLease => leases.Exists(l => l.NeedSpeech) && EnableVoiceSetting;
-        public bool HasAnyBlowLease => leases.Exists(l => l.NeedBlow) && EnableBlowSetting;
-        public bool HasActiveLeaseWithTag(string tag) =>
-            !string.IsNullOrEmpty(tag) && leases.Exists(l => string.Equals(l.Tag, tag, StringComparison.Ordinal));
+
+        public bool HasAnySpeechLease
+        {
+            get
+            {
+                if (!EnableVoiceSetting) return false;
+                for (var i = 0; i < leases.Count; i++)
+                    if (leases[i].NeedSpeech) return true;
+                return false;
+            }
+        }
+
+        public bool HasAnyBlowLease
+        {
+            get
+            {
+                if (!EnableBlowSetting) return false;
+                for (var i = 0; i < leases.Count; i++)
+                    if (leases[i].NeedBlow) return true;
+                return false;
+            }
+        }
+
+        public bool HasActiveLeaseWithTag(string tag)
+        {
+            if (string.IsNullOrEmpty(tag)) return false;
+            for (var i = 0; i < leases.Count; i++)
+                if (string.Equals(leases[i].Tag, tag, StringComparison.Ordinal)) return true;
+            return false;
+        }
 
         public LovePlusMicrophoneService()
         {
@@ -519,6 +582,14 @@ namespace LovePlus.Content
 
         public void Tick()
         {
+            if (Application.isPlaying)
+            {
+                var frame = Time.frameCount;
+                if (frame == lastPolledFrame)
+                    return;
+                lastPolledFrame = frame;
+            }
+
             RefreshHardwareState();
             if (!hardwareCapturing || recordingClip == null)
                 return;
@@ -536,26 +607,27 @@ namespace LovePlus.Content
                 : (clipSamples - lastSamplePosition) + currentPos;
 
             // Cap per-tick catchup to 0.5s to avoid stalls after frame hitches.
-            var maxRead = Math.Min(available, readScratch.Length / 2);
+            var maxRead = Math.Min(available, MaxCatchupSamples);
             if (available > maxRead)
                 lastSamplePosition = (currentPos - maxRead + clipSamples) % clipSamples;
 
+            var channels = Math.Max(1, recordingClip.channels);
+            var maxFramesPerChunk = Math.Max(1, readScratch.Length / channels);
             var remaining = Math.Min(available, maxRead);
             while (remaining > 0)
             {
-                var chunk = Math.Min(remaining, Math.Min(readScratch.Length, clipSamples - lastSamplePosition));
+                var chunk = Math.Min(remaining, Math.Min(maxFramesPerChunk, clipSamples - lastSamplePosition));
                 if (!recordingClip.GetData(readScratch, lastSamplePosition))
                     break;
 
-                if (recordingClip.channels <= 1)
+                if (channels == 1)
                 {
                     Processor.PushSamples(readScratch, 0, chunk);
                 }
                 else
                 {
-                    var ch = recordingClip.channels;
                     for (var i = 0; i < chunk; i++)
-                        readScratch[i] = readScratch[i * ch];
+                        readScratch[i] = readScratch[i * channels];
                     Processor.PushSamples(readScratch, 0, chunk);
                 }
 
@@ -566,9 +638,18 @@ namespace LovePlus.Content
 
         public void RefreshHardwareState()
         {
-            var wantMeter = leases.Exists(l => l.Tag == "settings-meter");
-            var wantBlow = leases.Exists(l => l.NeedBlow) && (EnableBlowSetting || wantMeter);
-            var wantSpeech = leases.Exists(l => l.NeedSpeech) && EnableVoiceSetting && Asr.IsReady;
+            var wantMeter = false;
+            var hasBlowLease = false;
+            var hasSpeechLease = false;
+            for (var i = 0; i < leases.Count; i++)
+            {
+                var l = leases[i];
+                if (string.Equals(l.Tag, "settings-meter", StringComparison.Ordinal)) wantMeter = true;
+                if (l.NeedBlow) hasBlowLease = true;
+                if (l.NeedSpeech) hasSpeechLease = true;
+            }
+            var wantBlow = hasBlowLease && (EnableBlowSetting || wantMeter);
+            var wantSpeech = hasSpeechLease && EnableVoiceSetting && Asr.IsReady;
             var shouldCapture = !DisableHardwareMicrophoneForTests && !applicationPaused && (wantBlow || wantSpeech || wantMeter);
 
             if (!shouldCapture)

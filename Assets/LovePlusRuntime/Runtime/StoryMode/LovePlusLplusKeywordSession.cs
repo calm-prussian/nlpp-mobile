@@ -23,6 +23,7 @@ namespace LovePlus.Scenario
             public Action AfterFeedback;
             public Action<byte, byte> ModeChanged;
             public Action Validate;
+            public Func<(string[] JapaneseAliases, string[] ChineseAliases)> ReadCallingNameAliases;
             public bool ProcessPresent = true;
         }
         public sealed class Playback

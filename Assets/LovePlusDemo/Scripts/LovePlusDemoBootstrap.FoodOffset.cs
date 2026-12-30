@@ -37,6 +37,7 @@ namespace LovePlus.Demo
             if (activePlayMode == DemoPlayMode.LoverTravel) return loverTravelSession?.FoodManager;
             if (activePlayMode == DemoPlayMode.LoverDate) return loverDateSession?.FoodManager;
             if (activePlayMode == DemoPlayMode.CallingDate) return callingDateFoodManager;
+            if (activePlayMode == DemoPlayMode.DokodemoDate) return dokodemoDateFoodManager;
             if (activePlayMode == DemoPlayMode.LplusHome) return lplusPendingScript?.FoodManager;
             if (loverQuizActivity != null) return loverQuizActivity.FoodManager;
             return IsScheduledLoverScene ? scheduledInteraction?.FoodManager : null;

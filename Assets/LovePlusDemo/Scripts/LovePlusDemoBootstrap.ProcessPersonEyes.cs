@@ -109,6 +109,7 @@ namespace LovePlus.Demo
                 case DemoPlayMode.LoverDate:
                 case DemoPlayMode.LoverTelephone:
                 case DemoPlayMode.CallingDate:
+                case DemoPlayMode.DokodemoDate:
                 case DemoPlayMode.LoverTravel:
                 case DemoPlayMode.Skip:
                 case DemoPlayMode.LplusHome:

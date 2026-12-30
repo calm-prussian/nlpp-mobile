@@ -33,6 +33,60 @@ namespace LovePlus.Scenario
             if (value <= 1) state.WriteNativeValue(CustomKnown + 1, value);
         }
 
+        // Original 003db1e0 / 004b82e0 -> 003e54a0: updates Player+3c custom_28 (+0x28),
+        // custom_2c (+0x2c = 1), custom_2d (+0x2d = (code >> 31) + 1), and BIT 0x04000636.
+        public static bool ApplyLegacyLinkageClaim(ScenarioGameState state, int legacyVoiceCode, bool clear0639)
+        {
+            if (state == null) throw new ArgumentNullException(nameof(state));
+            var hasCustom = state.ReadNativeValue(CustomKnown) == 1;
+            var current28 = state.TryReadNativeValue(CustomKnown + 2, out var raw28) ? unchecked((int)raw28) : -1;
+            var current2c = ReadByte(state, CustomKnown + 3) ?? 0;
+            var current2d = ReadByte(state, CustomKnown + 4) ?? 0;
+
+            var changed = false;
+            if (current2c == 0 || (legacyVoiceCode >= 0 && current28 != legacyVoiceCode))
+            {
+                if (state.ReadBitFlag(0x04000636) == 0) { state.WriteBitFlag(0x04000636, 1); changed = true; }
+                if (clear0639 && state.ReadBitFlag(0x04000639) != 0) { state.WriteBitFlag(0x04000639, 0); changed = true; }
+            }
+
+            var applied28 = legacyVoiceCode >= 0 ? legacyVoiceCode : current28;
+            var applied28U = unchecked((uint)applied28);
+            var applied2d = (uint)((applied28 >> 31) + 1);
+            if (!hasCustom)
+            {
+                state.WriteNativeValue(CustomKnown + 1, ReadByte(state, CustomKnown + 1) ?? 0u);
+                state.WriteNativeValue(CustomKnown, 1);
+                changed = true;
+            }
+            if (!state.TryReadNativeValue(CustomKnown + 2, out var prev28) || prev28 != applied28U)
+            {
+                state.WriteNativeValue(CustomKnown + 2, applied28U);
+                changed = true;
+            }
+            if (current2c != 1)
+            {
+                state.WriteNativeValue(CustomKnown + 3, 1u);
+                changed = true;
+            }
+            if (current2d != applied2d)
+            {
+                state.WriteNativeValue(CustomKnown + 4, applied2d);
+                changed = true;
+            }
+            return changed;
+        }
+
+        public static bool TryReadLegacyVoiceOverride(ScenarioGameState state, out int custom28, out byte custom2c)
+        {
+            custom28 = -1;
+            custom2c = 0;
+            if (state == null || state.ReadNativeValue(CustomKnown) != 1) return false;
+            custom28 = state.TryReadNativeValue(CustomKnown + 2, out var raw28) ? unchecked((int)raw28) : -1;
+            custom2c = ReadByte(state, CustomKnown + 3) ?? 0;
+            return custom2c != 0 || custom28 >= 0;
+        }
+
         internal static void RestoreNativeNameCode(ScenarioGameState state, ReadOnlySpan<byte> nameCode)
         {
             if (state == null) throw new ArgumentNullException(nameof(state));

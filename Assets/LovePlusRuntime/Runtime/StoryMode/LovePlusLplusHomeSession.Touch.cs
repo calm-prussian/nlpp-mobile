@@ -52,6 +52,26 @@ namespace LovePlus.Scenario
             return true;
         }
 
+        public bool SubmitUnrecognizedVoiceKeyword(int revision, bool answer)
+        {
+            if (!CanListenVoiceKeywords || revision != Conversation.ChoiceRevision || answer != ShowingKeywordAnswers)
+                return false;
+            if (answer)
+            {
+                if (!Conversation.CanRecognizeUnrecognizedVoiceAnswer())
+                    return false;
+                if (!Conversation.ChooseUnrecognizedVoiceAnswer())
+                    return false;
+                ConversationStep(Conversation.CurrentId != -1 ? 2 : 4);
+                return true;
+            }
+            if (!Conversation.CanRecognizeUnrecognizedVoiceChoice() || !Conversation.ChooseUnrecognizedVoice())
+                return false;
+            if (NativeState == 9) FadeTo(false, 12);
+            else Go(14);
+            return true;
+        }
+
         public bool RequestKeywordTouch(int index, int revision, bool answer)
         {
             if (!CanTouchKeywords || revision != Conversation.ChoiceRevision || answer != ShowingKeywordAnswers ||

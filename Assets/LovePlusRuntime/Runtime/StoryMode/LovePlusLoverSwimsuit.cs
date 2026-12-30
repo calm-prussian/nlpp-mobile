@@ -140,7 +140,8 @@ namespace LovePlus.Scenario
         }
         public static LovePlusLoverDateCoordinate.PreparedOutfit PrepareSchool(uint girl, DateTime clock, int background,
             LovePlusLoverModeState lover, ScenarioGameState state, LovePlusFashionDocument database, byte equipment,
-            LovePlusCoordinateAppearance temporary, LovePlusCoordinateAppearance casual, sbyte tanMode, byte tanStrength)
+            LovePlusCoordinateAppearance temporary, LovePlusCoordinateAppearance casual, sbyte tanMode, byte tanStrength,
+            byte activityMode = 0)
         {
             var personality = lover.CharacterType ?? throw new InvalidOperationException("School swimsuit needs its Lover personality.");
             var feeling = lover.Feeling ?? throw new InvalidOperationException("School swimsuit needs its Lover feeling.");
@@ -185,7 +186,7 @@ namespace LovePlus.Scenario
             selected.Hair = LovePlusLoverDateHair.Selector((int)girl, owner.hair_210, 1);
             var result = LovePlusLoverDateCoordinate.Complete(girl, 6, selected, initialHair, bodyStyle,
                 clock.Month, personality, LovePlusGirlFeelingRules.Level(personality, feeling),
-                unchecked((short)new LovePlusPlayerAbilityState(state).Get(3)), 0, background, owner,
+                unchecked((short)new LovePlusPlayerAbilityState(state).Get(3)), activityMode, background, owner,
                 Owns, ownsSpecial, state.NextRandom, entry,
                 specialEvent: state.ReadU8Flag(0x0400083b) != 0);
             //419320 restores +40 if present. Its +8a gate keeps +44's

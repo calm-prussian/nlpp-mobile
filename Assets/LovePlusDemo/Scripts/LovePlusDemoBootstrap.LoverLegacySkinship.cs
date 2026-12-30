@@ -265,6 +265,8 @@ namespace LovePlus.Demo
                 {
                     if (legacyDateTick == null) legacyDateTick = StartCoroutine(TickLegacyDateSkinship());
                 };
+                legacyDateSkinship.LingeringDialogueReenableRequested += () =>
+                    HandleLingeringDialogueReenable(legacyDateRuntime);
             }
             legacyDateRuntime = scenarioDriver.Runtime;
             legacyDateSkinship.Configure(commands, legacyDateRuntime);
@@ -314,6 +316,8 @@ namespace LovePlus.Demo
                 if (scheduledLegacyTick == null)
                     scheduledLegacyTick = StartCoroutine(TickScheduledLegacySkinship(owner, runtime, scheduledLegacyPresentation));
             };
+            legacy.LingeringDialogueReenableRequested += () =>
+                HandleLingeringDialogueReenable(runtime);
         }
 
         private IEnumerator TickScheduledLegacySkinship(LovePlusLoverScheduledSkinshipSession owner,
@@ -380,6 +384,15 @@ namespace LovePlus.Demo
                 if (travelLegacyTick == null)
                     travelLegacyTick = StartCoroutine(TickTravelLegacySkinship(ownerSession, runtime, travelLegacyPresentation));
             };
+            travelLegacySession.LingeringDialogueReenableRequested += () =>
+                HandleLingeringDialogueReenable(runtime);
+        }
+
+        private void HandleLingeringDialogueReenable(ScenarioRuntime runtime)
+        {
+            if (runtime == null || !ReferenceEquals(scenarioDriver?.Runtime, runtime)) return;
+            if (loverRenewalHost != null && !loverRenewalHost.Tutorial && loverRenewalHost.InterruptEnabled)
+                SetOrdinaryDialogueInput(true);
         }
 
         private IEnumerator TickTravelLegacySkinship(LovePlusLegacySkinshipSession owner,
@@ -426,7 +439,8 @@ namespace LovePlus.Demo
         private sealed partial class LegacySkinshipPresentation : LovePlusLegacySkinshipSession.IKissHost,
             LovePlusLegacySkinshipSession.IHoldKissHost, LovePlusLegacySkinshipSession.ICountWindowHost,
             LovePlusLegacySkinshipSession.ICountWindowReveal, LovePlusLegacySkinshipSession.IModelPresence,
-            LovePlusLegacySkinshipSession.IManagerReadiness, LovePlusLegacySkinshipSession.IFacePresetSource, IDisposable
+            LovePlusLegacySkinshipSession.IManagerReadiness, LovePlusLegacySkinshipSession.IFacePresetSource,
+            IScenarioSkinshipLowerMotionSource, IDisposable
         {
             private readonly LovePlusDemoBootstrap demo;
             private readonly Func<LovePlusLegacySkinshipSession> currentSession;
@@ -441,6 +455,8 @@ namespace LovePlus.Demo
             private Texture2D[] effects;
             private LovePlusLegacyKissCountPresenter countWindow;
             private double milliseconds;
+            public Models.LovePlusNativeMotionRegionState ResolveSkinshipLowerMotion(uint storyGirl) =>
+                demo.scenarioPresentation?.ResolveSkinshipLowerMotion(storyGirl);
             public bool LegacyManagerReady => control.Resources != null && demo.loverRenewalParent != null &&
                 ReferenceEquals(demo.scenarioDriver?.Runtime, demo.loverRenewalParent);
             public void RevealLegacyCountWindow() => countWindow?.Reveal();

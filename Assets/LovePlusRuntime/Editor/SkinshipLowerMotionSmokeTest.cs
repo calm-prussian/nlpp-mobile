@@ -66,7 +66,11 @@ namespace LovePlus.Scenario.Editor
             Execute(vm, Call(863));
             Require(lower.Selector == 4, "changed an unrelated dialogue, absent model or unresolved scene");
 
+            control.OrdinaryReaction.Success = 1;
             Begin();
+            Require(Execute(vm, Call(235)) == 0 && Execute(vm, Call(219)) == 9 &&
+                Execute(vm, Call(865)) == (mode == 1 ? 8u : 35u) && Execute(vm, Call(863)) == 1,
+                "lost the fallback controller state or result while acquiring the lower track");
             Tick(25, true);
             Require(lower.Selector == 1 && lower.Pending && !lower.Transitioning, "did not wait for the main blend");
             Tick(500);

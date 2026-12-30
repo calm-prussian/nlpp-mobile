@@ -49,12 +49,47 @@ namespace LovePlus.Scenario
             public readonly Dictionary<AudioSource, float> SourceGains =
                 new Dictionary<AudioSource, float>();
             public readonly Dictionary<AudioSource, float> ReleaseGains = new Dictionary<AudioSource, float>();
+            public readonly List<IntroLoopSegment> IntroLoopSegments = new List<IntroLoopSegment>();
+            public readonly List<PortableNoteVoice> PortableVoices = new List<PortableNoteVoice>();
             public readonly List<IDisposable> Disposables = new List<IDisposable>();
 
             public bool IsComplete(double dspTime) =>
                 Stopped ? dspTime >= StopReleaseDsp :
                 PendingLoads == 0 && !HasLoop && dspTime >= ScheduledEndDsp;
         }
+
+        private sealed class IntroLoopSegment
+        {
+            public AudioSource IntroSource;
+            public AudioSource LoopSource;
+            public double StartedSoundClockSeconds;
+            public double IntroDurationSeconds;
+            public double LoopDurationSeconds;
+        }
+
+        private sealed class TrackPitchPoint
+        {
+            public double DspTime;
+            public float BendSemitones;
+        }
+
+        private sealed class PortableNoteVoice
+        {
+            public AudioSource Source;
+            public PortableTrackState Track;
+            public int ExclusiveClass;
+            public float BaseGain;
+            public float BasePitch;
+            public double StartDsp;
+            public double NoteOffDsp;
+            public double ActualStopDsp;
+            public LovePlusSf2Articulation Articulation;
+            public float SweepSemitones;
+        }
+
+        private const double ChainedScheduleLookaheadSeconds = 0.015;
+        private readonly Dictionary<string, (LovePlusSoundFontPcm Pcm, Dictionary<(int, int, int), LovePlusRandomSampleBindingData> Bindings)> cachedSoundFonts =
+            new Dictionary<string, (LovePlusSoundFontPcm, Dictionary<(int, int, int), LovePlusRandomSampleBindingData>)>(StringComparer.Ordinal);
 
         private sealed class WaitRecord
         {
@@ -86,6 +121,29 @@ namespace LovePlus.Scenario
             public int Transpose;
             public int PitchBend;
             public int PitchBendRange = 2;
+            public int? AttackOverride;
+            public int? DecayOverride;
+            public int? SustainOverride;
+            public int? ReleaseOverride;
+            public int VibratoDepth;
+            public int VibratoRate = 64;
+            public int VibratoDelayTicks;
+            public int SweepPitch;
+            public readonly List<TrackPitchPoint> PitchAutomation = new List<TrackPitchPoint>();
+
+            public float EvaluateBendSemitones(double dspTime)
+            {
+                if (PitchAutomation.Count == 0)
+                    return (float)(PitchBend / 128.0 * PitchBendRange);
+                var current = PitchAutomation[0].BendSemitones;
+                for (var i = 0; i < PitchAutomation.Count; i++)
+                {
+                    if (PitchAutomation[i].DspTime > dspTime)
+                        break;
+                    current = PitchAutomation[i].BendSemitones;
+                }
+                return current;
+            }
         }
 
         private sealed class PortablePlaybackState
@@ -742,35 +800,39 @@ namespace LovePlus.Scenario
                 yield break;
             }
 
-            var soundfontUri = ResolveRandomRuntimeUri(soundfont.source, soundfont.runtime_path);
-            byte[] soundfontBytes;
-            if (TryGetLocalFilePath(soundfontUri, out var soundfontPath))
+            var soundfontCacheKey = $"{soundfont.source}:{soundfont.runtime_path}:{soundfont.sha256}:{soundfont.sample_pcm_sha256}";
+            byte[] soundfontBytes = null;
+            if (!cachedSoundFonts.TryGetValue(soundfontCacheKey, out var cachedSoundFont))
             {
-                var readTask = System.Threading.Tasks.Task.Run(() => File.ReadAllBytes(soundfontPath));
-                while (!readTask.IsCompleted) yield return null;
-                if (group.Stopped) yield break;
-                if (readTask.IsFaulted)
+                var soundfontUri = ResolveRandomRuntimeUri(soundfont.source, soundfont.runtime_path);
+                if (TryGetLocalFilePath(soundfontUri, out var soundfontPath))
                 {
-                    FailPortableRandom(
-                        group,
-                        $"soundfont_load_failed:{soundfont.runtime_path}:{readTask.Exception?.GetBaseException().Message}");
-                    yield break;
-                }
-                soundfontBytes = readTask.Result;
-            }
-            else
-            {
-                using (var request = UnityWebRequest.Get(soundfontUri))
-                {
-                    yield return request.SendWebRequest();
+                    var readTask = System.Threading.Tasks.Task.Run(() => File.ReadAllBytes(soundfontPath));
+                    while (!readTask.IsCompleted) yield return null;
                     if (group.Stopped) yield break;
-                    if (request.result != UnityWebRequest.Result.Success)
+                    if (readTask.IsFaulted)
                     {
                         FailPortableRandom(
-                            group, $"soundfont_load_failed:{soundfont.runtime_path}:{request.error}");
+                            group,
+                            $"soundfont_load_failed:{soundfont.runtime_path}:{readTask.Exception?.GetBaseException().Message}");
                         yield break;
                     }
-                    soundfontBytes = request.downloadHandler.data;
+                    soundfontBytes = readTask.Result;
+                }
+                else
+                {
+                    using (var request = UnityWebRequest.Get(soundfontUri))
+                    {
+                        yield return request.SendWebRequest();
+                        if (group.Stopped) yield break;
+                        if (request.result != UnityWebRequest.Result.Success)
+                        {
+                            FailPortableRandom(
+                                group, $"soundfont_load_failed:{soundfont.runtime_path}:{request.error}");
+                            yield break;
+                        }
+                        soundfontBytes = request.downloadHandler.data;
+                    }
                 }
             }
             {
@@ -781,16 +843,25 @@ namespace LovePlus.Scenario
                 }
                 try
                 {
-                    var pcm = new LovePlusSoundFontPcm(
-                        soundfont, soundfontBytes);
-                    group.Disposables.Add(pcm);
+                    LovePlusSoundFontPcm pcm;
+                    Dictionary<(int, int, int), LovePlusRandomSampleBindingData> noteBindings;
+                    if (cachedSoundFont.Pcm != null && cachedSoundFont.Bindings != null)
+                    {
+                        pcm = cachedSoundFont.Pcm;
+                        noteBindings = cachedSoundFont.Bindings;
+                    }
+                    else
+                    {
+                        pcm = new LovePlusSoundFontPcm(soundfont, soundfontBytes);
+                        noteBindings = soundfont.bindings.ToDictionary(
+                            binding => (
+                                binding.encoded_program,
+                                binding.key,
+                                binding.velocity));
+                        cachedSoundFonts[soundfontCacheKey] = (pcm, noteBindings);
+                    }
                     var seed = ((ulong)entry.selector << 32) |
                         unchecked(++portableRandomPlaybackCounter);
-                    var noteBindings = soundfont.bindings.ToDictionary(
-                        binding => (
-                            binding.encoded_program,
-                            binding.key,
-                            binding.velocity));
                     LovePlusBcseqNaturalNoteWait ResolveNaturalNoteWait(
                         int program, int key, int velocity)
                     {
@@ -816,7 +887,7 @@ namespace LovePlus.Scenario
                         ResolveNaturalNoteWait,
                         row.initial_soundfont_encoded_program);
                     group.PendingLoads = 0;
-                    var startDsp = AudioSettings.dspTime + (group.FrameSynchronized ? 0.0 : 0.1);
+                    var startDsp = AudioSettings.dspTime + (group.FrameSynchronized ? 0.0 : ChainedScheduleLookaheadSeconds);
                     BeginNativeStartEnvelope(group, startDsp);
                     var playback = new PortablePlaybackState
                     {
@@ -906,8 +977,31 @@ namespace LovePlus.Scenario
                         case "expression": state.Expression = audioEvent.Values[0]; break;
                         case "pan": state.Pan = audioEvent.Values[0]; break;
                         case "transpose": state.Transpose = audioEvent.Values[0]; break;
-                        case "pitch_bend": state.PitchBend = audioEvent.Values[0]; break;
-                        case "pitch_bend_range": state.PitchBendRange = audioEvent.Values[0]; break;
+                        case "pitch_bend":
+                            state.PitchBend = audioEvent.Values[0];
+                            RecordTrackPitchAutomation(playback, state, audioEvent.Tick);
+                            break;
+                        case "pitch_bend_range":
+                            state.PitchBendRange = audioEvent.Values[0];
+                            RecordTrackPitchAutomation(playback, state, audioEvent.Tick);
+                            break;
+                        case "attack": state.AttackOverride = Mathf.Clamp(audioEvent.Values[0], 0, 127); break;
+                        case "decay": state.DecayOverride = Mathf.Clamp(audioEvent.Values[0], 0, 127); break;
+                        case "sustain": state.SustainOverride = Mathf.Clamp(audioEvent.Values[0], 0, 127); break;
+                        case "release": state.ReleaseOverride = Mathf.Clamp(audioEvent.Values[0], 0, 127); break;
+                        case "modulation":
+                        case "vibrato_depth":
+                            state.VibratoDepth = Mathf.Clamp(audioEvent.Values[0], 0, 127);
+                            break;
+                        case "vibrato_rate":
+                            state.VibratoRate = Mathf.Clamp(audioEvent.Values[0], 0, 127);
+                            break;
+                        case "vibrato_delay":
+                            state.VibratoDelayTicks = Mathf.Max(0, audioEvent.Values[0]);
+                            break;
+                        case "sweep_pitch":
+                            state.SweepPitch = audioEvent.Values[0];
+                            break;
                         case "master_volume":
                             playback.MasterVolume = audioEvent.Values[0];
                             break;
@@ -1033,6 +1127,208 @@ namespace LovePlus.Scenario
             }
         }
 
+        private const int MaxActivePortableVoicesPerGroup = 24;
+
+        private static void RecordTrackPitchAutomation(
+            PortablePlaybackState playback,
+            PortableTrackState state,
+            int tick)
+        {
+            var eventDsp = playback.StartDsp + PortableSecondsAtTick(playback, tick);
+            var bendSemitones = (float)(state.PitchBend / 128.0 * state.PitchBendRange);
+            state.PitchAutomation.Add(new TrackPitchPoint
+            {
+                DspTime = eventDsp,
+                BendSemitones = bendSemitones,
+            });
+            if (state.PitchAutomation.Count > 128)
+                state.PitchAutomation.RemoveRange(0, state.PitchAutomation.Count - 128);
+        }
+
+        private static LovePlusSf2Articulation ResolveEffectiveArticulation(
+            LovePlusSf2Articulation baseArt,
+            PortableTrackState state,
+            double secondsPerTick)
+        {
+            var attack = state.AttackOverride.HasValue
+                ? CtrAttackByteToSeconds(state.AttackOverride.Value)
+                : baseArt.AttackSeconds;
+            var decay = state.DecayOverride.HasValue
+                ? CtrDecayReleaseByteToSeconds(state.DecayOverride.Value)
+                : baseArt.DecaySeconds;
+            var sustain = state.SustainOverride.HasValue
+                ? Mathf.Clamp01(state.SustainOverride.Value / 127f)
+                : baseArt.SustainLevel;
+            var release = state.ReleaseOverride.HasValue
+                ? CtrDecayReleaseByteToSeconds(state.ReleaseOverride.Value)
+                : baseArt.ReleaseSeconds;
+            var vibDepth = state.VibratoDepth > 0
+                ? (state.VibratoDepth / 127f) * 0.5f
+                : baseArt.VibratoDepthSemitones;
+            var vibRateHz = state.VibratoDepth > 0
+                ? Mathf.Lerp(1.5f, 11f, state.VibratoRate / 127f)
+                : baseArt.VibratoFrequencyHz;
+            var vibDelay = state.VibratoDelayTicks > 0
+                ? (float)(state.VibratoDelayTicks * secondsPerTick)
+                : baseArt.VibratoDelaySeconds;
+            return new LovePlusSf2Articulation(
+                baseArt.DelaySeconds,
+                attack,
+                baseArt.HoldSeconds,
+                decay,
+                sustain,
+                release,
+                vibDelay,
+                vibRateHz,
+                vibDepth);
+        }
+
+        private static float CtrAttackByteToSeconds(int attackByte)
+        {
+            // Nintendo CTR CBNK/BCSEQ: 127 = instant attack (0s), lower values lengthen attack.
+            if (attackByte >= 126) return 0f;
+            var norm = 1f - Mathf.Clamp01(attackByte / 127f);
+            return norm * norm * 1.8f;
+        }
+
+        private static float CtrDecayReleaseByteToSeconds(int rateByte)
+        {
+            // Nintendo CTR CBNK/BCSEQ: 127 = fastest release, lower values sustain longer.
+            if (rateByte >= 127) return LovePlusSf2Articulation.MinimumAntiClickReleaseSeconds;
+            var norm = 1f - Mathf.Clamp01(rateByte / 127f);
+            return Mathf.Max(LovePlusSf2Articulation.MinimumAntiClickReleaseSeconds, norm * norm * 2.4f);
+        }
+
+        private void EnforcePortableVoicePolyphonyAndExclusiveClass(
+            PlaybackGroup group,
+            int exclusiveClass,
+            double startDsp)
+        {
+            var now = AudioSettings.dspTime;
+            if (exclusiveClass > 0)
+            {
+                for (var i = 0; i < group.PortableVoices.Count; i++)
+                {
+                    var v = group.PortableVoices[i];
+                    if (v.ExclusiveClass == exclusiveClass && v.StartDsp <= startDsp && v.NoteOffDsp > startDsp)
+                    {
+                        v.NoteOffDsp = startDsp;
+                        var fastStop = startDsp + LovePlusSf2Articulation.MinimumAntiClickReleaseSeconds;
+                        if (fastStop < v.ActualStopDsp)
+                        {
+                            v.ActualStopDsp = fastStop;
+                            if (v.Source != null) v.Source.SetScheduledEndTime(fastStop);
+                        }
+                    }
+                }
+            }
+
+            var activeCount = 0;
+            PortableNoteVoice stealCandidate = null;
+            for (var i = 0; i < group.PortableVoices.Count; i++)
+            {
+                var v = group.PortableVoices[i];
+                if (v.Source == null || v.ActualStopDsp <= now) continue;
+                activeCount++;
+                if (stealCandidate == null || v.StartDsp < stealCandidate.StartDsp)
+                    stealCandidate = v;
+            }
+            if (activeCount >= MaxActivePortableVoicesPerGroup && stealCandidate?.Source != null)
+            {
+                var stealOff = Math.Max(now, startDsp);
+                stealCandidate.NoteOffDsp = Math.Min(stealCandidate.NoteOffDsp, stealOff);
+                var fastStop = stealOff + LovePlusSf2Articulation.MinimumAntiClickReleaseSeconds;
+                if (fastStop < stealCandidate.ActualStopDsp)
+                {
+                    stealCandidate.ActualStopDsp = fastStop;
+                    stealCandidate.Source.SetScheduledEndTime(fastStop);
+                }
+            }
+        }
+
+        private void RegisterPortableNoteVoice(
+            PlaybackGroup group,
+            AudioSource source,
+            PortableTrackState state,
+            int exclusiveClass,
+            float baseGain,
+            float basePitch,
+            double startDsp,
+            double noteOffDsp,
+            double actualStopDsp,
+            LovePlusSf2Articulation articulation)
+        {
+            var voice = new PortableNoteVoice
+            {
+                Source = source,
+                Track = state,
+                ExclusiveClass = exclusiveClass,
+                BaseGain = baseGain,
+                BasePitch = basePitch,
+                StartDsp = startDsp,
+                NoteOffDsp = noteOffDsp,
+                ActualStopDsp = actualStopDsp,
+                Articulation = articulation,
+                SweepSemitones = Mathf.Clamp(state.SweepPitch / 64f, -12f, 12f),
+            };
+            group.PortableVoices.Add(voice);
+            ApplyPortableVoiceInstant(group, voice, AudioSettings.dspTime);
+        }
+
+        private void UpdatePortableVoices(PlaybackGroup group, double now)
+        {
+            if (group.Stopped || group.PortableVoices.Count == 0) return;
+            for (var i = group.PortableVoices.Count - 1; i >= 0; i--)
+            {
+                var voice = group.PortableVoices[i];
+                if (voice.Source == null || now > voice.ActualStopDsp + 0.05)
+                {
+                    group.PortableVoices.RemoveAt(i);
+                    continue;
+                }
+                ApplyPortableVoiceInstant(group, voice, now);
+            }
+        }
+
+        private void ApplyPortableVoiceInstant(PlaybackGroup group, PortableNoteVoice voice, double now)
+        {
+            var src = voice.Source;
+            if (src == null) return;
+            var elapsed = Math.Max(0.0, now - voice.StartDsp);
+            double? noteOffElapsed = !double.IsPositiveInfinity(voice.NoteOffDsp) && now >= voice.NoteOffDsp
+                ? now - voice.NoteOffDsp
+                : (double?)null;
+            var env = voice.Articulation.EvaluateAmplitude(elapsed, noteOffElapsed);
+            var effectiveGain = voice.BaseGain * env;
+            group.SourceGains[src] = effectiveGain;
+            src.volume = SourceVolume(group, src, now);
+
+            var modSemitones = 0f;
+            if (voice.Track != null && voice.Track.PitchAutomation.Count > 0 && now >= voice.StartDsp)
+            {
+                var initialBend = voice.Track.EvaluateBendSemitones(voice.StartDsp);
+                var liveBend = voice.Track.EvaluateBendSemitones(now);
+                modSemitones += liveBend - initialBend;
+            }
+            if (Mathf.Abs(voice.Articulation.VibratoDepthSemitones) > 0.001f &&
+                elapsed > voice.Articulation.VibratoDelaySeconds)
+            {
+                var lfoTime = (float)(elapsed - voice.Articulation.VibratoDelaySeconds);
+                var fadeIn = Mathf.Clamp01(lfoTime / 0.08f);
+                modSemitones += voice.Articulation.VibratoDepthSemitones * fadeIn *
+                    Mathf.Sin(2f * Mathf.PI * voice.Articulation.VibratoFrequencyHz * lfoTime);
+            }
+            if (Mathf.Abs(voice.SweepSemitones) > 0.001f && now >= voice.StartDsp)
+            {
+                var sweepProgress = Mathf.Clamp01((float)(elapsed / 0.25));
+                modSemitones += voice.SweepSemitones * (1f - sweepProgress);
+            }
+            if (Mathf.Abs(modSemitones) > 0.0005f)
+            {
+                src.pitch = Mathf.Clamp(voice.BasePitch * Mathf.Pow(2f, modSemitones / 12f), 0.01f, 3f);
+            }
+        }
+
         private void SchedulePortableSample(
             PlaybackGroup group,
             LovePlusSoundFontPcm pcm,
@@ -1068,20 +1364,30 @@ namespace LovePlus.Scenario
                 pan = -1f;
             }
 
+            var articulation = ResolveEffectiveArticulation(
+                pcm.GetArticulation(sample), state, 60.0 / 120.0 / 48.0);
+            var releaseTail = Mathf.Clamp(articulation.ReleaseSeconds,
+                LovePlusSf2Articulation.MinimumAntiClickReleaseSeconds, 1.5f);
+            EnforcePortableVoicePolyphonyAndExclusiveClass(group, sample.exclusive_class, startDsp);
+
             if (!sample.loops)
             {
                 var clip = pcm.GetFullClip(sample);
                 var source = CreatePortableSource(group, clip, gain, pan, pitch, false);
                 source.PlayScheduled(startDsp);
                 var naturalEnd = startDsp + clip.length / pitch;
+                var actualStop = naturalEnd;
                 if (!double.IsPositiveInfinity(noteEndDsp) && noteEndDsp < naturalEnd)
                 {
-                    source.SetScheduledEndTime(noteEndDsp);
-                    naturalEnd = noteEndDsp;
+                    actualStop = Math.Min(naturalEnd, noteEndDsp + releaseTail);
+                    source.SetScheduledEndTime(actualStop);
                 }
-                maximumEnd = Math.Max(maximumEnd, naturalEnd);
+                RegisterPortableNoteVoice(
+                    group, source, state, sample.exclusive_class, gain, pitch,
+                    startDsp, Math.Min(noteEndDsp, naturalEnd), actualStop, articulation);
+                maximumEnd = Math.Max(maximumEnd, actualStop);
                 StartCoroutine(ReleasePortableSourceAfterDsp(
-                    group, source, naturalEnd));
+                    group, source, actualStop));
                 return;
             }
 
@@ -1093,13 +1399,26 @@ namespace LovePlus.Scenario
                     group, intro, gain, pan, pitch, false);
                 introSource.PlayScheduled(startDsp);
                 loopStart += intro.length / pitch;
-                if (!double.IsPositiveInfinity(noteEndDsp) && noteEndDsp <= loopStart)
+                if (!double.IsPositiveInfinity(noteEndDsp) && noteEndDsp < loopStart)
                 {
-                    introSource.SetScheduledEndTime(noteEndDsp);
-                    maximumEnd = Math.Max(maximumEnd, noteEndDsp);
-                    StartCoroutine(ReleasePortableSourceAfterDsp(
-                        group, introSource, noteEndDsp));
-                    return;
+                    var introStop = Math.Min(loopStart, noteEndDsp + releaseTail);
+                    introSource.SetScheduledEndTime(introStop);
+                    RegisterPortableNoteVoice(
+                        group, introSource, state, sample.exclusive_class, gain, pitch,
+                        startDsp, noteEndDsp, introStop, articulation);
+                    if (noteEndDsp + releaseTail <= loopStart)
+                    {
+                        maximumEnd = Math.Max(maximumEnd, introStop);
+                        StartCoroutine(ReleasePortableSourceAfterDsp(
+                            group, introSource, introStop));
+                        return;
+                    }
+                }
+                else
+                {
+                    RegisterPortableNoteVoice(
+                        group, introSource, state, sample.exclusive_class, gain, pitch,
+                        startDsp, double.PositiveInfinity, loopStart, articulation);
                 }
                 StartCoroutine(ReleasePortableSourceAfterDsp(
                     group, introSource, loopStart));
@@ -1110,14 +1429,21 @@ namespace LovePlus.Scenario
             loopSource.PlayScheduled(loopStart);
             if (double.IsPositiveInfinity(noteEndDsp))
             {
+                RegisterPortableNoteVoice(
+                    group, loopSource, state, sample.exclusive_class, gain, pitch,
+                    startDsp, double.PositiveInfinity, double.PositiveInfinity, articulation);
                 group.HasLoop = true;
             }
             else
             {
-                loopSource.SetScheduledEndTime(noteEndDsp);
-                maximumEnd = Math.Max(maximumEnd, noteEndDsp);
+                var loopStop = Math.Max(loopStart, noteEndDsp + releaseTail);
+                loopSource.SetScheduledEndTime(loopStop);
+                RegisterPortableNoteVoice(
+                    group, loopSource, state, sample.exclusive_class, gain, pitch,
+                    startDsp, noteEndDsp, loopStop, articulation);
+                maximumEnd = Math.Max(maximumEnd, loopStop);
                 StartCoroutine(ReleasePortableSourceAfterDsp(
-                    group, loopSource, noteEndDsp));
+                    group, loopSource, loopStop));
             }
         }
 
@@ -1261,7 +1587,10 @@ namespace LovePlus.Scenario
                 }
             }
 
-            var startDsp = AudioSettings.dspTime + (group.FrameSynchronized ? 0.0 : 0.1);
+            var requiresChainedDsp = playbackLayers.Length > 1 ||
+                loaded.Any(value => value.asset.role == "loop" || value.asset.role == "intro");
+            var startDsp = AudioSettings.dspTime +
+                (group.FrameSynchronized || !requiresChainedDsp ? 0.0 : ChainedScheduleLookaheadSeconds);
             BeginNativeStartEnvelope(group, startDsp);
             var maximumEnd = startDsp;
             foreach (var layer in playbackLayers)
@@ -1272,7 +1601,10 @@ namespace LovePlus.Scenario
                 {
                     var source = CreateSource(group, oneShot.clip, false, oneShot.prebaked);
                     group.Sources.Add(source);
-                    source.PlayScheduled(startDsp);
+                    if (!requiresChainedDsp)
+                        source.Play();
+                    else
+                        source.PlayScheduled(startDsp);
                     maximumEnd = Math.Max(maximumEnd, startDsp + oneShot.clip.length);
                     continue;
                 }
@@ -1287,9 +1619,10 @@ namespace LovePlus.Scenario
                     yield break;
                 }
                 var loopStart = startDsp;
+                AudioSource introSource = null;
                 if (intro.clip != null)
                 {
-                    var introSource = CreateSource(group, intro.clip, false, intro.prebaked);
+                    introSource = CreateSource(group, intro.clip, false, intro.prebaked);
                     group.Sources.Add(introSource);
                     introSource.PlayScheduled(startDsp);
                     loopStart += intro.clip.length;
@@ -1297,6 +1630,7 @@ namespace LovePlus.Scenario
                 var loopSource = CreateSource(group, loop.clip, true, loop.prebaked);
                 group.Sources.Add(loopSource);
                 loopSource.PlayScheduled(loopStart);
+                RecordIntroLoopSegment(group, introSource, loopSource, startDsp);
                 group.HasLoop = true;
             }
             group.ScheduledEndDsp = group.HasLoop ? double.PositiveInfinity : maximumEnd;
@@ -1403,7 +1737,12 @@ namespace LovePlus.Scenario
                 }
             }
 
-            var startDsp = AudioSettings.dspTime + (group.FrameSynchronized ? 0.0 : 0.1);
+            var selectedAssets = loaded.Where(value => value.VariantIndex == selected.variant_index).ToArray();
+            var requiresBoundedChainedDsp = selected.layers.Length > 1 ||
+                selected.layers.Any(layer => entry.CanResampleControlFlowLayer(layer.layer_index)) ||
+                selectedAssets.Any(value => value.Asset.role == "loop" || value.Asset.role == "intro");
+            var startDsp = AudioSettings.dspTime +
+                (group.FrameSynchronized || !requiresBoundedChainedDsp ? 0.0 : ChainedScheduleLookaheadSeconds);
             BeginNativeStartEnvelope(group, startDsp);
             var maximumEnd = startDsp;
             foreach (var layer in selected.layers)
@@ -1466,9 +1805,10 @@ namespace LovePlus.Scenario
                 return false;
             }
             var loopStart = startDsp;
+            AudioSource introSource = null;
             if (intro?.Clip != null)
             {
-                var introSource = CreateSource(group, intro.Clip, false, intro.PrebakedGain);
+                introSource = CreateSource(group, intro.Clip, false, intro.PrebakedGain);
                 group.Sources.Add(introSource);
                 introSource.PlayScheduled(startDsp);
                 loopStart += intro.Clip.length;
@@ -1476,6 +1816,7 @@ namespace LovePlus.Scenario
             var loopSource = CreateSource(group, loop.Clip, true, loop.PrebakedGain);
             group.Sources.Add(loopSource);
             loopSource.PlayScheduled(loopStart);
+            RecordIntroLoopSegment(group, introSource, loopSource, startDsp);
             group.HasLoop = true;
             return true;
         }
@@ -1810,6 +2151,7 @@ namespace LovePlus.Scenario
                 {
                     var group = values[index];
                     UpdateNativeVolume(group, dspTime);
+                    UpdatePortableVoices(group, dspTime);
                     if (!group.IsComplete(dspTime))
                     {
                         continue;
@@ -1853,6 +2195,11 @@ namespace LovePlus.Scenario
                     group.Disposables.Clear();
                 }
             }
+            foreach (var cachedFont in cachedSoundFonts.Values)
+            {
+                cachedFont.Pcm?.Dispose();
+            }
+            cachedSoundFonts.Clear();
             foreach (var clip in cachedUiClips.Values)
             {
                 if (clip != null) Destroy(clip);
@@ -1904,11 +2251,12 @@ namespace LovePlus.Scenario
 
         private void ScheduleImmediateUiClips(PlaybackGroup group, LovePlusAudioEntryData entry, AudioClip[] clips)
         {
-            var startDsp = AudioSettings.dspTime + (group.FrameSynchronized ? 0.0 : 0.1);
+            var startDsp = AudioSettings.dspTime +
+                (group.FrameSynchronized || clips.Length <= 1 ? 0.0 : ChainedScheduleLookaheadSeconds);
             BeginNativeStartEnvelope(group, startDsp);
             var maximumEnd = startDsp;
-            var immediatePlay = group.TransientUiEffect && group.FrameSynchronized;
-            if (immediatePlay)
+            var immediatePlay = (group.TransientUiEffect && group.FrameSynchronized) || clips.Length == 1;
+            if (immediatePlay && group.TransientUiEffect)
             {
                 // Avoid stacking overlapping copies of the same UI click when a weak phone
                 // delivers two pointer events back-to-back after a brief frame spike.

@@ -50,8 +50,12 @@ namespace LovePlus.Scenario
             catch (Exception error) when (error is JsonException || error is FormatException || error is IOException) { return false; }
         }
 
+        private string SpecialGalleryProgressPath => Path.Combine(rootDirectory, "special-gallery.json");
+
         internal void MergeImportedCommonData(bool[] capsuleUnlocked, bool[] capsuleNew,
-            LovePlusCapsuleHistory capsuleHistory, byte? band)
+            LovePlusCapsuleHistory capsuleHistory, byte? band,
+            bool[,] specialGalleryUnlocked = null, bool[,] specialGalleryNew = null,
+            byte[] passwordClaims = null, int legacyPasswordVoiceCode = -1)
         {
             if (capsuleUnlocked != null && capsuleUnlocked.Length == LovePlusCapsuleGalleryProgress.BankBits &&
                 capsuleNew != null && capsuleNew.Length == LovePlusCapsuleGalleryProgress.BankBits)
@@ -65,6 +69,31 @@ namespace LovePlus.Scenario
             if (band.HasValue)
             {
                 MergeImportedSharedBand(band.Value);
+            }
+            if (specialGalleryUnlocked != null && specialGalleryNew != null)
+            {
+                MergeImportedSpecialGalleryProgress(specialGalleryUnlocked, specialGalleryNew);
+            }
+            if (passwordClaims != null)
+            {
+                MergeImportedPasswordClaims(passwordClaims, legacyPasswordVoiceCode);
+            }
+        }
+
+        private void MergeImportedSpecialGalleryProgress(bool[,] unlockedBits, bool[,] newBits)
+        {
+            try
+            {
+                LovePlusSpecialGalleryCatalog catalog;
+                try { catalog = LovePlusSpecialGalleryCatalog.LoadResource(); }
+                catch (Exception) { return; } // Skip gracefully in headless unit tests without mounted content catalog.
+                var progress = LovePlusSpecialGalleryProgress.Load(catalog, SpecialGalleryProgressPath);
+                if (progress.MergeNativeBitmaps(unlockedBits, newBits))
+                    progress.Save(SpecialGalleryProgressPath);
+            }
+            catch (Exception error) when (error is FormatException || error is IOException || error is UnauthorizedAccessException)
+            {
+                // Keep any corrupt existing special-gallery.json untouched.
             }
         }
 

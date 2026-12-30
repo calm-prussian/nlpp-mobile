@@ -23,6 +23,10 @@ namespace LovePlus.Demo
         private Coroutine storyRecoveryVoiceCoroutine;
         private LovePlusMicrophoneService.Lease storyRecoveryVoiceLease;
         private LovePlusVoiceRecognitionIndicator voiceRecognitionIndicator;
+        internal readonly LovePlusKonamiCommandSession activeKonamiCommand = new LovePlusKonamiCommandSession();
+        private int konamiTouchId = -1;
+        private Vector2 konamiTouchStart;
+        private bool konamiTouchSwipeConsumed;
 
         internal bool ForceScriptVoiceRecognitionInTests { get; set; }
 
@@ -52,6 +56,7 @@ namespace LovePlus.Demo
 
         private void TickMicrophoneAndVoiceSubsystem()
         {
+            TickKonamiCommandInput();
             microphoneService?.Tick();
             UpdateVoiceRecognitionIndicator();
         }
@@ -108,7 +113,9 @@ namespace LovePlus.Demo
 
             var voiceSettingOn = gameSettings != null && gameSettings.EnableVoiceRecognition;
             var blowSettingOn = gameSettings != null && gameSettings.EnableMicrophoneBlow;
+            var asrReady = microphoneService != null && microphoneService.Asr.IsReady;
             var photographyVoice = voiceSettingOn &&
+                                   asrReady &&
                                    loverPhotographyMicLease != null &&
                                    loverPhotographyFeedback != null &&
                                    !loverPhotographyFeedback.Suspended &&
@@ -279,6 +286,13 @@ namespace LovePlus.Demo
                         return;
                     }
                 }
+                else if (HasMeaningfulUnmatchedSpeech(transcript) &&
+                         session.SubmitUnrecognizedVoiceKeyword(revision, showingAnswers))
+                {
+                    Debug.Log($"LOVEPLUS_LPLUS_VOICE_UNRECOGNIZED_FALLBACK: answer={showingAnswers}, ja='{transcript.JapaneseText}', zh='{transcript.ChineseText}'");
+                    ReleaseLplusVoiceLease();
+                    return;
+                }
             }
         }
 
@@ -337,6 +351,11 @@ namespace LovePlus.Demo
                         if (LovePlusBilingualSpeechMatcher.TryMatchBilingual(transcript, candidates, out var match, minScore: 0.68f) &&
                             outcomeMap.TryGetValue(match.CandidateId, out var outcome))
                         {
+                            if (!LovePlusScriptRecognitionVoiceSession.IsLoudEnoughForMode(dictMode, transcript))
+                            {
+                                Debug.Log($"LOVEPLUS_STORY_RECOVERY_VOICE_TOO_QUIET: mode={dictMode}, nativeVol={transcript.NativePeakVolume}, peak={transcript.PeakAmplitude:F3}");
+                                continue;
+                            }
                             storyRecoveryVoiceCoroutine = null;
                             dialoguePresenter.HideScenarioContent();
                             finish(outcome.RecVoiceIndex);
@@ -371,9 +390,93 @@ namespace LovePlus.Demo
             return EnsureMicrophoneService().Asr.EnsureLoaded();
         }
 
+        private void TickKonamiCommandInput()
+        {
+            var liveActive = activeKonamiCommand.IsActive;
+            var recoveryActive = StoryRecoveryKonamiSession.IsActive;
+            if (!liveActive && !recoveryActive)
+            {
+                konamiTouchId = -1;
+                konamiTouchSwipeConsumed = false;
+                return;
+            }
+
+            void Emit(KonamiCommandToken token)
+            {
+                if (token == KonamiCommandToken.None) return;
+                if (liveActive) activeKonamiCommand.PushInput(token);
+                if (recoveryActive) StoryRecoveryKonamiSession.PushInput(token);
+            }
+
+            if (Input.GetKeyDown(KeyCode.UpArrow) || Input.GetKeyDown(KeyCode.W))
+                Emit(KonamiCommandToken.Up);
+            else if (Input.GetKeyDown(KeyCode.DownArrow) || Input.GetKeyDown(KeyCode.S))
+                Emit(KonamiCommandToken.Down);
+            else if (Input.GetKeyDown(KeyCode.LeftArrow) || Input.GetKeyDown(KeyCode.A))
+                Emit(KonamiCommandToken.Left);
+            else if (Input.GetKeyDown(KeyCode.RightArrow) || Input.GetKeyDown(KeyCode.D))
+                Emit(KonamiCommandToken.Right);
+            else if (Input.GetKeyDown(KeyCode.X) || Input.GetKeyDown(KeyCode.Backspace) || Input.GetKeyDown(KeyCode.Escape))
+                Emit(KonamiCommandToken.B);
+            else if (Input.GetKeyDown(KeyCode.Z) || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space))
+                Emit(KonamiCommandToken.A);
+
+            if (Input.touchCount <= 0)
+            {
+                konamiTouchId = -1;
+                konamiTouchSwipeConsumed = false;
+                return;
+            }
+
+            var touch = Input.GetTouch(0);
+            if (touch.phase == TouchPhase.Began)
+            {
+                konamiTouchId = touch.fingerId;
+                konamiTouchStart = touch.position;
+                konamiTouchSwipeConsumed = false;
+            }
+            else if (touch.fingerId == konamiTouchId)
+            {
+                var delta = touch.position - konamiTouchStart;
+                const float swipeMinPixels = 32f;
+                if (!konamiTouchSwipeConsumed && delta.sqrMagnitude >= swipeMinPixels * swipeMinPixels)
+                {
+                    konamiTouchSwipeConsumed = true;
+                    if (Mathf.Abs(delta.y) >= Mathf.Abs(delta.x))
+                        Emit(delta.y > 0f ? KonamiCommandToken.Up : KonamiCommandToken.Down);
+                    else
+                        Emit(delta.x > 0f ? KonamiCommandToken.Right : KonamiCommandToken.Left);
+                }
+                else if (touch.phase == TouchPhase.Ended && !konamiTouchSwipeConsumed && delta.sqrMagnitude < 18f * 18f)
+                {
+                    // After the 8 directional swipes (Progress >= 8), left-half tap = B and right-half tap = A
+                    // so taps during normal choice clicks never collide with Konami progression.
+                    var progress = Mathf.Max(
+                        liveActive ? activeKonamiCommand.Progress : 0,
+                        recoveryActive ? StoryRecoveryKonamiSession.Progress : 0);
+                    if (progress >= 8)
+                    {
+                        Emit(touch.position.x < Screen.width * 0.5f ? KonamiCommandToken.B : KonamiCommandToken.A);
+                    }
+                }
+
+                if (touch.phase is TouchPhase.Ended or TouchPhase.Canceled)
+                {
+                    konamiTouchId = -1;
+                    konamiTouchSwipeConsumed = false;
+                }
+            }
+        }
+
         internal void ConfigureLiveScriptVoiceRecognition(NativeCommandRegistry commands)
         {
-            if (commands == null || !ShouldEnableLiveScriptVoiceRecognition())
+            if (commands == null)
+                return;
+
+            activeKonamiCommand.Reset();
+            activeKonamiCommand.Configure(commands);
+
+            if (!ShouldEnableLiveScriptVoiceRecognition())
                 return;
 
             var recSession = new LovePlusScriptRecognitionVoiceSession();
@@ -504,16 +607,55 @@ namespace LovePlus.Demo
                     driver.ResumePending(1u);
             }
 
-            void ShowFallbackTouchChoices()
+            void ShowFallbackTouchChoices(int pageIndex = 0)
             {
-                if (fallbackChoicesShown || dialoguePresenter == null || touchOptions.Count == 0)
+                if (dialoguePresenter == null || touchOptions.Count == 0)
                     return;
                 fallbackChoicesShown = true;
-                var shownOptions = touchOptions.Take(5).ToList();
-                var labels = shownOptions.Select(o => o.Label).Concat(new[] { "保持沉默" }).ToArray();
+                RenderFallbackTouchChoicesPage(pageIndex);
+            }
+
+            void RenderFallbackTouchChoicesPage(int pageIndex)
+            {
+                if (resolved || dialoguePresenter == null || touchOptions.Count == 0)
+                    return;
+
+                // Show up to 6 touch options directly; paginate 5-per-page when larger (e.g. Mode 2's 9 calling names)
+                // so all 9 entries are reachable without overflowing the dialogue viewport.
+                const int pageSize = 5;
+                var paginated = touchOptions.Count > 6;
+                var pageCount = paginated ? (touchOptions.Count + pageSize - 1) / pageSize : 1;
+                var clampedPage = Math.Clamp(pageIndex, 0, pageCount - 1);
+                var slice = paginated
+                    ? touchOptions.Skip(clampedPage * pageSize).Take(pageSize).ToList()
+                    : touchOptions.ToList();
+
+                var labelList = slice.Select(o => o.Label).ToList();
+                var nextPageChoiceIndex = -1;
+                if (paginated && pageCount > 1)
+                {
+                    nextPageChoiceIndex = labelList.Count;
+                    var nextPage = (clampedPage + 1) % pageCount;
+                    labelList.Add(nextPage == 0 ? "◀ 上一页" : $"更多称呼 ({nextPage + 1}/{pageCount}) ▶");
+                }
+                labelList.Add("保持沉默");
+
                 dialoguePresenter.ShowTextChoices(
-                    labels,
-                    idx => CompleteWith(idx >= 0 && idx < shownOptions.Count ? shownOptions[idx].Outcome : (LovePlusScriptRecognitionVoiceSession.MatchOutcome?)null),
+                    labelList.ToArray(),
+                    idx =>
+                    {
+                        if (idx >= 0 && idx < slice.Count)
+                        {
+                            CompleteWith(slice[idx].Outcome);
+                            return;
+                        }
+                        if (nextPageChoiceIndex >= 0 && idx == nextPageChoiceIndex)
+                        {
+                            RenderFallbackTouchChoicesPage((clampedPage + 1) % pageCount);
+                            return;
+                        }
+                        CompleteWith(null);
+                    },
                     keepDialogueVisible: true);
             }
 
@@ -531,6 +673,9 @@ namespace LovePlus.Demo
                 lease = mic.AcquireLease("script-rec-voice", needBlow: false, needSpeech: true, jaHint, zhHint);
                 activeScriptRecVoiceLease = lease;
             }
+
+            void OnKonamiCompleted() => CompleteWith(null, unrecognizedSpeech: false);
+            activeKonamiCommand.Completed += OnKonamiCompleted;
 
             try
             {
@@ -557,10 +702,20 @@ namespace LovePlus.Demo
 
                         while (mic.Asr.TryDequeueTranscript(out var transcript))
                         {
-                            if (LovePlusBilingualSpeechMatcher.TryMatchBilingual(transcript, candidates, out var match, minScore: 0.68f) &&
+                            if (LovePlusBilingualSpeechMatcher.TryMatchBilingual(
+                                    transcript,
+                                    candidates,
+                                    out var match,
+                                    minScore: recSession.EffectiveMatchThreshold) &&
                                 outcomeMap.TryGetValue(match.CandidateId, out var matchedOutcome))
                             {
-                                Debug.Log($"LOVEPLUS_SCRIPT_VOICE_RECOGNIZED: mode={recSession.ActiveMode}, idx={matchedOutcome.RecVoiceIndex}, word={matchedOutcome.RecVoiceWordIndex}");
+                                if (!recSession.IsLoudEnough(transcript))
+                                {
+                                    Debug.Log($"LOVEPLUS_SCRIPT_VOICE_TOO_QUIET: mode={recSession.ActiveMode}, nativeVol={transcript.NativePeakVolume}, peak={transcript.PeakAmplitude:F3}");
+                                    CompleteWith(null, unrecognizedSpeech: true);
+                                    yield break;
+                                }
+                                Debug.Log($"LOVEPLUS_SCRIPT_VOICE_RECOGNIZED: mode={recSession.ActiveMode}, idx={matchedOutcome.RecVoiceIndex}, word={matchedOutcome.RecVoiceWordIndex}, minScore={recSession.MinScore}");
                                 CompleteWith(matchedOutcome);
                                 yield break;
                             }
@@ -584,6 +739,7 @@ namespace LovePlus.Demo
             }
             finally
             {
+                activeKonamiCommand.Completed -= OnKonamiCompleted;
                 if (ReferenceEquals(activeScriptRecVoiceLease, lease))
                     activeScriptRecVoiceLease = null;
                 lease?.Dispose();

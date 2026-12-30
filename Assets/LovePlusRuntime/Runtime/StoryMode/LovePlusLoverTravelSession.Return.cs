@@ -17,8 +17,20 @@ namespace LovePlus.Scenario
         public void CompleteReturnNotice(bool mailManagerPresent,bool mailRootPresent,bool alternateMailBank,bool playerDateOwnerPresent)
         {
             if(!ReturnNoticePending || ReturnCompleted || HasActiveScript)throw new InvalidOperationException("Travel completion notice is not active.");
+            var hadSwimsuitSunExposure = !IsReplay && travelExposureGate6d != 0 && travelExposureGate6e != 0 && travelExposureSelector50.HasValue;
+            if (hadSwimsuitSunExposure)
+            {
+                Progression.LoverMode.Appearance?.CommitExposure(
+                    LovePlusLoverDateOutfitCompletion.ExposureKind(travelExposureSelector50.Value),
+                    loverMode: true);
+            }
+            travelExposureGate6d = 0;
+            travelExposureGate6e = 0;
+            travelExposureSelector50 = null;
             LovePlusLoverTravelReturn.Apply(State,Progression.LoverMode.Appearance,Archive,Progression.LoverMode.GirlId,
                 ArchiveIndex,Kind,Departure,mailManagerPresent,mailRootPresent,alternateMailBank,playerDateOwnerPresent);
+            if (hadSwimsuitSunExposure && Progression.LoverMode.Appearance != null)
+                State.WriteSavedAppearance((uint)Progression.LoverMode.GirlId, Progression.LoverMode.Appearance.ToSavedAppearance());
             Story.CommitLoverTravel(Archive);
             ReturnNoticePending=false;ReturnCompleted=true;
             DisposeScriptResources();

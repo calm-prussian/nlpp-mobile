@@ -20,6 +20,7 @@ namespace LovePlus.Models
         private readonly HashSet<Transform> nativeBones = new HashSet<Transform>();
         private readonly Dictionary<Transform, Transform> proxies = new Dictionary<Transform, Transform>();
         private readonly Dictionary<Transform, Transform> originals = new Dictionary<Transform, Transform>();
+        private readonly Dictionary<Transform, Matrix4x4> lastPublishedProxyWorlds = new Dictionary<Transform, Matrix4x4>();
         private readonly HashSet<SkinnedMeshRenderer> attachedRenderers = new HashSet<SkinnedMeshRenderer>();
         private readonly HashSet<SkinnedMeshRenderer> boundRenderers = new HashSet<SkinnedMeshRenderer>();
         private readonly HashSet<SkinnedMeshRenderer> rendererSet = new HashSet<SkinnedMeshRenderer>();
@@ -29,6 +30,7 @@ namespace LovePlus.Models
             new Dictionary<SkinnedMeshRenderer, LovePlusNativeVertexSkin>();
         private readonly List<SkinnedMeshRenderer> removedSkins = new List<SkinnedMeshRenderer>();
         private Transform proxyRoot;
+        private bool renderersDirty = true;
 
         public static LovePlusNativeBoneMatrices Bind(GameObject host) =>
             host.GetComponent<LovePlusNativeBoneMatrices>() ?? host.AddComponent<LovePlusNativeBoneMatrices>();
@@ -48,6 +50,7 @@ namespace LovePlus.Models
             nativeBones.RemoveWhere(bone => bone == null);
             foreach (var bone in bones) nativeBones.Add(bone);
             worlds.Clear();
+            renderersDirty = true;
         }
 
         public void RegisterRenderers(IEnumerable<SkinnedMeshRenderer> renderers)
@@ -59,16 +62,29 @@ namespace LovePlus.Models
                     // The assembler may have replaced this renderer's palette.
                     boundRenderers.Remove(renderer);
                 }
+            renderersDirty = true;
         }
+
+        private void OnTransformChildrenChanged() => renderersDirty = true;
 
         private HashSet<SkinnedMeshRenderer> SkinRenderers()
         {
+            if (!renderersDirty)
+            {
+                var allAlive = true;
+                foreach (var r in rendererSet)
+                {
+                    if (r == null) { allAlive = false; break; }
+                }
+                if (allAlive) return rendererSet;
+            }
             attachedRenderers.RemoveWhere(renderer => renderer == null);
             boundRenderers.RemoveWhere(renderer => renderer == null);
             GetComponentsInChildren(true, rendererBuffer);
             rendererSet.Clear();
             foreach (var renderer in rendererBuffer) rendererSet.Add(renderer);
             foreach (var renderer in attachedRenderers) rendererSet.Add(renderer);
+            renderersDirty = false;
             return rendererSet;
         }
 
@@ -198,6 +214,7 @@ namespace LovePlus.Models
                 vertexSkins[renderer].Dispose();
                 vertexSkins.Remove(renderer);
                 boundRenderers.Remove(renderer);
+                renderersDirty = true;
             }
             removedBones.Clear();
             foreach (var bone in proxies.Keys)
@@ -207,6 +224,7 @@ namespace LovePlus.Models
                 var proxy = proxies[original];
                 originals.Remove(proxy);
                 proxies.Remove(original);
+                lastPublishedProxyWorlds.Remove(original);
                 if (proxy != null)
                 {
                     if (Application.isPlaying) Destroy(proxy.parent.gameObject);
@@ -216,12 +234,20 @@ namespace LovePlus.Models
             // Component ownership need not match the skeleton hierarchy. Every
             // skinned attachment uses the same final native palette, including
             // separate clothing/hair roots attached by the fashion assembler.
-            foreach (var renderer in SkinRenderers())
-                BindRenderer(renderer);
+            var activeRenderers = SkinRenderers();
+            if (boundRenderers.Count < activeRenderers.Count)
+            {
+                foreach (var renderer in activeRenderers)
+                    BindRenderer(renderer);
+            }
             foreach (var pair in proxies)
             {
                 if (pair.Key == null) continue;
-                Factor(Unity(World(pair.Key)), out var position, out var left, out var scale, out var right);
+                var unityWorld = Unity(World(pair.Key));
+                if (lastPublishedProxyWorlds.TryGetValue(pair.Key, out var previousWorld) && previousWorld == unityWorld)
+                    continue;
+                lastPublishedProxyWorlds[pair.Key] = unityWorld;
+                Factor(unityWorld, out var position, out var left, out var scale, out var right);
                 pair.Value.parent.localPosition = position;
                 pair.Value.parent.localRotation = left;
                 pair.Value.parent.localScale = scale;
@@ -443,7 +469,9 @@ namespace LovePlus.Models
                 renderer.bones = bones;
             }
             ResetPose();
+            lastPublishedProxyWorlds.Clear();
             boundRenderers.Clear();
+            renderersDirty = true;
         }
 
         private void OnDestroy() => ReleaseSkinning();

@@ -134,15 +134,25 @@ namespace LovePlus.Demo
 
         internal void ApplyScriptSchoolSwimsuit(ScenarioRuntime runtime, LovePlusLoverModeState lover, uint girl)
         {
-            InitializeCharacter(girl);
-            var state = RequireState(girl);
             var clock = runtime.ScriptInputClock ??
                 throw new InvalidOperationException("Script school swimsuit requires the actual Process clock.");
             var background = LovePlusNativeLocationCoordinate.NormalizeBackground(
                 LovePlusReviewedStateQueryCommands.EffectiveBackground(runtime));
-            var prepared = LovePlusLoverSwimsuit.PrepareSchool(girl, clock, background, lover, runtime.GameState, database,
+            ApplyLplusSchoolCoordinate(girl, clock, background, lover, runtime.GameState, activityMode: 0);
+        }
+
+        // 0x1f3664 -> 0x419320 case 6 -> 0x41cecc: L+ sleeping/waking/Sunday-breakfast
+        // homewear/nightwear pipeline, staged into Fashion before GirlTask cache compare.
+        public void ApplyLplusSchoolCoordinate(uint girl, DateTime clock, int background,
+            LovePlusLoverModeState lover, ScenarioGameState nativeState, byte? activityMode = null)
+        {
+            InitializeCharacter(girl);
+            var state = RequireState(girl);
+            var effectiveActivityMode = activityMode ?? ReadActivityAppearanceMode(girl);
+            var prepared = LovePlusLoverSwimsuit.PrepareSchool(girl, clock,
+                LovePlusNativeLocationCoordinate.NormalizeBackground(background), lover, nativeState, database,
                 unchecked((byte)state.Mp3Equip), state.CoordinateHistory.Temporary, state.CoordinateHistory.Casual,
-                state.SuntanOverride, state.SuntanOverrideStrength);
+                state.SuntanOverride, state.SuntanOverrideStrength, effectiveActivityMode);
             lover.ApplyPreparedDateAppearance(prepared);
             RestoreCoordinateAppearance(state, girl, prepared.Coordinate.Appearance);
             state.BodyField05 = (sbyte)prepared.Clothing.BodyStyle;
@@ -152,6 +162,118 @@ namespace LovePlus.Demo
             state.HasCloth = true;
             state.HasPendingFashion = true;
             state.VisualVariantPublished = false;
+        }
+
+        // 0x1f3664 -> 0x419320 fixed Lover contexts (11, 19, 21, etc.) staged for L+ GirlTask cache.
+        public bool ApplyLplusFixedCoordinate(uint girl, byte kind, DateTime clock, int background,
+            LovePlusLoverModeState lover, ScenarioGameState nativeState)
+        {
+            if (lover == null || !lover.IsActive || lover.GirlId != girl ||
+                lover.Appearance == null || lover.FashionRelationship == null ||
+                !lover.CharacterType.HasValue || !lover.Feeling.HasValue)
+                return false;
+            InitializeCharacter(girl);
+            var state = RequireState(girl);
+            if (coordinateResolver == null)
+                throw new InvalidOperationException("LovePlus Fashion coordinate resolver is not initialized.");
+
+            var date = LovePlusOriginalCalendarDateSeed.ForDeviceLocalDate(clock);
+            var inputs = new LovePlusFashionCoordinateEnvironment
+            {
+                CurrentDate = () => date,
+                CurrentState = () => nativeState,
+                CurrentLoverGirl = () => lover.GirlId,
+                CurrentCharacterType = selectedGirl => selectedGirl == girl
+                    ? lover.CharacterType.Value
+                    : coordinateEnvironment.CurrentCharacterType?.Invoke(selectedGirl) ?? 0,
+                CurrentRuntimeKind = selectedGirl => selectedGirl == girl
+                    ? LovePlusGirlFeelingRules.Level(lover.CharacterType.Value, lover.Feeling.Value)
+                    : coordinateEnvironment.CurrentRuntimeKind?.Invoke(selectedGirl),
+                CurrentLoverAppearance = selectedGirl => selectedGirl == girl
+                    ? lover.Appearance
+                    : coordinateEnvironment.CurrentLoverAppearance?.Invoke(selectedGirl),
+                NextRandom = nativeState.NextRandom,
+                CurrentBackground = () => background,
+                CurrentResolvedBackground = () => LovePlusNativeLocationCoordinate.NormalizeBackground(background),
+                CurrentHour = () => clock.Hour,
+                IsLplusActive = () => true,
+            };
+            var result = coordinateResolver.Resolve(girl, kind, state.LockMode, inputs, state.Mp3Equip, state.CoordinateHistory);
+            if (result.Locked) return true;
+            if (!result.Resolved) return false;
+
+            Func<int, bool> owns = lover.Inventory == null
+                ? (Func<int, bool>)(_ => false)
+                : item => lover.Inventory.TryReadSecondaryOwned(item, out var owned)
+                    ? owned
+                    : throw new InvalidOperationException("Original L+ fixed-coordinate inventory is unavailable.");
+            Func<int, bool> ownsSpecial = lover.Inventory == null
+                ? (Func<int, bool>)(_ => false)
+                : lover.Inventory.ReadDateAccessoryOwnership;
+
+            var personality = lover.CharacterType.Value;
+            var feeling = lover.Feeling.Value;
+            var charm = unchecked((short)new LovePlusPlayerAbilityState(nativeState).Get(3));
+            var activityMode = ReadActivityAppearanceMode(girl);
+            var specialEvent = nativeState.ReadU8Flag(0x0400083b) != 0;
+            var specialRestore = specialEvent && nativeState.ReadU8Flag(0x0400083c) != 0;
+            var normalizedBg = LovePlusNativeLocationCoordinate.NormalizeBackground(background);
+
+            var owner = lover.Appearance.Copy();
+            var relationship = lover.FashionRelationship.Copy();
+            owner.EnsureInitializedForFashion(girl, checked((uint)personality));
+            var entryCasual = state.CoordinateHistory.Casual;
+            var casual = (entryCasual ?? owner.casual_descriptor_0c ?? new LovePlusCoordinateAppearance()).Copy();
+            var temporary = state.CoordinateHistory.Temporary;
+            var ordinary = LovePlusLoverOrdinaryAppearance.Rebuild(girl, owner, relationship,
+                unchecked((byte)state.Mp3Equip), state.SuntanOverride, state.SuntanOverrideStrength);
+            var selected = ordinary.Appearance;
+            var clothes = temporary ?? casual;
+            Array.Copy(clothes.Cloth, selected.Cloth, 4);
+            Array.Copy(clothes.Variants, selected.Variants, 4);
+            if (temporary != null)
+            {
+                selected.Hair = temporary.Hair;
+                selected.Color = (uint[])temporary.Color.Clone();
+                selected.ColorKind = temporary.ColorKind;
+                selected.HairVariant = unchecked((ushort)relationship.value_70);
+            }
+            var initialHair = selected.Hair;
+            var initialBodyStyle = LovePlusLoverDateAccessories.GetBody(girl, selected.Cloth[0])?.style ?? -1;
+
+            RestoreCoordinateAppearance(state, girl, selected);
+            state.BodyField05 = unchecked((sbyte)initialBodyStyle);
+            foreach (var assignment in result.Assignments)
+            {
+                ApplyCoordinateAssignment(state, girl, assignment.Slot, assignment.Selector, assignment.Variant);
+                LovePlusScriptClothingSeen.Record(owner, girl, unchecked((int)assignment.Selector), checked((byte)assignment.Variant));
+            }
+            var assigned = CaptureCoordinateAppearance(girl);
+            var bodyStyle = (int)state.BodyField05;
+            var school = kind == 11 || kind == 19 || kind == 20 || kind == 21;
+            var restoreAccessories = temporary ?? entryCasual ?? (specialRestore ? casual : null);
+            var coordinate = LovePlusLoverDateCoordinate.Complete(girl, kind, assigned, initialHair, bodyStyle,
+                clock.Month, personality, LovePlusFriendModeNativeRules.GirlFeelingFiveLevel(personality, feeling),
+                charm, activityMode, normalizedBg, owner, owns, ownsSpecial, nativeState.NextRandom,
+                restoreAccessories, school: school, specialEvent: specialEvent);
+            if (temporary == null)
+            {
+                if (!school) casual.CopyItemsFrom(coordinate.SnapshotItems);
+                owner.casual_descriptor_0c = casual.Copy();
+            }
+            coordinate.Temporary = temporary?.Copy();
+
+            lover.ApplyPreparedDateAppearance(new LovePlusLoverDateCoordinate.PreparedOutfit
+                { Owner = owner, Relationship = relationship });
+            RestoreCoordinateAppearance(state, girl, coordinate.Appearance);
+            state.BodyField05 = unchecked((sbyte)bodyStyle);
+            state.CoordinateContext = kind;
+            state.CoordinateHistory.Casual = casual.Copy();
+            ObservePreparedFashionFeedback(state, coordinate, kind);
+            state.HasCloth = coordinate.Appearance.Cloth.Any(value => value >= 0);
+            state.HasPendingFashion = true;
+            state.VisualVariantPublished = false;
+            return true;
         }
 
         //41b724/41d3ec writes pending slots. The script's actual native33/on

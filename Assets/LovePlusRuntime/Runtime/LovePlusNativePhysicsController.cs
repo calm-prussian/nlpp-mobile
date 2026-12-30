@@ -353,6 +353,28 @@ namespace LovePlus.Models
             if (Application.isPlaying) poseRestoredFrame = Time.frameCount;
         }
 
+        // Recomputes spring rest lengths when hair growth variant (0..3) changes
+        // after Configure() so grown hair strands do not fight un-grown rest lengths.
+        public void RefreshHairGrowthRestLengths()
+        {
+            if (matrices == null || groups.Count == 0) return;
+            matrices.ResetPose();
+            var updated = false;
+            foreach (var group in groups)
+            {
+                if (group.Solver == null || group.ReferenceLocals == null) continue;
+                RebuildResetPose(matrices, group.Bones, group.ReferenceParents, group.ReferenceLocals);
+                var boundTargets = new Vector3[group.Bones.Length];
+                for (var index = 0; index < group.Bones.Length; index++)
+                    boundTargets[index] = NativePosition(group.Bones[index]);
+                group.Solver.RecomputeRestLengths(boundTargets);
+                group.PendingReset = true;
+                updated = true;
+            }
+            matrices.ResetPose();
+            if (updated) reset = true;
+        }
+
         //169310(owner,part) looks up the resource's part field (not a
         //display-list index or mask) and runs70bdc8 immediately for that group.
         public void ResetNativePart(int part)
@@ -479,7 +501,8 @@ namespace LovePlus.Models
                     {
                         Array.Copy(group.CurrentOffsets, group.PreviousOffsets, group.CurrentOffsets.Length);
                         group.Solver.Advance(NativeFixedStepSeconds, group.Targets, group.SphereTargets,
-                            group.CapsuleTargets, database.substeps, ExternalAccelerationForPart(group.Definition.part));
+                            group.CapsuleTargets, database.substeps, ExternalAccelerationForPart(group.Definition.part),
+                            enforcePostSpringCollision: true);
                         group.TickAccumulator = Mathf.Max(0f, group.TickAccumulator - NativeTickIntervalSeconds);
                         ticks++;
                         // The Dixie's apron can turn against its animated chain on

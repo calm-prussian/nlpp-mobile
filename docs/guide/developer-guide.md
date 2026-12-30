@@ -22,7 +22,7 @@
 | **Unity Editor** | 以 [`ProjectSettings/ProjectVersion.txt`](../../ProjectSettings/ProjectVersion.txt) 为准（当前为 **`2022.3.62f3c1`**） | 运行主场景、执行 Editor 冒烟测试、构建 Android APK / iOS Xcode 工程。安装时务必勾选 **Android Build Support**（含 **Android SDK & NDK Tools**、**OpenJDK**）；macOS 需打包 iOS 时加选 **iOS Build Support** |
 | **Git** | 最新稳定版 | 版本控制与分支管理（Windows 需开启符号链接支持，见下） |
 | **Python** | **Python 3.10+**（最低 3.9+） | 运行离线资源重建、原生音频插件编译、增量同步与全部单元测试 |
-| **CMake + C/C++ 编译器** | **CMake 3.13+**；macOS 为 Xcode Command Line Tools (`clang`)，Windows 为 Visual Studio Build Tools (MSVC) | 编译 `runtime/audio/`（`libloveplus_vorbis`）与 `runtime/native/`（C++17 动画核心） |
+| **CMake + C/C++ 编译器** | **CMake 3.13+**；macOS 为 Xcode Command Line Tools (`clang`)，Windows 为 Visual Studio Build Tools (MSVC) | 编译 `runtime/audio/`（`libloveplus_vorbis`）、`runtime/asr/`（`libloveplus_asr`）与 `runtime/native/`（`libloveplus_anim` C++17 动画核心） |
 | **Android SDK 命令行工具** | `adb`、`zipalign`、`apksigner`（Unity Android SDK 或 Android Studio SDK 均自带） | 真机安装、Release APK 签名校验与增量资源同步 |
 
 ### 1.2 可选工具（按开发方向安装）
@@ -30,7 +30,7 @@
 | 工具 | 用途 |
 | --- | --- |
 | **Node.js ≥ 18** | 运行 [`tools/redraw-studio/`](redraw-studio-guide.md) 本地高清重绘与审阅工作台，或辅助预览前端 |
-| **Xcode**（仅 macOS） | 构建 iOS 原生插件（`libloveplus_vorbis.a`）与真机签名安装 |
+| **Xcode**（仅 macOS） | 构建 iOS 原生插件（`libloveplus_vorbis.a`、`libloveplus_asr.a`、`libloveplus_anim.a`）与真机签名安装 |
 | **带 Siren14 补丁的 FFmpeg** | 仅在需要从头重建语音库时使用（`tools/resource_builder/scripts/build_bundled_ffmpeg.sh` 或直接使用已构建的桌面资源构建器） |
 | **`unicorn`**（Python 包） | 仅在进行 `code.bin` ARM 逆向契约审计时使用，日常改 C# 逻辑无需安装 |
 
@@ -100,7 +100,7 @@ python3 -m tools.LovePlusOfflineRelease organize
 | 目录 | 说明 | 是否纳入 Git |
 | --- | --- | --- |
 | `Assets/`、`Packages/`、`ProjectSettings/`、`runtime/`、`tools/`、`tests/`、`docs/`、`licenses/` | 全部源码、主场景、定制 `glTFast` 补丁与零版权配方 | **是**（原生编译产物 `.so`/`.a`/`.dylib` 除外，仅保留 `.meta`） |
-| `Builds/` | **唯一**的本地构建与临时输出根目录（`Release/`、`iOS/`、`compiled/`、`audio-native/`、`PlayerDist/`、`tmp/`），必须随时可 `rm -rf Builds` 重来；**严禁新建或写入 `build/`** | 否（忽略） |
+| `Builds/` | **唯一**的本地构建与临时输出根目录（`Release/`、`iOS/`、`compiled/`、`audio-native/`、`asr-native/`、`anim-native/`、`PlayerDist/`、`tmp/`），必须随时可 `rm -rf Builds` 重来；**严禁新建或写入 `build/`** | 否（忽略） |
 | `resource/`、`unity-assets/`、`extracted/`、`game/` | 本地开发资源与原版提取输入（仅少量白名单绿区配置/着色器受控）；编辑前务必确认 Git 边界，切勿误删本地素材 | 原版素材严格忽略 |
 
 ---
@@ -146,13 +146,17 @@ python3 -m tools.LovePlusBuildAsr --skip-build --download-model tiny-q5_1
 
 产出路径：`Assets/Plugins/macOS/libloveplus_asr.dylib`、`Assets/Plugins/Android/arm64-v8a/libloveplus_asr.so`、`Assets/Plugins/iOS/libloveplus_asr.a`。更多细节见 [`runtime/asr/README.md`](../../runtime/asr/README.md)。
 
-### 3.2 编译并测试 C++17 原生动画核心（可选）
+### 3.2 编译并测试 C++17 原生动画求值插件（`libloveplus_anim`）
 
 ```sh
-cmake -S runtime/native -B Builds/native-animation
-cmake --build Builds/native-animation
-ctest --test-dir Builds/native-animation --output-on-failure
+# 默认编译 macOS (Universal) + Android ARM64 原生动画插件并自动运行 ctest
+python3 -m tools.LovePlusBuildNativeAnim
+
+# 如需构建 iOS ARM64 静态库（仅 macOS + Xcode）
+python3 -m tools.LovePlusBuildNativeAnim --platform ios
 ```
+
+产出路径：`Assets/Plugins/macOS/libloveplus_anim.dylib`、`Assets/Plugins/Android/arm64-v8a/libloveplus_anim.so`、`Assets/Plugins/iOS/libloveplus_anim.a`（若未编译本地原生库，运行时会自动回退至托管 C# 动画求值器）。
 
 ### 3.3 在 Unity Editor 中运行与执行自动化测试
 

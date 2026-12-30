@@ -29,6 +29,7 @@ namespace LovePlus.Demo
                     case DemoPlayMode.Skip: return skipSession?.ActionClock;
                     case DemoPlayMode.LoverTravel: return loverTravelSession == null ? (DateTime?)null : loverTravelScriptClock;
                     case DemoPlayMode.CallingDate: return callingDateSession?.ExecutionClock;
+                    case DemoPlayMode.DokodemoDate: return dokodemoDateSession?.ExecutionClock;
                     case DemoPlayMode.LoverDate:
                         return loverDateSession == null ? (DateTime?)null : LovePlusRenewalDateContext.Clock(loverDateSession);
                     case DemoPlayMode.LoverTelephone: return loverTelephoneDate;

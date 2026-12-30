@@ -14,11 +14,17 @@ namespace LovePlus.Demo.Editor
         private const string ScenePath = "Assets/LovePlusDemo/Scenes/LovePlusDemo.unity";
         private static int stage;
         private static double nextActionTime;
+        private static double deadline;
         private static bool stopping;
         private static string failure;
+        private static string previousSaveRoot;
 
         public static void Run()
         {
+            var tempSaveRoot = System.IO.Path.GetFullPath("Builds/tmp/title-presentation-smoke/saves");
+            System.IO.Directory.CreateDirectory(tempSaveRoot);
+            previousSaveRoot = Environment.GetEnvironmentVariable("LOVEPLUS_DEMO_SAVE_ROOT");
+            Environment.SetEnvironmentVariable("LOVEPLUS_DEMO_SAVE_ROOT", tempSaveRoot);
             LovePlusDemoBootstrap.SkipStartupSequenceForSmokeTests = true;
             EditorSceneManager.OpenScene(ScenePath);
             EditorSettings.enterPlayModeOptionsEnabled = true;
@@ -442,10 +448,12 @@ namespace LovePlus.Demo.Editor
                 stopping = false;
                 failure = null;
                 nextActionTime = EditorApplication.timeSinceStartup + 0.25;
+                deadline = EditorApplication.timeSinceStartup + 90;
                 EditorApplication.update += Tick;
             }
             else if (state == PlayModeStateChange.EnteredEditMode && stopping)
             {
+                Environment.SetEnvironmentVariable("LOVEPLUS_DEMO_SAVE_ROOT", previousSaveRoot);
                 LovePlusDemoBootstrap.SkipStartupSequenceForSmokeTests = false;
                 EditorApplication.playModeStateChanged -= OnPlayModeChanged;
                 if (failure != null)
@@ -467,6 +475,8 @@ namespace LovePlus.Demo.Editor
             }
             try
             {
+                Require(EditorApplication.timeSinceStartup <= deadline,
+                    $"Title presentation smoke timed out at stage {stage}.");
                 var title = UnityEngine.Object.FindObjectOfType<
                     LovePlusTitlePresentationController>(true);
                 Require(title != null, "Title presentation controller is missing.");
@@ -552,18 +562,18 @@ namespace LovePlus.Demo.Editor
                                 verticalBarRoot.localScale.x * 256f -
                                 ((RectTransform)titleScreen).rect.height) < 0.1f,
                             "The vertical white bar does not span the Android screen height.");
-                        foreach (var name in new[]
+                        foreach (var (name, expectedY) in new[]
                                  {
-                                     "Native Title vertical-line",
-                                     "Native Title highlight-marks",
-                                     "Native Title logo"
+                                     ("Native Title vertical-line", 35f),
+                                     ("Native Title highlight-marks", 35f),
+                                     ("Native Title logo", 35f - 3.625f)
                                  })
                         {
                             var shifted = titleHierarchy
                                 .Single(value => value.name == name);
                             Require(Mathf.Abs(
-                                    ((RectTransform)shifted).anchoredPosition.y - 50f) < 0.1f,
-                                $"{name} did not move upward with the title band.");
+                                    ((RectTransform)shifted).anchoredPosition.y - expectedY) < 0.1f,
+                                $"{name} did not move upward with the title band (actual={((RectTransform)shifted).anchoredPosition.y}, expected={expectedY}).");
                         }
                         var copyright = titleHierarchy
                             .Single(value => value.name == "Native Title copyright") as RectTransform;
@@ -572,10 +582,10 @@ namespace LovePlus.Demo.Editor
                                 Mathf.Abs(copyright.anchoredPosition.y - 17f) < 0.1f,
                             "Copyright is not anchored above the Android bottom edge.");
                         var version = UnityEngine.Object.FindObjectsOfType<Text>(true)
-                            .SingleOrDefault(value => value.name == "Title Game Version");
+                            .SingleOrDefault(value => value.name == "Application Version");
                         Require(version != null &&
-                                version.text == $"Ver. {Application.version}" &&
-                                version.rectTransform.anchorMin.y < 0.001f,
+                                version.text == $"V{Application.version}" &&
+                                version.transform.IsChildOf(copyright),
                             "The bottom-centred game version label is missing.");
                         var session = ReadField<LovePlusPersistentSession>(
                             UnityEngine.Object.FindObjectOfType<LovePlusDemoBootstrap>(),
@@ -651,21 +661,19 @@ namespace LovePlus.Demo.Editor
                             RequireButton("Button", $"Title Menu Button {selection}");
                             var buttonRoot = menuButtons.Single(value =>
                                 value.name == $"Title Menu Button {selection}");
-                            var iconCircle = buttonRoot.Find("Icon Circle")?
-                                .GetComponent<Image>();
-                            Require(iconCircle?.sprite != null &&
-                                    iconCircle.sprite.name == "Com_btn_Light",
+                            var buttonImages = buttonRoot.GetComponentsInChildren<Image>(true);
+                            Require(buttonImages.Any(img => img.sprite != null && img.sprite.name == "Com_btn_Light"),
                                 $"Menu button {selection} is missing its original gray circle.");
-                            var effect = buttonRoot.Find("Effect")?.GetComponent<Image>();
-                            Require(effect?.sprite != null &&
-                                    effect.sprite.name == "C_Com_Btn_Efe",
+                            Require(buttonImages.Any(img => img.sprite != null && img.sprite.name == "C_Com_Btn_Efe"),
                                 $"Menu button {selection} is not using C_Com_Btn_Efe.");
                         }
                         RequireButton("Button", "Title Menu Button 1").onClick.Invoke();
                         Advance(0.15);
                         return;
                     case 4:
-                        if (ActiveObjectsNamed("Title Options") == 0) return;
+                        var bootstrap = UnityEngine.Object.FindObjectOfType<LovePlusDemoBootstrap>();
+                        if (ActiveObjectsNamed("Title Options") == 0 ||
+                            ReadField<bool>(bootstrap, "titleSettingsTransitionBusy")) return;
                         Require(title.Phase == LovePlusTitlePhase.Menu,
                             "Opening settings exited the native Title menu flow.");
                         Require(ActiveObjectsNamed("Original Title Menu") == 0,
@@ -675,13 +683,18 @@ namespace LovePlus.Demo.Editor
                         var titleBgm = typeof(LovePlusTitlePresentationController)
                             .GetField("bgmSource", BindingFlags.Instance |
                                 BindingFlags.NonPublic)?.GetValue(title) as AudioSource;
-                        Require(titleBgm != null && titleBgm.isPlaying,
+                        var titleBgmLoopInSettings = typeof(LovePlusTitlePresentationController)
+                            .GetField("bgmLoopSource", BindingFlags.Instance |
+                                BindingFlags.NonPublic)?.GetValue(title) as AudioSource;
+                        Require((titleBgm != null && titleBgm.isPlaying) ||
+                                (titleBgmLoopInSettings != null && titleBgmLoopInSettings.isPlaying),
                             "Title BGM stopped while the settings overlay was open.");
                         RequireButton("Title Options Back").onClick.Invoke();
                         Advance(0.15);
                         return;
                     case 5:
-                        if (!title.OriginalMenuReady) return;
+                        if (!title.OriginalMenuReady ||
+                            ReadField<bool>(UnityEngine.Object.FindObjectOfType<LovePlusDemoBootstrap>(), "titleSettingsTransitionBusy")) return;
                         Require(ActiveObjectsNamed("Title Options") == 0,
                             "Settings back button did not hide the overlay.");
                         Require(ActiveObjectsNamed("Original Title Menu") == 1,
@@ -711,17 +724,20 @@ namespace LovePlus.Demo.Editor
                         Advance(0.1);
                         return;
                     case 8:
-                        Require(ActiveObjectsNamed("Script Bank Select") == 1,
-                            "Free Mode did not open the existing SBIN selector.");
+                        var dokodemoUi = UnityEngine.Object.FindObjectOfType<LovePlusDokodemoDateUi>(true);
+                        Require(dokodemoUi != null && dokodemoUi.IsVisible,
+                            "Dokodemo Date (0x89) did not open LovePlusDokodemoDateUi.");
                         Require(!UnityEngine.Object.FindObjectOfType<
                                 LovePlusInstructionDebugPage>(true).IsVisible,
-                            "Free Mode left the instruction debug page visible.");
-                        VerifyScriptBankBrowser();
+                            "Dokodemo Date left the instruction debug page visible.");
+                        dokodemoUi.CloseToTitle();
+                        Require(!dokodemoUi.IsVisible,
+                            "Dokodemo Date UI did not close back to Title.");
                         DispatchTitleSelection(1, 0x30, false);
                         Advance(0.2);
                         return;
                     case 9:
-                        Require(title.Phase == LovePlusTitlePhase.Hidden,
+                        Require(title.StoryContentActive && ActiveObjectsNamed("Original Title Menu") == 0,
                             "Story Mode did not leave the Title menu.");
                         Require(ActiveObjectsNamed("Save File Select") == 1,
                             "Story Mode did not enter the save-slot selection flow.");

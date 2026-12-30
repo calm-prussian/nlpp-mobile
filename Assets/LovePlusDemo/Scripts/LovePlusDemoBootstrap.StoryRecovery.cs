@@ -89,7 +89,7 @@ namespace LovePlus.Demo
                             var driver = gameObject.AddComponent<ScenarioRuntimeDriver>();
                             scenarioDriver = driver;
                             driver.Initialize(activeScenarioState, commands,
-                                new SceneDataPresentationDispatchHandler(loaded.Presentations, scenarioPresentation),
+                                new SceneDataPresentationDispatchHandler(loaded.Presentations, scenarioPresentation, screenPresentation),
                                 loaded.Scripts, new ScenarioTicketCompletionSet(scenarioPresentation, audioPresentation,
                                     touchPresentation, backgroundPresentation, eventSpritePresentation, screenPresentation,
                                     AllPresentationBarrier));
@@ -152,9 +152,14 @@ namespace LovePlus.Demo
             finish(completed);
         }
 
+        internal static readonly LovePlusKonamiCommandSession StoryRecoveryKonamiSession =
+            new LovePlusKonamiCommandSession();
+
         private static void ConfigureStoryRecoveryResponses(NativeCommandRegistry commands)
         {
             var group = 0u;
+            StoryRecoveryKonamiSession.Reset();
+            StoryRecoveryKonamiSession.Configure(commands);
             // StoryRecovery owns its own dual-mode (touch + live bilingual voice) prompt on
             // 656 (reset-penalty:response). Override the full 649..656/699 voice-recognition
             // set so CreateScriptBankScenarioCommands' general 655 wait ticket cannot suspend
@@ -189,13 +194,16 @@ namespace LovePlus.Demo
                 _ => throw new ArgumentOutOfRangeException(nameof(group))
             };
             var resolved = false;
+            void OnKonamiCompleted() => CompleteOnce(0xffu);
             void CompleteOnce(uint code)
             {
                 if (resolved) return;
                 resolved = true;
+                StoryRecoveryKonamiSession.Completed -= OnKonamiCompleted;
                 StopStoryRecoveryVoiceListener();
                 finish(code);
             }
+            StoryRecoveryKonamiSession.Completed += OnKonamiCompleted;
             dialoguePresenter.ShowTextChoices(new[] { reply, "暂不回答" },
                 index => CompleteOnce(index == 0 ? 1u : 0xffu), keepDialogueVisible: true);
             var activeGirl = sceneGirl >= 0 && sceneGirl <= 2

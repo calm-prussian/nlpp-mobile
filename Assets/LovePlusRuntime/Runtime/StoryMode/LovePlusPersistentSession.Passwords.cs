@@ -28,6 +28,14 @@ namespace LovePlus.Scenario
             if (lover == null || !lover.IsActive || Progression.IsRetrospectActive ||
                 !Progression.IsAtEventBoundary || scheduledEventCheckpoint != null) return 0;
             var claims = store.LoadPasswordClaims();
+            var legacyClaimed = (claims[24 >> 3] & (1 << (24 & 7))) != 0;
+            if (legacyClaimed)
+            {
+                // Original 004b82e0: Lover Home load syncs savedata5+0x29 (owner+0x14) into Player+3c
+                // custom_28..2d and raises BIT 0x04000636 (clearing 0x04000639) whenever claim 24 is set.
+                var legacyVoiceCode = store.LoadLegacyPasswordVoiceCode();
+                LovePlusLoverPlayerNameSession.ApplyLegacyLinkageClaim(ScenarioState, legacyVoiceCode, clear0639: true);
+            }
             var pending = new List<int>();
             for (var index = 0; index < 53; index++)
                 if ((claims[index >> 3] & (1 << (index & 7))) != 0 &&

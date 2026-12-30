@@ -42,7 +42,7 @@ namespace LovePlus.Demo
             //explicitly chooses Friend1 versus Lover0; Home/Date/Travel copy0.
             if (eventGalleryReplay)
                 return (eventGalleryContext ?? throw new InvalidOperationException("Gallery audio context is unavailable.")).IsFriendMode ? 1 : 0;
-            if (activePlayMode is DemoPlayMode.LoverShop or DemoPlayMode.LoverDate or DemoPlayMode.CallingDate or DemoPlayMode.LoverTravel or
+            if (activePlayMode is DemoPlayMode.LoverShop or DemoPlayMode.LoverDate or DemoPlayMode.CallingDate or DemoPlayMode.DokodemoDate or DemoPlayMode.LoverTravel or
                 DemoPlayMode.LoverTelephone or DemoPlayMode.LoverQuiz or DemoPlayMode.LplusHome or
                 DemoPlayMode.LoverDeferredEvent or DemoPlayMode.LoverArchiveReplay or DemoPlayMode.Skip)
                 return 0;

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using LovePlus.Scenario;
 using UnityEngine;
 using UnityEngine.UI;
@@ -11,7 +12,9 @@ namespace LovePlus.Demo
         private Texture2D roomWallpaperTexture;
         private Sprite roomWallpaperSprite;
         private bool roomWallpaperLoaded;
-        private LovePlusRoomWallpaperStore RoomWallpaper => new LovePlusRoomWallpaperStore(gallerySaveRoot);
+        private string roomWallpaperLoadedPath;
+        private LovePlusRoomWallpaperStore RoomWallpaper =>
+            LovePlusRoomWallpaperStore.ForSlot(gallerySaveRoot, persistentSession?.SlotName);
 
         private void ShowLoverSettingsMenu(bool fromSkip)
         {
@@ -27,7 +30,7 @@ namespace LovePlus.Demo
                     settingsOverlay?.Show(LovePlusGameSettingsHost.Myroom, () => { RestoreLoverRoomMenuAfterOverlay(); },
                         loverInventoryRoot, loverRoomPageHeader);
                 }, true),
-#if UNITY_ANDROID || UNITY_EDITOR
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
                 ("Graphics Settings", "画质设置", () =>
                     settingsOverlay?.ShowGraphics(LovePlusGameSettingsHost.Myroom, () => RestoreLoverRoomMenuAfterOverlay(),
                         loverInventoryRoot, loverRoomPageHeader), true),
@@ -155,10 +158,10 @@ namespace LovePlus.Demo
             albumFilter = LovePlusPhotoAlbumFilter.All;
             ShowLoverPhotoAlbumPage(0);
         }
-        private void SetRoomWallpaper(Texture2D texture)
+        private void SetRoomWallpaper(Texture2D texture, string sourcePhotoId = null)
         {
             if (texture == null) throw new InvalidOperationException("照片尚未载入。");
-            RoomWallpaper.Save(texture.EncodeToPNG());
+            RoomWallpaper.Save(texture.EncodeToPNG(), sourcePhotoId);
             InvalidateRoomWallpaper(); RefreshRoomBackground();
         }
         private void InvalidateRoomWallpaper()
@@ -166,23 +169,42 @@ namespace LovePlus.Demo
             foreach (var backdrop in roomBackdrops) if (backdrop.Image != null && backdrop.Image.sprite == roomWallpaperSprite) backdrop.Image.sprite = null;
             if (roomWallpaperSprite != null) { if (Application.isPlaying) Destroy(roomWallpaperSprite); else DestroyImmediate(roomWallpaperSprite); }
             if (roomWallpaperTexture != null) ReleaseAlbumTexture(roomWallpaperTexture);
-            roomWallpaperTexture = null; roomWallpaperSprite = null; roomWallpaperLoaded = false; roomBackgroundResourcePath = null;
+            roomWallpaperTexture = null; roomWallpaperSprite = null; roomWallpaperLoaded = false; roomWallpaperLoadedPath = null; roomBackgroundResourcePath = null;
+        }
+        private void SyncRoomWallpaperAfterPhotoDeletion(string deletedPhotoId = null)
+        {
+            if (string.IsNullOrWhiteSpace(gallerySaveRoot)) return;
+            var store = RoomWallpaper;
+            var removed = !string.IsNullOrWhiteSpace(deletedPhotoId)
+                ? store.DeleteIfSourcePhoto(deletedPhotoId)
+                : store.DeleteIfSourcePhotoMissing(id => ActivePhotoAlbum.Read().Any(e => e.Record?.id == id));
+            if (removed)
+            {
+                InvalidateRoomWallpaper();
+                RefreshRoomBackground();
+            }
         }
         private bool TryApplyRoomWallpaper()
         {
             if (persistentSession?.Progression?.LoverMode?.IsActive != true || persistentSession.Progression.IsRetrospectActive == true || string.IsNullOrWhiteSpace(gallerySaveRoot)) return false;
+            var store = RoomWallpaper;
+            if (roomWallpaperLoaded && !string.Equals(roomWallpaperLoadedPath, store.Path, StringComparison.Ordinal))
+            {
+                InvalidateRoomWallpaper();
+            }
             if (!roomWallpaperLoaded)
             {
                 roomWallpaperLoaded = true;
+                roomWallpaperLoadedPath = store.Path;
                 try
                 {
-                    var bytes = RoomWallpaper.Read();
+                    var bytes = store.Read();
                     if (bytes == null) return false;
                     roomWallpaperTexture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
                     if (!roomWallpaperTexture.LoadImage(bytes)) throw new System.IO.IOException("壁纸图像无法读取。");
                     roomWallpaperSprite = Sprite.Create(roomWallpaperTexture, new Rect(0, 0, roomWallpaperTexture.width, roomWallpaperTexture.height), new Vector2(.5f, .5f));
                 }
-                catch (Exception error) { InvalidateRoomWallpaper(); roomWallpaperLoaded = true; Debug.LogWarning("LOVEPLUS_WALLPAPER: " + error.Message); }
+                catch (Exception error) { InvalidateRoomWallpaper(); roomWallpaperLoaded = true; roomWallpaperLoadedPath = store.Path; Debug.LogWarning("LOVEPLUS_WALLPAPER: " + error.Message); }
             }
             if (roomWallpaperSprite == null) return false;
             foreach (var backdrop in roomBackdrops)

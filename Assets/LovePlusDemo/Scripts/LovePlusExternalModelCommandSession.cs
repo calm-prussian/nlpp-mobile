@@ -329,7 +329,14 @@ namespace LovePlus.Demo
         private readonly LovePlusCharacterDrawSubmission characterDraws = new LovePlusCharacterDrawSubmission();
         public void BindCharacterCamera(Camera camera) => characterDraws.BindCamera(camera);
         public void BindSecondaryCharacterCamera(Camera camera) => characterDraws.BindSecondaryCamera(camera);
+        public IDisposable RegisterCharacterFloorShadowSurface(GameObject root) => characterDraws.RegisterFloorShadowSurface(root);
         public IDisposable RegisterCharacterSceneSurface(GameObject root) => characterDraws.RegisterSceneSurface(root);
+        public IDisposable RegisterCharacterFoodSource(Action<List<LovePlusCharacterDrawSubmission.FoodDrawGroup>> collector) =>
+            characterDraws.RegisterFoodSource(collector);
+        public void ConfigureCharacterOutline(bool enabled, Func<bool> suspended = null) =>
+            characterDraws.ConfigureRegularOutline(enabled, suspended);
+        public void SetCharacterOutlineEnabled(bool enabled) =>
+            characterDraws.SetRegularOutlineEnabled(enabled);
         public IReadOnlyList<LovePlusPhotographySceneDepth.Draw> PhotographyDraws(out Vector4 range, out Vector4 plane,
             Transform auxiliaryTransform = null, IReadOnlyList<Renderer> auxiliaryDraws = null) =>
             characterDraws.PhotographyDraws(out range, out plane, auxiliaryTransform, auxiliaryDraws);
@@ -504,6 +511,7 @@ namespace LovePlus.Demo
         {
             ThrowIfDisposed();
             active = true;
+            visible = true;
             SetFallbackVisible(false);
             selectedGirl = storyGirl;
             var lifetime = lifetimeGeneration;
@@ -543,6 +551,7 @@ namespace LovePlus.Demo
         public void Deactivate()
         {
             playbackPaused = false;
+            visible = true;
             kissHeadMaterialOverride = null;
             currentPresentBoxAuxiliaryPackage = -1;
             gazeState = new LovePlusNativeGazeState();
@@ -1425,10 +1434,12 @@ namespace LovePlus.Demo
             currentHairVariant = hairVariant;
             if (loaded?.Container == null) return;
             var matrices = LovePlusNativeBoneMatrices.Bind(loaded.Container);
+            var physics = loaded.Container.GetComponent<LovePlusNativePhysicsController>();
             var factor = LovePlusNativeHairGrowth.GrowthFactor(hairVariant);
             if (factor <= 0f)
             {
                 matrices.ClearHairGrowth();
+                physics?.RefreshHairGrowthRestLengths();
                 return;
             }
             var hairModelKey = fashionComponents.FirstOrDefault(component =>
@@ -1440,12 +1451,14 @@ namespace LovePlus.Demo
             if (!LovePlusNativeHairGrowth.TryGetEntries(hairModelKey, out var entries) || entries == null || entries.Length == 0)
             {
                 matrices.ClearHairGrowth();
+                physics?.RefreshHairGrowthRestLengths();
                 return;
             }
             var hostBones = loaded.Container.GetComponent<LovePlusModelIdentity>()?.BoneTransforms();
             if (hostBones == null || hostBones.Count == 0)
             {
                 matrices.ClearHairGrowth();
+                physics?.RefreshHairGrowthRestLengths();
                 return;
             }
             var offsets = new Dictionary<Transform, Vector3>(entries.Length);
@@ -1455,6 +1468,7 @@ namespace LovePlus.Demo
                     offsets[bone] = new Vector3(entry.X * factor, entry.Y * factor, entry.Z * factor);
             }
             matrices.SetHairGrowth(offsets);
+            physics?.RefreshHairGrowthRestLengths();
         }
 
         private async Task ApplySlotZeroControllerAsync(LovePlusLoadedDebugModel primary,
@@ -2089,10 +2103,23 @@ namespace LovePlus.Demo
         }
 
         private bool playbackPaused;
+        private readonly Queue<IDisposable> pendingDeferredDisposals = new Queue<IDisposable>();
         public void SetPlaybackPaused(bool paused) => playbackPaused = paused;
+
+        private void DrainDeferredDisposals(int maxCount)
+        {
+            while (maxCount-- > 0 && pendingDeferredDisposals.Count > 0)
+            {
+                var victim = pendingDeferredDisposals.Dequeue();
+                try { victim?.Dispose(); }
+                catch (Exception ex) { Debug.LogWarning("Deferred visual disposal warning: " + ex.Message); }
+            }
+        }
 
         public void Tick(float deltaSeconds)
         {
+            if (deltaSeconds > 0f && pendingDeferredDisposals.Count > 0)
+                DrainDeferredDisposals(2);
             if (playbackPaused) return;
             if (loadCancellation != null || appearancePendingCount > 0) return;
             ApplyFaceApplication(faceCommands.Tick((int)(Mathf.Max(0, deltaSeconds) * 1000f),
@@ -2331,8 +2358,15 @@ namespace LovePlus.Demo
                 new LovePlusNativeCompositeMaterialBindings.Composite(owner.Models, owner.Renderers)));
             characterDraws.Publish(drawOwners);
             LovePlusNativeShaderPreparation.WarmupOffscreenRender(drawOwners.SelectMany(owner => owner.Renderers));
-            foreach (var owner in publishedVisuals.Keys.Where(owner => !current.ContainsKey(owner)).ToArray())
-                owner.Dispose();
+            foreach (var pair in publishedVisuals)
+            {
+                if (current.ContainsKey(pair.Key)) continue;
+                if (pair.Value != null) pair.Value.SetActive(false);
+                if (Application.isPlaying)
+                    pendingDeferredDisposals.Enqueue(pair.Key);
+                else
+                    pair.Key.Dispose();
+            }
             publishedVisuals.Clear();
             foreach (var pair in current)
             {
@@ -2474,6 +2508,7 @@ namespace LovePlus.Demo
             {
                 return;
             }
+            DrainDeferredDisposals(int.MaxValue);
             characterDraws.Dispose();
             Deactivate();
             modelCache.Dispose();
@@ -2767,7 +2802,7 @@ namespace LovePlus.Demo
                 parent,
                 parent.gameObject.layer,
                 attachAccessory,
-                token, textureLibrary: textureLibrary, activateWhenReady: false, modelCache: modelCache, textureCache: originalTextureCache);
+                token, textureLibrary: textureLibrary, activateWhenReady: false, modelCache: modelCache, textureCache: originalTextureCache, productionMode: true);
             if (generation != loadGeneration || token.IsCancellationRequested || !active)
             {
                 result.Dispose();

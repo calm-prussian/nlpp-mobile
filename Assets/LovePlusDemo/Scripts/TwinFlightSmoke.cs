@@ -40,6 +40,40 @@ namespace LovePlus.Demo.Bee
             Check(TwinHost.InsertScore(board,1000)==1 && board[1]==900,"New high score");
         }
 
+        static void TestPortraitFallbackAndLandscapePipGeometry()
+        {
+            foreach (float u in new[] { 1f, 2f })
+            {
+                // 1. Issue #36 regression: Portrait-locked 1080x2640 (9:22 foldable), 1080x1920 (9:16), and 1536x2048 (3:4)
+                // must cleanly stack Top HUD -> Game viewport -> Centered 4:3 Girlfriend PiP -> Lower controller pad with zero overlap.
+                var portraitCases = new[]
+                {
+                    (w: 1080f, h: 2640f, safe: new Rect(0f, 42f, 1080f, 2502f)),
+                    (w: 1080f, h: 1920f, safe: new Rect(0f, 0f, 1080f, 1920f)),
+                    (w: 1536f, h: 2048f, safe: new Rect(0f, 24f, 1536f, 1980f)),
+                };
+                foreach (var c in portraitCases)
+                {
+                    ArcadeCompanion.ComputePortraitFallbackLayout(c.w, c.h, c.safe, u,
+                        out float topHudY, out float gameCenterY, out float padCenterY, out Rect pip);
+                    float hudBottomY = topHudY + 29f * u;
+                    float gameTopY = gameCenterY - 120f * u;
+                    float gameBottomY = gameCenterY + 120f * u;
+                    float dpadTopY = padCenterY - 39.5f * u;
+                    Check(hudBottomY <= gameTopY - 4f * u, "Portrait fallback Top HUD overlapped game viewport.");
+                    Check(pip.yMin >= gameBottomY + 4f * u, "Portrait fallback Girlfriend PiP overlapped game viewport.");
+                    Check(Mathf.Abs(pip.width / pip.height - 4f / 3f) < 0.01f, "Portrait fallback Girlfriend PiP lost 4:3 aspect.");
+                    Check(pip.yMax + 30f * u <= dpadTopY, "Portrait fallback Girlfriend PiP + subtitles overlapped D-pad/A/B controls.");
+                }
+
+                // 2. Normal Landscape 2640x1080 / 1920x1080 keeps flush Top-Right 4:3 PiP above A button.
+                var pipLandscape = ArcadeCompanion.ComputeTopRightPipRect(2640f, 1080f, u, 14f * u);
+                Check(pipLandscape.x > 100f * u && pipLandscape.y < -100f * u &&
+                      Mathf.Abs(pipLandscape.width / pipLandscape.height - 4f / 3f) < 0.01f,
+                    "Landscape Top-Right Girlfriend PiP regression.");
+            }
+        }
+
         static void TestMenu()
         {
             var state=new ScenarioGameState();
@@ -438,6 +472,7 @@ namespace LovePlus.Demo.Bee
                 for(int i=0;i<30000 && solo.State!=TwinFlight.Phase.Lost;i++) solo.Step(default);
                 Check(solo.State==TwinFlight.Phase.Lost,"Defeat");
             }
+            TestPortraitFallbackAndLandscapePipGeometry();
             Debug.Log("TWIN_FLIGHT_SMOKE_OK");
         }
     }

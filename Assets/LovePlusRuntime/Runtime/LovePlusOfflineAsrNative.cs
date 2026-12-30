@@ -47,9 +47,28 @@ namespace LovePlus.Content
             out float outNoSpeechProb);
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int lp_asr_transcribe_bilingual(
+            IntPtr ctx,
+            float[] pcm16kMono,
+            int sampleCount,
+            byte[] jaPromptUtf8,
+            byte[] zhPromptUtf8,
+            int nThreads,
+            byte[] outJaUtf8,
+            int outJaCapacity,
+            out float outJaAvgProb,
+            out float outJaNoSpeechProb,
+            byte[] outZhUtf8,
+            int outZhCapacity,
+            out float outZhAvgProb,
+            out float outZhNoSpeechProb);
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         private static extern IntPtr lp_asr_last_error();
 
         private static bool? cachedAvailable;
+        private static bool? cachedBilingualEntryPoint;
+        private static string unavailableReason = string.Empty;
 
         public static bool IsLibraryAvailable()
         {
@@ -57,14 +76,24 @@ namespace LovePlus.Content
                 return cachedAvailable.Value;
             try
             {
-                cachedAvailable = lp_asr_is_available() != 0;
+                var ok = lp_asr_is_available() != 0;
+                if (!ok)
+                {
+                    var errPtr = lp_asr_last_error();
+                    unavailableReason = errPtr == IntPtr.Zero
+                        ? "当前设备 CPU 不支持离线语音识别所需的 ARMv8.2 指令集，已自动回退为触屏模式。"
+                        : Marshal.PtrToStringUTF8(errPtr) ?? string.Empty;
+                }
+                cachedAvailable = ok;
             }
             catch (DllNotFoundException)
             {
+                unavailableReason = "未检测到原生离线语音插件 (loveplus_asr)";
                 cachedAvailable = false;
             }
             catch (EntryPointNotFoundException)
             {
+                unavailableReason = "原生离线语音插件版本不匹配";
                 cachedAvailable = false;
             }
             return cachedAvailable.Value;
@@ -148,10 +177,88 @@ namespace LovePlus.Content
             return byteLen;
         }
 
+        public static int TranscribeBilingual(
+            IntPtr context,
+            float[] pcm16kMono,
+            int sampleCount,
+            string japanesePrompt,
+            string chinesePrompt,
+            int threads,
+            out string japaneseText,
+            out float japaneseAvgProb,
+            out float japaneseNoSpeechProb,
+            out string chineseText,
+            out float chineseAvgProb,
+            out float chineseNoSpeechProb)
+        {
+            japaneseText = string.Empty;
+            japaneseAvgProb = 0f;
+            japaneseNoSpeechProb = 1f;
+            chineseText = string.Empty;
+            chineseAvgProb = 0f;
+            chineseNoSpeechProb = 1f;
+            if (context == IntPtr.Zero || pcm16kMono == null || sampleCount <= 0 || !IsLibraryAvailable())
+                return -1;
+
+            if (cachedBilingualEntryPoint != false)
+            {
+                try
+                {
+                    var boundedCount = Math.Min(sampleCount, pcm16kMono.Length);
+                    var jaPromptBytes = string.IsNullOrWhiteSpace(japanesePrompt) ? null : NullTerminatedUtf8(japanesePrompt);
+                    var zhPromptBytes = string.IsNullOrWhiteSpace(chinesePrompt) ? null : NullTerminatedUtf8(chinesePrompt);
+                    var jaBuffer = new byte[1024];
+                    var zhBuffer = new byte[1024];
+
+                    var rc = lp_asr_transcribe_bilingual(
+                        context,
+                        pcm16kMono,
+                        boundedCount,
+                        jaPromptBytes,
+                        zhPromptBytes,
+                        threads,
+                        jaBuffer,
+                        jaBuffer.Length,
+                        out japaneseAvgProb,
+                        out japaneseNoSpeechProb,
+                        zhBuffer,
+                        zhBuffer.Length,
+                        out chineseAvgProb,
+                        out chineseNoSpeechProb);
+                    cachedBilingualEntryPoint = true;
+                    if (rc == 0)
+                    {
+                        japaneseText = DecodeNullTerminatedUtf8(jaBuffer);
+                        chineseText = DecodeNullTerminatedUtf8(zhBuffer);
+                    }
+                    return rc;
+                }
+                catch (EntryPointNotFoundException)
+                {
+                    cachedBilingualEntryPoint = false;
+                }
+            }
+
+            var jaRc = Transcribe(context, pcm16kMono, sampleCount, "ja", japanesePrompt, threads,
+                out japaneseText, out japaneseAvgProb, out japaneseNoSpeechProb);
+            if (jaRc < 0)
+                return jaRc;
+            var zhRc = Transcribe(context, pcm16kMono, sampleCount, "zh", chinesePrompt, threads,
+                out chineseText, out chineseAvgProb, out chineseNoSpeechProb);
+            return zhRc < 0 ? zhRc : 0;
+        }
+
+        private static string DecodeNullTerminatedUtf8(byte[] buffer)
+        {
+            var len = Array.IndexOf(buffer, (byte)0);
+            if (len < 0) len = buffer.Length;
+            return len == 0 ? string.Empty : Encoding.UTF8.GetString(buffer, 0, len).Trim();
+        }
+
         public static string GetLastError()
         {
             if (!IsLibraryAvailable())
-                return "Native ASR library is not installed.";
+                return string.IsNullOrEmpty(unavailableReason) ? "Native ASR library is not installed." : unavailableReason;
             var ptr = lp_asr_last_error();
             return ptr == IntPtr.Zero ? string.Empty : Marshal.PtrToStringUTF8(ptr) ?? string.Empty;
         }

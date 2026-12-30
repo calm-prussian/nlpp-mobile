@@ -51,6 +51,7 @@ namespace LovePlus.Demo.Editor
             VerifyLplusConversationVoiceSelection();
             VerifyScriptRecognitionVoiceAllNineModes();
             VerifySettingsUiAndIosPlistPostprocessor();
+            VerifyStage1QuickWinContracts();
             var nativeNote = VerifyNativeAsrLibraryIfPresent();
             return $"LOVEPLUS_VOICE_AND_BLOW_SMOKE_PASS checks={checks} {nativeNote}";
         }
@@ -206,6 +207,50 @@ namespace LovePlus.Demo.Editor
                      new LovePlusBilingualTranscript("", 0f, 1f, "嗯", 0.9f, 0.02f, 5, 8), lplusWakeCands, out var mw3, minScore: 0.69f) &&
                  mw3.CandidateId == 203,
                 "Chinese '嗯' failed to match L+ caption '嗯ー'.");
+
+            // Issue #31 regression: L+ Janken (0x5a7) candidates (3 affirmative + 6 negative readings).
+            // Colloquial Chinese words ("好", "可以", "行") not in the bubble captions must NEVER falsely
+            // trigger the negative rejection options (0x5ab: 算了 / 够了 / イイエ / シナイ / もういい) even if
+            // forced-Japanese Whisper hallucinates short negative rhymes ("もういい", "コイ", "ホイ", "シナイ", "シイ").
+            var jankenCands = new[]
+            {
+                new LovePlusSpeechCandidate(0, new[] { "ハイ", "はい" }, new[] { "是" }),
+                new LovePlusSpeechCandidate(1, new[] { "ヤル", "やる" }, new[] { "要" }),
+                new LovePlusSpeechCandidate(2, new[] { "スル", "する" }, new[] { "做" }),
+                new LovePlusSpeechCandidate(3, new[] { "イイエ" }, Array.Empty<string>()),
+                new LovePlusSpeechCandidate(4, new[] { "ヤラナイ", "やらない" }, new[] { "算了" }),
+                new LovePlusSpeechCandidate(5, new[] { "シナイ" }, Array.Empty<string>()),
+                new LovePlusSpeechCandidate(6, new[] { "モウイイ", "もういい" }, new[] { "够了" }),
+                new LovePlusSpeechCandidate(7, new[] { "ヤメル" }, Array.Empty<string>()),
+                new LovePlusSpeechCandidate(8, new[] { "ストップ" }, Array.Empty<string>()),
+                new LovePlusSpeechCandidate(-999, new[] { "ザザザ", "ガガガ", "カカカ" }, null, isGarbageSink: true),
+            };
+            var colloquialFalseRejectCases = new[]
+            {
+                new LovePlusBilingualTranscript("もういい", 0.52f, 0.25f, "好", 0.88f, 0.04f, 10, 101),
+                new LovePlusBilingualTranscript("ホイ", 0.60f, 0.20f, "好", 0.85f, 0.05f, 10, 102),
+                new LovePlusBilingualTranscript("コイ", 0.62f, 0.18f, "可以", 0.90f, 0.03f, 10, 103),
+                new LovePlusBilingualTranscript("もういい", 0.55f, 0.22f, "可以", 0.89f, 0.04f, 10, 104),
+                new LovePlusBilingualTranscript("シナイ", 0.58f, 0.20f, "行", 0.87f, 0.04f, 10, 105),
+                new LovePlusBilingualTranscript("シイ", 0.75f, 0.10f, "", 0f, 1f, 10, 106),
+                new LovePlusBilingualTranscript("コイ", 0.75f, 0.10f, "", 0f, 1f, 10, 107),
+                new LovePlusBilingualTranscript("ヨイ", 0.75f, 0.10f, "", 0f, 1f, 10, 108),
+            };
+            foreach (var tr in colloquialFalseRejectCases)
+            {
+                Need(!LovePlusBilingualSpeechMatcher.TryMatchBilingual(tr, jankenCands, out var badMatch, minScore: 0.69f),
+                    $"Colloquial utterance (zh='{tr.ChineseText}', ja='{tr.JapaneseText}') falsely matched candidate {badMatch.CandidateId} ('{badMatch.MatchedPhrase}', score={badMatch.Score:F2}).");
+            }
+            // Genuine affirmative & negative phrases in both Chinese and Japanese must still match cleanly.
+            Need(LovePlusBilingualSpeechMatcher.TryMatchBilingual(
+                     new LovePlusBilingualTranscript("はい", 0.8f, 0.05f, "是", 0.92f, 0.02f, 10, 109), jankenCands, out var okZh, minScore: 0.69f) &&
+                 okZh.CandidateId == 0, "Chinese '是' failed to match Janken affirmative.");
+            Need(LovePlusBilingualSpeechMatcher.TryMatchBilingual(
+                     new LovePlusBilingualTranscript("もういい", 0.90f, 0.03f, "もういい", 0.40f, 0.40f, 10, 110), jankenCands, out var noJa, minScore: 0.69f) &&
+                 noJa.CandidateId == 6, "Genuine Japanese 'もういい' failed to match Janken negative.");
+            Need(LovePlusBilingualSpeechMatcher.TryMatchBilingual(
+                     new LovePlusBilingualTranscript("", 0f, 1f, "算了", 0.91f, 0.03f, 10, 111), jankenCands, out var noZh, minScore: 0.69f) &&
+                 noZh.CandidateId == 4, "Chinese '算了' failed to match Janken negative.");
         }
 
         private static void VerifyTravelDreamBlowDualMode()
@@ -334,6 +379,55 @@ namespace LovePlus.Demo.Editor
             }
             Need(kwSession.ChooseRecognizedVoice(firstActive.Id) && kwSession.CurrentId != -1,
                 "ChooseRecognizedVoice did not select keyword when L+ voice option is enabled.");
+
+            // Issue #31 Part B regression: actual L+ Janken (0x5a7 -> BuildSuccessors) supports colloquial
+            // Chinese affirmatives ("好", "好的", "好啊", "可以", "行", "嗯"), blocks negated phrases
+            // ("不好", "不可以", "不行", "不是", "不要"), and normalizes mistranslated イイエ ("好啊" -> "不是").
+            var allIds = catalog.Keywords.Where(x => (x.Flags & 0x20) == 0).Select(x => (ushort)x.Id).ToArray();
+            var jankenSession = new LovePlusLplusKeywordSession(catalog, new LovePlusLplusKeywordSession.Inputs
+            {
+                Clock = () => now,
+                ReadMode = () => 2,
+                ReadChannel = () => 0,
+                ReadSharedFlags = () => shared.Flags,
+                NextRandom = _ => 0,
+                Query = (_, _) => allIds,
+                ProcessPresent = true,
+            });
+            jankenSession.SetKeywordMode(2); // Original feedback type 55 sets KeywordMode = 2 on Janken 0x5a7.
+            Need(jankenSession.RequestKind(8) && jankenSession.BuildSuccessors(),
+                "Janken 0x5a7 failed to build L+ successor choices.");
+            var realJankenCands = jankenSession.BuildVoiceCandidates(false, out var jankenJaHint, out var jankenZhHint);
+            Need(!jankenJaHint.Contains("シナイ") && !jankenJaHint.Contains("イイエ") && !jankenJaHint.Contains("ストップ") &&
+                 jankenZhHint.Contains("好") && jankenZhHint.Contains("可以") && jankenZhHint.Contains("行"),
+                $"Janken voice hints were not normalized/enriched: ja='{jankenJaHint}', zh='{jankenZhHint}'.");
+            foreach (var colloquialYes in new[] { "好", "好的", "好啊", "可以", "行", "嗯", "是", "要", "做" })
+            {
+                var tr = new LovePlusBilingualTranscript("もういい", 0.50f, 0.25f, colloquialYes, 0.90f, 0.03f, 8, 200);
+                Need(LovePlusBilingualSpeechMatcher.TryMatchBilingual(tr, realJankenCands, out var hitYes) &&
+                     hitYes.CandidateId >= 0 && hitYes.CandidateId <= 2,
+                    $"Colloquial Chinese affirmative '{colloquialYes}' did not match Janken affirmative (got id={hitYes.CandidateId}, phrase='{hitYes.MatchedPhrase}').");
+            }
+            foreach (var negated in new[] { "不好", "不可以", "不行", "不是", "不要", "算了", "够了" })
+            {
+                var tr = new LovePlusBilingualTranscript("", 0f, 1f, negated, 0.90f, 0.03f, 8, 210);
+                var matchedNeg = LovePlusBilingualSpeechMatcher.TryMatchBilingual(tr, realJankenCands, out var hitNeg);
+                Need(!matchedNeg || hitNeg.CandidateId >= 3,
+                    $"Negated Chinese '{negated}' falsely matched Janken affirmative {hitNeg.CandidateId} ('{hitNeg.MatchedPhrase}').");
+            }
+
+            // Verify 0x81 -> 0x82 (ハイ / 是) vs 0x83 (イイエ / いいえ -> normalized from "好啊" to "不是")
+            typeof(LovePlusLplusKeywordSession)
+                .GetProperty(nameof(LovePlusLplusKeywordSession.CurrentId))
+                .SetValue(jankenSession, (short)0x81);
+            Need(jankenSession.BuildSuccessors(), "Prompt 0x81 failed to build L+ Yes/No successor choices.");
+            var yesNoCands = jankenSession.BuildVoiceCandidates(false, out _, out var yesNoZhHint);
+            Need(yesNoZhHint.Contains("不是") && !yesNoZhHint.Contains("好啊"),
+                $"Mistranslated イイエ ('好啊') was not normalized to '不是': zhHint='{yesNoZhHint}'.");
+            Need(LovePlusBilingualSpeechMatcher.TryMatchBilingual(
+                     new LovePlusBilingualTranscript("", 0f, 1f, "好啊", 0.91f, 0.02f, 8, 220), yesNoCands, out var yesHit) &&
+                 yesHit.CandidateId == 0,
+                "Speaking '好啊' on 0x81 Yes/No prompt failed to select ハイ affirmative.");
 
             // Verify 7-frame top-right VoiceRecognitionIndicator creation, world-center L+ alignment & frame cycling
             var canvasGo = new GameObject("MicIconTestCanvas", typeof(RectTransform), typeof(Canvas));
@@ -662,10 +756,168 @@ namespace LovePlus.Demo.Editor
                 var plistContent = File.ReadAllText(tempPlist);
                 Need(plistContent.Contains("NSMicrophoneUsageDescription"),
                     "iOS Info.plist postprocessor did not inject NSMicrophoneUsageDescription.");
+                Need(plistContent.Contains("UISupportedInterfaceOrientations") &&
+                     plistContent.Contains("UISupportedInterfaceOrientations~ipad") &&
+                     plistContent.Contains("UIInterfaceOrientationPortrait") &&
+                     plistContent.Contains("UIInterfaceOrientationLandscapeLeft") &&
+                     plistContent.Contains("UIInterfaceOrientationLandscapeRight"),
+                    "iOS Info.plist postprocessor did not inject Portrait + Landscape supported orientations.");
+                Need(plistContent.Contains("CADisableMinimumFrameDurationOnPhone"),
+                    "iOS Info.plist postprocessor did not inject CADisableMinimumFrameDurationOnPhone for 120Hz ProMotion.");
             }
             finally
             {
                 if (File.Exists(tempPlist)) File.Delete(tempPlist);
+            }
+        }
+
+        private static void VerifyStage1QuickWinContracts()
+        {
+            // 1. ScriptRecognitionVoice MinScore scaling & modes 4..8 loudness gating + Mode 2 full 9 touch options
+            var rec = new LovePlusScriptRecognitionVoiceSession();
+            rec.Initialize();
+            rec.ConfigureDictionary(girlSelector: 0, dictMode: 2, minScore: 20);
+            _ = rec.BuildCandidates("", "", out _, out var mode2Touches, out _, out _);
+            Need(mode2Touches.Count == 9 && mode2Touches[8].Outcome.RecVoiceWordIndex == 8u,
+                "Mode 2 touch options did not expose all 9 calling names (0..8).");
+
+            rec.ConfigureDictionary(girlSelector: 0, dictMode: 4, minScore: 20);
+            var quietConfession = new LovePlusBilingualTranscript("", 0f, 1f, "爱花我爱你", 0.95f, 0f, 5.0, 1, peakAmplitude: 0.02f, nativePeakVolume: 8);
+            Need(!rec.TryMatchTranscript(quietConfession, "", "", out _, out var rejectedLowVol) && rejectedLowVol,
+                "Confession mode 4 did not reject quiet whisper below loudness threshold.");
+
+            var loudConfession = new LovePlusBilingualTranscript("", 0f, 1f, "爱花我爱你", 0.95f, 0f, 5.0, 2, peakAmplitude: 0.16f, nativePeakVolume: 42);
+            Need(rec.TryMatchTranscript(loudConfession, "", "", out var loudOut, out rejectedLowVol) && !rejectedLowVol && loudOut.RecVoiceIndex == 1u,
+                "Confession mode 4 rejected a sufficiently loud utterance.");
+
+            rec.ConfigureDictionary(girlSelector: 0, dictMode: 0, minScore: 20);
+            var quietNormalCall = new LovePlusBilingualTranscript("", 0f, 1f, "爱花", 0.95f, 0f, 5.0, 3, peakAmplitude: 0.02f, nativePeakVolume: 8);
+            Need(rec.TryMatchTranscript(quietNormalCall, "", "", out var quietCallOut) && quietCallOut.RecVoiceIndex == 2u,
+                "Normal calling mode 0 should not require shouting loudness.");
+
+            rec.ConfigureDictionary(girlSelector: 0, dictMode: 0, minScore: 60);
+            Need(rec.EffectiveMatchThreshold > 0.84f,
+                "High script MinScore=60 did not raise EffectiveMatchThreshold.");
+
+            // 2. L+ dynamic Lover calling name (HerName) & Kind==2 unrecognized voice fallback
+            var lplusCat = LovePlusLplusKeywordCatalog.ForGirl(0);
+            var callAndFallbackIds = lplusCat.Keywords
+                .Where(k => k.StringIndices.Contains((short)1) || k.StringIndices.Contains((short)-1))
+                .Take(16)
+                .Select(k => unchecked((ushort)k.Id))
+                .ToArray();
+            using (var kw = new LovePlusLplusKeywordSession(lplusCat, new LovePlusLplusKeywordSession.Inputs
+            {
+                ReadMode = () => 0,
+                ReadChannel = () => 0,
+                ReadSharedFlags = () => 0u,
+                Clock = () => new DateTime(2026, 6, 1, 12, 0, 0),
+                NextRandom = _ => 0,
+                Query = (_, _) => callAndFallbackIds,
+                ReadCallingNameAliases = () => (new[] { "マナチャン" }, new[] { "爱酱", "小爱花" }),
+            }))
+            {
+                Need(kw.Prepare(), "L+ keyword session failed to prepare calling/fallback fixture.");
+                var cands = kw.BuildVoiceCandidates(false, out _, out _);
+                var nickTr = new LovePlusBilingualTranscript("", 0f, 1f, "爱酱", 0.95f, 0.01f, 5.0, 10);
+                Need(LovePlusBilingualSpeechMatcher.TryMatchBilingual(nickTr, cands, out var nickMatch, minScore: 0.69f) &&
+                     nickMatch.CandidateId >= 0 && kw.CanRecognizeVoiceChoice(nickMatch.CandidateId),
+                    "L+ dynamic Lover calling name ('爱酱') did not match heroine calling-name group.");
+
+                if (kw.CanRecognizeUnrecognizedVoiceChoice())
+                {
+                    Need(kw.ChooseUnrecognizedVoice() && kw.CurrentId != -1,
+                        "L+ Kind==2 ChooseUnrecognizedVoice fallback did not select a keyword.");
+                }
+            }
+
+            // 3. SoundFontPcm verified buffer SHA-256 caching
+            var pcmBytes = new byte[32];
+            for (var i = 0; i < pcmBytes.Length; i++) pcmBytes[i] = (byte)(i * 7 + 3);
+            string Sha(byte[] b, int off, int len)
+            {
+                using var d = System.Security.Cryptography.SHA256.Create();
+                return BitConverter.ToString(d.ComputeHash(b, off, len)).Replace("-", "").ToLowerInvariant();
+            }
+            var fontMeta = new LovePlusRandomSoundFontData
+            {
+                bytes = pcmBytes.Length,
+                sample_data_offset = 8,
+                sample_data_bytes = 16,
+                sample_frame_count = 8,
+                sha256 = Sha(pcmBytes, 0, pcmBytes.Length),
+                sample_pcm_sha256 = Sha(pcmBytes, 8, 16),
+            };
+            var beforeHashes = LovePlusSoundFontPcm.LastHashComputationCountForTests;
+            using (var sf1 = new LovePlusSoundFontPcm(fontMeta, pcmBytes))
+            {
+                var afterFirst = LovePlusSoundFontPcm.LastHashComputationCountForTests;
+                Need(afterFirst == beforeHashes + 2, "First SoundFontPcm construction must compute 2 SHA-256 digests.");
+                using var sf2 = new LovePlusSoundFontPcm(fontMeta, pcmBytes);
+                Need(LovePlusSoundFontPcm.LastHashComputationCountForTests == afterFirst,
+                    "Second SoundFontPcm construction on same verified buffer recomputed SHA-256.");
+            }
+
+            // 4. Per-slot wallpaper isolation, source photo auto-reset, 200/120 photo separation & gallery clear guard
+            var tempRoot = Path.Combine(Path.GetTempPath(), "loveplus-stage1-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempRoot);
+            try
+            {
+                var tinyPng = new Texture2D(2, 2, TextureFormat.RGB24, false);
+                byte[] pngBytes;
+                try
+                {
+                    tinyPng.SetPixels(new[] { Color.white, Color.cyan, Color.magenta, Color.yellow });
+                    tinyPng.Apply();
+                    pngBytes = tinyPng.EncodeToPNG();
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(tinyPng);
+                }
+
+                var wp1 = LovePlusRoomWallpaperStore.ForSlot(tempRoot, "save01");
+                var wp2 = LovePlusRoomWallpaperStore.ForSlot(tempRoot, "save02");
+                var photoId = Guid.NewGuid().ToString("N");
+                wp1.Save(pngBytes, photoId);
+                Need(wp1.HasWallpaper && !wp2.HasWallpaper && wp1.ReadSourcePhotoId() == photoId,
+                    "RoomWallpaperStore failed to isolate save01 from save02 or record sourcePhotoId.");
+                Need(!wp1.DeleteIfSourcePhoto(Guid.NewGuid().ToString("N")) && wp1.HasWallpaper,
+                    "DeleteIfSourcePhoto deleted wallpaper on non-matching photo ID.");
+                Need(wp1.DeleteIfSourcePhoto(photoId) && !wp1.HasWallpaper,
+                    "DeleteIfSourcePhoto failed to clear wallpaper when its source photo was deleted.");
+
+                var albumDir = Path.Combine(tempRoot, "album");
+                var album = new LovePlusPhotoAlbum(albumDir);
+                var camRec = album.Save(pngBytes, new DateTime(2026, 6, 1, 10, 0, 0), 0, 2, 2, "original-story-camera");
+                var mailRec = album.Save(pngBytes, new DateTime(2026, 6, 1, 10, 5, 0), 0, 2, 2, "original-story-camera");
+                album.SetPhotoMail(mailRec.id, true);
+                Need(album.CountEntries() == 2 && album.CountCameraPhotographs() == 1 && album.CountPhotoMailEntries() == 1,
+                    $"Camera/PhotoMail independent counting failed: total={album.CountEntries()}, cam={album.CountCameraPhotographs()}, mail={album.CountPhotoMailEntries()}");
+                Need(camRec.id != mailRec.id, "Distinct photo IDs expected.");
+
+                var store = new LovePlusJsonSaveStore(tempRoot);
+                var sess = new LovePlusPersistentSession(store, "save01");
+                sess.StartNewGame();
+                sess.Save();
+                wp1.Save(pngBytes, photoId);
+                File.WriteAllText(Path.Combine(tempRoot, "event-gallery.json"), "{}");
+                var blockedWhileOccupied = false;
+                try { store.DeleteCommonGalleryData(); }
+                catch (InvalidOperationException) { blockedWhileOccupied = true; }
+                Need(blockedWhileOccupied && File.Exists(Path.Combine(tempRoot, "event-gallery.json")),
+                    "DeleteCommonGalleryData must refuse deletion while any story save slot exists.");
+
+                store.Delete("save01");
+                Need(!wp1.HasWallpaper && !store.HasAnyStorySlotData(),
+                    "Deleting save01 did not clean up save01's isolated wallpaper.");
+                store.DeleteCommonGalleryData();
+                Need(!File.Exists(Path.Combine(tempRoot, "event-gallery.json")),
+                    "DeleteCommonGalleryData did not delete common gallery files when all slots were empty.");
+            }
+            finally
+            {
+                if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, true);
             }
         }
 
@@ -684,6 +936,43 @@ namespace LovePlus.Demo.Editor
                 "Native Whisper model failed to load: " + engine.LastStatusMessage);
             var silenceResult = engine.TranscribeSynchronously(new float[16000], 16000, "マナカ", "爱花");
             Need(!silenceResult.HasAnyText, "Pure digital silence was not fast-rejected.");
+
+            // Verify single-encode lp_asr_transcribe_bilingual produces identical JA + ZH outputs & probabilities
+            // to two independent full-encode lp_asr_transcribe calls on a voiced 0.8s test signal.
+            var voiced = new float[12800];
+            for (var i = 0; i < voiced.Length; i++)
+            {
+                var t = i / 16000f;
+                var env = Mathf.Sin(Mathf.PI * i / voiced.Length);
+                voiced[i] = env * (0.18f * Mathf.Sin(2f * Mathf.PI * 190f * t) +
+                                   0.09f * Mathf.Sin(2f * Mathf.PI * 570f * t) +
+                                   0.05f * Mathf.Sin(2f * Mathf.PI * 1140f * t));
+            }
+            var rawCtx = LovePlusOfflineAsrNative.LoadFile(engine.ActiveModelPath);
+            Need(rawCtx != IntPtr.Zero, "Direct LoadFile for single-encode parity check failed.");
+            try
+            {
+                Need(LovePlusOfflineAsrNative.Transcribe(rawCtx, voiced, voiced.Length, "ja", "はい いいえ", 2,
+                         out var sepJa, out var sepJaProb, out var sepJaNoSpeech) >= 0,
+                    "Separate Japanese native Transcribe call failed.");
+                Need(LovePlusOfflineAsrNative.Transcribe(rawCtx, voiced, voiced.Length, "zh", "是 不是 好 可以", 2,
+                         out var sepZh, out var sepZhProb, out var sepZhNoSpeech) >= 0,
+                    "Separate Chinese native Transcribe call failed.");
+                Need(LovePlusOfflineAsrNative.TranscribeBilingual(rawCtx, voiced, voiced.Length, "はい いいえ", "是 不是 好 可以", 2,
+                         out var biJa, out var biJaProb, out var biJaNoSpeech,
+                         out var biZh, out var biZhProb, out var biZhNoSpeech) == 0,
+                    "Single-encode TranscribeBilingual call failed.");
+                Need(sepJa == biJa && sepZh == biZh &&
+                     Mathf.Abs(sepJaProb - biJaProb) < 1e-4f &&
+                     Mathf.Abs(sepZhProb - biZhProb) < 1e-4f &&
+                     Mathf.Abs(sepJaNoSpeech - biJaNoSpeech) < 1e-4f &&
+                     Mathf.Abs(sepZhNoSpeech - biZhNoSpeech) < 1e-4f,
+                    $"Single-encode TranscribeBilingual diverged from two-pass reference: sep=({sepJa}/{sepZh}) vs bi=({biJa}/{biZh}).");
+            }
+            finally
+            {
+                LovePlusOfflineAsrNative.Free(rawCtx);
+            }
             return "nativePlugin=linked model=" + Path.GetFileName(engine.ActiveModelPath);
         }
 

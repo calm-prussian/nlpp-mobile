@@ -158,18 +158,183 @@ namespace LovePlus.Demo
             if (Enumerable.Range(0,4).Any(page => history.IsNew(page) == true))
                 AddImage("Local Web NEW", local.transform, "LovePlusDemo/UI/Myroom/common_icon_new_RGBA4",
                     new Vector2(-89, 17), new Vector2(32, 12)).raycastTarget = false;
-            CreateLoverWebServiceButton("Towano Watcher", "十羽野观察者", 1, null);
+            CreateLoverWebServiceButton("Towano Watcher", "十羽野观察者", 1, ShowLoverTowanoWatcherOverlay, slideBeforeAction: false);
             AddLoverWebReturn("返回", () =>
                 LovePlusMenuSlide.Play<LovePlusOptionMenuItem>((RectTransform)loverWeatherWebRoot.transform, ReturnToLoverHome));
         }
-        private LovePlusOptionMenuItem CreateLoverWebServiceButton(string name, string label, int index, Action action)
+        private void ShowLoverTowanoWatcherUnavailableNotice() => ShowLoverTowanoWatcherOverlay(0);
+        private void ShowLoverTowanoWatcherOverlay() => ShowLoverTowanoWatcherOverlay(0);
+
+        [Serializable]
+        private sealed class TowanoWatcherIssueDocument
+        {
+            public string title;
+            public string date;
+            public string body;
+        }
+
+        private System.Collections.Generic.List<(string Title, string Body)> LoadTowanoWatcherIssues()
+        {
+            var issues = new System.Collections.Generic.List<(string Title, string Body)>();
+            var roots = new System.Collections.Generic.List<string>();
+            if (!string.IsNullOrWhiteSpace(LovePlus.Content.LovePlusExternalContentRoot.DefaultPath))
+                roots.Add(System.IO.Path.Combine(LovePlus.Content.LovePlusExternalContentRoot.DefaultPath, "towano-watcher"));
+            if (!string.IsNullOrWhiteSpace(LovePlus.Content.LovePlusResources.RomRoot))
+            {
+                var romParent = System.IO.Path.GetDirectoryName(LovePlus.Content.LovePlusResources.RomRoot.TrimEnd('/', '\\'));
+                if (!string.IsNullOrWhiteSpace(romParent))
+                    roots.Add(System.IO.Path.Combine(romParent, "towano-watcher"));
+            }
+
+            var seenFiles = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var dir in roots)
+            {
+                if (string.IsNullOrWhiteSpace(dir) || !System.IO.Directory.Exists(dir))
+                    continue;
+                string[] files;
+                try
+                {
+                    files = System.IO.Directory.GetFiles(dir);
+                }
+                catch
+                {
+                    continue;
+                }
+
+                foreach (var file in files.OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+                {
+                    try
+                    {
+                        var ext = System.IO.Path.GetExtension(file);
+                        if (!string.Equals(ext, ".json", StringComparison.OrdinalIgnoreCase) &&
+                            !string.Equals(ext, ".txt", StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        var full = System.IO.Path.GetFullPath(file);
+                        if (!seenFiles.Add(full)) continue;
+                        if (string.Equals(ext, ".json", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var doc = Newtonsoft.Json.JsonConvert.DeserializeObject<TowanoWatcherIssueDocument>(
+                                System.IO.File.ReadAllText(full, System.Text.Encoding.UTF8));
+                            if (doc != null && (!string.IsNullOrWhiteSpace(doc.title) || !string.IsNullOrWhiteSpace(doc.body)))
+                            {
+                                var heading = string.IsNullOrWhiteSpace(doc.title)
+                                    ? System.IO.Path.GetFileNameWithoutExtension(full)
+                                    : (string.IsNullOrWhiteSpace(doc.date) ? doc.title.Trim() : $"{doc.title.Trim()} ({doc.date.Trim()})");
+                                issues.Add((heading, (doc.body ?? string.Empty).Trim()));
+                            }
+                        }
+                        else
+                        {
+                            var raw = System.IO.File.ReadAllText(full, System.Text.Encoding.UTF8).Trim();
+                            if (!string.IsNullOrWhiteSpace(raw))
+                            {
+                                var lines = raw.Split('\n');
+                                var heading = lines[0].Trim();
+                                if (string.IsNullOrWhiteSpace(heading) || heading.Length > 36)
+                                    heading = System.IO.Path.GetFileNameWithoutExtension(full);
+                                issues.Add((heading, raw));
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        // Ignore malformed user archive file and keep remaining issues readable.
+                    }
+                }
+            }
+            return issues;
+        }
+
+        private void ShowLoverTowanoWatcherOverlay(int issueIndex = 0)
+        {
+            if (loverWeatherWebRoot == null) return;
+            var existing = loverWeatherWebRoot.transform.Find("Towano Watcher Unavailable Modal");
+            if (existing != null) Destroy(existing.gameObject);
+
+            var modal = CreateSolidPanel("Towano Watcher Unavailable Modal", loverWeatherWebRoot.transform, new Color(0f, 0f, 0f, 0.28f));
+            modal.transform.SetAsLastSibling();
+
+            var issues = LoadTowanoWatcherIssues();
+            var readingMonthActive = LovePlusBookMonthSession.IsActiveInSave(persistentSession?.ScenarioState);
+            if (issues.Count == 0)
+            {
+                var statusNote = readingMonthActive ? "\n\n【读书月活动】当前存档已开启读书月话题联动。" : string.Empty;
+                var dialog = LovePlusInformationDialog.Create(modal.transform, uiFont, "Towano Watcher Unavailable Dialog", Vector2.zero);
+                dialog.ConfigureSysPopupSounds(PlayUiSoundEffect);
+                dialog.ShowAcknowledgement(
+                    "《十羽野观察者》支持读取离线期刊归档（将 .txt 或 .json 期刊放入外部资源目录 towano-watcher/ 即可阅览）。当前未检测到本地期刊文件。" + statusNote,
+                    () =>
+                    {
+                        if (modal != null) Destroy(modal);
+                    },
+                    "知道了");
+                return;
+            }
+
+            var clamped = Mathf.Clamp(issueIndex, 0, issues.Count - 1);
+            var current = issues[clamped];
+            var card = LovePlusWindowFrame.Create(modal.transform, "Towano Watcher Reader", LovePlusWindowStyle.TelephonePlus,
+                new Vector2(0f, 8f), new Vector2(226f, 268f));
+            AddText("Watcher Header", card.transform, $"十羽野观察者 · {clamped + 1}/{issues.Count}", 13, Ink,
+                new Vector2(0f, 112f), new Vector2(198f, 20f), TextAnchor.MiddleCenter);
+            AddText("Watcher Issue Title", card.transform, current.Title, 12, Ink,
+                new Vector2(0f, 90f), new Vector2(198f, 20f), TextAnchor.MiddleCenter);
+
+            var bodyScrollObj = CreateRectObject("Watcher Body Viewport", card.transform);
+            SetRect((RectTransform)bodyScrollObj.transform, new Vector2(0f, 6f), new Vector2(198f, 138f));
+            bodyScrollObj.AddComponent<RectMask2D>();
+            bodyScrollObj.AddComponent<Image>().color = new Color(1f, 1f, 1f, 0.72f);
+            var scroll = bodyScrollObj.AddComponent<ScrollRect>();
+            scroll.viewport = (RectTransform)bodyScrollObj.transform;
+            scroll.horizontal = false;
+            scroll.vertical = true;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+
+            var contentObj = CreateRectObject("Watcher Body Content", bodyScrollObj.transform);
+            var contentRect = (RectTransform)contentObj.transform;
+            contentRect.anchorMin = new Vector2(0f, 1f);
+            contentRect.anchorMax = new Vector2(1f, 1f);
+            contentRect.pivot = new Vector2(0.5f, 1f);
+            var bodyLabel = AddText("Watcher Body Text", contentObj.transform, current.Body, 11, Ink,
+                Vector2.zero, new Vector2(186f, 130f), TextAnchor.UpperLeft);
+            bodyLabel.horizontalOverflow = HorizontalWrapMode.Wrap;
+            bodyLabel.verticalOverflow = VerticalWrapMode.Overflow;
+            Canvas.ForceUpdateCanvases();
+            var contentHeight = Mathf.Max(138f, bodyLabel.preferredHeight + 16f);
+            contentRect.sizeDelta = new Vector2(0f, contentHeight);
+            bodyLabel.rectTransform.anchorMin = new Vector2(0.5f, 1f);
+            bodyLabel.rectTransform.anchorMax = new Vector2(0.5f, 1f);
+            bodyLabel.rectTransform.pivot = new Vector2(0.5f, 1f);
+            bodyLabel.rectTransform.anchoredPosition = new Vector2(0f, -6f);
+            bodyLabel.rectTransform.sizeDelta = new Vector2(186f, contentHeight - 12f);
+            scroll.content = contentRect;
+            scroll.verticalNormalizedPosition = 1f;
+
+            if (issues.Count > 1)
+            {
+                CreateSizedTextButton(card.transform, "上一期", new Vector2(-64f, -86f), new Vector2(68f, 26f), 11,
+                    () => ShowLoverTowanoWatcherOverlay((clamped - 1 + issues.Count) % issues.Count));
+                CreateSizedTextButton(card.transform, "下一期", new Vector2(0f, -86f), new Vector2(68f, 26f), 11,
+                    () => ShowLoverTowanoWatcherOverlay((clamped + 1) % issues.Count));
+            }
+            CreateSizedTextButton(card.transform, "关闭", new Vector2(issues.Count > 1 ? 68f : 0f, -86f), new Vector2(68f, 26f), 11,
+                () =>
+                {
+                    if (modal != null) Destroy(modal);
+                });
+        }
+        private LovePlusOptionMenuItem CreateLoverWebServiceButton(string name, string label, int index, Action action, bool slideBeforeAction = true)
         {
             var button = LovePlusOptionMenuItem.CreatePatterned(loverWeatherWebRoot.transform, uiFont, name, label,
                 LovePlusOptionMenuItem.PatternedRowPosition(index, 2), () =>
                 {
                     if (loverWeatherWebRoot != null && LovePlusMenuSlide.IsPlaying(loverWeatherWebRoot.transform)) return;
                     PlayUiSoundEffect(0x0100031au);
-                    if (action != null) LovePlusMenuSlide.Play<LovePlusOptionMenuItem>((RectTransform)loverWeatherWebRoot.transform, action);
+                    if (action == null) return;
+                    if (slideBeforeAction)
+                        LovePlusMenuSlide.Play<LovePlusOptionMenuItem>((RectTransform)loverWeatherWebRoot.transform, action);
+                    else
+                        action();
                 });
             BindRoomSubmenuPressSound(button);
             return button;

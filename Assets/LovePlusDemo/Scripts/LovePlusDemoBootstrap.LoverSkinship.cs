@@ -33,6 +33,7 @@ namespace LovePlus.Demo
         private LovePlusRenewalTutorialUi loverRenewalTutorialUi;
         private ScenarioObjectIr loverRenewalKissScene;
         private LovePlusNativeHeadManm loverRenewalKissHeadMaterial;
+        private RawImage loverMobileKissLipGuide;
         private uint? loverRenewalPracticeCamera;
         private static readonly uint[] RenewalKissCameras = { 17, 102, 184, 18, 103, 185, 63, 146, 230 };
 
@@ -316,9 +317,10 @@ namespace LovePlus.Demo
         private byte ResolveLoverRenewalCollisionRegion(Vector2 position, LovePlusRenewalSkinshipStage stage)
         {
             var resolver = EnsureLoverRenewalCollisionResolver();
-            return resolver == null || worldCamera == null
-                ? (byte)0
-                : resolver.Resolve(worldCamera.ScreenPointToRay(position), stage);
+            if (resolver == null || worldCamera == null) return 0;
+            var mouthBias = stage == LovePlusRenewalSkinshipStage.Kiss &&
+                !(gameSettings?.UseNativeSkinshipTuning == true);
+            return resolver.ResolveForTouch(worldCamera.ScreenPointToRay(position), stage, mouthBias);
         }
 
         private void ScheduleNativeKissProgress(LovePlusRenewalSkinshipRequest request)
@@ -410,11 +412,14 @@ namespace LovePlus.Demo
                     break;
                 case LovePlusRenewalSkinshipStage.Romantic:
                     var carriedHearts = loverRenewalHost.TakeRomanticEntryHearts();
+                    var romanticTuning = gameSettings?.UseNativeSkinshipTuning == true
+                        ? LovePlusRenewalRomanticTuning.Native
+                        : LovePlusRenewalRomanticTuning.MobileEasy;
                     loverRenewalRomantic = tutorial
                         ? new LovePlusRenewalTutorialRomanticSession(girl, carriedHearts,
-                            contexts[girl * 4 + character], loverRenewalVoices, LovePlusRenewalRomanticTuning.MobileEasy)
+                            contexts[girl * 4 + character], loverRenewalVoices, romanticTuning)
                         : new LovePlusRenewalOrdinaryRomanticSession(girl, carriedHearts,
-                            contexts[girl * 4 + character], loverRenewalVoices, LovePlusRenewalRomanticTuning.MobileEasy);
+                            contexts[girl * 4 + character], loverRenewalVoices, romanticTuning);
                     loverRenewalRomantic.VoiceRequested += QueueLoverRenewalVoice;
                     loverRenewalRomantic.ResponseTimerStarted += SetRenewalResponseTimer;
                     loverRenewalRomantic.SoundRequested += PlayLoverRenewalSound;
@@ -547,6 +552,7 @@ namespace LovePlus.Demo
                     loverRenewalHost.PublishNativeStageResult(loverRenewalInputOwner, visibleResult);
                 loverRenewalFeedback.Present(personEyes, loverRenewalEyes.EnvironmentClass,
                     loverRenewalTouch, loverRenewalRomantic, loverRenewalKiss);
+                UpdateMobileKissLipGuide();
                 if (loverRenewalPendingResult.HasValue && !LoverRenewalVoiceBusy)
                 {
                     var id = loverRenewalInputOwner;
@@ -558,6 +564,7 @@ namespace LovePlus.Demo
                     loverRenewalInputOwner = null;
                     ClearLoverRenewalCollisionResolver();
                     if (loverRenewalSubtitle != null) loverRenewalSubtitle.gameObject.SetActive(false);
+                    if (loverMobileKissLipGuide != null) loverMobileKissLipGuide.gameObject.SetActive(false);
                     if (!nativeStage && loverRenewalRomantic != null) StopRenewalRomanticHeartbeat();
                     if (loverRenewalKiss != null) loverRenewalFeedback.HideStageHud();
                     else if (!nativeStage) loverRenewalFeedback.gameObject.SetActive(false);
@@ -575,6 +582,66 @@ namespace LovePlus.Demo
                 }
             }
             catch (Exception exception) { FailLoverRenewal(exception); }
+        }
+
+        private void UpdateMobileKissLipGuide()
+        {
+            var show = gameSettings?.UseNativeSkinshipTuning != true &&
+                loverRenewalKiss != null &&
+                loverRenewalKiss.AcceptingInput &&
+                !loverRenewalKiss.Completed &&
+                worldCamera != null &&
+                safeAreaRoot != null &&
+                loverRenewalCollision != null &&
+                loverRenewalCollision.TryGetRegionWorldCenter(3, out _);
+            if (!show)
+            {
+                if (loverMobileKissLipGuide != null)
+                    loverMobileKissLipGuide.gameObject.SetActive(false);
+                return;
+            }
+
+            loverRenewalCollision.TryGetRegionWorldCenter(3, out var center);
+            var screenPoint = worldCamera.WorldToScreenPoint(center);
+            if (screenPoint.z <= 0f)
+            {
+                if (loverMobileKissLipGuide != null)
+                    loverMobileKissLipGuide.gameObject.SetActive(false);
+                return;
+            }
+
+            if (loverMobileKissLipGuide == null)
+            {
+                var guideObj = new GameObject("Mobile Kiss Lip Guide", typeof(RectTransform));
+                guideObj.transform.SetParent(safeAreaRoot, false);
+                loverMobileKissLipGuide = guideObj.AddComponent<LovePlusHighDefinitionUiRawImage>();
+                loverMobileKissLipGuide.texture = LovePlusResources.Load<Texture2D>(
+                    LovePlusRenewalFeedbackUi.ArtRoot + "kiss_h_icon_00");
+                loverMobileKissLipGuide.raycastTarget = false;
+                var guideRect = loverMobileKissLipGuide.rectTransform;
+                guideRect.anchorMin = new Vector2(0.5f, 0.5f);
+                guideRect.anchorMax = new Vector2(0.5f, 0.5f);
+                guideRect.pivot = new Vector2(0.5f, 0.5f);
+                guideRect.sizeDelta = new Vector2(18f, 15f);
+            }
+
+            var uiCam = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay
+                ? canvas.worldCamera
+                : null;
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                    safeAreaRoot, screenPoint, uiCam, out var localPoint))
+            {
+                loverMobileKissLipGuide.gameObject.SetActive(false);
+                return;
+            }
+
+            var pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 5.2f);
+            var rect = loverMobileKissLipGuide.rectTransform;
+            rect.anchoredPosition = localPoint;
+            var scale = Mathf.Lerp(0.92f, 1.12f, pulse);
+            rect.localScale = new Vector3(scale, scale, 1f);
+            loverMobileKissLipGuide.color = new Color(1f, 0.72f, 0.80f, Mathf.Lerp(0.24f, 0.52f, pulse));
+            loverMobileKissLipGuide.gameObject.SetActive(true);
         }
 
         private void PlayLoverRenewalSound(uint selector) =>
@@ -762,11 +829,13 @@ namespace LovePlus.Demo
                 scenarioPresentation?.StopVoiceSequence();
             }
             if (loverRenewalSubtitle != null) Destroy(loverRenewalSubtitle.gameObject);
+            if (loverMobileKissLipGuide != null) Destroy(loverMobileKissLipGuide.gameObject);
             if (loverRenewalFeedback != null) Destroy(loverRenewalFeedback.gameObject);
             loverRenewalHost?.TutorialUi?.Dispose();
             if (loverRenewalTutorialUi != null) Destroy(loverRenewalTutorialUi.gameObject);
             loverRenewalTutorialUi = null;
             loverRenewalFeedback = null;
+            loverMobileKissLipGuide = null;
             loverRenewalSubtitle = null;
             loverRenewalVoiceDriver = null;
             loverRenewalVoiceLoading = false;

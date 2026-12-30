@@ -43,11 +43,16 @@ class RepositoryHandoffTests(unittest.TestCase):
             "Assets/Plugins/Android/arm64-v8a/libloveplus_asr.so.meta",
             "Assets/Plugins/macOS/libloveplus_asr.dylib.meta",
             "Assets/Plugins/iOS/libloveplus_asr.a.meta",
+            "Assets/Plugins/Android/arm64-v8a/libloveplus_anim.so.meta",
+            "Assets/Plugins/macOS/libloveplus_anim.dylib.meta",
+            "Assets/Plugins/iOS/libloveplus_anim.a.meta",
             "Assets/Plugins/iOS/LovePlusContentPicker.mm",
             "Assets/Plugins/iOS/LovePlusContentPicker.mm.meta",
             "runtime/audio/loveplus_vorbis.c",
             "runtime/asr/loveplus_asr.cpp",
             "runtime/asr/loveplus_asr.h",
+            "runtime/native/include/loveplus/animation_c_api.h",
+            "runtime/native/src/animation_c_api.cpp",
         ]
         for path in paths:
             with self.subTest(path=path):
@@ -79,6 +84,9 @@ class RepositoryHandoffTests(unittest.TestCase):
             "Assets/Plugins/Android/arm64-v8a/libloveplus_asr.so",
             "Assets/Plugins/macOS/libloveplus_asr.dylib",
             "Assets/Plugins/iOS/libloveplus_asr.a",
+            "Assets/Plugins/Android/arm64-v8a/libloveplus_anim.so",
+            "Assets/Plugins/macOS/libloveplus_anim.dylib",
+            "Assets/Plugins/iOS/libloveplus_anim.a",
             "release.jks", "signing/release.keystore", "signing/release.p12",
             "signing/release.pfx", "signing/private.key", "signing/keystore-password.txt",
             ".env", ".env.local", ".local-signing/config.json",

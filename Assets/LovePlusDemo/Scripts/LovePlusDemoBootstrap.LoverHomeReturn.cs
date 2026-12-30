@@ -25,6 +25,7 @@ namespace LovePlus.Demo
         // business actions already save at their own authoritative boundary.
         private void ReturnToLoverHome()
         {
+            FlushPendingBrowsingFlagsIfNeeded("return-to-lover-home");
             var now = LoverLocalNow;
             var resume = CanResumeLoverHomeMenu(now);
             loverHomeMenuOwner = null;

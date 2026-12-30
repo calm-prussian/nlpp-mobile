@@ -272,6 +272,12 @@ namespace LovePlus.Scenario
             return ScenarioCommandResult.Completed(1);
         }
 
+        internal void StartLowerMotion(NativeCommandContext context, IScenarioSkinshipLowerMotionSource source)
+        {
+            if (context.Arguments.Count == 2 && context.Arguments[0] <= 1 && Replay == 0)
+                SkinshipControl?.StartLowerMotion(context.RequireLastArgument(), source);
+        }
+
         public void SetSituation(uint situation)
         {
             if (situation >= 4) return; //3e9cac unsigned guard

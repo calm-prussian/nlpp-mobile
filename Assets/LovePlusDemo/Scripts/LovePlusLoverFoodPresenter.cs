@@ -34,6 +34,7 @@ namespace LovePlus.Demo
         private bool disposed;
         private readonly Func<IDisposable> acquireLunchBoxFraming;
         private IDisposable lunchBoxFraming;
+        private IDisposable foodSubmissionLease;
         public int PresentedPartCount => parts.Count;
 
         public async Task<Texture2D> LoadPointerTextureAsync(uint resource)
@@ -55,12 +56,14 @@ namespace LovePlus.Demo
         }
 
         public LovePlusLoverFoodPresenter(Transform parent, LovePlusContentScanResult scan, IDeferAgent defer,
-            Func<IDisposable> acquireLunchBoxFraming = null)
+            Func<IDisposable> acquireLunchBoxFraming = null,
+            Func<Action<List<LovePlusCharacterDrawSubmission.FoodDrawGroup>>, IDisposable> registerFoodSubmission = null)
         {
             this.parent = parent ?? throw new ArgumentNullException(nameof(parent));
             this.scan = scan;
             this.defer = defer;
             this.acquireLunchBoxFraming = acquireLunchBoxFraming;
+            foodSubmissionLease = registerFoodSubmission?.Invoke(CollectScene9FoodGroups);
         }
 
         private async Task EnsureLibraries(CancellationToken token)
@@ -256,6 +259,41 @@ namespace LovePlus.Demo
                 ? foodsetRoot.GetComponentsInChildren<Renderer>(false)
                 : Array.Empty<Renderer>();
 
+        public void CollectScene9FoodGroups(List<LovePlusCharacterDrawSubmission.FoodDrawGroup> groups)
+        {
+            if (disposed || groups == null) return;
+            if (foodsetRoot != null && foodsetRoot.gameObject.activeInHierarchy)
+            {
+                for (var i = 0; i < parts.Count; i++)
+                {
+                    var model = parts[i].Model;
+                    if (model?.Container != null && model.Container.activeInHierarchy)
+                        groups.Add(new LovePlusCharacterDrawSubmission.FoodDrawGroup(
+                            model.Container.transform.position, model.Renderers));
+                }
+                foreach (var clone in bodyClones.Values)
+                {
+                    if (clone?.Root != null && clone.Root.activeInHierarchy)
+                        groups.Add(new LovePlusCharacterDrawSubmission.FoodDrawGroup(
+                            clone.Root.transform.position, clone.Renderers));
+                }
+            }
+            var temp = temporaryPresentation;
+            if (temp != null && !temp.Cleared)
+            {
+                for (var i = 0; i < temp.Models.Count; i++)
+                {
+                    var model = temp.Models[i];
+                    if (model?.Container != null && model.Container.activeInHierarchy)
+                        groups.Add(new LovePlusCharacterDrawSubmission.FoodDrawGroup(
+                            model.Container.transform.position, model.Renderers));
+                }
+                if (temp.Piece?.Container != null && temp.Piece.Container.activeInHierarchy)
+                    groups.Add(new LovePlusCharacterDrawSubmission.FoodDrawGroup(
+                        temp.Piece.Container.transform.position, temp.Piece.Renderers));
+            }
+        }
+
         private void ClearDishes()
         { ReleaseLunchBoxFraming(); ClearBodyClones(); foreach (var part in parts) part.Model.Dispose(); parts.Clear(); ClearDishRoots(); ClearFoodsetRoot(); }
 
@@ -287,6 +325,8 @@ namespace LovePlus.Demo
         {
             if (disposed) return;
             disposed = true;
+            foodSubmissionLease?.Dispose();
+            foodSubmissionLease = null;
             if (owner != null) { owner.TransformsChanged -= ApplyFoodTransforms; owner.PortionsChanged -= ApplyPortions; owner.FoodPartVisibilityChanged -= ApplyFoodPartVisibility; owner.BodyCloneCreated -= CreateBodyClone; owner.BodyCloneReleased -= ReleaseBodyClone; owner.BodyMeshVisibilityChanged -= ApplyBodyMeshVisibility; owner.Released -= Clear; owner.TemporaryReleased -= ClearTemporary; owner.TemporaryChanged -= ApplyTemporaryState; }
             Clear(); cancellation.Dispose();
         }

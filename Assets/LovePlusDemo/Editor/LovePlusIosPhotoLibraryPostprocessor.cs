@@ -49,11 +49,18 @@ namespace LovePlus.Demo.Editor
             SetStringKey(dict, "NSPhotoLibraryUsageDescription", PhotoUsageDescription);
             SetStringKey(dict, "NSMicrophoneUsageDescription", MicrophoneUsageDescription);
 
+            // Enable 120Hz ProMotion frame rates when TargetFps > 60 on iPhone Pro hardware.
+            SetBooleanKey(dict, "CADisableMinimumFrameDurationOnPhone", true);
+
             // Expose Documents/ in iOS Files ("On My iPhone -> NLPP") and Finder/iTunes File Sharing,
             // while forcing copy-into-sandbox semantics for external "Open In" / AirDrop transfers.
             SetBooleanKey(dict, "UIFileSharingEnabled", true);
             SetBooleanKey(dict, "LSSupportsOpeningDocumentsInPlace", false);
             SetBooleanKey(dict, "UISupportsDocumentBrowser", false);
+
+            // Keep Portrait first for normal gameplay while allowing runtime Landscape switching in minigames.
+            EnsureSupportedInterfaceOrientations(dict, "UISupportedInterfaceOrientations");
+            EnsureSupportedInterfaceOrientations(dict, "UISupportedInterfaceOrientations~ipad");
 
             EnsureImportedLpkUti(dict);
             EnsureDocumentTypeDeclaration(dict);
@@ -119,6 +126,26 @@ namespace LovePlus.Demo.Editor
             dict.Add(new XElement("key", key));
             dict.Add(array);
             return array;
+        }
+
+        private static void EnsureSupportedInterfaceOrientations(XElement rootDict, string key)
+        {
+            var array = EnsureArrayKey(rootDict, key);
+            var existing = array.Elements("string").Select(e => e.Value).ToList();
+            var required = new[]
+            {
+                "UIInterfaceOrientationPortrait",
+                "UIInterfaceOrientationLandscapeLeft",
+                "UIInterfaceOrientationLandscapeRight",
+            };
+            array.RemoveNodes();
+            foreach (var orientation in required)
+                array.Add(new XElement("string", orientation));
+            foreach (var extra in existing)
+            {
+                if (!required.Contains(extra))
+                    array.Add(new XElement("string", extra));
+            }
         }
 
         private static void EnsureImportedLpkUti(XElement rootDict)
