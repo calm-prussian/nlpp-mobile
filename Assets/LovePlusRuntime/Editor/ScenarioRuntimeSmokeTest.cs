@@ -851,6 +851,12 @@ namespace LovePlus.Scenario.Editor
             var path = Path.Combine(
                 repository, "resource", "animations", "runtime",
                 "unity_backgrounds_v1.json");
+            if (!File.Exists(path))
+            {
+                path = Path.Combine(
+                    repository, "unity-assets", "bootstrap", "LovePlusDemo", "Runtime",
+                    "unity_backgrounds_v1.json");
+            }
             var document = LovePlusBackgroundDocument.FromJson(File.ReadAllText(path));
             var effectCameraObject = new GameObject(
                 "Static Background Effect Camera",
@@ -1017,10 +1023,28 @@ namespace LovePlus.Scenario.Editor
 
             var nativeState = new LovePlusBackgroundRuntimeState(
                 roomStyle: 2, state0: 2, state1: 1, state2: 0);
+            var nativeRoom0 = new LovePlusBackgroundRuntimeState(roomStyle: 0);
+            var nativeRoom1 = new LovePlusBackgroundRuntimeState(roomStyle: 1);
             Require(document.TryResolve(37, 0, 0x11, nativeState, out var state37) &&
                     state37.Resource.background_id == 10112 &&
+                    document.TryResolve(168, 0, 0x11, nativeRoom0, out var room168Style0) &&
+                    room168Style0.Resource.background_id == 10098 &&
+                    document.TryResolve(168, 0, 0x11, nativeRoom1, out var room168Style1) &&
+                    room168Style1.Resource.background_id == 10097 &&
                     document.TryResolve(168, 0, 0x11, nativeState, out var room168) &&
-                    room168.Resource.background_id == 10097 &&
+                    room168.Resource.background_id == 10099 &&
+                    document.TryResolve(169, 0, 0x11, nativeRoom0, out var room169Style0) &&
+                    room169Style0.Resource.background_id == 10101 &&
+                    document.TryResolve(169, 0, 0x11, nativeRoom1, out var room169Style1) &&
+                    room169Style1.Resource.background_id == 10100 &&
+                    document.TryResolve(169, 0, 0x11, nativeState, out var room169Style2) &&
+                    room169Style2.Resource.background_id == 10102 &&
+                    document.TryResolve(219, 0, 0x11, nativeRoom0, out var room219Style0) &&
+                    room219Style0.Resource.background_id == 10104 &&
+                    document.TryResolve(219, 0, 0x11, nativeRoom1, out var room219Style1) &&
+                    room219Style1.Resource.background_id == 10103 &&
+                    document.TryResolve(219, 0, 0x11, nativeState, out var room219Style2) &&
+                    room219Style2.Resource.background_id == 10105 &&
                     document.TryResolve(221, 0, 0x11, nativeState, out var state221) &&
                     state221.Resource.background_id == 10121 &&
                     document.TryResolve(483, 0, 0x11, nativeState, out var state483) &&
@@ -2809,8 +2833,10 @@ namespace LovePlus.Scenario.Editor
                         !sink.IsFading && sink.SubMenuDepth == 0,
                     "portable event boundary left the original fade overlay or submenu state active.");
 
-                var database = LovePlusBackgroundDocument.FromJson(File.ReadAllText(
-                    "resource/animations/runtime/unity_backgrounds_v1.json"));
+                var bgFadePath = "resource/animations/runtime/unity_backgrounds_v1.json";
+                if (!File.Exists(bgFadePath))
+                    bgFadePath = "unity-assets/bootstrap/LovePlusDemo/Runtime/unity_backgrounds_v1.json";
+                var database = LovePlusBackgroundDocument.FromJson(File.ReadAllText(bgFadePath));
                 var backgroundObject = new GameObject("Original Background Fade Test");
                 try
                 {

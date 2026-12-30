@@ -899,7 +899,7 @@ namespace LovePlus.Demo
             var isPyramidCamelDualScreen = staticImageBackgroundId == 20020u &&
                 Current?.Resource.background_id == staticImageBackgroundId &&
                 sprite != solidColorSprite && storyPhotographyViewRotation.Equals(Quaternion.identity);
-            var isSeatedRoomTable = staticImageBackgroundId is 10103u or 10104u &&
+            var isSeatedRoomTable = staticImageBackgroundId is 10103u or 10104u or 10105u &&
                 Current?.Resource.background_id == staticImageBackgroundId &&
                 HasVisibleSceneObject &&
                 sprite != solidColorSprite && storyPhotographyViewRotation.Equals(Quaternion.identity) &&

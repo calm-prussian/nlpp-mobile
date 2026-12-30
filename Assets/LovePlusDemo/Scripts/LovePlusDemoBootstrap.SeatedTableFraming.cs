@@ -52,7 +52,7 @@ namespace LovePlus.Demo
                 return null;
             var background = backgroundPresentation.Current?.Resource.background_id;
             if (!(background == 10379u && IsNeneRestaurantRoute(scenarioDriver?.Runtime) ||
-                background is 10103u or 10104u && IsNeneRoomTableRoute(scenarioDriver?.Runtime)))
+                background is 10103u or 10104u or 10105u && IsNeneRoomTableRoute(scenarioDriver?.Runtime)))
                 return null;
 
             // Clear the underside of the overlapping hands during the post-meal pose.
@@ -91,7 +91,7 @@ namespace LovePlus.Demo
             }
 
             var camera = cameraPresentation.CurrentSelector;
-            if (background is 10103u or 10104u && camera is 95u or 96u)
+            if (background is 10103u or 10104u or 10105u && camera is 95u or 96u)
             {
                 var session = scenarioFashionSession;
                 if (session?.IsCurrentMotionResource(534) == true) return -.040f;
