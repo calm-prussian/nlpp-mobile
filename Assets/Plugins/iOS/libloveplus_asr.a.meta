@@ -31,7 +31,7 @@ PluginImporter:
         AddToEmbeddedBinaries: false
         CPU: ARM64
         CompileFlags: 
-        FrameworkDependencies: UIKit;Foundation
+        FrameworkDependencies: UIKit;Foundation;Accelerate
   userData: 
   assetBundleName: 
   assetBundleVariant: 
