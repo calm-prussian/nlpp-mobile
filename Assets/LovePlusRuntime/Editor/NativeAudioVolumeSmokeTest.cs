@@ -137,9 +137,62 @@ namespace LovePlus.Scenario.Editor
                 Call(actual, 16, other);
                 Need(Volume(overflow) == 0 && Groups(sink).Where(g => Selector(g) == target).All(g => Volume(g) == 1),
                     "Named volume failed to find the live overflow output or changed unrelated instances.");
-                Debug.Log("LOVEPLUS_NATIVE_AUDIO_VOLUME_OK: 108 ARM ABI/slot/command cases plus8 actual next-start initializers; actual16/17 arity, name aliases, pending/new handles, environment/footsteps, zero-argument mute, unknown selector and retirement");
+                VerifyAudioDeviceResetInvalidatesCachedClips(sink);
+                Debug.Log("LOVEPLUS_NATIVE_AUDIO_VOLUME_OK: 108 ARM ABI/slot/command cases plus8 actual next-start initializers; actual16/17 arity, name aliases, pending/new handles, environment/footsteps, zero-argument mute, unknown selector, retirement, and Issue #46 device-reset cache invalidation");
             }
             finally { UnityEngine.Object.DestroyImmediate(root); }
+        }
+
+        private static void VerifyAudioDeviceResetInvalidatesCachedClips(UnityScenarioAudioSink sink)
+        {
+            var uiClips = (Dictionary<string, AudioClip>)typeof(UnityScenarioAudioSink)
+                .GetField("cachedUiClips", Private).GetValue(sink);
+            var bgmClips = (IDictionary)typeof(UnityScenarioAudioSink)
+                .GetField("cachedBgmClips", Private).GetValue(sink);
+            var prewarmGenField = typeof(UnityScenarioAudioSink)
+                .GetField("uiPrewarmGeneration", Private);
+
+            var uiClip = AudioClip.Create("SAR_SE_SYS_KETTEI_test", 128, 1, 22050, false);
+            var bgmClip = AudioClip.Create("STRM_BGM_test", 256, 2, 44100, false);
+            var bgmEntryType = typeof(UnityScenarioAudioSink).GetNestedType("CachedBgmClipEntry", BindingFlags.NonPublic);
+            var bgmEntry = Activator.CreateInstance(bgmEntryType);
+            bgmEntryType.GetField("Key").SetValue(bgmEntry, "test/bgm.ogg");
+            bgmEntryType.GetField("Clip").SetValue(bgmEntry, bgmClip);
+            bgmEntryType.GetField("PcmBytes").SetValue(bgmEntry, 2048L);
+            bgmEntryType.GetField("ActiveRefCount").SetValue(bgmEntry, 0);
+
+            uiClips["resource/audio/portable/ui_test.ogg"] = uiClip;
+            bgmClips["test/bgm.ogg"] = bgmEntry;
+            var genBefore = (int)prewarmGenField.GetValue(sink);
+            var onAudioConfigChanged = typeof(UnityScenarioAudioSink).GetMethod("OnAudioConfigurationChanged", Private);
+            Need(onAudioConfigChanged != null, "OnAudioConfigurationChanged handler was not found on UnityScenarioAudioSink.");
+
+            // deviceWasChanged == false must keep caches intact.
+            onAudioConfigChanged.Invoke(sink, new object[] { false });
+            Need(uiClips.Count == 1 && bgmClips.Count == 1 && (int)prewarmGenField.GetValue(sink) == genBefore,
+                "deviceWasChanged=false unexpectedly cleared runtime AudioClip caches.");
+
+            // deviceWasChanged == true must invalidate cachedUiClips, cachedBgmClips, and bump uiPrewarmGeneration.
+            onAudioConfigChanged.Invoke(sink, new object[] { true });
+            Need(uiClips.Count == 0 && bgmClips.Count == 0,
+                $"deviceWasChanged=true failed to clear runtime AudioClip caches: ui={uiClips.Count}, bgm={bgmClips.Count}");
+            Need((int)prewarmGenField.GetValue(sink) > genBefore,
+                "deviceWasChanged=true did not increment uiPrewarmGeneration.");
+            Need(uiClip == null && bgmClip == null,
+                "deviceWasChanged=true did not destroy idle stale runtime AudioClips.");
+
+            // Even when paused before document load, deviceWasChanged=true must still clear caches
+            // and flag audioDeviceResetPending for recovery on resume.
+            var pausedUiClip = AudioClip.Create("SAR_SE_SYS_CANCEL_test", 128, 1, 22050, false);
+            uiClips["resource/audio/portable/ui_paused.ogg"] = pausedUiClip;
+            sink.SetApplicationPaused(true);
+            onAudioConfigChanged.Invoke(sink, new object[] { true });
+            var pendingField = typeof(UnityScenarioAudioSink).GetField("audioDeviceResetPending", Private);
+            Need(uiClips.Count == 0 && (bool)pendingField.GetValue(sink),
+                "Paused deviceWasChanged=true did not immediately clear stale UI clips or mark reset pending.");
+            sink.SetApplicationPaused(false);
+            Need(!(bool)pendingField.GetValue(sink),
+                "Resuming from pause did not consume audioDeviceResetPending.");
         }
         private static void Need(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
     }

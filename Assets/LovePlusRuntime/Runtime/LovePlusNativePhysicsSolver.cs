@@ -108,7 +108,8 @@ namespace LovePlus.Models
 
         // App pause/focus transitions and frame hitches keep the already-settled
         // gravity/collider equilibrium pose instead of snapping back to 70bdc8
-        // bind pose, falling back to a full reset only on large anchor teleports.
+        // bind pose, falling back to a full reset on large anchor/collider jumps,
+        // collider penetration from unstepped limb sweeps, or inverted cloth chains.
         public bool TryFreezeMotion(Vector3[] animatedTargets, Vector3[] spheres, Vector3[][] capsules,
             float maxAnchorDeltaCm = 15f)
         {
@@ -119,19 +120,77 @@ namespace LovePlus.Models
                 if (!group.bones[index].@lock) continue;
                 if ((animatedTargets[index] - Positions[index]).sqrMagnitude > maxDeltaSq) return false;
             }
+            if (spherePositions != null && spheres != null && spherePositions.Length == spheres.Length)
+            {
+                for (var i = 0; i < spheres.Length; i++)
+                    if ((spheres[i] - spherePositions[i]).sqrMagnitude > maxDeltaSq) return false;
+            }
+            if (capsulePositions != null && capsules != null && capsulePositions.Length == capsules.Length)
+            {
+                for (var i = 0; i < capsules.Length; i++)
+                {
+                    if ((capsules[i][0] - capsulePositions[i][0]).sqrMagnitude > maxDeltaSq ||
+                        (capsules[i][1] - capsulePositions[i][1]).sqrMagnitude > maxDeltaSq)
+                        return false;
+                }
+            }
+
+            var candidate = new Vector3[Positions.Length];
             var anchorDelta = Vector3.zero;
             for (var index = 0; index < Positions.Length; index++)
             {
                 if (group.bones[index].@lock)
                 {
                     anchorDelta = animatedTargets[index] - Positions[index];
-                    Positions[index] = animatedTargets[index];
+                    candidate[index] = animatedTargets[index];
                 }
                 else
                 {
-                    Positions[index] += anchorDelta;
+                    candidate[index] = Positions[index] + anchorDelta;
                 }
             }
+
+            // Reject freeze if unstepped rotation/limb motion during a hitch caused
+            // any cloth chain segment to invert or any unlocked particle to end up
+            // inside a body collider (otherwise the next step can push it upward/over).
+            for (var index = 0; index < candidate.Length; index++)
+            {
+                var bone = group.bones[index];
+                if (bone.@lock) continue;
+                if (group.part == 2 && index > 0)
+                {
+                    var fromAnimation = animatedTargets[index] - animatedTargets[index - 1];
+                    var fromCandidate = candidate[index] - candidate[index - 1];
+                    if (Vector3.Dot(fromAnimation, fromCandidate) <= 0f) return false;
+                }
+                if (bone.radius <= 0f) continue;
+                if (spheres != null)
+                {
+                    for (var c = 0; c < spheres.Length; c++)
+                    {
+                        var total = bone.radius + group.spheres[c].radius;
+                        if ((spheres[c] - candidate[index]).sqrMagnitude < total * total - 1e-3f)
+                            return false;
+                    }
+                }
+                if (capsules != null)
+                {
+                    for (var c = 0; c < capsules.Length; c++)
+                    {
+                        var a = capsules[c][0];
+                        var b = capsules[c][1];
+                        var ab = b - a;
+                        var abSq = ab.sqrMagnitude;
+                        var t = abSq > 1e-6f ? Mathf.Clamp01(Vector3.Dot(candidate[index] - a, ab) / abSq) : 0f;
+                        var closest = a + ab * t;
+                        var total = bone.radius + group.capsules[c].radius;
+                        if ((closest - candidate[index]).sqrMagnitude < total * total - 1e-3f)
+                            return false;
+                    }
+                }
+            }
+
+            Array.Copy(candidate, Positions, Positions.Length);
             Array.Copy(Positions, previous, previous.Length);
             Array.Copy(animatedTargets, target, target.Length);
             Array.Clear(velocity, 0, velocity.Length);

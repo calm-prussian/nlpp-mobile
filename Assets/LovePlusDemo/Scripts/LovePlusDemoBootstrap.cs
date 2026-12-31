@@ -1242,6 +1242,7 @@ namespace LovePlus.Demo
         private Task<(string Name, LovePlus.Content.LovePlusVorbisDecoder.NativeDecodedPcm Pcm)> titleBgmLoopNativeDecode;
         private AudioClip preparedTitleBgmIntroClip;
         private AudioClip preparedTitleBgmLoopClip;
+        private bool pendingTitleBgmDeviceResetReload;
         private bool titleBgmPrebakedOffThread;
         private readonly HashSet<string> prewarmedTitlePackSprites = new HashSet<string>(StringComparer.Ordinal);
 
@@ -4422,6 +4423,7 @@ namespace LovePlus.Demo
             using var profile = new Unity.Profiling.ProfilerMarker("LovePlus.Loading.ShowTitleImmediate").Auto();
             ClearScreensForTitle();
             titlePresentation.Hide();
+            EnsureTitleBgmClipsFreshForDisplay();
             var titleGirlReady = ConfigureTitleGirlFromSave(preparedSelection, preparedTitle);
             var deferTitleBgm = !synchronousLoading && startupSequence != null && startupSequence.IsLoading;
             var selectedTitleBgVariant = LovePlusTitleBackgroundRules.Select(
@@ -4483,6 +4485,7 @@ namespace LovePlus.Demo
         {
             var continuing = titlePresentation.Phase != LovePlusTitlePhase.Hidden && titleRoot.activeSelf;
             ClearScreensForTitle();
+            EnsureTitleBgmClipsFreshForDisplay();
             if (titleSaveStatusText != null)
                 titleSaveStatusText.text = string.Empty;
             titlePresentation.ShowMenu(LoverLocalNow, LovePlusTitleBackgroundRules.Select(LoverLocalNow,
@@ -17253,6 +17256,68 @@ namespace LovePlus.Demo
             ScheduleUnusedAssetUnload();
         }
 
+        private void OnEnable()
+        {
+            AudioSettings.OnAudioConfigurationChanged += OnBootstrapAudioConfigurationChanged;
+        }
+
+        private void OnDisable()
+        {
+            AudioSettings.OnAudioConfigurationChanged -= OnBootstrapAudioConfigurationChanged;
+        }
+
+        private void OnBootstrapAudioConfigurationChanged(bool deviceWasChanged)
+        {
+            if (!deviceWasChanged) return;
+            LovePlus.Content.LovePlusResources.InvalidateRuntimeAudioCaches();
+            var shouldRestartTitleBgm = titlePresentation != null && titlePresentation.IsBgmPlaybackActive;
+            var staleIntro = preparedTitleBgmIntroClip;
+            var staleLoop = preparedTitleBgmLoopClip;
+            preparedTitleBgmIntroClip = null;
+            preparedTitleBgmLoopClip = null;
+            titleBgmIntroRequest = null;
+            titleBgmLoopRequest = null;
+            DisposeUnconsumedTitleBgmNativeDecodes();
+            titlePresentation?.ClearBgmClipsForDeviceReset();
+            if (staleIntro != null)
+            {
+                if (Application.isPlaying) Destroy(staleIntro);
+                else DestroyImmediate(staleIntro);
+            }
+            if (staleLoop != null)
+            {
+                if (Application.isPlaying) Destroy(staleLoop);
+                else DestroyImmediate(staleLoop);
+            }
+            if (!shouldRestartTitleBgm) return;
+            if (applicationPaused)
+            {
+                pendingTitleBgmDeviceResetReload = true;
+                return;
+            }
+            ReloadTitleBgmClips(restartPlayback: true);
+        }
+
+        private void EnsureTitleBgmClipsFreshForDisplay()
+        {
+            if (titlePresentation == null || titlePresentation.HasBgmClips) return;
+            ReloadTitleBgmClips(restartPlayback: false);
+        }
+
+        private void ReloadTitleBgmClips(bool restartPlayback)
+        {
+            if (titlePresentation == null) return;
+            var introClip = ResolvePreparedTitleBgmIntroClip();
+            if (introClip != null && Application.isMobilePlatform && !Application.isEditor)
+                LovePlusBgmOutputGain.TryPrebakeClipInPlace(introClip);
+            var loopClip = ResolveImmediateTitleBgmLoopClip();
+            if (loopClip != null && Application.isMobilePlatform && !Application.isEditor)
+                LovePlusBgmOutputGain.TryPrebakeClipInPlace(loopClip);
+            titlePresentation.ApplyReloadedBgmClips(introClip, loopClip, restartPlayback);
+            if (loopClip == null && Application.isPlaying && isActiveAndEnabled)
+                StartCoroutine(FinishDeferredTitleBgmLoopCoroutine());
+        }
+
         private void OnDestroy()
         {
             CleanupVrCameraImmediate();
@@ -17321,6 +17386,11 @@ namespace LovePlus.Demo
             microphoneService?.SetApplicationPaused(paused);
             AudioListener.pause = paused;
             audioPresentation?.SetApplicationPaused(paused);
+            if (!paused && pendingTitleBgmDeviceResetReload)
+            {
+                pendingTitleBgmDeviceResetReload = false;
+                ReloadTitleBgmClips(restartPlayback: true);
+            }
             if (dialogueAudioSource != null)
                 UnityScenarioVoicePlayback.Find(dialogueAudioSource)?.SetPaused(paused);
             if (paused)

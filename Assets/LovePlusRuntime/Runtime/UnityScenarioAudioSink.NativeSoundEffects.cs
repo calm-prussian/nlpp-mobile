@@ -10,6 +10,7 @@ namespace LovePlus.Scenario
         private readonly LovePlusNativeSoundEffectPool soundEffectPool = new LovePlusNativeSoundEffectPool();
         private long soundHandleCounter;
         private int audioGeneration;
+        private int uiPrewarmGeneration;
         private bool applicationPaused;
         private bool audioDeviceResetPending;
         private long pausedAtMilliseconds;
@@ -24,7 +25,12 @@ namespace LovePlus.Scenario
             PlaybackGroup group,
             AudioSource introSource,
             AudioSource loopSource,
-            double startDsp)
+            double startDsp,
+            string introAssetPath = null,
+            string loopAssetPath = null,
+            bool introPrebaked = false,
+            bool loopPrebaked = false,
+            bool usesRuntimeCreatedClips = false)
         {
             if (group == null || loopSource?.clip == null) return;
             var lookahead = Math.Max(0.0, startDsp - AudioSettings.dspTime);
@@ -35,6 +41,11 @@ namespace LovePlus.Scenario
                 StartedSoundClockSeconds = SoundClockMilliseconds * 0.001 + lookahead,
                 IntroDurationSeconds = introSource?.clip != null ? introSource.clip.length : 0.0,
                 LoopDurationSeconds = Math.Max(0.001, loopSource.clip.length),
+                IntroAssetPath = introAssetPath,
+                LoopAssetPath = loopAssetPath,
+                IntroPrebaked = introPrebaked,
+                LoopPrebaked = loopPrebaked,
+                UsesRuntimeCreatedClips = usesRuntimeCreatedClips,
             });
             lastKnownDspTime = AudioSettings.dspTime;
         }
@@ -62,18 +73,88 @@ namespace LovePlus.Scenario
             if (!paused && audioDeviceResetPending)
             {
                 audioDeviceResetPending = false;
-                RecoverActiveLoopSourcesAfterDeviceReset();
+                RecoverAfterAudioDeviceReset();
             }
         }
 
         private void OnAudioConfigurationChanged(bool deviceWasChanged)
         {
-            if (!deviceWasChanged || document == null) return;
+            if (!deviceWasChanged) return;
+            // Android/FMOD audio route resets (Bluetooth connect/disconnect, USB audio,
+            // AudioPlaybackCapture screen recording) recreate the underlying FMOD::System
+            // and zero-fill runtime AudioClip.Create(..., stream: false) buffers whose
+            // PCM was only uploaded via SetData. Invalidate cached runtime clips immediately
+            // even while paused or before document load so no stale silent clip is reused.
+            InvalidateRuntimeAudioCachesOnDeviceReset();
             if (applicationPaused)
             {
                 audioDeviceResetPending = true;
                 return;
             }
+            RecoverAfterAudioDeviceReset();
+        }
+
+        private void InvalidateRuntimeAudioCachesOnDeviceReset()
+        {
+            LovePlus.Content.LovePlusResources.InvalidateRuntimeAudioCaches();
+            uiPrewarmGeneration++;
+
+            if (cachedUiClips.Count > 0)
+            {
+                var staleUiClips = new HashSet<AudioClip>(cachedUiClips.Values.Where(clip => clip != null));
+                cachedUiClips.Clear();
+                foreach (var values in groups.Values)
+                {
+                    for (var i = 0; i < values.Count; i++)
+                    {
+                        var group = values[i];
+                        if (group == null) continue;
+                        for (var s = 0; s < group.Sources.Count; s++)
+                        {
+                            var src = group.Sources[s];
+                            if (src != null && src.clip != null && staleUiClips.Contains(src.clip))
+                            {
+                                src.Stop();
+                                src.clip = null;
+                            }
+                        }
+                    }
+                }
+                foreach (var clip in staleUiClips)
+                {
+                    if (clip == null) continue;
+                    if (Application.isPlaying) Destroy(clip);
+                    else DestroyImmediate(clip);
+                }
+            }
+
+            if (cachedBgmClips.Count > 0)
+            {
+                foreach (var entry in cachedBgmClips.Values)
+                {
+                    if (entry.ActiveRefCount <= 0)
+                    {
+                        if (entry.Clip != null)
+                        {
+                            if (Application.isPlaying) Destroy(entry.Clip);
+                            else DestroyImmediate(entry.Clip);
+                        }
+                        entry.Clip = null;
+                    }
+                    else
+                    {
+                        entry.PendingDestroy = true;
+                    }
+                }
+                cachedBgmClips.Clear();
+            }
+        }
+
+        private void RecoverAfterAudioDeviceReset()
+        {
+            if (document == null) return;
+            if (Application.isPlaying && isActiveAndEnabled)
+                StartCoroutine(PrewarmUiEffectClips(document, audioGeneration, ++uiPrewarmGeneration));
             RecoverActiveLoopSourcesAfterDeviceReset();
         }
 
@@ -99,6 +180,24 @@ namespace LovePlus.Scenario
                         if (!double.IsNaN(group.NativeStartEnvelopeDsp))
                             group.NativeStartEnvelopeDsp = Math.Max(0.0, group.NativeStartEnvelopeDsp + dspDelta);
                     }
+
+                    var hasRuntimeLoopSegments = false;
+                    for (var segIndex = 0; segIndex < group.IntroLoopSegments.Count; segIndex++)
+                    {
+                        var seg = group.IntroLoopSegments[segIndex];
+                        if (seg.UsesRuntimeCreatedClips &&
+                            (!string.IsNullOrEmpty(seg.LoopAssetPath) || !string.IsNullOrEmpty(seg.IntroAssetPath)))
+                        {
+                            hasRuntimeLoopSegments = true;
+                            break;
+                        }
+                    }
+                    if (hasRuntimeLoopSegments && Application.isPlaying && isActiveAndEnabled)
+                    {
+                        StartCoroutine(ReloadRuntimeLoopSegmentsAfterDeviceReset(group, ++group.DeviceResetReloadToken));
+                        continue;
+                    }
+
                     var anyPlaying = false;
                     for (var s = 0; s < group.Sources.Count; s++)
                     {
@@ -109,51 +208,7 @@ namespace LovePlus.Scenario
 
                     if (group.IntroLoopSegments.Count > 0)
                     {
-                        var resumeDsp = nowDsp + ChainedScheduleLookaheadSeconds;
-                        for (var segIndex = 0; segIndex < group.IntroLoopSegments.Count; segIndex++)
-                        {
-                            var seg = group.IntroLoopSegments[segIndex];
-                            if (seg.LoopSource == null || seg.LoopSource.clip == null) continue;
-                            var elapsed = Math.Max(0.0, nowSoundClockSeconds - seg.StartedSoundClockSeconds);
-                            if (seg.IntroSource != null &&
-                                seg.IntroSource.clip != null &&
-                                elapsed < seg.IntroDurationSeconds - 0.02)
-                            {
-                                var introClip = seg.IntroSource.clip;
-                                var introSample = Mathf.Clamp(
-                                    (int)(elapsed * introClip.frequency),
-                                    0,
-                                    Math.Max(0, introClip.samples - 1));
-                                var remainingIntro = Math.Max(
-                                    0.005,
-                                    (introClip.samples - introSample) / (double)Math.Max(1, introClip.frequency));
-                                seg.IntroSource.Stop();
-                                seg.IntroSource.timeSamples = introSample;
-                                seg.IntroSource.volume = SourceVolume(group, seg.IntroSource, nowDsp);
-                                seg.IntroSource.PlayScheduled(resumeDsp);
-
-                                seg.LoopSource.Stop();
-                                seg.LoopSource.timeSamples = 0;
-                                seg.LoopSource.volume = SourceVolume(group, seg.LoopSource, nowDsp);
-                                seg.LoopSource.PlayScheduled(resumeDsp + remainingIntro);
-                            }
-                            else
-                            {
-                                if (seg.IntroSource != null)
-                                    seg.IntroSource.Stop();
-                                var loopClip = seg.LoopSource.clip;
-                                var loopElapsed = Math.Max(0.0, elapsed - seg.IntroDurationSeconds) %
-                                                  Math.Max(0.001, seg.LoopDurationSeconds);
-                                var loopSample = Mathf.Clamp(
-                                    (int)(loopElapsed * loopClip.frequency),
-                                    0,
-                                    Math.Max(0, loopClip.samples - 1));
-                                seg.LoopSource.Stop();
-                                seg.LoopSource.timeSamples = loopSample;
-                                seg.LoopSource.volume = SourceVolume(group, seg.LoopSource, nowDsp);
-                                seg.LoopSource.Play();
-                            }
-                        }
+                        ResumeIntroLoopSegments(group, nowDsp, nowSoundClockSeconds);
                         continue;
                     }
 
@@ -167,6 +222,165 @@ namespace LovePlus.Scenario
                         }
                     }
                 }
+            }
+        }
+
+        private void ResumeIntroLoopSegments(PlaybackGroup group, double nowDsp, double nowSoundClockSeconds)
+        {
+            var resumeDsp = nowDsp + ChainedScheduleLookaheadSeconds;
+            for (var segIndex = 0; segIndex < group.IntroLoopSegments.Count; segIndex++)
+            {
+                var seg = group.IntroLoopSegments[segIndex];
+                if (seg.LoopSource == null || seg.LoopSource.clip == null) continue;
+                var elapsed = Math.Max(0.0, nowSoundClockSeconds - seg.StartedSoundClockSeconds);
+                if (seg.IntroSource != null &&
+                    seg.IntroSource.clip != null &&
+                    elapsed < seg.IntroDurationSeconds - 0.02)
+                {
+                    var introClip = seg.IntroSource.clip;
+                    var introSample = Mathf.Clamp(
+                        (int)(elapsed * introClip.frequency),
+                        0,
+                        Math.Max(0, introClip.samples - 1));
+                    var remainingIntro = Math.Max(
+                        0.005,
+                        (introClip.samples - introSample) / (double)Math.Max(1, introClip.frequency));
+                    seg.IntroSource.Stop();
+                    seg.IntroSource.timeSamples = introSample;
+                    seg.IntroSource.volume = SourceVolume(group, seg.IntroSource, nowDsp);
+                    seg.IntroSource.PlayScheduled(resumeDsp);
+
+                    seg.LoopSource.Stop();
+                    seg.LoopSource.timeSamples = 0;
+                    seg.LoopSource.volume = SourceVolume(group, seg.LoopSource, nowDsp);
+                    seg.LoopSource.PlayScheduled(resumeDsp + remainingIntro);
+                }
+                else
+                {
+                    if (seg.IntroSource != null)
+                        seg.IntroSource.Stop();
+                    var loopClip = seg.LoopSource.clip;
+                    var loopElapsed = Math.Max(0.0, elapsed - seg.IntroDurationSeconds) %
+                                      Math.Max(0.001, seg.LoopDurationSeconds);
+                    var loopSample = Mathf.Clamp(
+                        (int)(loopElapsed * loopClip.frequency),
+                        0,
+                        Math.Max(0, loopClip.samples - 1));
+                    seg.LoopSource.Stop();
+                    seg.LoopSource.timeSamples = loopSample;
+                    seg.LoopSource.volume = SourceVolume(group, seg.LoopSource, nowDsp);
+                    seg.LoopSource.Play();
+                }
+            }
+        }
+
+        private System.Collections.IEnumerator ReloadRuntimeLoopSegmentsAfterDeviceReset(
+            PlaybackGroup group,
+            int reloadToken)
+        {
+            var segments = group.IntroLoopSegments.ToArray();
+            var jobs = new List<(IntroLoopSegment Segment, bool IsIntro, string AssetPath, string LocalPath, bool Prebake)>();
+            for (var i = 0; i < segments.Length; i++)
+            {
+                var seg = segments[i];
+                if (!seg.UsesRuntimeCreatedClips) continue;
+                if (seg.IntroSource != null && !string.IsNullOrEmpty(seg.IntroAssetPath) &&
+                    TryResolveLocalPortableVorbisPath(seg.IntroAssetPath, out var introLocal))
+                {
+                    jobs.Add((seg, true, seg.IntroAssetPath, introLocal, seg.IntroPrebaked));
+                }
+                if (seg.LoopSource != null && !string.IsNullOrEmpty(seg.LoopAssetPath) &&
+                    TryResolveLocalPortableVorbisPath(seg.LoopAssetPath, out var loopLocal))
+                {
+                    jobs.Add((seg, false, seg.LoopAssetPath, loopLocal, seg.LoopPrebaked));
+                }
+            }
+            if (jobs.Count == 0)
+            {
+                if (!group.Stopped && reloadToken == group.DeviceResetReloadToken)
+                    ResumeIntroLoopSegments(group, AudioSettings.dspTime, SoundClockMilliseconds * 0.001);
+                yield break;
+            }
+
+            var decodeTask = System.Threading.Tasks.Task.Run(() =>
+            {
+                var results = new List<(IntroLoopSegment Segment, bool IsIntro, string AssetPath, string Name, bool Prebake, LovePlus.Content.LovePlusVorbisDecoder.NativeDecodedPcm Pcm)>(jobs.Count);
+                try
+                {
+                    foreach (var job in jobs)
+                    {
+                        var pcm = LovePlus.Content.LovePlusVorbisDecoder.DecodeToNativePcm(System.IO.File.ReadAllBytes(job.LocalPath));
+                        try
+                        {
+                            if (job.Prebake)
+                                LovePlusBgmOutputGain.ProcessNativeSamplesInPlace(pcm.Buffer, pcm.SampleCount);
+                            results.Add((job.Segment, job.IsIntro, job.AssetPath,
+                                System.IO.Path.GetFileNameWithoutExtension(job.LocalPath), job.Prebake, pcm));
+                        }
+                        catch
+                        {
+                            pcm.Dispose();
+                            throw;
+                        }
+                    }
+                    return results;
+                }
+                catch
+                {
+                    foreach (var item in results) item.Pcm?.Dispose();
+                    throw;
+                }
+            });
+            while (!decodeTask.IsCompleted) yield return null;
+            if (decodeTask.IsFaulted)
+            {
+                _ = decodeTask.Exception;
+                yield break;
+            }
+            var decodedItems = decodeTask.Result;
+            try
+            {
+                if (this == null || group.Stopped || reloadToken != group.DeviceResetReloadToken)
+                    yield break;
+
+                // Stop stale sources before swapping clips and releasing old leases.
+                for (var i = 0; i < segments.Length; i++)
+                {
+                    if (segments[i].IntroSource != null) { segments[i].IntroSource.Stop(); segments[i].IntroSource.clip = null; }
+                    if (segments[i].LoopSource != null) { segments[i].LoopSource.Stop(); segments[i].LoopSource.clip = null; }
+                }
+                for (var i = 0; i < group.Disposables.Count; i++)
+                    group.Disposables[i].Dispose();
+                group.Disposables.Clear();
+                for (var i = 0; i < group.Clips.Count; i++)
+                    if (group.Clips[i] != null) Destroy(group.Clips[i]);
+                group.Clips.Clear();
+
+                for (var i = 0; i < decodedItems.Count; i++)
+                {
+                    var item = decodedItems[i];
+                    var freshClip = LovePlus.Content.LovePlusVorbisDecoder.CreateClip(item.Name, item.Pcm);
+                    if (group.Bus == ScenarioAudioBus.BackgroundMusic)
+                        RegisterLoadedBgmClip(group, item.AssetPath, freshClip, item.Prebake);
+                    else
+                        group.Clips.Add(freshClip);
+                    if (item.IsIntro && item.Segment.IntroSource != null)
+                    {
+                        item.Segment.IntroSource.clip = freshClip;
+                        item.Segment.IntroDurationSeconds = freshClip.length;
+                    }
+                    else if (!item.IsIntro && item.Segment.LoopSource != null)
+                    {
+                        item.Segment.LoopSource.clip = freshClip;
+                        item.Segment.LoopDurationSeconds = Math.Max(0.001, freshClip.length);
+                    }
+                }
+                ResumeIntroLoopSegments(group, AudioSettings.dspTime, SoundClockMilliseconds * 0.001);
+            }
+            finally
+            {
+                foreach (var item in decodedItems)
+                    item.Pcm?.Dispose();
             }
         }
 

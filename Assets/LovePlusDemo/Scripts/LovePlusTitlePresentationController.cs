@@ -369,6 +369,37 @@ namespace LovePlus.Demo
             ResetOriginalUiAnimation();
         }
 
+        public bool HasBgmClips => bgmIntro != null || bgmLoop != null;
+        public bool IsBgmPlaybackActive => bgmPlaybackStarted;
+
+        public void ClearBgmClipsForDeviceReset()
+        {
+            if (bgmSource != null)
+            {
+                bgmSource.Stop();
+                bgmSource.clip = null;
+            }
+            if (bgmLoopSource != null)
+            {
+                bgmLoopSource.Stop();
+                bgmLoopSource.clip = null;
+            }
+            bgmIntro = null;
+            bgmLoop = null;
+            bgmPlaybackStarted = false;
+            bgmLoopStarted = false;
+            bgmIntroExpectedEndDsp = 0d;
+            bgmLoopScheduledDsp = 0d;
+        }
+
+        public void ApplyReloadedBgmClips(AudioClip musicIntro, AudioClip musicLoop, bool restartPlayback)
+        {
+            bgmIntro = musicIntro;
+            bgmLoop = musicLoop;
+            if (restartPlayback)
+                StartBgm();
+        }
+
         public void EnsureBgmStarted()
         {
             if (flow.Phase == LovePlusTitlePhase.Hidden || bgmPlaybackStarted)

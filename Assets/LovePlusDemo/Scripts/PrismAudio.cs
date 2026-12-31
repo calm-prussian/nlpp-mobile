@@ -35,6 +35,15 @@ namespace LovePlus.Demo.Experiments
             effects=Source(host,volume.y,0);
             left=Source(host,volume.z,-.37f);
             right=Source(host,volume.z,.37f);
+            AudioSettings.OnAudioConfigurationChanged+=OnAudioConfigurationChanged;
+        }
+
+        void OnAudioConfigurationChanged(bool deviceWasChanged)
+        {
+            if(!deviceWasChanged) return;
+            var activeTrack=track;
+            Reload();
+            if(!string.IsNullOrEmpty(activeTrack)) Music(activeTrack);
         }
 
         readonly Dictionary<string,string> sequences=new Dictionary<string,string>();
@@ -204,6 +213,10 @@ namespace LovePlus.Demo.Experiments
             clips.Clear();
         }
 
-        public void Dispose() => Clear();
+        public void Dispose()
+        {
+            AudioSettings.OnAudioConfigurationChanged-=OnAudioConfigurationChanged;
+            Clear();
+        }
     }
 }

@@ -801,6 +801,25 @@ namespace LovePlus.Demo
 #endif
         }
 
+        private void OnEnable()
+        {
+            AudioSettings.OnAudioConfigurationChanged += OnAudioConfigurationChanged;
+        }
+
+        private void OnDisable()
+        {
+            AudioSettings.OnAudioConfigurationChanged -= OnAudioConfigurationChanged;
+        }
+
+        private void OnAudioConfigurationChanged(bool deviceWasChanged)
+        {
+            if (!deviceWasChanged) return;
+            // Clear cached AudioClip.Create(..., stream: false) voice clips whose FMOD
+            // buffers are zeroed by an Android audio device/route reset so replays re-decode.
+            clips.Clear();
+            packedVoiceCacheOrder.Clear();
+        }
+
         private void OnDestroy()
         {
             lock (shardStreamsLock)
