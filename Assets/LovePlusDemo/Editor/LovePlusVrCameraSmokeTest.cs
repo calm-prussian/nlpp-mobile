@@ -15,7 +15,9 @@ namespace LovePlus.Demo.Editor
     {
         public static void RunFromCommandLine()
         {
+            EnsureContentRootMounted();
             VerifyExperimentalSettingsPersistenceAndGating();
+            VerifyColdBootLplusAppearanceParityAndUmbrellaSuppression();
             VerifyBackdropUvMapping();
             VerifyPoseCatalogExtraction();
             VerifyMobileCameraUiAndPoseSheet();
@@ -25,6 +27,24 @@ namespace LovePlus.Demo.Editor
             if (!string.IsNullOrWhiteSpace(reviewOut))
                 RenderUiReviewScreenshots(reviewOut);
             Debug.Log("LOVEPLUS_VR_CAMERA_SMOKE_OK");
+        }
+
+        private static void EnsureContentRootMounted()
+        {
+            if (LovePlusResources.MountedRoot != null)
+                return;
+            var contentRoot = Environment.GetEnvironmentVariable("LOVEPLUS_EXTERNAL_CONTENT_ROOT");
+            if (string.IsNullOrWhiteSpace(contentRoot))
+            {
+                var candidate = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "resource"));
+                if (Directory.Exists(candidate))
+                    contentRoot = candidate;
+            }
+            if (!string.IsNullOrWhiteSpace(contentRoot) && Directory.Exists(contentRoot))
+            {
+                var mount = LovePlusResources.Mount(contentRoot);
+                while (mount.MoveNext()) { }
+            }
         }
 
         private static void VerifyExperimentalSettingsPersistenceAndGating()
@@ -134,6 +154,231 @@ namespace LovePlus.Demo.Editor
             finally
             {
                 if (canvas != null) UnityEngine.Object.DestroyImmediate(canvas.gameObject);
+                UnityEngine.Object.DestroyImmediate(host);
+                if (Directory.Exists(tempSaveRoot)) Directory.Delete(tempSaveRoot, recursive: true);
+            }
+        }
+
+        private static void VerifyColdBootLplusAppearanceParityAndUmbrellaSuppression()
+        {
+            // Mount local content root or bootstrap JSON catalogs so Fashion & L+ tables are available.
+            var contentRoot = Environment.GetEnvironmentVariable("LOVEPLUS_EXTERNAL_CONTENT_ROOT");
+            if (string.IsNullOrWhiteSpace(contentRoot))
+            {
+                var candidate = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "resource"));
+                if (Directory.Exists(candidate))
+                    contentRoot = candidate;
+            }
+            if (!string.IsNullOrWhiteSpace(contentRoot) && Directory.Exists(contentRoot) && LovePlusResources.MountedRoot == null)
+            {
+                var mount = LovePlusResources.Mount(contentRoot);
+                while (mount.MoveNext()) { }
+            }
+
+            string fashionJson = null;
+            var fashionTextAsset = LovePlusResources.Load<TextAsset>("LovePlusDemo/Runtime/unity_fashion_v1");
+            if (fashionTextAsset != null)
+            {
+                fashionJson = fashionTextAsset.text;
+            }
+            else
+            {
+                var externalPath = Path.Combine(LovePlusExternalContentRoot.DefaultPath, "performance", "unity_fashion_v1.json");
+                var bootstrapPath = Path.GetFullPath("unity-assets/bootstrap/LovePlusDemo/Runtime/unity_fashion_v1.json");
+                if (File.Exists(externalPath)) fashionJson = File.ReadAllText(externalPath);
+                else if (File.Exists(bootstrapPath)) fashionJson = File.ReadAllText(bootstrapPath);
+            }
+            if (string.IsNullOrEmpty(fashionJson))
+            {
+                Debug.Log("LOVEPLUS_VR_CAMERA_LPLUS_OUTFIT_SKIPPED: fashion catalog not present on this runner.");
+                return;
+            }
+
+            var visibleFashionAsset = LovePlusResources.Load<TextAsset>("LovePlusDemo/NativeVisibleFashion");
+            if (visibleFashionAsset == null)
+            {
+                var bootstrapVisible = Path.GetFullPath("unity-assets/bootstrap/LovePlusDemo/NativeVisibleFashion.json");
+                if (File.Exists(bootstrapVisible))
+                    LovePlusVisibleFashion.PrepareResourceData(File.ReadAllText(bootstrapVisible));
+                else
+                {
+                    Debug.Log("LOVEPLUS_VR_CAMERA_LPLUS_OUTFIT_SKIPPED: NativeVisibleFashion.json not present.");
+                    return;
+                }
+            }
+
+            var fashionDoc = LovePlusFashionDocument.FromJson(fashionJson);
+            var umbrellaSelectors = new HashSet<uint> { 369u, 370u, 371u, 372u, 373u, 374u, 375u, 376u, 377u };
+            const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+
+            var host = new GameObject("VR Camera Cold-Boot L+ Outfit Parity Host");
+            host.SetActive(false);
+            var tempSaveRoot = Path.Combine(Path.GetTempPath(), "lp-vr-cam-lplus-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var bootstrap = host.AddComponent<LovePlusDemoBootstrap>();
+                var fashion = host.AddComponent<LovePlusFashionPresentationController>();
+                fashion.Initialize(fashionDoc);
+
+                var type = typeof(LovePlusDemoBootstrap);
+                var fashionType = typeof(LovePlusFashionPresentationController);
+                type.GetField("fashionPresentation", flags).SetValue(bootstrap, fashion);
+                var resolveMethod = type.GetMethod("ResolveCurrentLplusAppearanceForVrCamera", flags);
+                var clearCacheMethod = type.GetMethod("ClearVrCameraCachedLplusAppearance", flags);
+                var buildIsolatedMethod = fashionType.GetMethod("BuildIsolatedLoverOutfit", flags);
+                var evalIsolatedMethod = fashionType.GetMethod("EvaluateIsolatedLplusVisibleAppearance", flags);
+                var captureForVrMethod = fashionType.GetMethod("CaptureLplusOutfitForVrCamera", flags);
+                var clockField = type.GetField("lplusEditorClock", flags);
+                var activeScenarioField = type.GetField("activeScenarioState", flags);
+
+                var store = new LovePlusJsonSaveStore(tempSaveRoot);
+
+                for (var girl = 0; girl < 3; girl++)
+                {
+                    var session = new LovePlusPersistentSession(store);
+                    session.Progression.LoverMode.CompleteConfession(
+                        girl, session.Progression.Relationship((uint)girl), session.Progression.Calendar.OriginalDate);
+                    var lover = session.Progression.LoverMode;
+                    var confessionDate = session.Progression.ProfileConfessionDate ?? lover.RelationshipStartedDate;
+
+                    // Seed casual_descriptor_0c using real CasualCoordinate.Prepare (which populates
+                    // seasonal candidate umbrella in Items[3] just like RebuildDaily / 0x419ee8!).
+                    var seedRng = session.ScenarioState.CloneInMemory();
+                    var winterClock = new DateTime(2026, 12, 31, 18, 30, 0);
+                    LovePlusLoverCasualCoordinate.Prepare(
+                        (uint)girl, 2, winterClock,
+                        lover.CharacterType.Value, lover.Feeling.Value,
+                        lover.Appearance, lover.FashionRelationship,
+                        item => lover.Inventory.TryReadSecondaryOwned(item, out var owned) && owned,
+                        lover.Inventory.ReadDateAccessoryOwnership,
+                        seedRng.NextRandom,
+                        equipment: 1, charm: 50);
+                    // Also ensure Items[3] explicitly holds a candidate umbrella and Cloth[3] holds winter coat
+                    // to verify 0x41d7ac(bg=487, mode=1) always strips both on cold boot and fallback!
+                    lover.Appearance.casual_descriptor_0c.Items[3] = 369 + girl;
+                    lover.Appearance.casual_descriptor_0c.Cloth[3] = new[] { 81, 166, 246 }[girl];
+
+                    fashion.SetCoordinateEnvironment(new LovePlusFashionCoordinateEnvironment
+                    {
+                        CurrentState = () => session.ScenarioState,
+                        CurrentLoverAppearance = g => g == girl ? lover.Appearance : null,
+                        CurrentLoverGirl = () => girl,
+                        CurrentCharacterType = g => g == girl ? lover.CharacterType.Value : 0,
+                        CurrentBackground = () => -1,
+                        CurrentResolvedBackground = () => -1,
+                        CurrentDate = () => LovePlusOriginalCalendarDateSeed.ForDeviceLocalDate(winterClock),
+                        CurrentHour = () => winterClock.Hour,
+                    });
+
+                    // 1) Fallback path (lplusVisibleAppearance == null) must still strip candidate umbrella & winter coat!
+                    var fallbackOutfit = (LovePlusCommittedFashionState)buildIsolatedMethod.Invoke(
+                        fashion, new object[] { (uint)girl, lover.Appearance, null, lover.CharacterType.Value });
+                    Need(fallbackOutfit != null, $"Fallback BuildIsolatedLoverOutfit returned null for girl={girl}.");
+                    Need(!fallbackOutfit.ActiveItems.Any(umbrellaSelectors.Contains),
+                        $"Fallback BuildIsolatedLoverOutfit leaked candidate umbrella for girl={girl}: items=[{string.Join(",", fallbackOutfit.ActiveItems)}]");
+                    Need(fallbackOutfit.ClothResolutions.All(c => !(c.Record.family == "cloth" && c.Record.type == 3)),
+                        $"Fallback BuildIsolatedLoverOutfit leaked winter overcoat Cloth[3] for girl={girl}.");
+
+                    // 2) Cold-boot Lover Settings state: activeScenarioState == null & vrLastLplusAppearance == null!
+                    type.GetField("persistentSession", flags).SetValue(bootstrap, session);
+                    activeScenarioField.SetValue(bootstrap, null);
+                    clearCacheMethod.Invoke(bootstrap, null);
+
+                    DateTime simulatedNow = winterClock;
+                    clockField.SetValue(bootstrap, (Func<DateTime>)(() => simulatedNow));
+
+                    var stateFingerprintBefore = session.ScenarioState.ComputeInMemoryFingerprint(includeRandomState: true);
+                    var resolvedEvening = (LovePlusCoordinateAppearance)resolveMethod.Invoke(bootstrap, new object[] { lover, girl });
+                    var stateFingerprintAfter = session.ScenarioState.ComputeInMemoryFingerprint(includeRandomState: true);
+
+                    Need(stateFingerprintBefore == stateFingerprintAfter,
+                        $"Cold-boot VR Camera mutated ScenarioGameState/RNG for girl={girl}!");
+                    Need(resolvedEvening != null && resolvedEvening.Cloth[0] >= 0,
+                        $"Cold-boot ResolveCurrentLplusAppearanceForVrCamera returned null/empty when activeScenarioState==null for girl={girl}!");
+                    Need(resolvedEvening.Items[3] == -1 && resolvedEvening.Cloth[3] == -1,
+                        $"Cold-boot VR Camera L+ appearance retained umbrella/coat for girl={girl}: Items[3]={resolvedEvening.Items[3]}, Cloth[3]={resolvedEvening.Cloth[3]}");
+
+                    var eveningCommitted = (LovePlusCommittedFashionState)buildIsolatedMethod.Invoke(
+                        fashion, new object[] { (uint)girl, lover.Appearance, resolvedEvening, lover.CharacterType.Value });
+                    Need(eveningCommitted != null && !eveningCommitted.ActiveItems.Any(umbrellaSelectors.Contains),
+                        $"Cold-boot VR Camera committed outfit contained umbrella for girl={girl}!");
+
+                    // Verify exact clothing parity with real L+ Mode at the same clock (2026-12-31 18:30):
+                    var calendar = new LovePlusLoverCalendar(session.StoryMode.Profile, confessionDate, girl);
+                    var holiday = false;
+                    foreach (var q in new[] { 115, 121, 127, 111 })
+                        if (calendar.TryIsDay(winterClock, q, out var h)) holiday |= h;
+                    var dayKind = LovePlusLplusTimetable.ResolveDayKind(
+                        winterClock, q => calendar.TryIsDay(winterClock, q, out var v) && v, false);
+                    var timetable = new LovePlusLplusTimetable(girl, winterClock, dayKind, time =>
+                    {
+                        var snow = calendar.TryIsDay(time, 59, out var s) && s;
+                        return LovePlusLoverWeatherResolver.TryResolve(time, snow, out var w, out _) ? w.Weather : (byte)0;
+                    });
+                    var eveningActivity = timetable.ActivityAt(winterClock);
+                    var directEvaluated = (LovePlusCoordinateAppearance)evalIsolatedMethod.Invoke(
+                        fashion,
+                        new object[]
+                        {
+                            (uint)girl,
+                            winterClock,
+                            eveningActivity,
+                            holiday,
+                            LovePlusOriginalSchoolHolidayResolver.IsSchoolHoliday(winterClock),
+                            lover,
+                            session.ScenarioState,
+                            false,
+                            (byte)0
+                        });
+                    Need(directEvaluated != null &&
+                         resolvedEvening.Cloth.SequenceEqual(directEvaluated.Cloth) &&
+                         resolvedEvening.Variants.SequenceEqual(directEvaluated.Variants) &&
+                         resolvedEvening.Hair == directEvaluated.Hair,
+                        $"Cold-boot VR Camera appearance mismatched direct L+ evaluation for girl={girl}.");
+
+                    // 3) Advance clock across distinct L+ timetable slots without visiting L+ Mode:
+                    //    - Weekday 10:30 school class (category 1 uniform)
+                    //    - Late night 02:15 sleeping (category 6 homewear/nightwear)
+                    //    Cache must auto-invalidate on date/activity transition and match each L+ outfit without umbrella!
+                    simulatedNow = new DateTime(2026, 10, 14, 10, 30, 0); // Wednesday morning class
+                    var resolvedSchool = (LovePlusCoordinateAppearance)resolveMethod.Invoke(bootstrap, new object[] { lover, girl });
+                    Need(resolvedSchool != null && resolvedSchool.Cloth[0] >= 0 && resolvedSchool.Items[3] == -1,
+                        $"Weekday morning L+ school outfit failed or kept umbrella for girl={girl}.");
+
+                    simulatedNow = new DateTime(2026, 12, 27, 2, 15, 0); // Late-night sleep (Activity 1 -> category 6)
+                    var resolvedSleep = (LovePlusCoordinateAppearance)resolveMethod.Invoke(bootstrap, new object[] { lover, girl });
+                    var expectedSleepBodies = new[] { new[] { 83, 396 }, new[] { 168, 412 }, new[] { 248, 427 } }[girl];
+                    Need(resolvedSleep != null &&
+                         expectedSleepBodies.Contains(resolvedSleep.Cloth[0]) &&
+                         resolvedSleep.Items[3] == -1,
+                        $"Late-night L+ sleepwear failed or kept stale daytime outfit for girl={girl}: body={resolvedSleep?.Cloth[0]}");
+
+                    // 4) Rainy outdoor L+ activity (activity 5 -> mode=0 VisibleItem=369) & mealtime (activity 6 -> ManualItem=46):
+                    //    CaptureLplusOutfitForVrCamera must keep exact L+ clothes/hair while omitting hand-held scene props!
+                    fashion.ResetCharacter((uint)girl);
+                    fashion.SetCloth((uint)resolvedSchool.Cloth[0], resolvedSchool.Variants[0], (uint)girl);
+                    var rainyProps = LovePlusLplusActivityProps.Resolve(girl, 5, mode: 0, nativeWeekday: 3, dayOfMonth: 14);
+                    fashion.SetLplusActivityProps((uint)girl, rainyProps);
+                    var vrFromRainyLplus = (LovePlusCoordinateAppearance)captureForVrMethod.Invoke(
+                        fashion, new object[] { (uint)girl, (sbyte)5, 3, 14, false });
+                    Need(vrFromRainyLplus != null &&
+                         vrFromRainyLplus.Cloth[0] == resolvedSchool.Cloth[0] &&
+                         vrFromRainyLplus.Items[3] == -1,
+                        $"CaptureLplusOutfitForVrCamera leaked rainy-walk umbrella into VR photography for girl={girl}.");
+
+                    fashion.ResetCharacter((uint)girl);
+                    fashion.SetCloth((uint)resolvedSchool.Cloth[0], resolvedSchool.Variants[0], (uint)girl);
+                    var mealProps = LovePlusLplusActivityProps.Resolve(girl, 6, mode: 0, nativeWeekday: 3, dayOfMonth: 14);
+                    fashion.SetLplusActivityProps((uint)girl, mealProps);
+                    var vrFromMealLplus = (LovePlusCoordinateAppearance)captureForVrMethod.Invoke(
+                        fashion, new object[] { (uint)girl, (sbyte)6, 3, 14, false });
+                    Need(vrFromMealLplus != null && !vrFromMealLplus.Items.Contains(46),
+                        $"CaptureLplusOutfitForVrCamera leaked mealtime hand prop 46 into VR photography for girl={girl}.");
+                }
+                Debug.Log("LOVEPLUS_VR_CAMERA_COLD_BOOT_LPLUS_PARITY_OK");
+            }
+            finally
+            {
                 UnityEngine.Object.DestroyImmediate(host);
                 if (Directory.Exists(tempSaveRoot)) Directory.Delete(tempSaveRoot, recursive: true);
             }
