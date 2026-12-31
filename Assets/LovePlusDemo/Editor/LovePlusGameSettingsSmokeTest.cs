@@ -145,7 +145,7 @@ namespace LovePlus.Demo.Editor
                 presetButton.onClick.Invoke();
                 Require(state.DetectGraphicsPreset() == LovePlusGraphicsPreset.OriginalExact &&
                     state.ResolutionPercent == 100 && state.WorldSamples == 1 && state.HairQuality == 0 &&
-                    state.EnableCharacterOutline && state.Optimizations == LovePlusGameSettingsState.Optimization.None,
+                    !state.EnableCharacterOutline && state.Optimizations == LovePlusGameSettingsState.Optimization.None,
                     "OriginalExact preset did not restore defaults.");
                 foreach (int quality in new[] { 1, 2, 0 })
                 {

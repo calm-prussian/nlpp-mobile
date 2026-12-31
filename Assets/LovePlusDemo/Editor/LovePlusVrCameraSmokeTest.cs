@@ -20,6 +20,7 @@ namespace LovePlus.Demo.Editor
             VerifyPoseCatalogExtraction();
             VerifyMobileCameraUiAndPoseSheet();
             VerifyCompositeCaptureRenderAndAlbumSave();
+            VerifyBlitBridgeOrientationAndRearCameraSelection();
             var reviewOut = Environment.GetEnvironmentVariable("LOVEPLUS_VR_CAMERA_REVIEW_OUT");
             if (!string.IsNullOrWhiteSpace(reviewOut))
                 RenderUiReviewScreenshots(reviewOut);
@@ -571,6 +572,125 @@ namespace LovePlus.Demo.Editor
                 UnityEngine.Object.DestroyImmediate(foregroundObj);
                 UnityEngine.Object.DestroyImmediate(camObj);
                 if (Directory.Exists(tempAlbumDir)) Directory.Delete(tempAlbumDir, recursive: true);
+            }
+        }
+
+        private static void VerifyBlitBridgeOrientationAndRearCameraSelection()
+        {
+            // 1. Verify SelectDefaultRearWebCamIndex prefers non-front WideAngle over Telephoto/UltraWide/Front
+            object MakeDevice(string name, bool front, WebCamKind kind)
+            {
+                object boxed = default(WebCamDevice);
+                var t = typeof(WebCamDevice);
+                t.GetField("m_Name", BindingFlags.Instance | BindingFlags.NonPublic)?.SetValue(boxed, name);
+                t.GetField("m_Flags", BindingFlags.Instance | BindingFlags.NonPublic)?.SetValue(boxed, front ? 1 : 0);
+                t.GetField("m_Kind", BindingFlags.Instance | BindingFlags.NonPublic)?.SetValue(boxed, kind);
+                return boxed;
+            }
+            var selector = typeof(LovePlusDemoBootstrap).GetMethod(
+                "SelectDefaultRearWebCamIndex",
+                BindingFlags.Static | BindingFlags.NonPublic);
+            Need(selector != null, "SelectDefaultRearWebCamIndex method not found.");
+            var devices = new[]
+            {
+                (WebCamDevice)MakeDevice("Front", true, WebCamKind.WideAngle),
+                (WebCamDevice)MakeDevice("RearTele", false, WebCamKind.Telephoto),
+                (WebCamDevice)MakeDevice("RearWide", false, WebCamKind.WideAngle),
+            };
+            var selected = (int)selector.Invoke(null, new object[] { devices });
+            Need(selected == 2, $"Expected WideAngle rear camera index 2, got {selected}.");
+
+            // 2. Verify Graphics.Blit -> RenderTexture bridge preserves upright red-top / green-bottom orientation
+            var camObj = new GameObject("VR Blit Test Camera", typeof(Camera));
+            Texture2D srcFeed = null;
+            RenderTexture blitRt = null;
+            RenderTexture outRt = null;
+            Texture2D readback = null;
+            LovePlusVrCameraBackdrop backdrop = null;
+            try
+            {
+                const int feedSize = 64;
+                srcFeed = new Texture2D(feedSize, feedSize, TextureFormat.RGBA32, false);
+                var pixels = new Color32[feedSize * feedSize];
+                for (var y = 0; y < feedSize; y++)
+                {
+                    var col = y >= feedSize / 2 ? new Color32(220, 30, 30, 255) : new Color32(30, 220, 60, 255);
+                    for (var x = 0; x < feedSize; x++)
+                        pixels[y * feedSize + x] = col;
+                }
+                srcFeed.SetPixels32(pixels);
+                srcFeed.Apply(false, false);
+
+                blitRt = new RenderTexture(feedSize, feedSize, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Default)
+                {
+                    antiAliasing = 1,
+                    useMipMap = false,
+                    autoGenerateMips = false,
+                };
+                blitRt.Create();
+
+                var prevActive = RenderTexture.active;
+                try
+                {
+                    Graphics.Blit(srcFeed, blitRt);
+
+                    var cam = camObj.GetComponent<Camera>();
+                    cam.orthographic = false;
+                    cam.fieldOfView = 45f;
+                    cam.nearClipPlane = 0.1f;
+                    cam.farClipPlane = 30f;
+                    cam.clearFlags = CameraClearFlags.SolidColor;
+                    cam.backgroundColor = Color.black;
+                    cam.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+
+                    backdrop = new LovePlusVrCameraBackdrop(cam);
+                    backdrop.SetCameraFeed(blitRt, rotationAngleCw: 0, verticallyMirrored: false, horizontallyMirrored: false);
+
+                    // Regression guard: portrait dimensions with targetTexture == null must NOT integer-truncate aspect to 0.
+                    var portraitAspect = LovePlusVrCameraBackdrop.ComputeViewportAspect(1172, 2748, 0.5625f);
+                    Need(Mathf.Abs(portraitAspect - (1172f / 2748f)) < 1e-4f,
+                        $"ComputeViewportAspect truncated portrait aspect: {portraitAspect}");
+                    backdrop.SetCameraFeed(blitRt, rotationAngleCw: 0, verticallyMirrored: false, horizontallyMirrored: false);
+                    var meshField = typeof(LovePlusVrCameraBackdrop).GetField("quadMesh", BindingFlags.Instance | BindingFlags.NonPublic);
+                    var quadVerts = ((Mesh)meshField.GetValue(backdrop)).vertices;
+                    Need(Mathf.Abs(quadVerts[1].x - quadVerts[0].x) > 0.1f,
+                        $"Backdrop quad width collapsed to zero: {quadVerts[0].x}..{quadVerts[1].x}");
+
+                    const int w = 64;
+                    const int h = 64;
+                    outRt = RenderTexture.GetTemporary(w, h, 24, RenderTextureFormat.ARGB32);
+                    cam.targetTexture = outRt;
+                    cam.Render();
+                    RenderTexture.active = outRt;
+                    readback = new Texture2D(w, h, TextureFormat.RGBA32, false);
+                    readback.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+                    readback.Apply(false, false);
+
+                    var top = readback.GetPixel(w / 2, h - 8);
+                    var bottom = readback.GetPixel(w / 2, 8);
+                    Need(top.r > 0.65f && top.g < 0.3f,
+                        $"Blit bridge top pixel expected red, got ({top.r:F2},{top.g:F2},{top.b:F2}).");
+                    Need(bottom.g > 0.65f && bottom.r < 0.3f,
+                        $"Blit bridge bottom pixel expected green, got ({bottom.r:F2},{bottom.g:F2},{bottom.b:F2}).");
+                }
+                finally
+                {
+                    camObj.GetComponent<Camera>().targetTexture = null;
+                    RenderTexture.active = prevActive;
+                }
+            }
+            finally
+            {
+                backdrop?.Dispose();
+                if (outRt != null) RenderTexture.ReleaseTemporary(outRt);
+                if (blitRt != null)
+                {
+                    blitRt.Release();
+                    UnityEngine.Object.DestroyImmediate(blitRt);
+                }
+                if (readback != null) UnityEngine.Object.DestroyImmediate(readback);
+                if (srcFeed != null) UnityEngine.Object.DestroyImmediate(srcFeed);
+                UnityEngine.Object.DestroyImmediate(camObj);
             }
         }
 

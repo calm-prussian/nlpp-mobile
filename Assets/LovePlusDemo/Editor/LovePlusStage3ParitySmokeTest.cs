@@ -145,12 +145,12 @@ namespace LovePlus.Demo.Editor
             var original = settings.EnableCharacterOutline;
             try
             {
-                settings.EnableCharacterOutline = false;
+                settings.EnableCharacterOutline = true;
                 LovePlusGameSettingsStore.Save(settings);
                 var reloaded = LovePlusGameSettingsStore.Load();
-                Need(!reloaded.EnableCharacterOutline, "EnableCharacterOutline=false did not persist.");
+                Need(reloaded.EnableCharacterOutline, "EnableCharacterOutline=true did not persist.");
                 reloaded.ResetGraphics();
-                Need(reloaded.EnableCharacterOutline, "ResetGraphics must restore EnableCharacterOutline=true.");
+                Need(!reloaded.EnableCharacterOutline, "ResetGraphics must restore EnableCharacterOutline=false.");
             }
             finally
             {

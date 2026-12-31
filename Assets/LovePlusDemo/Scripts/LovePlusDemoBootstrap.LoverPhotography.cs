@@ -253,7 +253,7 @@ namespace LovePlus.Demo
                     else runtime.ReportExternalFailure(error);
                 }, useViewportOutline: true,
                 maxViewportOutlineLongEdge: LovePlusPhotographyPreview.DefaultLiveViewportOutlineMaxLongEdge,
-                enableOutline: gameSettings?.EnableCharacterOutline != false);
+                enableOutline: gameSettings?.EnableCharacterOutline == true);
             loverPhotographyStatus.text = string.Empty;
             return true;
         }

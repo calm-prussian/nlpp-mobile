@@ -46,7 +46,7 @@ namespace LovePlus.Demo
         public int ResolutionPercent = 100;
         public int WorldSamples = 1;
         public int HairQuality = 0; // 0 original, 1 exact specialization, 2 diffuse only
-        public bool EnableCharacterOutline = true; // Original PICA200 cmd 0x39 depth outline
+        public bool EnableCharacterOutline; // Original PICA200 cmd 0x39 depth outline (default off)
         public static bool ValidScale(int value) => value >= 50 && value <= 100 && value % 5 == 0;
         [Flags]
         public enum Optimization
@@ -199,7 +199,7 @@ namespace LovePlus.Demo
             Optimizations = Optimization.None;
             TargetFps = DefaultTargetFps;
             HairQuality = 0;
-            EnableCharacterOutline = true;
+            EnableCharacterOutline = false;
             WorldSamples = 1;
             ResolutionPercent = 100;
         }
@@ -221,7 +221,7 @@ namespace LovePlus.Demo
             if (ResolutionPercent == 100 &&
                 WorldSamples == 1 &&
                 HairQuality == 0 &&
-                EnableCharacterOutline &&
+                !EnableCharacterOutline &&
                 Optimizations == Optimization.None &&
                 TargetFps == DefaultTargetFps)
             {
@@ -239,7 +239,7 @@ namespace LovePlus.Demo
             if (ResolutionPercent == 85 &&
                 WorldSamples == 2 &&
                 HairQuality == 1 &&
-                EnableCharacterOutline &&
+                !EnableCharacterOutline &&
                 Optimizations == (Optimization.Character | Optimization.Background) &&
                 TargetFps == DefaultTargetFps)
             {
@@ -248,7 +248,7 @@ namespace LovePlus.Demo
             if (ResolutionPercent == 100 &&
                 WorldSamples == 2 &&
                 HairQuality == 1 &&
-                EnableCharacterOutline &&
+                !EnableCharacterOutline &&
                 Optimizations == Optimization.None &&
                 TargetFps >= DefaultTargetFps)
             {
@@ -274,7 +274,7 @@ namespace LovePlus.Demo
                     ResolutionPercent = 85;
                     WorldSamples = 2;
                     HairQuality = 1;
-                    EnableCharacterOutline = true;
+                    EnableCharacterOutline = false;
                     Optimizations = Optimization.Character | Optimization.Background;
                     break;
                 case LovePlusGraphicsPreset.HighRefreshHd:
@@ -282,7 +282,7 @@ namespace LovePlus.Demo
                     ResolutionPercent = 100;
                     WorldSamples = 2;
                     HairQuality = 1;
-                    EnableCharacterOutline = true;
+                    EnableCharacterOutline = false;
                     Optimizations = Optimization.None;
                     break;
                 case LovePlusGraphicsPreset.OriginalExact:
@@ -341,7 +341,7 @@ namespace LovePlus.Demo
                 Optimizations = (LovePlusGameSettingsState.Optimization)readInt(Prefix + "Optimizations", 0),
                 TargetFps = readInt(Prefix + "TargetFps", LovePlusGameSettingsState.DefaultTargetFps),
                 HairQuality = readInt(Prefix + "HairQuality", 0),
-                EnableCharacterOutline = readInt(Prefix + "EnableCharacterOutline", 1) != 0,
+                EnableCharacterOutline = readInt(Prefix + "EnableCharacterOutline", 0) != 0,
                 WorldSamples = readInt(Prefix + "WorldSamples", readInt(Prefix + "WorldAA", 0) == 1 ? 4 : 1),
                 ResolutionPercent = readInt(Prefix + "ResolutionPercent", 100),
                 BlurSceneBackgrounds = readInt(Prefix + "BlurSceneBackgrounds", 0) != 0,

@@ -29,6 +29,12 @@ namespace LovePlus.Demo
         private LovePlusCoordinateAppearance vrLastLplusAppearance;
 
         private WebCamTexture vrWebCam;
+        private RenderTexture vrWebCamBlitRt;
+        private bool vrWebCamHasBlittedFirstFrame;
+        private Coroutine vrWebCamStartCoroutine;
+        private bool vrCameraPermissionRequestInFlight;
+        private float vrWebCamStartedAtRealtime;
+        private bool vrWebCamRetriedDefaultResolution;
         private int vrSelectedWebCamIndex;
         private bool vrWebCamIndexInitialized;
         private bool vrWebCamIsFrontFacing;
@@ -121,6 +127,8 @@ namespace LovePlus.Demo
             vrCameraFocalZoom = 1f;
             vrFlashEnabled = false;
             vrHardwareTorchActive = false;
+            vrWebCamRetriedDefaultResolution = false;
+            vrCameraPermissionRequestInFlight = false;
             vrLastSavedSystemGalleryUri = null;
             vrHasBaseCameraPose = false;
             var generation = ++vrCameraSessionGeneration;
@@ -242,6 +250,10 @@ namespace LovePlus.Demo
             vrCameraSessionGeneration++;
             vrCameraPoseGeneration++;
             vrHasBaseCameraPose = false;
+            vrCameraPermissionRequestInFlight = false;
+            vrPendingLaunchAfterPermission = false;
+            vrPendingPermissionError = null;
+            vrWebCamRetriedDefaultResolution = false;
 
             if (vrFaceTimelineCoroutine != null)
             {
@@ -326,7 +338,8 @@ namespace LovePlus.Demo
             if (vrPendingLaunchAfterPermission)
             {
                 vrPendingLaunchAfterPermission = false;
-                StartVrWebCamNow();
+                vrWebCamRetriedDefaultResolution = false;
+                ScheduleVrWebCamStart(delaySeconds: 0.35f, useDefaultResolution: false);
             }
 
             if (vrWebCam != null && vrWebCam.isPlaying)
@@ -335,15 +348,42 @@ namespace LovePlus.Demo
                 var h = vrWebCam.height;
                 var angle = LovePlusVrCameraBackdrop.NormalizeRotationAngle(vrWebCam.videoRotationAngle);
                 var mirrored = vrWebCam.videoVerticallyMirrored;
-                if (w > 16 && h > 16 &&
-                    (w != vrLastCamW || h != vrLastCamH || angle != vrLastCamAngle || mirrored != vrLastCamMirrored))
+                if (w > 16 && h > 16)
                 {
-                    vrLastCamW = w;
-                    vrLastCamH = h;
-                    vrLastCamAngle = angle;
-                    vrLastCamMirrored = mirrored;
-                    vrCameraBackdrop?.SetCameraFeed(vrWebCam, angle, mirrored, vrWebCamIsFrontFacing);
-                    vrCameraBackdrop?.SetCameraFocalZoom(vrCameraFocalZoom);
+                    var rtRecreated = EnsureVrWebCamBlitRt(w, h);
+                    if (vrWebCam.didUpdateThisFrame || !vrWebCamHasBlittedFirstFrame || rtRecreated)
+                    {
+                        var prevActive = RenderTexture.active;
+                        try
+                        {
+                            Graphics.Blit(vrWebCam, vrWebCamBlitRt);
+                        }
+                        finally
+                        {
+                            RenderTexture.active = prevActive;
+                        }
+                        vrWebCamHasBlittedFirstFrame = true;
+                    }
+
+                    if (rtRecreated || w != vrLastCamW || h != vrLastCamH || angle != vrLastCamAngle || mirrored != vrLastCamMirrored)
+                    {
+                        vrLastCamW = w;
+                        vrLastCamH = h;
+                        vrLastCamAngle = angle;
+                        vrLastCamMirrored = mirrored;
+                        vrCameraBackdrop?.SetCameraFeed(vrWebCamBlitRt, angle, mirrored, vrWebCamIsFrontFacing);
+                        vrCameraBackdrop?.SetCameraFocalZoom(vrCameraFocalZoom);
+                        Debug.Log($"LOVEPLUS_VR_CAMERA_FEED: device={vrWebCam.deviceName}, size={w}x{h}, angle={angle}, mirrored={mirrored}, front={vrWebCamIsFrontFacing}, gfx={SystemInfo.graphicsDeviceType}");
+                    }
+                }
+                else if (!vrWebCamHasBlittedFirstFrame &&
+                         !vrWebCamRetriedDefaultResolution &&
+                         vrWebCamStartedAtRealtime > 0f &&
+                         (Time.realtimeSinceStartup - vrWebCamStartedAtRealtime) >= 3.0f)
+                {
+                    vrWebCamRetriedDefaultResolution = true;
+                    Debug.LogWarning("LOVEPLUS_VR_CAMERA_WATCHDOG: WebCamTexture stalled at <=16px, retrying with default resolution.");
+                    ScheduleVrWebCamStart(delaySeconds: 0.25f, useDefaultResolution: true);
                 }
             }
         }
@@ -935,23 +975,111 @@ namespace LovePlus.Demo
         private void TryEnsureVrWebCamStarted()
         {
             if (!vrCameraActive) return;
+            if (vrWebCamStartCoroutine != null) return;
             if (vrWebCam != null && vrWebCam.isPlaying) return;
 #if UNITY_ANDROID && !UNITY_EDITOR
             if (!UnityEngine.Android.Permission.HasUserAuthorizedPermission(UnityEngine.Android.Permission.Camera))
             {
+                vrCameraPermissionRequestInFlight = true;
                 var callbacks = new UnityEngine.Android.PermissionCallbacks();
-                callbacks.PermissionGranted += _ => { vrPendingLaunchAfterPermission = true; };
-                callbacks.PermissionDenied += _ => { vrPendingPermissionError = "未授予相机权限，点右侧重试"; };
-                callbacks.PermissionDeniedAndDontAskAgain += _ => { vrPendingPermissionError = "请在系统设置中开启相机权限"; };
+                callbacks.PermissionGranted += _ =>
+                {
+                    vrCameraPermissionRequestInFlight = false;
+                    vrPendingLaunchAfterPermission = true;
+                };
+                callbacks.PermissionDenied += _ =>
+                {
+                    vrCameraPermissionRequestInFlight = false;
+                    vrPendingPermissionError = "未授予相机权限，点右侧重试";
+                };
+                callbacks.PermissionDeniedAndDontAskAgain += _ =>
+                {
+                    vrCameraPermissionRequestInFlight = false;
+                    vrPendingPermissionError = "请在系统设置中开启相机权限";
+                };
                 vrCameraUi?.ShowToast("正在请求相机权限…", durationSeconds: 0f);
                 UnityEngine.Android.Permission.RequestUserPermission(UnityEngine.Android.Permission.Camera, callbacks);
                 return;
             }
 #endif
-            StartVrWebCamNow();
+            ScheduleVrWebCamStart(delaySeconds: 0f, useDefaultResolution: false);
         }
 
-        private void StartVrWebCamNow()
+        private void ScheduleVrWebCamStart(float delaySeconds, bool useDefaultResolution)
+        {
+            if (!vrCameraActive) return;
+            if (vrWebCamStartCoroutine != null)
+            {
+                StopCoroutine(vrWebCamStartCoroutine);
+                vrWebCamStartCoroutine = null;
+            }
+            StopVrWebCam();
+            if (delaySeconds <= 0f)
+            {
+                StartVrWebCamNow(useDefaultResolution);
+                return;
+            }
+            vrWebCamStartCoroutine = StartCoroutine(
+                StartVrWebCamDelayedRoutine(vrCameraSessionGeneration, delaySeconds, useDefaultResolution));
+        }
+
+        private IEnumerator StartVrWebCamDelayedRoutine(int sessionGen, float delaySeconds, bool useDefaultResolution)
+        {
+            try
+            {
+                yield return new WaitForSecondsRealtime(delaySeconds);
+                if (!IsVrCameraSessionCurrent(sessionGen)) yield break;
+#if UNITY_ANDROID && !UNITY_EDITOR
+                if (!UnityEngine.Android.Permission.HasUserAuthorizedPermission(UnityEngine.Android.Permission.Camera))
+                {
+                    vrWebCamStartCoroutine = null;
+                    TryEnsureVrWebCamStarted();
+                    yield break;
+                }
+#endif
+                StartVrWebCamNow(useDefaultResolution);
+            }
+            finally
+            {
+                if (IsVrCameraSessionCurrent(sessionGen))
+                    vrWebCamStartCoroutine = null;
+            }
+        }
+
+        private bool EnsureVrWebCamBlitRt(int width, int height)
+        {
+            if (vrWebCamBlitRt != null &&
+                vrWebCamBlitRt.width == width &&
+                vrWebCamBlitRt.height == height &&
+                vrWebCamBlitRt.IsCreated())
+            {
+                return false;
+            }
+            ReleaseVrWebCamBlitRt();
+            vrWebCamBlitRt = new RenderTexture(width, height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Default)
+            {
+                name = "LovePlus VR WebCam Blit",
+                antiAliasing = 1,
+                useMipMap = false,
+                autoGenerateMips = false,
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp,
+                hideFlags = HideFlags.HideAndDontSave,
+            };
+            vrWebCamBlitRt.Create();
+            return true;
+        }
+
+        private void ReleaseVrWebCamBlitRt()
+        {
+            if (vrWebCamBlitRt == null) return;
+            vrWebCamBlitRt.Release();
+            if (Application.isPlaying) Destroy(vrWebCamBlitRt);
+            else DestroyImmediate(vrWebCamBlitRt);
+            vrWebCamBlitRt = null;
+        }
+
+        private void StartVrWebCamNow(bool useDefaultResolution = false)
         {
             if (!vrCameraActive) return;
             try
@@ -977,8 +1105,12 @@ namespace LovePlus.Demo
                     DisableVrCameraHardwareTorch();
 
                 StopVrWebCam();
-                vrWebCam = new WebCamTexture(chosen.name, 1920, 1080, 30);
+                vrWebCam = useDefaultResolution
+                    ? new WebCamTexture(chosen.name)
+                    : new WebCamTexture(chosen.name, 1280, 720, 30);
                 vrWebCam.Play();
+                vrWebCamStartedAtRealtime = Time.realtimeSinceStartup;
+                vrWebCamHasBlittedFirstFrame = false;
                 vrLastCamW = 0;
                 vrLastCamH = 0;
                 vrLastCamAngle = -1;
@@ -1007,10 +1139,10 @@ namespace LovePlus.Demo
             DisableVrCameraHardwareTorch();
             vrSelectedWebCamIndex = (vrSelectedWebCamIndex + 1) % devices.Length;
             vrWebCamIndexInitialized = true;
+            vrWebCamRetriedDefaultResolution = false;
             vrCameraFocalZoom = 1f;
             vrCameraBackdrop?.SetCameraFocalZoom(1f);
-            StopVrWebCam();
-            StartVrWebCamNow();
+            ScheduleVrWebCamStart(delaySeconds: 0.25f, useDefaultResolution: false);
             UpdateVrCameraResetChip();
         }
 
@@ -1024,21 +1156,34 @@ namespace LovePlus.Demo
         {
             if (devices == null || devices.Length == 0) return 0;
             for (var i = 0; i < devices.Length; i++)
+                if (!devices[i].isFrontFacing && devices[i].kind == WebCamKind.WideAngle) return i;
+            for (var i = 0; i < devices.Length; i++)
                 if (!devices[i].isFrontFacing) return i;
             return 0;
         }
 
         private void StopVrWebCam()
         {
+            if (vrWebCamStartCoroutine != null)
+            {
+                StopCoroutine(vrWebCamStartCoroutine);
+                vrWebCamStartCoroutine = null;
+            }
             vrLastCamW = 0;
             vrLastCamH = 0;
             vrLastCamAngle = -1;
             vrLastCamMirrored = false;
-            if (vrWebCam == null) return;
-            if (vrWebCam.isPlaying) vrWebCam.Stop();
-            if (Application.isPlaying) Destroy(vrWebCam);
-            else DestroyImmediate(vrWebCam);
-            vrWebCam = null;
+            vrWebCamHasBlittedFirstFrame = false;
+            vrWebCamStartedAtRealtime = 0f;
+            vrCameraBackdrop?.ClearCameraFeed();
+            if (vrWebCam != null)
+            {
+                if (vrWebCam.isPlaying) vrWebCam.Stop();
+                if (Application.isPlaying) Destroy(vrWebCam);
+                else DestroyImmediate(vrWebCam);
+                vrWebCam = null;
+            }
+            ReleaseVrWebCamBlitRt();
         }
 
         private void SetVrCameraApplicationPaused(bool paused)
@@ -1047,18 +1192,14 @@ namespace LovePlus.Demo
             if (paused)
             {
                 DisableVrCameraHardwareTorch();
-                if (vrWebCam != null && vrWebCam.isPlaying)
-                    vrWebCam.Pause();
+                StopVrWebCam();
             }
             else
             {
-                if (vrWebCam != null && !vrWebCam.isPlaying)
-                    vrWebCam.Play();
-                else if (vrWebCam == null)
-                    TryEnsureVrWebCamStarted();
-
-                if (vrFlashEnabled && !vrWebCamIsFrontFacing && TrySetHardwareTorch(true) == "ok")
-                    vrHardwareTorchActive = true;
+                if (vrCameraPermissionRequestInFlight)
+                    return;
+                vrWebCamRetriedDefaultResolution = false;
+                ScheduleVrWebCamStart(delaySeconds: 0.35f, useDefaultResolution: false);
             }
         }
 
