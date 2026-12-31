@@ -272,6 +272,24 @@ namespace LovePlus.Demo
             UpdateQuadForCamera(current);
         }
 
+        public static float ComputeViewportAspect(int width, int height, float fallbackAspect)
+        {
+            if (width > 0 && height > 0)
+            {
+                var aspect = (float)width / height;
+                if (aspect > 1e-4f) return aspect;
+            }
+            return fallbackAspect > 1e-4f ? fallbackAspect : (9f / 16f);
+        }
+
+        public static float ResolveCameraAspect(Camera cam)
+        {
+            if (cam == null) return 9f / 16f;
+            if (cam.targetTexture != null && cam.targetTexture.width > 0 && cam.targetTexture.height > 0)
+                return ComputeViewportAspect(cam.targetTexture.width, cam.targetTexture.height, cam.aspect);
+            return ComputeViewportAspect(cam.pixelWidth, cam.pixelHeight, cam.aspect);
+        }
+
         private void UpdateQuadForCamera(Camera cam)
         {
             if (cam == null || quadObject == null || quadMesh == null) return;
@@ -280,13 +298,7 @@ namespace LovePlus.Demo
             var far = Mathf.Max(near + 1f, cam.farClipPlane);
             var dist = Mathf.Clamp(far * 0.75f, near + 0.5f, far - 0.5f);
 
-            float aspect;
-            if (cam.targetTexture != null && cam.targetTexture.height > 0)
-                aspect = (float)cam.targetTexture.width / cam.targetTexture.height;
-            else if (cam.pixelHeight > 0)
-                aspect = cam.pixelWidth / cam.pixelHeight;
-            else
-                aspect = cam.aspect > 1e-4f ? cam.aspect : 9f / 16f;
+            var aspect = ResolveCameraAspect(cam);
 
             float halfHeight;
             if (cam.orthographic)

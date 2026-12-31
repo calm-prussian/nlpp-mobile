@@ -646,6 +646,16 @@ namespace LovePlus.Demo.Editor
                     backdrop = new LovePlusVrCameraBackdrop(cam);
                     backdrop.SetCameraFeed(blitRt, rotationAngleCw: 0, verticallyMirrored: false, horizontallyMirrored: false);
 
+                    // Regression guard: portrait dimensions with targetTexture == null must NOT integer-truncate aspect to 0.
+                    var portraitAspect = LovePlusVrCameraBackdrop.ComputeViewportAspect(1172, 2748, 0.5625f);
+                    Need(Mathf.Abs(portraitAspect - (1172f / 2748f)) < 1e-4f,
+                        $"ComputeViewportAspect truncated portrait aspect: {portraitAspect}");
+                    backdrop.SetCameraFeed(blitRt, rotationAngleCw: 0, verticallyMirrored: false, horizontallyMirrored: false);
+                    var meshField = typeof(LovePlusVrCameraBackdrop).GetField("quadMesh", BindingFlags.Instance | BindingFlags.NonPublic);
+                    var quadVerts = ((Mesh)meshField.GetValue(backdrop)).vertices;
+                    Need(Mathf.Abs(quadVerts[1].x - quadVerts[0].x) > 0.1f,
+                        $"Backdrop quad width collapsed to zero: {quadVerts[0].x}..{quadVerts[1].x}");
+
                     const int w = 64;
                     const int h = 64;
                     outRt = RenderTexture.GetTemporary(w, h, 24, RenderTextureFormat.ARGB32);
