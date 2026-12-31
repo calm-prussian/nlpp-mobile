@@ -86,7 +86,7 @@ namespace LovePlus.Demo
 
             SettingsLabel(voiceMicPanel, "Mic Sensitivity Label", "麦克风灵敏度", 11,
                 new Vector2(-55, 20), new Vector2(88, 20), TextAnchor.MiddleLeft);
-            micSensitivityValueText = SettingsLabel(voiceMicPanel, "Mic Sensitivity Value", "2 (标准)", 10,
+            micSensitivityValueText = SettingsLabel(voiceMicPanel, "Mic Sensitivity Value", "3 (高)", 10,
                 new Vector2(62, 20), new Vector2(74, 20), TextAnchor.MiddleRight);
             micSensitivitySlider = CreateSoundDisplaySlider(voiceMicPanel, "Mic Sensitivity Slider", -4, 4);
             micSensitivitySlider.minValue = LovePlusGameSettingsState.MinimumMicrophoneSensitivity;
@@ -185,7 +185,8 @@ namespace LovePlus.Demo
             var mic = MicrophoneServiceProvider?.Invoke();
             if (mic != null)
             {
-                mic.Asr.EnsureLoaded();
+                mic.Asr.InvalidateModelDiscovery();
+                mic.Asr.RequestAsyncLoad();
                 settingsMeterLease = mic.AcquireLease("settings-meter", needBlow: true, needSpeech: false);
             }
             RefreshVoiceMicControls();
@@ -221,6 +222,7 @@ namespace LovePlus.Demo
 
             var mic = MicrophoneServiceProvider?.Invoke();
             var modelReady = false;
+            var modelLoading = false;
             var modelPath = string.Empty;
             if (mic != null)
             {
@@ -231,10 +233,11 @@ namespace LovePlus.Demo
                 }
                 else
                 {
-                    var discovered = mic.Asr.DiscoverModelPath();
+                    modelLoading = mic.Asr.IsLoading;
+                    var discovered = mic.Asr.PeekDiscoveredModelPath();
                     if (!string.IsNullOrEmpty(discovered))
                     {
-                        modelReady = true;
+                        modelReady = !modelLoading;
                         modelPath = discovered;
                     }
                 }
@@ -266,10 +269,27 @@ namespace LovePlus.Demo
 
             if (voiceModelStatusText != null && !importingVoiceModel)
             {
-                if (modelReady)
+                if (modelLoading)
                 {
-                    var fileName = string.IsNullOrEmpty(modelPath) ? "测试识别器" : Path.GetFileName(modelPath);
-                    voiceModelStatusText.text = "当前状态：已就绪\n模型文件：" + fileName;
+                    var loadingFile = string.IsNullOrEmpty(modelPath)
+                        ? LovePlusOfflineAsrEngine.BuiltInModelFileName
+                        : Path.GetFileName(modelPath);
+                    voiceModelStatusText.text = "当前状态：正在后台加载模型…\n模型文件：" + loadingFile;
+                }
+                else if (modelReady)
+                {
+                    var usingBuiltIn = mic != null && mic.Asr.IsUsingBuiltInModel;
+                    var fileName = string.IsNullOrEmpty(modelPath)
+                        ? "测试识别器"
+                        : (usingBuiltIn ? LovePlusOfflineAsrEngine.BuiltInModelFileName : Path.GetFileName(modelPath));
+                    voiceModelStatusText.text = usingBuiltIn
+                        ? $"当前状态：已就绪（内置默认模型）\n模型文件：{fileName}（可导入更佳模型）"
+                        : $"当前状态：已就绪（自定义模型）\n模型文件：{fileName}";
+                }
+                else if (mic != null && mic.Asr.HasBuiltInPackagedModel())
+                {
+                    voiceModelStatusText.text = "当前状态：已内置默认模型（待加载）\n模型文件：" +
+                        LovePlusOfflineAsrEngine.BuiltInModelFileName;
                 }
                 else
                 {

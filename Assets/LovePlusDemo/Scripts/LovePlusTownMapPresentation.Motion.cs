@@ -134,10 +134,29 @@ namespace LovePlus.Demo
         {
             if (movingObjects.Count == 0) return;
             motionTime += Time.unscaledDeltaTime;
+            var stepped = false;
             while (motionTime >= 1f / 60)
             {
                 motionTime -= 1f / 60;
+                stepped = true;
                 foreach (var value in movingObjects) TickMovingObject(value);
+            }
+            if (stepped)
+                RequestMapRender();
+        }
+
+        private void LateUpdate()
+        {
+            if (cameraOwner == null || portraitTexture != null)
+                return;
+            if (mapRenderDirty)
+            {
+                cameraOwner.enabled = true;
+                mapRenderDirty = false;
+            }
+            else
+            {
+                cameraOwner.enabled = false;
             }
         }
         private void TickMovingObject(MovingObject value)

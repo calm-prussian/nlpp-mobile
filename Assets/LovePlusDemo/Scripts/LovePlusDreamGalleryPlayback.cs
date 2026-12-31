@@ -336,18 +336,8 @@ namespace LovePlus.Demo
         private bool liveDreamInputActive;
         private double liveDreamInputStartTime;
 
-        private static bool HasDreamSystemMicrophone()
-        {
-            try
-            {
-                var devices = Microphone.devices;
-                return devices != null && devices.Length > 0;
-            }
-            catch
-            {
-                return false;
-            }
-        }
+        private static bool HasDreamSystemMicrophone() =>
+            LovePlus.Content.LovePlusMicrophoneService.HasCachedSystemMicrophone();
 
         private bool CanUseLiveDreamBlow() =>
             microphoneService != null &&
@@ -359,7 +349,7 @@ namespace LovePlus.Demo
         private bool CanUseLiveDreamSpeech() =>
             microphoneService != null &&
             microphoneService.EnableVoiceSetting &&
-            microphoneService.Asr.EnsureLoaded() &&
+            (microphoneService.Asr.RequestAsyncLoad() || microphoneService.Asr.IsLoading) &&
             (microphoneService.Asr.TestTranscriberOverride != null ||
              (!Application.isBatchMode && !microphoneService.DisableHardwareMicrophoneForTests && HasDreamSystemMicrophone()));
 
@@ -564,9 +554,11 @@ namespace LovePlus.Demo
             {
                 if (LovePlusDreamSpeechCatalog.TryMatchPrompt(transcript, activeTextPrompt, out var dictIndex))
                 {
+                    microphoneService.Asr.RecordMatchResult(transcript.UtteranceSequence, matched: true);
                     SubmitSpeechResult(dictIndex);
                     return;
                 }
+                microphoneService.Asr.RecordMatchResult(transcript.UtteranceSequence, matched: false);
             }
         }
 

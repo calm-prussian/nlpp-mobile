@@ -20,9 +20,27 @@ namespace LovePlus.Demo.Editor
             using var cache = new LovePlusPerformanceModelCache();
             var deferAgent = new GLTFast.UninterruptedDeferAgent();
             GLTFast.GltfImport.SetDefaultDeferAgent(deferAgent);
+            var mountedRom = false;
             try
             {
-                var scan = LovePlusExternalContentScanner.ScanPackagesFast(LovePlusExternalContentRoot.DefaultPath,
+                var contentRoot = LovePlusExternalContentRoot.DefaultPath;
+                if (!LovePlusResources.HasRomStore && File.Exists(Path.Combine(contentRoot, "rom/rom-index.json")))
+                {
+                    var mount = LovePlusResources.Mount(contentRoot);
+                    while (mount.MoveNext())
+                    {
+                        if (mount.Current is AsyncOperation op)
+                            while (!op.isDone) await System.Threading.Tasks.Task.Yield();
+                        else
+                            await System.Threading.Tasks.Task.Yield();
+                    }
+                    mountedRom = true;
+                }
+                LovePlusPerformanceLibrary.PreloadBuiltInCatalogs();
+                var scanRoot = !string.IsNullOrEmpty(LovePlusResources.RomRoot)
+                    ? LovePlusResources.RomRoot
+                    : contentRoot;
+                var scan = LovePlusExternalContentScanner.ScanPackagesFast(scanRoot,
                     new[] { LovePlusPerformanceLibrary.PackageId, LovePlusModelDebugLibrary.PackageId });
                 if (!LovePlusPerformanceLibrary.TryCreate(scan, out var library, out var error))
                     throw new InvalidDataException(error);
@@ -76,7 +94,9 @@ namespace LovePlus.Demo.Editor
                 }
                 var modelPath = library.CreateAsset(library.Characters[0].id).ModelFile.FullPath;
                 using (var session = new LovePlusExternalModelCommandSession(root.transform,
-                    root.AddComponent<LovePlusCharacterAvatarController>()))
+                    root.AddComponent<LovePlusCharacterAvatarController>(),
+                    preparedPerformance: library,
+                    preparedStartupScan: scan))
                 {
                     await session.PrepareResourcesAsync();
                     await session.ActivateAsync(2);
@@ -215,6 +235,7 @@ namespace LovePlus.Demo.Editor
             }
             finally
             {
+                if (mountedRom) LovePlusResources.UnmountForTests();
                 GLTFast.GltfImport.UnsetDefaultDeferAgent(deferAgent);
                 UnityEngine.Object.DestroyImmediate(root);
             }

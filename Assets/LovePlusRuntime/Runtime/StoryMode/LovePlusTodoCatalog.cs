@@ -58,8 +58,10 @@ namespace LovePlus.Scenario
 
         public int QuestId { get; }
         public LovePlusTodoHeroine Heroine { get; }
-        public string Title => explicitTitle ?? LovePlusTodoCatalog.ResolveNativeTitle(QuestId);
-        public string Description => explicitDescription ?? LovePlusTodoCatalog.ResolveNativeDescription(QuestId);
+        private string cachedTitle;
+        private string cachedDescription;
+        public string Title => explicitTitle ?? LovePlusTodoCatalog.ResolveCachedNativeTitle(QuestId, ref cachedTitle);
+        public string Description => explicitDescription ?? LovePlusTodoCatalog.ResolveCachedNativeDescription(QuestId, ref cachedDescription);
         public int FaceIndex { get; }
     }
 
@@ -121,17 +123,43 @@ namespace LovePlus.Scenario
         }
 
         internal static string ResolveNativeTitle(int questId) =>
-            ResolveNativeText(NativeTitleCategory, questId, $"ToDo #{questId}");
+            ResolveNativeText(NativeTitleCategory, questId, $"ToDo #{questId}", out _);
 
         internal static string ResolveNativeDescription(int questId) =>
-            ResolveNativeText(NativeDescriptionCategory, questId, $"ToDo #{questId}");
+            ResolveNativeText(NativeDescriptionCategory, questId, $"ToDo #{questId}", out _);
 
-        private static string ResolveNativeText(ushort category, int questId, string fallback)
+        internal static string ResolveCachedNativeTitle(int questId, ref string cache)
+        {
+            if (!string.IsNullOrEmpty(cache)) return cache;
+            var resolved = ResolveNativeText(NativeTitleCategory, questId, $"ToDo #{questId}", out var fromCatalog);
+            if (fromCatalog) cache = resolved;
+            return resolved;
+        }
+
+        internal static string ResolveCachedNativeDescription(int questId, ref string cache)
+        {
+            if (!string.IsNullOrEmpty(cache)) return cache;
+            var resolved = ResolveNativeText(NativeDescriptionCategory, questId, $"ToDo #{questId}", out var fromCatalog);
+            if (fromCatalog) cache = resolved;
+            return resolved;
+        }
+
+        private static string ResolveNativeText(ushort category, int questId, string fallback, out bool fromCatalog)
         {
             var catalog = LovePlusFriendMailTextCatalog.TryLoadFromResources();
-            if (catalog == null) return fallback;
+            if (catalog == null)
+            {
+                fromCatalog = false;
+                return fallback;
+            }
             var resolved = catalog.Resolve(category, questId);
-            return string.IsNullOrEmpty(resolved) ? fallback : resolved;
+            if (string.IsNullOrEmpty(resolved))
+            {
+                fromCatalog = false;
+                return fallback;
+            }
+            fromCatalog = true;
+            return resolved;
         }
 
         public static IReadOnlyList<LovePlusTodoDefinition> All => Definitions;
@@ -148,11 +176,18 @@ namespace LovePlus.Scenario
             Active(state, currentGameDay).Concat(History(state, currentGameDay))
                 .Any(item => item.IsNew);
 
-        public static void MarkSeen(ScenarioGameState state, LovePlusTodoSnapshot item)
+        public static void MarkSeen(ScenarioGameState state, LovePlusTodoSnapshot item) =>
+            TryMarkSeen(state, item);
+
+        public static bool TryMarkSeen(ScenarioGameState state, LovePlusTodoSnapshot item)
         {
             if (state == null) throw new ArgumentNullException(nameof(state));
             if (item == null) throw new ArgumentNullException(nameof(item));
-            LovePlusFriendQuestState.MarkSeen(state, item.Definition.QuestId, SeenSignature(item.Lifecycle, item.ActionCount));
+            var signature = SeenSignature(item.Lifecycle, item.ActionCount);
+            if (LovePlusFriendQuestState.ReadSeenState(state, item.Definition.QuestId) == signature)
+                return false;
+            LovePlusFriendQuestState.MarkSeen(state, item.Definition.QuestId, signature);
+            return true;
         }
 
         private static IReadOnlyList<LovePlusTodoSnapshot> Build(
@@ -884,36 +919,74 @@ namespace LovePlus.Scenario
 
     public sealed class LovePlusAchievementDefinition
     {
+        private readonly string fallbackCondition;
+        private string cachedCondition;
+        private string cachedUnlockedTitle;
+
         public LovePlusAchievementDefinition(
             int number,
             string category,
             string condition,
-            Func<ScenarioGameState, int, bool> isUnlocked = null)
+            Func<ScenarioGameState, int, bool> isUnlocked = null,
+            uint specialItemId = 0)
         {
             Number = number;
             Category = category;
-            Condition = condition;
+            fallbackCondition = condition ?? $"成就 #{number:000}";
+            SpecialItemId = specialItemId;
             IsUnlocked = isUnlocked;
         }
 
         public int Number { get; }
+        public uint SpecialItemId { get; }
         public string Category { get; }
-        public string Condition { get; }
+        public string Condition => SpecialItemId > 0
+            ? LovePlusAchievementCatalog.ResolveCachedText(0x0600, (int)(SpecialItemId - 1), fallbackCondition, ref cachedCondition)
+            : fallbackCondition;
+        public string UnlockedTitle => SpecialItemId > 0
+            ? LovePlusAchievementCatalog.ResolveCachedText(0x0601, (int)(SpecialItemId - 1), Condition, ref cachedUnlockedTitle)
+            : Condition;
+        public string GetDisplayText(bool unlocked) => unlocked ? UnlockedTitle : Condition;
         public Func<ScenarioGameState, int, bool> IsUnlocked { get; }
     }
 
     /// <summary>
-    /// Status-page catalog recovered from the original localized achievement
-    /// strings. Unknown native counters deliberately remain locked rather than
-    /// inventing progress; counters already owned by Unity are projected.
+    /// Complete 188-entry Status-page achievement catalog matching 3DS AbilityView
+    /// (FUN_004a2554 returning 0xbc = 188, FUN_002ed260, and FUN_006d18bc mapping
+    /// row 0..187 -> SpecialItem 1..135 and 139..191 while skipping discontinued
+    /// New Love Plus items 136..138). Locked rows display TextResource 0x0600 and
+    /// unlocked rows display TextResource 0x0601.
     /// </summary>
     public static class LovePlusAchievementCatalog
     {
+        public const int TotalCount = 188;
         private static readonly List<LovePlusAchievementDefinition> Definitions = Build();
 
         public static IReadOnlyList<LovePlusAchievementDefinition> All => Definitions;
         public static IReadOnlyList<string> Categories => Definitions
             .Select(value => value.Category).Distinct().ToArray();
+
+        internal static string ResolveCachedText(ushort category, int textIndex, string fallback, ref string cache)
+        {
+            if (!string.IsNullOrEmpty(cache)) return cache;
+            var catalog = LovePlusFriendMailTextCatalog.TryLoadFromResources();
+            if (catalog == null) return fallback;
+            try
+            {
+                var resolved = catalog.Resolve(category, textIndex);
+                if (!string.IsNullOrEmpty(resolved))
+                {
+                    resolved = resolved.Replace("\r\n", "\n").TrimEnd('\n');
+                    cache = resolved;
+                    return resolved;
+                }
+            }
+            catch
+            {
+                // Keep fallback when a minimal synthetic TRB fixture omits 0x0600/0x0601.
+            }
+            return fallback;
+        }
 
         public static bool IsUnlocked(
             LovePlusAchievementDefinition definition,
@@ -925,161 +998,98 @@ namespace LovePlus.Scenario
             return definition.IsUnlocked?.Invoke(state, Math.Max(0, relationshipDays)) == true;
         }
 
+        public static uint MapRowNumberToSpecialItemId(int number)
+        {
+            if (number < 1 || number > TotalCount)
+                throw new ArgumentOutOfRangeException(nameof(number));
+            // FUN_006d18bc: DAT_008a4620[row] is row + 1; if (id > 0x87) id += 3 (skipping 136..138).
+            return number <= 135 ? (uint)number : (uint)(number + 3);
+        }
+
         private static bool OwnsSpecialItem(ScenarioGameState state, uint item)
         {
             var items = new LovePlusLoverSpecialItemState(state);
             return items.IsAvailable && items.TryOwns(item, out var owned) && owned;
         }
 
-        private static List<LovePlusAchievementDefinition> Build()
+        private static string ClassifyCategory(uint specialItemId)
         {
-            var result = new List<LovePlusAchievementDefinition>();
-            var number = 1;
-            var friendConditions = new[]
-            {
-                "完成青春的一页", "约会达到10次", "约会达到50次", "约会大师",
-                "放学后约会达到20次", "放学后约会达到50次", "放学后约会达到100次",
-                "放学后约会达到300次", "完成爱花的朋友阶段", "完成凛子的朋友阶段",
-                "完成宁宁的朋友阶段"
-            };
-            for (var i = 0; i < friendConditions.Length; i++)
-            {
-                var itemId = (uint)(i + 1);
-                result.Add(new LovePlusAchievementDefinition(
-                    number++, "Friend Part", friendConditions[i],
-                    (state, _) => OwnsSpecialItem(state, itemId)));
-            }
-            var loverConditions = new (string Condition, uint? SpecialItemId, Func<ScenarioGameState, int, bool> Extra)[]
-            {
-                ("高级约会达到15次", 10, null),
-                ("累计接吻50次", 12, null),
-                ("累计接吻100次", 13, null),
-                ("累计接吻500次", 14, null),
-                ("累计接吻1000次", 15, null),
-                ("累计接吻5000次", 16, null),
-                ("拍摄50张照片", 20, null),
-                ("拍摄100张照片", 21, null),
-                ("拍摄500张照片", 22, null),
-                ("解锁全部约会地点", 24, null),
-                ("全部约会地点达到等级2", 25, null),
-                ("湖畔餐厅常客", 48, null),
-                ("海边小屋常客", 49, null),
-                ("日式餐馆常客", 50, null),
-                ("看过很多迷你梦境", 26, null),
-                ("收到10份以上礼物", 46, null),
-                ("送出50种礼物", 47, null),
-                ("LOVEPLUS is My Life", 45, (state, _) =>
-                    LovePlusLoverSpecialItemState.CountGirlSeenEvents(state, 0) >= 240 ||
-                    LovePlusLoverSpecialItemState.CountGirlSeenEvents(state, 1) >= 240 ||
-                    LovePlusLoverSpecialItemState.CountGirlSeenEvents(state, 2) >= 240),
-                ("学会20个食谱", 51, (state, _) => LovePlusFoodCollection.Read(state).Count >= 20),
-                ("学会50个食谱", 52, (state, _) => LovePlusFoodCollection.Read(state).Count >= 50),
-                ("学会80个食谱", 53, (state, _) => LovePlusFoodCollection.Read(state).Count >= 80),
-                ("女朋友是烹饪大师", 54, null),
-                ("单人通关拼拼球", 60, null),
-                ("拼拼球获得50000分", 61, null),
-                ("拼拼球获得65000分", 62, null),
-                ("独自通关兵蜂＋", 63, null),
-                ("兵蜂＋获得450000分", 64, null),
-                ("兵蜂＋获得600000分", 65, null),
-                ("超越凛子之人", 66, null),
-                ("拯救十羽野之人", 67, null),
-                ("前往遥远彼方的乐园", 68, null)
-            };
-            foreach (var entry in loverConditions)
-            {
-                var itemId = entry.SpecialItemId;
-                var extra = entry.Extra;
-                result.Add(new LovePlusAchievementDefinition(
-                    number++, "Lover Part", entry.Condition,
-                    (state, days) => (itemId.HasValue && OwnsSpecialItem(state, itemId.Value)) ||
-                                     (extra != null && extra(state, days))));
-            }
-            result.Add(new LovePlusAchievementDefinition(
-                number++, "Lover Part", "ToDo积分500以上",
-                (state, _) => LovePlusFriendQuestState.ReadQuestPoints(state) >= 500 || OwnsSpecialItem(state, 73)));
-            var dayItems = new uint[] { 74, 75, 76, 77, 78, 79, 80, 81 };
-            var dayThresholds = new[] { 365, 500, 1000, 2000, 3000, 5000, 7500, 10000 };
-            for (var i = 0; i < dayThresholds.Length; i++)
-            {
-                var threshold = dayThresholds[i];
-                var dayItem = dayItems[i];
-                result.Add(new LovePlusAchievementDefinition(
-                    number++, "Lover Part", $"交往{threshold}天",
-                    (state, relationshipDays) => relationshipDays >= threshold || OwnsSpecialItem(state, dayItem)));
-            }
-            var prefectures = new[]
-            {
-                "北海道", "青森县", "岩手县", "宫城县", "秋田县", "山形县", "福岛县",
-                "茨城县", "栃木县", "群马县", "埼玉县", "千叶县", "东京都", "神奈川县",
-                "新潟县", "富山县", "石川县", "福井县", "山梨县", "长野县", "岐阜县",
-                "静冈县", "爱知县", "三重县", "滋贺县", "京都府", "大阪府", "兵库县",
-                "奈良县", "和歌山县", "鸟取县", "岛根县", "冈山县", "广岛县", "山口县",
-                "德岛县", "香川县", "爱媛县", "高知县", "福冈县", "佐贺县", "长崎县",
-                "熊本县", "大分县", "宫崎县", "鹿儿岛县", "冲绳县"
-            };
-            for (var i = 0; i < prefectures.Length; i++)
-            {
-                var prefItem = (uint)(82 + i);
-                result.Add(new LovePlusAchievementDefinition(
-                    number++, "Communication", $"与{prefectures[i]}居民交换名片",
-                    (state, _) => OwnsSpecialItem(state, prefItem)));
-            }
-            var commExtras = new (string Condition, uint SpecialItemId)[]
-            {
-                ("集齐全国47都道府县的名片", 129),
-                ("瞬缘连接100人", 130), ("瞬缘连接200人", 131), ("瞬缘连接300人", 132),
-                ("进行女友介绍", 136), ("进行女友介绍20次", 137), ("介绍女友50次", 138)
-            };
-            foreach (var entry in commExtras)
-            {
-                var itemId = entry.SpecialItemId;
-                result.Add(new LovePlusAchievementDefinition(
-                    number++, "Communication", entry.Condition,
-                    (state, _) => OwnsSpecialItem(state, itemId)));
-            }
-            var memoryConditions = new (string Condition, uint? SpecialItemId, Func<ScenarioGameState, int, bool> Extra)[]
-            {
-                ("回忆季节", 139, null),
-                ("正确完成回忆模式", 142, null),
-                ("知晓回忆的全部结局", 141, null),
-                ("第100天通关", 143, null),
-                ("热恋二人组", 140, (state, _) =>
-                    state.ReadBitFlag(0x94003177) != 0 || state.ReadBitFlag(0x8b0031c1) != 0 || state.ReadBitFlag(0x8100313d) != 0),
-                ("初次交往", 1, (state, days) => days > 0),
-                ("第一次去热海", 133, (state, _) => state.ReadU8Flag(0x0400083b) == 1),
-                ("第一次去鬼怒川・日光", 134, (state, _) => state.ReadU8Flag(0x0400083b) == 2),
-                ("初访箱根", 135, (state, _) => state.ReadU8Flag(0x0400083b) == 3),
-                ("事件全部观看", 44, null),
-                ("崭新的日子", 144, (state, days) => days >= 1),
-                ("热海的回忆", 136, null),
-                ("鬼怒川・日光的回忆", 137, null),
-                ("箱根的回忆", 138, null),
-                ("最爱浪漫", 18, null),
-                ("浪漫沉迷", 19, null)
-            };
-            foreach (var entry in memoryConditions)
-            {
-                var itemId = entry.SpecialItemId;
-                var extra = entry.Extra;
-                result.Add(new LovePlusAchievementDefinition(
-                    number++, "Memories", entry.Condition,
-                    (state, days) => (itemId.HasValue && OwnsSpecialItem(state, itemId.Value)) ||
-                                     (extra != null && extra(state, days))));
-            }
-            return result;
+            if (specialItemId == 1 || specialItemId == 142 || specialItemId == 143)
+                return "Friend Part";
+            if (specialItemId >= 82 && specialItemId <= 135)
+                return "Communication";
+            if ((specialItemId >= 139 && specialItemId <= 141) || (specialItemId >= 182 && specialItemId <= 187))
+                return "Memories";
+            return "Lover Part";
         }
 
-        private static void Add(
-            ICollection<LovePlusAchievementDefinition> target,
-            ref int number,
-            string category,
-            IEnumerable<string> conditions)
+        private static Func<ScenarioGameState, int, bool> BuildLiveFallbackPredicate(uint specialItemId)
         {
-            foreach (var condition in conditions)
+            switch (specialItemId)
             {
-                target.Add(new LovePlusAchievementDefinition(number++, category, condition));
+                case 1:
+                    return (state, _) =>
+                        state.ReadBitFlag(0x94001e01) != 0 ||
+                        state.ReadBitFlag(0x8b001e0c) != 0 ||
+                        state.ReadBitFlag(0x81001df5) != 0;
+                case 12: return (state, _) => LovePlusRenewalKissStatistics.TryReadTotal(state, out var k12) && k12 >= 50;
+                case 13: return (state, _) => LovePlusRenewalKissStatistics.TryReadTotal(state, out var k13) && k13 >= 100;
+                case 14: return (state, _) => LovePlusRenewalKissStatistics.TryReadTotal(state, out var k14) && k14 >= 500;
+                case 15: return (state, _) => LovePlusRenewalKissStatistics.TryReadTotal(state, out var k15) && k15 >= 1000;
+                case 16: return (state, _) => LovePlusRenewalKissStatistics.TryReadTotal(state, out var k16) && k16 >= 5000;
+                case 17: return (state, _) => LovePlusRenewalKissStatistics.TryReadTotal(state, out var k17) && k17 >= 10000;
+                case 45:
+                    return (state, _) =>
+                        LovePlusLoverSpecialItemState.CountGirlSeenEvents(state, 0) >= 240 ||
+                        LovePlusLoverSpecialItemState.CountGirlSeenEvents(state, 1) >= 240 ||
+                        LovePlusLoverSpecialItemState.CountGirlSeenEvents(state, 2) >= 240;
+                case 56: return (state, _) => LovePlusFoodCollection.Read(state).Count >= 20;
+                case 57: return (state, _) => LovePlusFoodCollection.Read(state).Count >= 50;
+                case 58: return (state, _) => LovePlusFoodCollection.Read(state).Count >= 80;
+                case 73: return (state, _) => LovePlusFriendQuestState.ReadQuestPoints(state) >= 500;
+                case 74: return (_, days) => days >= 365;
+                case 75: return (_, days) => days >= 500;
+                case 76: return (_, days) => days >= 1000;
+                case 77: return (_, days) => days >= 2000;
+                case 78: return (_, days) => days >= 3000;
+                case 79: return (_, days) => days >= 5000;
+                case 80: return (_, days) => days >= 7500;
+                case 81: return (_, days) => days >= 10000;
+                case 133: return (state, _) => state.ReadU8Flag(0x0400081d) >= 10;
+                case 134: return (state, _) => state.ReadU8Flag(0x0400081d) >= 50;
+                case 135: return (state, _) => state.ReadU8Flag(0x0400081d) >= 100;
+                case 140:
+                    return (state, _) =>
+                        state.ReadBitFlag(0x94003177) != 0 ||
+                        state.ReadBitFlag(0x8b0031c1) != 0 ||
+                        state.ReadBitFlag(0x8100313d) != 0;
+                case 167: return (_, days) => days >= 1;
+                case 182: return (state, _) => state.ReadU8Flag(0x04000886) >= 1;
+                case 183: return (state, _) => state.ReadU8Flag(0x04000886) >= 2;
+                case 184: return (state, _) => state.ReadU8Flag(0x04000887) >= 1;
+                case 185: return (state, _) => state.ReadU8Flag(0x04000887) >= 2;
+                case 186: return (state, _) => state.ReadU8Flag(0x04000888) >= 1;
+                case 187: return (state, _) => state.ReadU8Flag(0x04000888) >= 2;
+                default: return null;
             }
+        }
+
+        private static List<LovePlusAchievementDefinition> Build()
+        {
+            var result = new List<LovePlusAchievementDefinition>(TotalCount);
+            for (var number = 1; number <= TotalCount; number++)
+            {
+                var itemId = MapRowNumberToSpecialItemId(number);
+                var category = ClassifyCategory(itemId);
+                var extra = BuildLiveFallbackPredicate(itemId);
+                result.Add(new LovePlusAchievementDefinition(
+                    number,
+                    category,
+                    $"成就 #{number:000}",
+                    (state, days) => OwnsSpecialItem(state, itemId) || (extra != null && extra(state, days)),
+                    specialItemId: itemId));
+            }
+            return result;
         }
     }
 }

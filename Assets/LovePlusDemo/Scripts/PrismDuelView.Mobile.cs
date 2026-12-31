@@ -538,7 +538,8 @@ namespace LovePlus.Demo.Experiments
                 else if (PartnerMode) return true;
                 else if (resultAge < ResultDelay + 9.45) resultAge = ResultDelay + 10.3;
                 else if (resultAge < ResultDelay + 15.5) resultAge = ResultDelay + 16.5;
-                else Enter(Page.Character);
+                else if (testing) Enter(Page.Character);
+                else return true;
             }
             else if (paused)
             {
@@ -788,9 +789,7 @@ namespace LovePlus.Demo.Experiments
                             Fill(new Rect(0, 0, 800, 480), Color.black);
                             if (!pointerOnPad && Hit(new Rect(0, 0, 800, 480)))
                             {
-                                Companion.State.ResetSession();
-                                StartRound();
-                                BeginOpening(false);
+                                if (CompleteUnpluggedRound()) return true;
                             }
                         }
                     }
@@ -871,7 +870,8 @@ namespace LovePlus.Demo.Experiments
 
             if (PartnerMode && Companion != null)
             {
-                Companion.DrawStreamerPip(pipRect, mobileFont, !paused && !Finished,
+                bool unplugged = Companion.State?.Unplugged == true;
+                Companion.DrawStreamerPip(pipRect, mobileFont, !paused && !Finished && !unplugged,
                     maxBottomY: GetPartnerCompanionMaxBottom480(sw, sh, Screen.safeArea));
                 if (testing && !menu && !paused && !Finished && Companion.Ready && !Companion.Chat.Asking)
                 {
@@ -885,8 +885,7 @@ namespace LovePlus.Demo.Experiments
 
             if (PartnerMode && Companion?.State?.Unplugged == true)
             {
-                if (pressA) { Companion.State.ResetSession(); StartRound(); BeginOpening(false); return false; }
-                if (pressB) return true;
+                if (pressA || pressB) return CompleteUnpluggedRound();
                 return false;
             }
 

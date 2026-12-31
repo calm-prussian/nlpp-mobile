@@ -375,6 +375,7 @@ namespace LovePlus.Demo.Experiments
             sound.Update();
             view.Touch();
             view.Tick();
+            if (view != null && view.ShouldAutoExit) RequestClose();
         }
 
         void OnApplicationPause(bool suspended) { if (suspended) view?.Suspend(); }

@@ -77,6 +77,7 @@ namespace LovePlus.Demo
 
         private void ShowTitleOptions()
         {
+            CreateGameSettingsOverlay();
             if (TryTitleSettingsTransition(ShowTitleOptions)) return;
             SetPrimaryPanelsInactiveCore(true, preserveTitlePresentation: true);
             EnsureTitleStoryBackground();

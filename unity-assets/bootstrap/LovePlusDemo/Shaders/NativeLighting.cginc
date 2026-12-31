@@ -79,19 +79,35 @@ void NativeViewLighting(float3 viewNormal, float3 viewVector, inout float4 prima
         UNITY_BRANCH
         if (computeSpecular)
         {
+            bool hasSpec0 = any(_NativeLightSpecular0[lightIndex].rgb);
+            bool hasSpec1 = any(_NativeLightSpecular1[lightIndex].rgb);
+            UNITY_BRANCH
+            if (hasSpec0 || hasSpec1)
+            {
+                float highlight = _NativeLightingFlags.z != 0 && incidence <= 0 ? 0 : 1;
+                UNITY_BRANCH
+                if (highlight > 0)
+                {
 #if defined(_NATIVE_LIGHTING_NO_LUT)
-            float highlight = _NativeLightingFlags.z != 0 && incidence <= 0 ? 0 : 1;
-            secondary.rgb += highlight * (_NativeLightSpecular0[lightIndex].rgb + _NativeLightSpecular1[lightIndex].rgb);
+                    secondary.rgb += _NativeLightSpecular0[lightIndex].rgb + _NativeLightSpecular1[lightIndex].rgb;
 #else
-            float d0 = NativeLightingLookup(0, normal, view, light);
-            float d1 = NativeLightingLookup(1, normal, view, light);
-            float red = NativeLightingLookup(6, normal, view, light);
-            float green = _NativeLightingLutParameters[5].x != 0 ? NativeLightingLookup(5, normal, view, light) : red;
-            float blue = _NativeLightingLutParameters[4].x != 0 ? NativeLightingLookup(4, normal, view, light) : red;
-            float highlight = _NativeLightingFlags.z != 0 && incidence <= 0 ? 0 : 1;
-            secondary.rgb += highlight * (_NativeLightSpecular0[lightIndex].rgb * d0 +
-                _NativeLightSpecular1[lightIndex].rgb * d1 * float3(red, green, blue));
+                    if (hasSpec0)
+                    {
+                        float d0 = NativeLightingLookup(0, normal, view, light);
+                        secondary.rgb += _NativeLightSpecular0[lightIndex].rgb * d0;
+                    }
+                    UNITY_BRANCH
+                    if (hasSpec1)
+                    {
+                        float d1 = NativeLightingLookup(1, normal, view, light);
+                        float red = NativeLightingLookup(6, normal, view, light);
+                        float green = _NativeLightingLutParameters[5].x != 0 ? NativeLightingLookup(5, normal, view, light) : red;
+                        float blue = _NativeLightingLutParameters[4].x != 0 ? NativeLightingLookup(4, normal, view, light) : red;
+                        secondary.rgb += _NativeLightSpecular1[lightIndex].rgb * (d1 * float3(red, green, blue));
+                    }
 #endif
+                }
+            }
         }
 #if !defined(_NATIVE_LIGHTING_NO_LUT)
         if (lightIndex == 1 && _NativeLightingLutParameters[3].x != 0)

@@ -450,6 +450,7 @@ namespace LovePlus.Demo
             private readonly LovePlusRenewalResourceAssets resourceAssets;
             private readonly Func<uint> conditions;
             private UnityRenewalSkinshipInput input;
+            public UnityRenewalSkinshipInput Input => input;
             private LovePlusRenewalCollisionResolver collision;
             private Transform collisionRoot;
             private Texture2D[] effects;

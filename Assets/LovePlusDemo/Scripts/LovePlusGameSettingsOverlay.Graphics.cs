@@ -64,9 +64,21 @@ namespace LovePlus.Demo
 #if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
         private static readonly string[] HairModes = { "原版", "优化", "极速" };
         private static readonly string[] BackendChoices = { "自动（Unity 默认）", "Vulkan", "OpenGL ES 3" };
+        private LovePlusTexturedButton graphicsPresetButton;
         private LovePlusTexturedButton hairQualityButton;
+
+        internal static string FormatGraphicsPresetLabel(LovePlusGraphicsPreset preset) => preset switch
+        {
+            LovePlusGraphicsPreset.PowerSave => "省电流畅  ›",
+            LovePlusGraphicsPreset.Balanced => "均衡推荐  ›",
+            LovePlusGraphicsPreset.HighRefreshHd => "高清高刷  ›",
+            LovePlusGraphicsPreset.OriginalExact => "原版精确  ›",
+            _ => "自定义  ›",
+        };
         private LovePlusTexturedButton characterOutlineToggle;
         private LovePlusTexturedButton graphicsBackendButton;
+        private LovePlusTexturedButton developerToolsButton;
+        private LovePlusTexturedButton resetGraphicsButton;
         private readonly LovePlusOptionMenuItem[] backendOptionItems = new LovePlusOptionMenuItem[3];
         private int pendingBackendChoice;
         private int editorBackendChoice;
@@ -168,11 +180,47 @@ namespace LovePlus.Demo
                     backendOptionItems[i].Selected = i == pendingBackendChoice;
         }
 
+        private static string GetActualGraphicsBackendLabel() =>
+            SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.OpenGLES3
+                ? "OpenGL ES 3"
+                : SystemInfo.graphicsDeviceType.ToString();
+
+        private void RefreshGraphicsBackendButtonLabel()
+        {
+            if (graphicsBackendButton == null) return;
+            var actual = GetActualGraphicsBackendLabel();
+            if (!CanSwitchGraphicsBackendOnPlatform)
+            {
+                graphicsBackendButton.Label.text = actual;
+                return;
+            }
+            var choice = ReadGraphicsBackendChoice();
+            var label = actual;
+            if (choice == 1 && SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Vulkan)
+                label = actual + "→Vulkan";
+            else if (choice == 2 && SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.OpenGLES3)
+                label = actual + "→GLES3";
+            graphicsBackendButton.Label.text = label + "  ›";
+        }
+
+        private void RefreshDeveloperToolsVisibility()
+        {
+            var defaultDebug = DefaultDebugEnvironmentProvider?.Invoke() ??
+                               LovePlusGameSettingsState.IsDefaultDebugEnvironment();
+            var debugVisible = settings != null && settings.IsDebugModeEnabled(defaultDebug);
+            if (developerToolsButton != null)
+                developerToolsButton.gameObject.SetActive(debugVisible);
+            if (resetGraphicsButton != null)
+                ((RectTransform)resetGraphicsButton.transform).anchoredPosition =
+                    new Vector2(0f, debugVisible ? -167f : -133f);
+        }
+
         private void ConfirmGraphicsBackendSelection()
         {
             var chosen = Mathf.Clamp(pendingBackendChoice, 0, BackendChoices.Length - 1);
             var ok = WriteGraphicsBackendChoice(chosen);
             if (graphicsModalRoot != null) graphicsModalRoot.SetActive(false);
+            RefreshGraphicsBackendButtonLabel();
             Play(confirmSound);
             ShowGraphicsNotice(ok
                 ? "下次启动使用：\n" + BackendChoices[chosen] + "\n\n完全退出并重新打开游戏后生效。"
@@ -219,7 +267,7 @@ namespace LovePlus.Demo
             graphicsArea.offsetMin = new Vector2(0, 40);
             graphicsArea.offsetMax = new Vector2(0, -40);
 #if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
-            const float height = 352;
+            const float height = 386;
 #else
             const float height = 150;
 #endif
@@ -227,30 +275,50 @@ namespace LovePlus.Demo
                 LovePlusWindowStyle.TelephonePlus, Vector2.zero, new Vector2(226, height)).rectTransform;
             var panel = graphicsPanel;
 #if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
-            SettingsLabel(panel, "Frame Rate Label", "目标帧率", 11, new Vector2(-70, 149),
+            RowLabel("Graphics Preset Label", "画质预设", 167);
+            graphicsPresetButton = LovePlusTexturedButton.Create(panel, font, "Graphics Preset", "原版精确  ›",
+                new Vector2(32, 167), new Vector2(134, 25), () =>
+                {
+                    var current = settings.DetectGraphicsPreset();
+                    var next = current switch
+                    {
+                        LovePlusGraphicsPreset.PowerSave => LovePlusGraphicsPreset.Balanced,
+                        LovePlusGraphicsPreset.Balanced => LovePlusGraphicsPreset.HighRefreshHd,
+                        LovePlusGraphicsPreset.HighRefreshHd => LovePlusGraphicsPreset.OriginalExact,
+                        LovePlusGraphicsPreset.OriginalExact => LovePlusGraphicsPreset.PowerSave,
+                        _ => LovePlusGraphicsPreset.Balanced,
+                    };
+                    settings.ApplyGraphicsPreset(next);
+                    Play(cursorSound);
+                    RefreshPictureQualityButtons();
+                    RefreshOptimizations();
+                    CommitChange();
+                }, fontSize: 11);
+
+            SettingsLabel(panel, "Frame Rate Label", "目标帧率", 11, new Vector2(-70, 132),
                 new Vector2(58, 20), TextAnchor.MiddleLeft);
-            frameRateValue = SettingsLabel(panel, "Frame Rate Value", "", 11, new Vector2(32, 149),
+            frameRateValue = SettingsLabel(panel, "Frame Rate Value", "", 11, new Vector2(32, 132),
                 new Vector2(62, 20), TextAnchor.MiddleCenter);
             FrameRateButton("Previous", "<", -19, -1);
             FrameRateButton("Next", ">", 83, 1);
 
             void FrameRateButton(string id, string label, float x, int direction) =>
                 LovePlusTexturedButton.Create(panel, font, "Frame Rate " + id, label,
-                    new Vector2(x, 149), new Vector2(33, 23), () =>
+                    new Vector2(x, 132), new Vector2(33, 23), () =>
                     {
                         settings.TargetFps = settings.StepFrameRate(direction);
                         Play(cursorSound);
                         RefreshPictureQualityButtons();
                         CommitChange();
                     }, fontSize: 12);
-            SettingsLabel(panel, "Resolution Label", "3D分辨率", 11, new Vector2(-72, 114),
+            SettingsLabel(panel, "Resolution Label", "3D分辨率", 11, new Vector2(-72, 97),
                 new Vector2(56, 20), TextAnchor.MiddleLeft);
             scaleDown = LovePlusTexturedButton.Create(panel, font, "Resolution Down", "-",
-                new Vector2(-21, 114), new Vector2(40, 22), () => StepScale(-5), fontSize: 14);
-            scaleValue = SettingsLabel(panel, "Resolution Value", "", 12, new Vector2(29, 114),
+                new Vector2(-21, 97), new Vector2(40, 22), () => StepScale(-5), fontSize: 14);
+            scaleValue = SettingsLabel(panel, "Resolution Value", "", 12, new Vector2(29, 97),
                 new Vector2(54, 20), TextAnchor.MiddleCenter);
             scaleUp = LovePlusTexturedButton.Create(panel, font, "Resolution Up", "+",
-                new Vector2(79, 114), new Vector2(40, 22), () => StepScale(5), fontSize: 14);
+                new Vector2(79, 97), new Vector2(40, 22), () => StepScale(5), fontSize: 14);
             void StepScale(int delta)
             {
                 int next = settings.ResolutionPercent + delta;
@@ -260,50 +328,54 @@ namespace LovePlus.Demo
                 RefreshPictureQualityButtons();
                 CommitChange();
             }
-            RowLabel("AA Label", "抗锯齿", 79);
+            RowLabel("AA Label", "抗锯齿", 62);
             aaToggle = LovePlusTexturedButton.Create(panel, font, "World AA", "抗锯齿 关",
-                new Vector2(32, 79), new Vector2(134, 25), () =>
+                new Vector2(32, 62), new Vector2(134, 25), () =>
                 {
                     settings.WorldSamples = settings.WorldSamples == 1 ? 2 : settings.WorldSamples == 2 ? 4 : 1;
                     Play(cursorSound);
                     RefreshPictureQualityButtons();
                     CommitChange();
                 }, fontSize: 11);
-            var actual = SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.OpenGLES3
-                ? "OpenGL ES 3" : SystemInfo.graphicsDeviceType.ToString();
-            RowLabel("Graphics Backend Label", "图形接口", 44);
+            var actual = GetActualGraphicsBackendLabel();
+            RowLabel("Graphics Backend Label", "图形接口", 27);
             graphicsBackendButton = LovePlusTexturedButton.Create(panel, font, "Graphics Backend",
                 CanSwitchGraphicsBackendOnPlatform ? actual + "  ›" : actual,
-                new Vector2(32, 44), new Vector2(134, 25), OpenGraphicsBackendDialog, fontSize: 11);
-            RowLabel("Hair Quality Label", "头发画质", 9);
+                new Vector2(32, 27), new Vector2(134, 25), OpenGraphicsBackendDialog, fontSize: 11);
+            graphicsBackendButton.Label.resizeTextForBestFit = true;
+            graphicsBackendButton.Label.resizeTextMinSize = 8;
+            graphicsBackendButton.Label.resizeTextMaxSize = 11;
+            RefreshGraphicsBackendButtonLabel();
+            RowLabel("Hair Quality Label", "头发画质", -8);
             hairQualityButton = LovePlusTexturedButton.Create(panel, font, "Hair Quality", "原版",
-                new Vector2(32, 9), new Vector2(134, 25), () =>
+                new Vector2(32, -8), new Vector2(134, 25), () =>
                 {
                     settings.HairQuality = (settings.HairQuality + 1) % HairModes.Length;
                     Play(cursorSound);
                     RefreshPictureQualityButtons();
                     CommitChange();
                 }, fontSize: 11);
-            RowLabel("Character Outline Label", "角色描边", -26);
+            RowLabel("Character Outline Label", "角色描边", -43);
             characterOutlineToggle = LovePlusTexturedButton.Create(panel, font, "Character Outline", "原版开启",
-                new Vector2(32, -26), new Vector2(134, 25), () =>
+                new Vector2(32, -43), new Vector2(134, 25), () =>
                 {
                     settings.EnableCharacterOutline = !settings.EnableCharacterOutline;
                     Play(cursorSound);
                     RefreshPictureQualityButtons();
                     CommitChange();
                 }, fontSize: 11);
-            Rule("Test Divider", -54);
+            Rule("Test Divider", -71);
             LovePlusTexturedButton.Create(panel, font, "Experimental Optimizations", "实验性优化  ›",
-                new Vector2(0, -80), new Vector2(198, 29), OpenOptimizations, fontSize: 11);
-            LovePlusTexturedButton.Create(panel, font, "Developer Tools", "开发者工具  ›",
-                new Vector2(0, -116), new Vector2(198, 29), OpenTools, fontSize: 11);
-            LovePlusTexturedButton.Create(panel, font, "Reset Graphics", "恢复默认画质",
-                new Vector2(0, -150), new Vector2(198, 25), () =>
+                new Vector2(0, -97), new Vector2(198, 29), OpenOptimizations, fontSize: 11);
+            developerToolsButton = LovePlusTexturedButton.Create(panel, font, "Developer Tools", "开发者工具  ›",
+                new Vector2(0, -133), new Vector2(198, 29), OpenTools, fontSize: 11);
+            resetGraphicsButton = LovePlusTexturedButton.Create(panel, font, "Reset Graphics", "恢复默认画质",
+                new Vector2(0, -167), new Vector2(198, 25), () =>
                 {
                     var backendReset = ResetGraphicsBackendChoice();
                     settings.ResetGraphics();
                     Shader.SetGlobalFloat(DiagnosticKey, 0);
+                    RefreshGraphicsBackendButtonLabel();
                     RefreshPictureQualityButtons();
                     RefreshOptimizations();
                     CommitChange();
@@ -311,6 +383,7 @@ namespace LovePlus.Demo
                     if (backendReset)
                         ShowGraphicsNotice("已恢复默认画质。\n下次启动将自动选择图形接口。");
                 }, fontSize: 11);
+            RefreshDeveloperToolsVisibility();
             void Rule(string id, int y) => AddSolidImage(id, panel, new Color32(204, 210, 211, 255),
                 new Vector2(0, y), new Vector2(198, 1));
             void RowLabel(string id, string text, int y) => SettingsLabel(panel, id, text, 11,

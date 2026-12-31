@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using LovePlus.Models;
 using UnityEngine;
 
@@ -109,7 +110,8 @@ namespace LovePlus.Scenario.Editor
             foreach (var id in ids)
             {
                 w.Write((ushort)3); w.Write((ushort)0x10);
-                w.Write((ushort)0); w.Write(key); w.Write((ushort)60); w.Write((ushort)0);
+                w.Write((ushort)0); w.Write(key); w.Write((ushort)60);
+                w.Write((ushort)0xa0a0); // Native MOT padding for an odd number of keys.
                 var index = id == 35 ? 0x80000002u : 0x80000000u;
                 w.Write(index); w.Write(index + 1); w.Write(index);
             }
@@ -117,6 +119,18 @@ namespace LovePlus.Scenario.Editor
             foreach (var id in ids) w.Write(id);
             var player = LovePlusAnimationRuntimePlayer.Create(new LovePlusAnimationPackEntry { format = "MOT" },
                 stream.ToArray());
+            if (LovePlusNativeAnimationBridge.IsActive)
+            {
+                // Match the Player fast path. Editor clips normally retain their managed curves,
+                // which can mask a probe that never samples the native track.
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                var clip = (LovePlusMotClip)typeof(LovePlusAnimationRuntimePlayer).GetField("mot", flags).GetValue(player);
+                if (!clip.HasNativeHandle)
+                    throw new InvalidOperationException("Arm fixture fell back to managed MOT parsing.");
+                var clipTracks = (Array)typeof(LovePlusMotClip).GetProperty("Tracks", flags).GetValue(clip);
+                foreach (var track in clipTracks)
+                    track.GetType().GetField("Channels").SetValue(track, Array.Empty<int>());
+            }
             player.Bind(bones);
             player.Restore();
             return player;

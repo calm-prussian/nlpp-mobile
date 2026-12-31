@@ -92,10 +92,13 @@ namespace LovePlus.Demo
 
         private void Update()
         {
-            var playback=voiceSource==null?null:UnityScenarioVoicePlayback.Find(voiceSource);
-            var busy=voiceSource!=null&&(playback?.IsBusy??voiceSource.isPlaying);
-            var delta=(ulong)Math.Max(0,Math.Round(Time.unscaledDeltaTime*1000000000.0));
-            TickScenarioAutomatic(delta,busy);
+            if (!scenarioLineActive || scenarioPaused) return;
+            var control = nativeMessageControl ?? unboundMessageControl;
+            if (control.IsRetired) return;
+            var playback = voiceSource == null ? null : UnityScenarioVoicePlayback.Find(voiceSource);
+            var busy = voiceSource != null && (playback?.IsBusy ?? voiceSource.isPlaying);
+            var delta = (ulong)Math.Max(0, Math.Round(Time.unscaledDeltaTime * 1000000000.0));
+            TickScenarioAutomatic(delta, busy);
         }
         private void TickScenarioAutomatic(ulong delta,bool busy)
         {

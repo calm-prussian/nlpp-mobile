@@ -127,6 +127,26 @@ namespace LovePlus.Demo.Editor
                     Require(RequireTransform(root, "Graphics Page").gameObject.activeInHierarchy, "Lab did not return to graphics.");
                 }
                 Require(state.HairQuality == 0, "Hair quality must default to original (0).");
+                Require(state.DetectGraphicsPreset() == LovePlusGraphicsPreset.OriginalExact,
+                    "Default graphics settings must match OriginalExact preset.");
+                var presetButton = RequireTransform(root, "Graphics Preset").GetComponent<LovePlusTexturedButton>();
+                presetButton.onClick.Invoke();
+                Require(state.DetectGraphicsPreset() == LovePlusGraphicsPreset.PowerSave &&
+                    state.ResolutionPercent == 75 && !state.EnableCharacterOutline && state.HairQuality == 2,
+                    "PowerSave preset was not applied.");
+                presetButton.onClick.Invoke();
+                Require(state.DetectGraphicsPreset() == LovePlusGraphicsPreset.Balanced &&
+                    state.ResolutionPercent == 85 && state.WorldSamples == 2 && state.HairQuality == 1,
+                    "Balanced preset was not applied.");
+                presetButton.onClick.Invoke();
+                Require(state.DetectGraphicsPreset() == LovePlusGraphicsPreset.HighRefreshHd &&
+                    state.ResolutionPercent == 100 && state.WorldSamples == 2 && state.Optimizations == LovePlusGameSettingsState.Optimization.None,
+                    "HighRefreshHd preset was not applied.");
+                presetButton.onClick.Invoke();
+                Require(state.DetectGraphicsPreset() == LovePlusGraphicsPreset.OriginalExact &&
+                    state.ResolutionPercent == 100 && state.WorldSamples == 1 && state.HairQuality == 0 &&
+                    state.EnableCharacterOutline && state.Optimizations == LovePlusGameSettingsState.Optimization.None,
+                    "OriginalExact preset did not restore defaults.");
                 foreach (int quality in new[] { 1, 2, 0 })
                 {
                     RequireTransform(root, "Hair Quality").GetComponent<Button>().onClick.Invoke();
@@ -296,6 +316,14 @@ namespace LovePlus.Demo.Editor
                 Require(Shader.GetGlobalFloat("_LovePlusDiagnostic") == 0 &&
                     state.Optimizations == LovePlusGameSettingsState.Optimization.All, "Test reset changed settings.");
                 ClickTest("Back Diagnostics");
+                ClickTest("Open Benchmark");
+                Require(RequireTransform(root, "Developer Benchmark Page").gameObject.activeInHierarchy,
+                    "Benchmark page did not open from developer tools.");
+                Require(RequireTransform(root, "Benchmark Report Body").GetComponent<Text>().text.Contains("【设备与当前画质规格】"),
+                    "Benchmark report body was not populated.");
+                ClickTest("Benchmark Back");
+                Require(RequireTransform(root, "Developer Page").gameObject.activeInHierarchy,
+                    "Benchmark back did not return to developer tools.");
                 ClickTest("Tools Back");
                 entryButton.onClick.Invoke();
                 RequireTransform(root, "Reset Optimizations").GetComponent<Button>().onClick.Invoke();

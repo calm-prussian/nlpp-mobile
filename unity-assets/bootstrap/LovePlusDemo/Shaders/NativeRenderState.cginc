@@ -1,7 +1,17 @@
 #ifndef LOVEPLUS_NATIVE_RENDER_STATE
 #define LOVEPLUS_NATIVE_RENDER_STATE
 float _NativeAlphaTest, _NativeAlphaFunction, _NativeAlphaReference;
+float _NativeColorMask;
 float4 _NativeCharacterClipPlane, _NativeCharacterClipRange;
+bool IsOpaqueColorMaskedDepthPass()
+{
+#if defined(_NATIVE_NO_CLIP)
+    return _NativeColorMask == 0;
+#else
+    return _NativeColorMask == 0 &&
+        (_NativeAlphaTest == 0 || (_NativeAlphaTest > 0 && (int)_NativeAlphaFunction == 1));
+#endif
+}
 void NativeCharacterClip(float3 worldPosition)
 {
 #if !defined(_NATIVE_NO_CLIP)

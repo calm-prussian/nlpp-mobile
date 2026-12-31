@@ -145,7 +145,8 @@ namespace LovePlus.Demo
                 // Separate color/depth camera renders can select a different
                 // intermediate HDR/resolve path even for an unchanged actor.
                 capture = new LovePlusPhotographyPreview(camera, CaptureLoverPhotographyFrameSource(),
-                    useViewportOutline: true);
+                    useViewportOutline: true,
+                    enableOutline: gameSettings?.EnableCharacterOutline != false);
                 capture.RenderFrame();
                 var mask = owner.RequiresSceneMask ? LovePlusPhotographyStencilCapture.ReadMask(target) : null;
                 RenderTexture.active = target;

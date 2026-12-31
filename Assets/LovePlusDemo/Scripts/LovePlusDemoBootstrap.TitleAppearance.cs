@@ -211,9 +211,10 @@ namespace LovePlus.Demo
                     fashionPresentation.AppearanceChanged -= CaptureAppearance;
                 }
                 if (committed == null) throw new InvalidOperationException("Original Title outfit has no resolved body.");
-                if (!IsCurrentTitleAppearance(input, generation)) return;
-                await actor.ActivateAsync(selection.Girl);
                 if (!IsCurrentTitleAppearance(input, generation) || actor.LifetimeGeneration != pendingTitleActorLifetime) return;
+                // Skip redundant baseline-only ActivateAsync before ApplyFashionStateAsync:
+                // ApplyFashionStateAsync activates the session, initializes libraries, and
+                // assembles baseline + outfit + hair in one pass while keeping actor hidden.
                 await actor.ApplyFashionStateAsync(committed);
                 if (!IsCurrentTitleAppearance(input, generation) || actor.LifetimeGeneration != pendingTitleActorLifetime) return;
                 if (committed.HairResolution == null && appearance != null)
@@ -234,6 +235,7 @@ namespace LovePlus.Demo
                     titlePresentation.VisitCount > 1, visibleBody, actor);
                 titlePresentation.RegisterTitleGirlPlayback(titleGirlPlayback, worldCamera, cameraPresentation.OriginalFieldOfViewDegrees);
                 titlePresentation.SetTitleGirlResourcesReady(true);
+                LovePlusStartupTimingHistory.NoteTitleGirl3dReady(Time.realtimeSinceStartupAsDouble);
                 if (selection.FriendMode)
                     Debug.Log($"LOVEPLUS_TITLE_FRIEND_OUTFIT: girl={selection.Girl}, month={input.Clock.Month}, body={visibleBody}");
                 else

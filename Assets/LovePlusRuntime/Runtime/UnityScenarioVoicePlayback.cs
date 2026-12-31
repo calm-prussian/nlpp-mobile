@@ -39,8 +39,11 @@ namespace LovePlus.Scenario
             }
             public void Finished(uint selector, short tag) { }
         }
+        private const int MaxPooledOutputChannels = 4;
         private AudioSource template, lastStarted;
         private readonly Dictionary<long, Output> outputs = new Dictionary<long, Output>();
+        private readonly Stack<Output> pooledOutputs = new Stack<Output>(MaxPooledOutputChannels);
+        private readonly List<long> finishedHandles = new List<long>(8);
         private readonly HashSet<long> waits = new HashSet<long>();
         private long nextHandle, pausedAt, pausedMilliseconds;
         private bool paused;
@@ -94,20 +97,64 @@ namespace LovePlus.Scenario
 
         private long StartOutput(AudioClip clip)
         {
-            var host = new GameObject("Voice Output Channel");
-            host.transform.SetParent(transform, false);
-            var source = host.AddComponent<AudioSource>();
-            source.playOnAwake = false; source.loop = false; source.clip = clip;
+            Output output = null;
+            while (pooledOutputs.Count > 0 && output == null)
+            {
+                var candidate = pooledOutputs.Pop();
+                if (candidate.Host != null && candidate.Source != null)
+                    output = candidate;
+            }
+
+            GameObject host;
+            AudioSource source;
+            if (output != null)
+            {
+                host = output.Host;
+                source = output.Source;
+                if (!host.activeSelf)
+                    host.SetActive(true);
+            }
+            else
+            {
+                host = new GameObject("Voice Output Channel");
+                host.transform.SetParent(transform, false);
+                source = host.AddComponent<AudioSource>();
+                source.playOnAwake = false;
+                source.loop = false;
+                output = new Output { Host = host, Source = source };
+            }
+
+            output.Clip = clip;
+            output.Gain = output.From = output.Target = 1f;
+            output.FadeStart = 0;
+            output.FadeMilliseconds = 0d;
+
+            source.clip = clip;
             source.spatialBlend = template == null ? 0 : template.spatialBlend;
             source.outputAudioMixerGroup = template == null ? null : template.outputAudioMixerGroup;
             source.pitch = template == null ? 1 : template.pitch;
             source.volume = template == null ? 1 : template.volume;
             source.mute = template != null && template.mute;
-            if (template != null && template.TryGetComponent<LovePlusTitleVoiceOutputGain>(out var titleVoiceGain) &&
-                titleVoiceGain.BoostActive)
-                host.AddComponent<LovePlusTitleVoiceChannelGain>().Bind(titleVoiceGain);
+
+            LovePlusTitleVoiceOutputGain titleVoiceGain = null;
+            var wantTitleBoost = template != null &&
+                                 template.TryGetComponent(out titleVoiceGain) &&
+                                 titleVoiceGain.BoostActive;
+            if (wantTitleBoost)
+            {
+                if (!host.TryGetComponent<LovePlusTitleVoiceChannelGain>(out var channelGain))
+                    channelGain = host.AddComponent<LovePlusTitleVoiceChannelGain>();
+                channelGain.Bind(titleVoiceGain);
+                channelGain.enabled = true;
+            }
+            else if (host.TryGetComponent<LovePlusTitleVoiceChannelGain>(out var staleChannelGain))
+            {
+                if (Application.isPlaying) Destroy(staleChannelGain);
+                else DestroyImmediate(staleChannelGain);
+            }
+
             if (Application.isPlaying) { source.Play(); if (paused) source.Pause(); }
-            var handle = ++nextHandle; outputs.Add(handle, new Output { Host = host, Source = source, Clip = clip });
+            var handle = ++nextHandle; outputs.Add(handle, output);
             lastStarted = source;
             return handle;
         }
@@ -148,12 +195,37 @@ namespace LovePlus.Scenario
             }
             Queue.Tick(now);
             NativeVoicePolled?.Invoke(Queue.LastUpdateHadActiveVoice);
-            foreach (var pair in outputs.ToArray())
+            finishedHandles.Clear();
+            foreach (var pair in outputs)
             {
                 if (pair.Value.Source != null && pair.Value.Source.isPlaying) continue;
-                if (pair.Value.Host != null) Destroy(pair.Value.Host);
-                else if (pair.Value.Source != null) Destroy(pair.Value.Source);
-                outputs.Remove(pair.Key);
+                finishedHandles.Add(pair.Key);
+            }
+            for (var i = 0; i < finishedHandles.Count; i++)
+            {
+                var key = finishedHandles[i];
+                if (!outputs.TryGetValue(key, out var finished)) continue;
+                outputs.Remove(key);
+                if (ReferenceEquals(CurrentSource, finished.Source))
+                    CurrentSource = null;
+                if (ReferenceEquals(lastStarted, finished.Source))
+                    lastStarted = null;
+                if (finished.Host != null && finished.Source != null && pooledOutputs.Count < MaxPooledOutputChannels)
+                {
+                    finished.Source.Stop();
+                    finished.Source.clip = null;
+                    finished.Clip = null;
+                    finished.Host.SetActive(false);
+                    pooledOutputs.Push(finished);
+                }
+                else if (finished.Host != null)
+                {
+                    Destroy(finished.Host);
+                }
+                else if (finished.Source != null)
+                {
+                    Destroy(finished.Source);
+                }
             }
             if (CurrentSource == null) CurrentSource = template != null && template.isPlaying ? template : null;
         }
@@ -166,7 +238,14 @@ namespace LovePlus.Scenario
                 if (output.Host != null) { if (Application.isPlaying) Destroy(output.Host); else DestroyImmediate(output.Host); }
                 else if (output.Source != null) { if (Application.isPlaying) Destroy(output.Source); else DestroyImmediate(output.Source); }
             }
-            outputs.Clear(); CurrentSource = lastStarted = null;
+            while (pooledOutputs.Count > 0)
+            {
+                var pooled = pooledOutputs.Pop();
+                if (pooled.Source != null) pooled.Source.Stop();
+                if (pooled.Host != null) { if (Application.isPlaying) Destroy(pooled.Host); else DestroyImmediate(pooled.Host); }
+                else if (pooled.Source != null) { if (Application.isPlaying) Destroy(pooled.Source); else DestroyImmediate(pooled.Source); }
+            }
+            outputs.Clear(); finishedHandles.Clear(); CurrentSource = lastStarted = null;
             if (template != null) template.Stop();
             NativeVoicePolled?.Invoke(false);
         }

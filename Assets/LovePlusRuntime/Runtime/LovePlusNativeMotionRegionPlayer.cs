@@ -56,10 +56,22 @@ namespace LovePlus.Models
         private readonly Request[] requests = new Request[2];
         private readonly Dictionary<string, LovePlusAnimationRuntimePlayer> players =
             new Dictionary<string, LovePlusAnimationRuntimePlayer>(StringComparer.Ordinal);
-        private readonly Dictionary<Transform, Pose> basePose = new Dictionary<Transform, Pose>();
-        private readonly Dictionary<Transform, Pose> firstPose = new Dictionary<Transform, Pose>();
-        private readonly Dictionary<Transform, Pose> secondPose = new Dictionary<Transform, Pose>();
-        private readonly Dictionary<Transform, Pose> referencePose = new Dictionary<Transform, Pose>();
+        private readonly Dictionary<Transform, LovePlusAnimationRuntimePlayer.SampledBonePose> basePose =
+            new Dictionary<Transform, LovePlusAnimationRuntimePlayer.SampledBonePose>();
+        private readonly Dictionary<Transform, LovePlusAnimationRuntimePlayer.SampledBonePose> firstPose =
+            new Dictionary<Transform, LovePlusAnimationRuntimePlayer.SampledBonePose>();
+        private readonly Dictionary<Transform, LovePlusAnimationRuntimePlayer.SampledBonePose> secondPose =
+            new Dictionary<Transform, LovePlusAnimationRuntimePlayer.SampledBonePose>();
+        private readonly Dictionary<Transform, LovePlusAnimationRuntimePlayer.SampledBonePose> referencePose =
+            new Dictionary<Transform, LovePlusAnimationRuntimePlayer.SampledBonePose>();
+        private readonly HashSet<string> usedResourcesScratch = new HashSet<string>(StringComparer.Ordinal);
+        private readonly List<string> stalePlayerKeysScratch = new List<string>(8);
+        private readonly LovePlusNativeMotionRegionState.Descriptor skirtBodyDescriptorScratch =
+            new LovePlusNativeMotionRegionState.Descriptor
+            {
+                First = new LovePlusNativeMotionRegionState.Clock(),
+                Second = new LovePlusNativeMotionRegionState.Clock(),
+            };
         private GameObject root;
         private Func<string, LovePlusAnimationRuntimePlayer> factory;
         private LovePlusNativeSkirtState skirt;
@@ -69,7 +81,7 @@ namespace LovePlus.Models
         // A delayed 595 already owns the next lower selection.
         public LovePlusNativeMotionRegionState SkinshipLowerMotion =>
             root != null && root.activeInHierarchy && factory != null && requests[1] == null ? States[1] : null;
-        public bool HasPendingRequest => requests.Any(request => request != null);
+        public bool HasPendingRequest => requests[0] != null || requests[1] != null;
         public bool SkirtAnimationDriven => skirt?.AnimationDriven == true;
         public LovePlusNativeMotionRegionState.Descriptor SkirtDescriptor => skirt?.Descriptor;
         public LovePlusNativeMotionRegionState.Descriptor HandDescriptor { get; private set; }
@@ -196,26 +208,58 @@ namespace LovePlus.Models
                 }
                 States[index].Tick(milliseconds, baseResource, baseFrame, bodyBlending);
             }
-            skirt?.Tick(States[1], new LovePlusNativeMotionRegionState.Descriptor
+            if (skirt != null)
             {
-                First = new LovePlusNativeMotionRegionState.Clock { Resource = baseResource, Frame = baseFrame },
-                Second = new LovePlusNativeMotionRegionState.Clock { Resource = outgoingResource, Frame = outgoingFrame },
-                Weight = bodyWeight
-            }, bodyRevision, synchronizeSkirt);
+                var firstClock = skirtBodyDescriptorScratch.First;
+                firstClock.Resource = baseResource;
+                firstClock.Frame = baseFrame;
+                firstClock.Flags = 2;
+                var secondClock = skirtBodyDescriptorScratch.Second;
+                secondClock.Resource = outgoingResource;
+                secondClock.Frame = outgoingFrame;
+                secondClock.Flags = 2;
+                skirtBodyDescriptorScratch.Weight = bodyWeight;
+                skirt.Tick(States[1], skirtBodyDescriptorScratch, bodyRevision, synchronizeSkirt);
+            }
             AutomaticUpper.Tick(milliseconds);
             Render();
-            var used = new HashSet<string>(States.SelectMany(state => state.Descriptors)
-                .Concat(new[] { skirt?.Descriptor, AutomaticUpper.Descriptor, HandDescriptor })
-                .Where(descriptor => descriptor != null)
-                .SelectMany(descriptor => new[] { descriptor.First.Resource, descriptor.Second.Resource })
-                .Where(key => key != null), StringComparer.Ordinal);
-            foreach (var key in players.Keys.Where(key => !used.Contains(key)).ToArray())
+            if (players.Count > 0)
             {
-                players[key].Dispose(false);
-                players.Remove(key);
-                if (skirt != null)
-                    ReleaseResourceGroup(LovePlusNativeSkirtState.ResourceId(key) & 0xffff0000u);
+                usedResourcesScratch.Clear();
+                for (var s = 0; s < States.Length; s++)
+                {
+                    var descriptors = States[s].Descriptors;
+                    for (var d = 0; d < descriptors.Length; d++)
+                        AddDescriptorResources(descriptors[d]);
+                }
+                AddDescriptorResources(skirt?.Descriptor);
+                AddDescriptorResources(AutomaticUpper.Descriptor);
+                AddDescriptorResources(HandDescriptor);
+
+                stalePlayerKeysScratch.Clear();
+                foreach (var key in players.Keys)
+                {
+                    if (!usedResourcesScratch.Contains(key))
+                        stalePlayerKeysScratch.Add(key);
+                }
+                for (var i = 0; i < stalePlayerKeysScratch.Count; i++)
+                {
+                    var key = stalePlayerKeysScratch[i];
+                    players[key].Dispose(false);
+                    players.Remove(key);
+                    if (skirt != null)
+                        ReleaseResourceGroup(LovePlusNativeSkirtState.ResourceId(key) & 0xffff0000u);
+                }
+                stalePlayerKeysScratch.Clear();
+                usedResourcesScratch.Clear();
             }
+        }
+
+        private void AddDescriptorResources(LovePlusNativeMotionRegionState.Descriptor descriptor)
+        {
+            if (descriptor == null) return;
+            if (descriptor.First.Resource != null) usedResourcesScratch.Add(descriptor.First.Resource);
+            if (descriptor.Second.Resource != null) usedResourcesScratch.Add(descriptor.Second.Resource);
         }
 
         public void ReleaseResourceGroup(uint group)
@@ -252,24 +296,30 @@ namespace LovePlus.Models
             {
                 var hasSecond = secondPose.TryGetValue(pair.Key, out var second);
                 if (intersection && !hasSecond) continue;
-                if (!basePose.ContainsKey(pair.Key)) basePose.Add(pair.Key, Pose.Read(pair.Key));
-                Pose.Blend(pair.Value, hasSecond ? second : referencePose[pair.Key], descriptor.Weight).Apply(pair.Key);
+                if (!basePose.ContainsKey(pair.Key))
+                    basePose.Add(pair.Key, LovePlusAnimationRuntimePlayer.SampledBonePose.Read(pair.Key));
+                LovePlusAnimationRuntimePlayer.SampledBonePose
+                    .Blend(pair.Value, hasSecond ? second : referencePose[pair.Key], descriptor.Weight)
+                    .Apply(pair.Key);
             }
             if (intersection) return;
             foreach (var pair in secondPose)
             {
                 if (firstPose.ContainsKey(pair.Key)) continue;
-                if (!basePose.ContainsKey(pair.Key)) basePose.Add(pair.Key, Pose.Read(pair.Key));
-                Pose.Blend(referencePose[pair.Key], pair.Value, descriptor.Weight).Apply(pair.Key);
+                if (!basePose.ContainsKey(pair.Key))
+                    basePose.Add(pair.Key, LovePlusAnimationRuntimePlayer.SampledBonePose.Read(pair.Key));
+                LovePlusAnimationRuntimePlayer.SampledBonePose
+                    .Blend(referencePose[pair.Key], pair.Value, descriptor.Weight)
+                    .Apply(pair.Key);
             }
         }
 
-        private void ReadPose(LovePlusNativeMotionRegionState.Clock clock, Dictionary<Transform, Pose> output)
+        private void ReadPose(LovePlusNativeMotionRegionState.Clock clock,
+            Dictionary<Transform, LovePlusAnimationRuntimePlayer.SampledBonePose> output)
         {
             output.Clear();
             if (clock.Resource == null) return;
-            GetPlayer(clock.Resource).SamplePose(clock.Frame, (bone, position, rotation, scale) =>
-                output[bone] = new Pose { Position = position, Rotation = rotation, Scale = scale });
+            GetPlayer(clock.Resource).SamplePose(clock.Frame, output);
         }
 
         private LovePlusAnimationRuntimePlayer GetPlayer(string key)
@@ -284,7 +334,12 @@ namespace LovePlus.Models
             {
                 player = factory(key);
                 player.ReadReferencePose((bone, position, rotation, scale) => referencePose[bone] =
-                    new Pose { Position = position, Rotation = rotation, Scale = scale });
+                    new LovePlusAnimationRuntimePlayer.SampledBonePose
+                    {
+                        Position = position,
+                        Rotation = rotation,
+                        Scale = scale
+                    });
                 players.Add(key, player);
                 return player;
             }

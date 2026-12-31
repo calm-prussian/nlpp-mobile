@@ -37,6 +37,7 @@ Shader "LovePlus/Character Unlit Cutout Photography Depth"
         _FragmentPrimary ("PICA Fragment Primary Input", Color) = (1, 1, 1, 1)
         _FragmentSecondary ("PICA Fragment Secondary Input", Color) = (0, 0, 0, 0)
         [HideInInspector] _NativeSunbeamsReceiver ("Original Scene Projection", Float) = 0
+        [HideInInspector] _LovePlusFastTev ("Matched TEV formula", Float) = 0
         [HideInInspector] _NativeTevCount ("Original COMB Stage Count", Int) = 0
         [HideInInspector] _NativeTex1 ("Original TEXU Unit 1", 2D) = "black" {}
         [HideInInspector] _NativeTex0 ("Original TEXU Unit 0", 2D) = "white" {}
@@ -134,13 +135,24 @@ Shader "LovePlus/Character Unlit Cutout Photography Depth"
             {
                 Varyings output;
                 output.position = UnityObjectToClipPos(input.vertex);
-                output.worldNormal = UnityObjectToWorldNormal(input.normal);
-                output.nativeQuaternion = NativeSkinQuaternion(input.nativeNormal, input.nativeIndices, input.nativeWeights,
-                    input.firstNormal, input.firstIndices, input.firstWeights);
                 output.worldPosition = mul(unity_ObjectToWorld, input.vertex).xyz;
                 output.position.xy +=
                     (_BackgroundPixelOffset.xy * 2.0 / _ScreenParams.xy) *
                 output.position.w;
+                UNITY_BRANCH
+                if (IsOpaqueColorMaskedDepthPass())
+                {
+                    output.worldNormal = 0;
+                    output.nativeQuaternion = 0;
+                    output.uv = 0;
+                    output.uv1 = 0;
+                    output.color = 0;
+                    UNITY_TRANSFER_FOG(output, output.position);
+                    return output;
+                }
+                output.worldNormal = UnityObjectToWorldNormal(input.normal);
+                output.nativeQuaternion = NativeSkinQuaternion(input.nativeNormal, input.nativeIndices, input.nativeWeights,
+                    input.firstNormal, input.firstIndices, input.firstWeights);
                 output.uv = TRANSFORM_TEX(input.uv, _MainTex);
                 // Static SMES meshes use TEXCOORD1 for their second UV set.
                 // Skinned character GLBs use that same channel for the
@@ -156,25 +168,31 @@ Shader "LovePlus/Character Unlit Cutout Photography Depth"
             {
                 NativeCharacterClip(input.worldPosition);
                 float4 primary = _FragmentPrimary, secondary = _FragmentSecondary;
-                NativeSkinLighting(input.nativeQuaternion, input.worldNormal, input.worldPosition, primary, secondary);
-                if (_NativeLighting != 0 && _PerioralShadowMask.w > 0)
+                UNITY_BRANCH
+                if (UseFastHair() && _LovePlusHairQuality == 2)
                 {
-                    float uWrapped = frac(input.uv.x);
-                    float uDist = min(uWrapped, 1.0 - uWrapped);
-                    float vWrapped = frac(input.uv.y);
-                    float mu = 1.0 - smoothstep(_PerioralShadowMask.x, _PerioralShadowMask.y, uDist);
-                    float mv = 1.0 - smoothstep(_PerioralShadowMask.w * 0.58, _PerioralShadowMask.w, abs(vWrapped - _PerioralShadowMask.z));
-                    float3 litTarget = saturate(_NativeLightingAmbient.rgb + _NativeLightAmbient[0].rgb + _NativeLightDiffuse[0].rgb * 0.75);
-                    primary.rgb = lerp(primary.rgb, max(primary.rgb, litTarget), mu * mv);
+                    float3 n = mul((float3x3)UNITY_MATRIX_V, input.worldNormal);
+                    primary = float4((0.68 + 0.32 * saturate(n.y * 0.7 + abs(n.z))).xxx, 1);
+                    secondary = 0;
+                }
+                else
+                {
+                    NativeSkinLighting(input.nativeQuaternion, input.worldNormal, input.worldPosition, primary, secondary);
+                    if (_NativeLighting != 0 && _PerioralShadowMask.w > 0)
+                    {
+                        float uWrapped = frac(input.uv.x);
+                        float uDist = min(uWrapped, 1.0 - uWrapped);
+                        float vWrapped = frac(input.uv.y);
+                        float mu = 1.0 - smoothstep(_PerioralShadowMask.x, _PerioralShadowMask.y, uDist);
+                        float mv = 1.0 - smoothstep(_PerioralShadowMask.w * 0.58, _PerioralShadowMask.w, abs(vWrapped - _PerioralShadowMask.z));
+                        float3 litTarget = saturate(_NativeLightingAmbient.rgb + _NativeLightAmbient[0].rgb + _NativeLightDiffuse[0].rgb * 0.75);
+                        primary.rgb = lerp(primary.rgb, max(primary.rgb, litTarget), mu * mv);
+                    }
                 }
                 if (_NativeTevCount > 0)
                 {
                     float2 uv1 = _NativeUvSetCount > 1 ? input.uv1 : input.uv;
-#if defined(_NATIVE_HW_SAMPLER)
                     float4 fallbackTex0 = _NativeSamplerCount > 0 ? float4(1, 1, 1, 1) : tex2D(_MainTex, input.uv);
-#else
-                    float4 fallbackTex0 = tex2D(_MainTex, input.uv);
-#endif
                     float4 native = EvaluateNativeTevCoordinates(input.uv, uv1, input.uv,
                         fallbackTex0, input.color, primary, secondary,
                         _NativeConstant0, _NativeTevConstants[1]);
@@ -202,6 +220,12 @@ Shader "LovePlus/Character Unlit Cutout Photography Depth"
             }
             NativePhotoFragment captureFrag(Varyings input)
             {
+                UNITY_BRANCH
+                if (IsOpaqueColorMaskedDepthPass())
+                {
+                    NativeCharacterClip(input.worldPosition);
+                    return NativePhotoOutput(float4(0, 0, 0, 1), input.worldPosition);
+                }
                 // Execute the unchanged original material fragment first: alpha
                 // rejection, TEV, UV routing and all discard paths are retained.
                 return NativePhotoOutput(frag(input), input.worldPosition);

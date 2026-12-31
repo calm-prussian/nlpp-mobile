@@ -543,15 +543,15 @@ namespace LovePlus.Scenario.Editor
             Need(state.ReadBitFlag(0x04000698) == 1u, "B1: SpecialItem 156 did not set native 0x04000698 flag.");
             Need(!string.IsNullOrEmpty(LovePlusLoverSpecialItemState.DescribeReward(156)), "B1: DescribeReward returned empty.");
 
-            // Verify every achievement in LovePlusAchievementCatalog has a real predicate (zero null predicates)
-            Need(LovePlusAchievementCatalog.All.Count > 0 && LovePlusAchievementCatalog.All.All(a => a.IsUnlocked != null),
-                "B1: LovePlusAchievementCatalog still contains null achievement predicates.");
+            // Verify all 188 achievements in LovePlusAchievementCatalog have a real predicate (zero null predicates)
+            Need(LovePlusAchievementCatalog.All.Count == 188 && LovePlusAchievementCatalog.All.All(a => a.IsUnlocked != null),
+                "B1: LovePlusAchievementCatalog must expose all 188 achievements with non-null predicates.");
             var synced = special.SyncOfflineAchievements(girlId: 0, relationshipDays: 365, inventory: LovePlusLoverItemInventory.CreateNew(), photoCount: 50);
             Need(synced.Contains(74) && synced.Contains(20),
                 "B1: SyncOfflineAchievements did not grant 365-day (#74) and 50-photo (#20) special items.");
-            var day365 = LovePlusAchievementCatalog.All.First(a => a.Condition == "交往365天");
+            var day365 = LovePlusAchievementCatalog.All.Single(a => a.SpecialItemId == 74u);
             Need(LovePlusAchievementCatalog.IsUnlocked(day365, state, 365),
-                "B1: 365-day achievement did not unlock.");
+                "B1: 365-day achievement (#074) did not unlock.");
         }
 
         private static void VerifyB2InventoryCategoriesAndGivenGifts()

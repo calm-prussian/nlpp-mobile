@@ -297,11 +297,17 @@ namespace LovePlus.Content
             return prepared.Scan;
         }
 
-        public static PreparedMount ValidateRootAndPrepareMount(string root, bool includeLooseExtra = true)
+        public static PreparedMount ValidateRootAndPrepareMount(string root, bool includeLooseExtra = true) =>
+            ValidateRootAndPrepareMount(root, includeLooseExtra, allowStartupSnapshotCache: false);
+
+        public static PreparedMount ValidateRootAndPrepareMount(
+            string root,
+            bool includeLooseExtra,
+            bool allowStartupSnapshotCache)
         {
             if (string.IsNullOrWhiteSpace(root) || !Path.IsPathRooted(root))
                 throw new InvalidDataException("Select an absolute content folder.");
-            var result = LovePlusExternalContentScanner.ScanFast(root);
+            var result = LovePlusExternalContentScanner.ScanFast(root, allowStartupSnapshotCache);
             if (result.Status != LovePlusContentScanStatus.Available)
             {
                 var detail = string.IsNullOrWhiteSpace(result.CatalogError)
@@ -333,13 +339,13 @@ namespace LovePlus.Content
             {
                 if (hasRomIndex)
                 {
-                    mountedRom = LovePlusRomDirectStore.TryMount(root);
+                    mountedRom = LovePlusRomDirectStore.TryMount(root, allowStartupSnapshotCache);
                     if (mountedRom == null)
                         throw new InvalidDataException("ROM direct resource index is missing: " + LovePlusRomDirectStore.IndexRelativePath);
                 }
                 if (includeLooseExtra)
                 {
-                    mountedLoose = LovePlusLooseExtraStore.TryMount(root);
+                    mountedLoose = LovePlusLooseExtraStore.TryMount(root, allowStartupSnapshotCache);
                 }
                 return new PreparedMount
                 {

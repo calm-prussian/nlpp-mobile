@@ -461,6 +461,7 @@ namespace LovePlus.Demo
 
         private bool FinishDateTravelDebugTest(string error = null)
         {
+            if (FinishDateBenchmarkIfActive(error)) return true;
             if (dateTravelDebugOriginal == null || dateTravelDebugFinishing) return false;
             dateTravelDebugFinishing = true;
             var original = dateTravelDebugOriginal;

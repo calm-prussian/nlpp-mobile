@@ -32,8 +32,14 @@ namespace LovePlus.Models
         public bool IsBound => head != null;
         public void UseState(LovePlusNativeGazeState state)
         {
+            if (State != null && ReferenceEquals(State.ActiveDriver, this))
+                State.ActiveDriver = null;
             State = state;
-            if (state != null) state.HasPoseDriver = true;
+            if (state != null)
+            {
+                state.HasPoseDriver = true;
+                state.ActiveDriver = this;
+            }
         }
 
         public static LovePlusNativeGazeController Bind(GameObject root, LovePlusNativeGazeState state,

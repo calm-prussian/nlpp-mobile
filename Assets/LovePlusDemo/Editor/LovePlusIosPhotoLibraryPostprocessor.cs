@@ -17,6 +17,7 @@ namespace LovePlus.Demo.Editor
     public sealed class LovePlusIosPhotoLibraryPostprocessor : IPostprocessBuildWithReport
     {
         private const string PhotoUsageDescription = "需要访问您的相册以保存导出的游戏照片。";
+        private const string CameraUsageDescription = "需要使用相机以支持随时约会实景背景与二维码名片扫描。";
         private const string MicrophoneUsageDescription = "需要使用麦克风以支持吹气互动与本地离线语音识别（音频仅在本地设备处理，不会上传）。";
         public const string ResourcePackUti = "dev.yseternal.loveplus.lpk";
         public const string ResourcePackTypeName = "LovePlus Resource Package";
@@ -47,10 +48,12 @@ namespace LovePlus.Demo.Editor
 
             SetStringKey(dict, "NSPhotoLibraryAddUsageDescription", PhotoUsageDescription);
             SetStringKey(dict, "NSPhotoLibraryUsageDescription", PhotoUsageDescription);
+            SetStringKey(dict, "NSCameraUsageDescription", CameraUsageDescription);
             SetStringKey(dict, "NSMicrophoneUsageDescription", MicrophoneUsageDescription);
 
-            // Enable 120Hz ProMotion frame rates when TargetFps > 60 on iPhone Pro hardware.
+            // Enable 120Hz ProMotion frame rates when TargetFps > 60 on iPhone Pro and iPad Pro hardware.
             SetBooleanKey(dict, "CADisableMinimumFrameDurationOnPhone", true);
+            SetBooleanKey(dict, "CADisableMinimumFrameDuration", true);
 
             // Expose Documents/ in iOS Files ("On My iPhone -> NLPP") and Finder/iTunes File Sharing,
             // while forcing copy-into-sandbox semantics for external "Open In" / AirDrop transfers.
@@ -61,6 +64,10 @@ namespace LovePlus.Demo.Editor
             // Keep Portrait first for normal gameplay while allowing runtime Landscape switching in minigames.
             EnsureSupportedInterfaceOrientations(dict, "UISupportedInterfaceOrientations");
             EnsureSupportedInterfaceOrientations(dict, "UISupportedInterfaceOrientations~ipad");
+
+            // Adopt UIKit's UIScene lifecycle explicitly so iOS 26/27+ SDK builds do not
+            // trap on launch in ___UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption.
+            EnsureSceneManifest(dict);
 
             EnsureImportedLpkUti(dict);
             EnsureDocumentTypeDeclaration(dict);
@@ -146,6 +153,32 @@ namespace LovePlus.Demo.Editor
                 if (!required.Contains(extra))
                     array.Add(new XElement("string", extra));
             }
+        }
+
+        private static void EnsureSceneManifest(XElement rootDict)
+        {
+            var manifest = new XElement("dict",
+                new XElement("key", "UIApplicationSupportsMultipleScenes"),
+                new XElement("false"),
+                new XElement("key", "UISceneConfigurations"),
+                new XElement("dict",
+                    new XElement("key", "UIWindowSceneSessionRoleApplication"),
+                    new XElement("array",
+                        new XElement("dict",
+                            new XElement("key", "UISceneConfigurationName"),
+                            new XElement("string", "Default Configuration"),
+                            new XElement("key", "UISceneDelegateClassName"),
+                            new XElement("string", "LovePlusSceneDelegate")))));
+
+            var existing = FindKeyValueElement(rootDict, "UIApplicationSceneManifest");
+            if (existing != null)
+            {
+                existing.ReplaceWith(manifest);
+                return;
+            }
+
+            rootDict.Add(new XElement("key", "UIApplicationSceneManifest"));
+            rootDict.Add(manifest);
         }
 
         private static void EnsureImportedLpkUti(XElement rootDict)

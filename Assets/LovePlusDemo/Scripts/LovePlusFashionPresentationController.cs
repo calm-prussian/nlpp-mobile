@@ -1232,6 +1232,113 @@ namespace LovePlus.Demo
             return cloth.Count==0 ? null : BuildCommittedState(girl,state,cloth[0],cloth);
         }
 
+        // Builds an isolated 3D Photo Mail outfit snapshot from code.bin FUN_0027f564
+        // without mutating the live story CharacterState or persistent Lover appearance.
+        internal LovePlusCommittedFashionState BuildIsolatedPhotoMailOutfit(
+            uint girl,
+            LovePlusPhotoMailRules.CapturePlan plan,
+            int resolvedBackgroundId,
+            LovePlusLoverAppearanceState loverAppearance,
+            int personality = 0)
+        {
+            if (database == null || girl >= states.Length) return null;
+            var ownerAppearance = loverAppearance != null ? loverAppearance.Copy() : LovePlusLoverAppearanceState.CreateNew();
+            ownerAppearance.EnsureInitializedForFashion(girl, (uint)Mathf.Clamp(personality, 0, 3));
+
+            LovePlusCoordinateAppearance working;
+            if (ownerAppearance.casual_descriptor_0c?.Cloth != null &&
+                ownerAppearance.casual_descriptor_0c.Cloth.Any(value => value >= 0))
+            {
+                working = ownerAppearance.casual_descriptor_0c.Copy();
+                if (working.Hair < 0 && ownerAppearance.hair_210 >= 0)
+                {
+                    var hairSel = LovePlusLoverDateHair.Selector((int)girl, ownerAppearance.hair_210, ownerAppearance.hair_212);
+                    if (hairSel >= 0) working.Hair = hairSel;
+                }
+            }
+            else if (states[girl].HasCloth)
+            {
+                working = CaptureCoordinateDescriptor(states[girl]);
+            }
+            else
+            {
+                var defaults = LovePlusNativeFriendPrelude.Resolve(girl, 0u, 0);
+                working = new LovePlusCoordinateAppearance
+                {
+                    Hair = (int)defaults.Hair
+                };
+                working.Cloth[0] = (int)defaults.Body;
+                working.Cloth[2] = defaults.Leg;
+                working.Variants[2] = defaults.LegVariant;
+                Array.Copy(defaults.HairColor, working.Color, Math.Min(defaults.HairColor.Length, working.Color.Length));
+            }
+
+            if (working.Hair < 0)
+            {
+                var defaults = LovePlusNativeFriendPrelude.Resolve(girl, 0u, 0);
+                working.Hair = (int)defaults.Hair;
+            }
+
+            if (plan.OverrideCloth0.HasValue)
+            {
+                if (plan.ClearBottomSlot1)
+                {
+                    working.Cloth[0] = plan.OverrideCloth0.Value;
+                    working.Variants[0] = plan.OverrideVariant0;
+                    working.Cloth[1] = -1;
+                    working.Variants[1] = 0;
+                }
+                else
+                {
+                    var staged = new CharacterState { HasInitialAppearance = true };
+                    RestoreCoordinateAppearance(staged, girl, working);
+                    ApplyCoordinateAssignment(staged, girl, 0, unchecked((uint)plan.OverrideCloth0.Value), plan.OverrideVariant0);
+                    working = CaptureCoordinateDescriptor(staged);
+                }
+            }
+
+            if (plan.OverrideHairSelector.HasValue && plan.OverrideHairSelector.Value >= 0)
+                working.Hair = plan.OverrideHairSelector.Value;
+
+            if (plan.RemoveCoat)
+            {
+                working.Cloth[3] = -1;
+                working.Variants[3] = 0;
+            }
+
+            if (plan.ClearOuterAndHandProps)
+            {
+                for (var i = 4; i < working.Items.Length; i++) working.Items[i] = -1;
+                for (var i = 0; i < working.GeneratedItems.Length; i++) working.GeneratedItems[i] = -1;
+            }
+
+            if (resolvedBackgroundId >= 0)
+            {
+                working = LovePlusVisibleFashion.PrepareLover(
+                    girl,
+                    working,
+                    resolvedBackgroundId,
+                    1,
+                    plan.RemoveCoat ? 0u : 1u,
+                    plan.ClearOuterAndHandProps ? 0u : 1u,
+                    database,
+                    ownerAppearance);
+            }
+
+            var view = new CharacterState
+            {
+                HasInitialAppearance = true,
+                CoatEquip = plan.RemoveCoat ? 0u : 1u,
+                OuterEquip = plan.ClearOuterAndHandProps ? 0u : 1u,
+                DirectPublishedAppearance = working.Copy()
+            };
+            RestoreCoordinateAppearance(view, girl, working);
+            view.HasCloth = working.Cloth.Any(value => value >= 0);
+            view.HasCommittedFashion = view.HasCloth;
+            var cloth = EffectiveClothResolutions(girl, view);
+            return cloth.Count == 0 ? null : BuildCommittedState(girl, view, cloth[0], cloth);
+        }
+
         private void PublishCommittedVisualState(uint storyGirl, CharacterState state)
         {
             if (!state.HasCloth || !state.HasCommittedFashion ||

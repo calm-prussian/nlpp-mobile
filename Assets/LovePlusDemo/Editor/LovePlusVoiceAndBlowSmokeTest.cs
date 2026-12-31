@@ -444,12 +444,19 @@ namespace LovePlus.Demo.Editor
                      Mathf.Abs(iconTransform.position.y - targetWorld.y) < 0.01f &&
                      Mathf.Abs(iconTransform.position.x - targetWorld.x) < 0.01f,
                     "VoiceRecognitionIndicator SetStateWorldCenter did not align horizontally with L+ HUD row.");
+                ind.SetDebugTranscript(true, "爱花 (✓)");
+                var bannerTransform = ind.transform.Find("Voice Debug Transcript Banner") as RectTransform;
+                Need(ind.IsDebugTranscriptShowing && ind.DebugTranscriptText == "爱花 (✓)" && bannerTransform != null &&
+                     bannerTransform.anchoredPosition.y < iconTransform.anchoredPosition.y - 10f,
+                    "VoiceRecognitionIndicator debug transcript banner did not appear directly below mic icon.");
                 ind.SetState(true, 41f, rightInset: 38f, iconSize: 24f);
                 Need(Mathf.Abs(iconTransform.anchoredPosition.x + 38f) < 0.01f &&
-                     Mathf.Abs(iconTransform.anchoredPosition.y + 41f) < 0.01f,
+                     Mathf.Abs(iconTransform.anchoredPosition.y + 41f) < 0.01f &&
+                     Mathf.Abs(bannerTransform.anchoredPosition.x + 38f) < 0.01f &&
+                     Mathf.Abs(bannerTransform.anchoredPosition.y + 67f) < 0.01f,
                     "VoiceRecognitionIndicator top-right offset left of fast-forward button failed.");
                 ind.SetState(false, 41f);
-                Need(!ind.IsShowing, "VoiceRecognitionIndicator did not hide.");
+                Need(!ind.IsShowing && !ind.IsDebugTranscriptShowing, "VoiceRecognitionIndicator did not hide.");
             }
             finally
             {
@@ -640,11 +647,19 @@ namespace LovePlus.Demo.Editor
             var ints = new Dictionary<string, int>();
             var floats = new Dictionary<string, float>();
             var strings = new Dictionary<string, string>();
+            var defaults = new LovePlusGameSettingsState();
+            Need(defaults.MicrophoneSensitivity == LovePlusGameSettingsState.DefaultMicrophoneSensitivity &&
+                 defaults.MicrophoneSensitivity == 3 &&
+                 defaults.EnableMicrophoneBlow &&
+                 defaults.EnableVoiceRecognition &&
+                 !defaults.ShowDebugVoiceTranscript,
+                "Default voice/mic settings must enable blow+voice with high sensitivity (3) and debug transcript off.");
             var state = new LovePlusGameSettingsState
             {
                 EnableMicrophoneBlow = false,
                 EnableVoiceRecognition = false,
                 MicrophoneSensitivity = 4,
+                ShowDebugVoiceTranscript = true,
             };
             var storeFlags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
             var saveMethod = typeof(LovePlusGameSettingsStore).GetMethods(storeFlags).Single(m => m.Name == "Save");
@@ -665,8 +680,9 @@ namespace LovePlus.Demo.Editor
                 new Func<string, bool>(k => ints.ContainsKey(k) || floats.ContainsKey(k) || strings.ContainsKey(k)),
                 new Func<string, string, string>((k, d) => strings.TryGetValue(k, out var v) ? v : d),
             });
-            Need(!reloaded.EnableMicrophoneBlow && !reloaded.EnableVoiceRecognition && reloaded.MicrophoneSensitivity == 4,
-                "EnableMicrophoneBlow / EnableVoiceRecognition persistence failed.");
+            Need(!reloaded.EnableMicrophoneBlow && !reloaded.EnableVoiceRecognition &&
+                 reloaded.MicrophoneSensitivity == 4 && reloaded.ShowDebugVoiceTranscript,
+                "EnableMicrophoneBlow / EnableVoiceRecognition / ShowDebugVoiceTranscript persistence failed.");
 
             // 2. Settings overlay Voice Mic subpage
             using var mic = new LovePlusMicrophoneService { DisableHardwareMicrophoneForTests = true };
@@ -702,9 +718,16 @@ namespace LovePlus.Demo.Editor
                 Need(!subpage.gameObject.activeInHierarchy && !mic.HasAnyBlowLease,
                     "Leaving Voice Mic Settings Page did not stop live meter lease.");
 
-                // Verify Debug Menu Voice & Blow Test entry and standalone settings roundtrip
+                // Verify Debug Menu Voice & Blow Test entry, voice transcript toggle, and standalone settings roundtrip
                 var debugOpened = false;
                 overlay.ShowDebugMenu(LovePlusGameSettingsHost.Title, () => { }, null, null, null, null);
+                var debugTranscriptBtn = canvasGo.GetComponentsInChildren<Button>(true)
+                    .FirstOrDefault(b => b.name == "Debug Voice Transcript Toggle");
+                Need(debugTranscriptBtn != null, "Debug Voice Transcript Toggle missing from Debug Menu.");
+                debugTranscriptBtn.onClick.Invoke();
+                Need(uiState.ShowDebugVoiceTranscript, "Debug Voice Transcript Toggle did not enable ShowDebugVoiceTranscript.");
+                debugTranscriptBtn.onClick.Invoke();
+                Need(!uiState.ShowDebugVoiceTranscript, "Debug Voice Transcript Toggle did not disable ShowDebugVoiceTranscript.");
                 overlay.ConfigureVoiceBlowEntry(() => debugOpened = true);
                 var debugVoiceBtn = canvasGo.GetComponentsInChildren<Button>(true)
                     .FirstOrDefault(b => b.name == "Debug Voice Blow Test");

@@ -132,9 +132,16 @@ Shader "LovePlus/Character Unlit Eye"
                 }
                 float4 primary = _FragmentPrimary, secondary = _FragmentSecondary;
                 NativeSkinLighting(input.nativeQuaternion, input.worldNormal, input.worldPosition, primary, secondary);
-                float4 color = tex2D(_MainTex, input.uv) * _Color;
+                float4 color;
                 if (_NativeTevCount > 0)
-                    color = EvaluateNativeTev(input.uv, tex2D(_MainTex, input.uv), input.color, primary, secondary);
+                {
+                    float4 fallbackTex0 = _NativeSamplerCount > 0 ? float4(1, 1, 1, 1) : tex2D(_MainTex, input.uv);
+                    color = EvaluateNativeTev(input.uv, fallbackTex0, input.color, primary, secondary);
+                }
+                else
+                {
+                    color = tex2D(_MainTex, input.uv) * _Color;
+                }
                 NativeAlphaTest(color.a, 0);
                 UNITY_APPLY_FOG(input.fogCoord, color);
                 return color;

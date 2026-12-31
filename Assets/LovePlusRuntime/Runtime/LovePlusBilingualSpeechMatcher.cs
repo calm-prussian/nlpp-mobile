@@ -11,6 +11,9 @@ namespace LovePlus.Content
         public string[] JapanesePhrases { get; }
         public string[] ChinesePhrases { get; }
 
+        internal LovePlusBilingualSpeechMatcher.CachedJapanesePhrase[] CachedJapanese;
+        internal LovePlusBilingualSpeechMatcher.CachedChinesePhrase[] CachedChinese;
+
         public LovePlusSpeechCandidate(
             int id,
             string[] japanesePhrases,
@@ -56,7 +59,7 @@ namespace LovePlus.Content
     /// </summary>
     public static class LovePlusBilingualSpeechMatcher
     {
-        private readonly struct Mora
+        internal readonly struct Mora
         {
             public readonly char Consonant;
             public readonly char Vowel;
@@ -66,6 +69,94 @@ namespace LovePlus.Content
                 Consonant = consonant;
                 Vowel = vowel;
             }
+        }
+
+        internal readonly struct CachedJapanesePhrase
+        {
+            public readonly string RawPhrase;
+            public readonly string Katakana;
+            public readonly List<Mora> Morae;
+
+            public CachedJapanesePhrase(string rawPhrase, string katakana, List<Mora> morae)
+            {
+                RawPhrase = rawPhrase;
+                Katakana = katakana;
+                Morae = morae;
+            }
+        }
+
+        internal readonly struct CachedChinesePhrase
+        {
+            public readonly string RawPhrase;
+            public readonly string Simplified;
+            public readonly List<string> FuzzyPinyin;
+
+            public CachedChinesePhrase(string rawPhrase, string simplified, List<string> fuzzyPinyin)
+            {
+                RawPhrase = rawPhrase;
+                Simplified = simplified;
+                FuzzyPinyin = fuzzyPinyin;
+            }
+        }
+
+        private static CachedJapanesePhrase[] GetOrBuildJapaneseCache(LovePlusSpeechCandidate cand)
+        {
+            var cached = cand.CachedJapanese;
+            if (cached != null)
+                return cached;
+
+            var phrases = cand.JapanesePhrases;
+            if (phrases == null || phrases.Length == 0)
+            {
+                cand.CachedJapanese = Array.Empty<CachedJapanesePhrase>();
+                return cand.CachedJapanese;
+            }
+
+            var list = new List<CachedJapanesePhrase>(phrases.Length);
+            for (var p = 0; p < phrases.Length; p++)
+            {
+                var phrase = phrases[p];
+                if (string.IsNullOrWhiteSpace(phrase))
+                    continue;
+                var katakana = NormalizeJapaneseKatakana(phrase);
+                var morae = ToMorae(katakana);
+                if (morae.Count == 0)
+                    continue;
+                list.Add(new CachedJapanesePhrase(phrase, katakana, morae));
+            }
+            cached = list.Count == 0 ? Array.Empty<CachedJapanesePhrase>() : list.ToArray();
+            cand.CachedJapanese = cached;
+            return cached;
+        }
+
+        private static CachedChinesePhrase[] GetOrBuildChineseCache(LovePlusSpeechCandidate cand)
+        {
+            var cached = cand.CachedChinese;
+            if (cached != null)
+                return cached;
+
+            var phrases = cand.ChinesePhrases;
+            if (phrases == null || phrases.Length == 0)
+            {
+                cand.CachedChinese = Array.Empty<CachedChinesePhrase>();
+                return cand.CachedChinese;
+            }
+
+            var list = new List<CachedChinesePhrase>(phrases.Length);
+            for (var p = 0; p < phrases.Length; p++)
+            {
+                var phrase = phrases[p];
+                if (string.IsNullOrWhiteSpace(phrase))
+                    continue;
+                var simp = NormalizeChineseSimplified(phrase);
+                var py = ToFuzzyPinyinList(simp);
+                if (simp.Length == 0 && py.Count == 0)
+                    continue;
+                list.Add(new CachedChinesePhrase(phrase, simp, py));
+            }
+            cached = list.Count == 0 ? Array.Empty<CachedChinesePhrase>() : list.ToArray();
+            cand.CachedChinese = cached;
+            return cached;
         }
 
         private static readonly string[] HallucinationSubstrings =
@@ -479,17 +570,11 @@ namespace LovePlus.Content
                 for (var i = 0; i < candidates.Count; i++)
                 {
                     var cand = candidates[i];
-                    for (var p = 0; p < cand.JapanesePhrases.Length; p++)
+                    var cachedPhrases = GetOrBuildJapaneseCache(cand);
+                    for (var p = 0; p < cachedPhrases.Length; p++)
                     {
-                        var phrase = cand.JapanesePhrases[p];
-                        if (string.IsNullOrWhiteSpace(phrase))
-                            continue;
-                        var candKatakana = NormalizeJapaneseKatakana(phrase);
-                        var candMorae = ToMorae(candKatakana);
-                        if (candMorae.Count == 0)
-                            continue;
-
-                        var sim = ScoreJapaneseSimilarity(hypKatakana, hypMorae, candKatakana, candMorae);
+                        var entry = cachedPhrases[p];
+                        var sim = ScoreJapaneseSimilarity(hypKatakana, hypMorae, entry.Katakana, entry.Morae);
                         if (sim <= 0f)
                             continue;
                         var total = Math.Min(1f, sim + (sim >= 0.65f ? confBonus : 0f));
@@ -502,7 +587,7 @@ namespace LovePlus.Content
                         else if (total > bestScore)
                         {
                             bestScore = total;
-                            winning = new LovePlusSpeechMatchResult(cand.Id, total, "ja", phrase, rawHypothesis);
+                            winning = new LovePlusSpeechMatchResult(cand.Id, total, "ja", entry.RawPhrase, rawHypothesis);
                         }
                     }
                 }
@@ -520,24 +605,18 @@ namespace LovePlus.Content
                     if (cand.IsGarbageSink)
                         continue;
 
-                    for (var p = 0; p < cand.ChinesePhrases.Length; p++)
+                    var cachedPhrases = GetOrBuildChineseCache(cand);
+                    for (var p = 0; p < cachedPhrases.Length; p++)
                     {
-                        var phrase = cand.ChinesePhrases[p];
-                        if (string.IsNullOrWhiteSpace(phrase))
-                            continue;
-                        var candSimp = NormalizeChineseSimplified(phrase);
-                        var candPy = ToFuzzyPinyinList(candSimp);
-                        if (candSimp.Length == 0 && candPy.Count == 0)
-                            continue;
-
-                        var sim = ScoreChineseSimilarity(hypSimp, hypPy, candSimp, candPy);
+                        var entry = cachedPhrases[p];
+                        var sim = ScoreChineseSimilarity(hypSimp, hypPy, entry.Simplified, entry.FuzzyPinyin);
                         if (sim <= 0f)
                             continue;
                         var total = Math.Min(1f, sim + (sim >= 0.65f ? confBonus : 0f));
                         if (total > bestScore)
                         {
                             bestScore = total;
-                            winning = new LovePlusSpeechMatchResult(cand.Id, total, "zh", phrase, rawHypothesis);
+                            winning = new LovePlusSpeechMatchResult(cand.Id, total, "zh", entry.RawPhrase, rawHypothesis);
                         }
                     }
                 }

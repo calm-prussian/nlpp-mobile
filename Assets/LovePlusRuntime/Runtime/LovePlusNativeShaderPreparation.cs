@@ -14,10 +14,79 @@ namespace LovePlus.Models
     {
         private static readonly Dictionary<Shader, HashSet<string>> Warmed = new Dictionary<Shader, HashSet<string>>();
         private static readonly HashSet<string> OffscreenWarmedPipelines = new HashSet<string>(StringComparer.Ordinal);
+        private static readonly Dictionary<string, Material> WarmupDepthScratchMaterials =
+            new Dictionary<string, Material>(StringComparer.Ordinal);
         private static RenderTexture warmupTarget;
         private static CommandBuffer warmupCommandBuffer;
+        private static Shader cachedCutoutDepthShader;
+        private static Shader cachedEyeDepthShader;
+        private static Shader cachedHairDepthShader;
+        private static Shader cachedFaceOverlayDepthShader;
+        private static bool outlineUtilityShadersWarmed;
         private static readonly Matrix4x4 WarmupView = Matrix4x4.TRS(new Vector3(0f, 0f, -2f), Quaternion.identity, Vector3.one).inverse;
         private static readonly Matrix4x4 WarmupProjection = Matrix4x4.Perspective(45f, 1f, 0.1f, 10f);
+
+        private static bool TryResolveCompanionDepthShader(Shader source, out Shader depthShader)
+        {
+            depthShader = null;
+            if (source == null) return false;
+            switch (source.name)
+            {
+                case "LovePlus/Character Unlit Cutout":
+                    cachedCutoutDepthShader ??= LovePlus.Content.LovePlusResources.Load<Shader>("LovePlusDemo/Shaders/CharacterUnlitPhotographyDepth");
+                    depthShader = cachedCutoutDepthShader;
+                    break;
+                case "LovePlus/Character Unlit Eye":
+                    cachedEyeDepthShader ??= LovePlus.Content.LovePlusResources.Load<Shader>("LovePlusDemo/Shaders/CharacterUnlitEyePhotographyDepth");
+                    depthShader = cachedEyeDepthShader;
+                    break;
+                case "LovePlus/Character Unlit Hair":
+                    cachedHairDepthShader ??= LovePlus.Content.LovePlusResources.Load<Shader>("LovePlusDemo/Shaders/CharacterUnlitHairPhotographyDepth");
+                    depthShader = cachedHairDepthShader;
+                    break;
+                case "LovePlus/Character Unlit Face Overlay":
+                    cachedFaceOverlayDepthShader ??= LovePlus.Content.LovePlusResources.Load<Shader>("LovePlusDemo/Shaders/CharacterUnlitFaceOverlayPhotographyDepth");
+                    depthShader = cachedFaceOverlayDepthShader;
+                    break;
+                default:
+                    return false;
+            }
+            return depthShader != null && depthShader.isSupported;
+        }
+
+        private static async Task<bool> WarmSingleShaderVariantAsync(
+            Shader shader,
+            VertexAttributeDescriptor[] declaration,
+            string layout,
+            string[] keywords,
+            string keySuffix,
+            CancellationToken token)
+        {
+            if (shader == null || !shader.isSupported) return false;
+            var key = layout + "|" + keySuffix;
+            if (!Warmed.TryGetValue(shader, out var entries)) Warmed.Add(shader, entries = new HashSet<string>(StringComparer.Ordinal));
+            if (entries.Contains(key)) return false;
+            // Yield between driver compilations; a single driver call
+            // is synchronous and cannot be made preemptible here.
+            await Task.Yield();
+            token.ThrowIfCancellationRequested();
+            var collection = new ShaderVariantCollection();
+            try
+            {
+                collection.Add(new ShaderVariantCollection.ShaderVariant(shader, PassType.Normal, keywords));
+                var timing = LovePlusModelLoadTiming.Start();
+                ShaderWarmup.WarmupShaderFromCollection(collection, shader,
+                    new ShaderWarmupSetup { vdecl = declaration });
+                LovePlusModelLoadTiming.Mark(timing, "native-shader/prepare/" + shader.name);
+                entries.Add(key);
+                return true;
+            }
+            finally
+            {
+                if (Application.isPlaying) UnityEngine.Object.Destroy(collection);
+                else UnityEngine.Object.DestroyImmediate(collection);
+            }
+        }
 
         private static Mesh ResolveMesh(Renderer renderer)
         {
@@ -48,28 +117,35 @@ namespace LovePlus.Models
                     if (shader == null || !shader.name.StartsWith("LovePlus/Character Unlit", StringComparison.Ordinal)) continue;
                     var keywords = material.shaderKeywords.Concat(new[] { "FOG_LINEAR", "FOG_EXP", "FOG_EXP2" }
                         .Where(Shader.IsKeywordEnabled)).Distinct().OrderBy(value => value, StringComparer.Ordinal).ToArray();
-                    var key = layout + "|" + string.Join(";", keywords);
-                    if (!Warmed.TryGetValue(shader, out var entries)) Warmed.Add(shader, entries = new HashSet<string>());
-                    if (entries.Contains(key)) continue;
-                    // Yield between driver compilations; a single driver call
-                    // is synchronous and cannot be made preemptible here.
-                    await Task.Yield();
-                    token.ThrowIfCancellationRequested();
-                    var collection = new ShaderVariantCollection();
-                    try
+                    var keySuffix = string.Join(";", keywords);
+                    if (await WarmSingleShaderVariantAsync(shader, declaration, layout, keywords, keySuffix, token))
+                        warmed = true;
+                    if (TryResolveCompanionDepthShader(shader, out var depthShader) &&
+                        await WarmSingleShaderVariantAsync(depthShader, declaration, layout, keywords, keySuffix, token))
                     {
-                        collection.Add(new ShaderVariantCollection.ShaderVariant(shader, PassType.Normal, keywords));
-                        var timing = LovePlusModelLoadTiming.Start();
-                        ShaderWarmup.WarmupShaderFromCollection(collection, shader,
-                            new ShaderWarmupSetup { vdecl = declaration });
-                        LovePlusModelLoadTiming.Mark(timing, "native-shader/prepare/" + shader.name);
-                        entries.Add(key);
                         warmed = true;
                     }
-                    finally
+                }
+            }
+            if (!outlineUtilityShadersWarmed)
+            {
+                outlineUtilityShadersWarmed = true;
+                var quadDecl = new[]
+                {
+                    new VertexAttributeDescriptor(VertexAttribute.Position, VertexAttributeFormat.Float32, 3, 0),
+                    new VertexAttributeDescriptor(VertexAttribute.TexCoord0, VertexAttributeFormat.Float32, 2, 0),
+                };
+                foreach (var utilPath in new[]
+                         {
+                             "LovePlusDemo/Shaders/PhotographyDepthAttachmentCopy",
+                             "LovePlusDemo/Shaders/PhotographyNativeOutline",
+                         })
+                {
+                    var utilShader = LovePlus.Content.LovePlusResources.Load<Shader>(utilPath);
+                    if (utilShader != null &&
+                        await WarmSingleShaderVariantAsync(utilShader, quadDecl, "quad", Array.Empty<string>(), string.Empty, token))
                     {
-                        if (Application.isPlaying) UnityEngine.Object.Destroy(collection);
-                        else UnityEngine.Object.DestroyImmediate(collection);
+                        warmed = true;
                     }
                 }
             }
@@ -109,6 +185,26 @@ namespace LovePlus.Models
                     {
                         pendingDraws.Add((mesh, material, submesh));
                     }
+                    if (TryResolveCompanionDepthShader(material.shader, out var depthShader))
+                    {
+                        var depthPipelineKey = $"{layoutKey}:{depthShader.GetInstanceID()}:{(int)RenderQueue.Transparent}:{keywordKey}";
+                        if (OffscreenWarmedPipelines.Add(depthPipelineKey))
+                        {
+                            var scratchKey = $"{depthShader.GetInstanceID()}:{keywordKey}";
+                            if (!WarmupDepthScratchMaterials.TryGetValue(scratchKey, out var depthScratch) || depthScratch == null)
+                            {
+                                depthScratch = new Material(depthShader)
+                                {
+                                    name = "LovePlus Depth Shader Warmup Scratch",
+                                    hideFlags = HideFlags.HideAndDontSave,
+                                    renderQueue = (int)RenderQueue.Transparent,
+                                    shaderKeywords = keywords ?? Array.Empty<string>(),
+                                };
+                                WarmupDepthScratchMaterials[scratchKey] = depthScratch;
+                            }
+                            pendingDraws.Add((mesh, depthScratch, submesh));
+                        }
+                    }
                 }
             }
             if (pendingDraws.Count == 0) return;
@@ -116,7 +212,9 @@ namespace LovePlus.Models
             var timing = LovePlusModelLoadTiming.Start();
             if (warmupTarget == null || !warmupTarget.IsCreated())
             {
-                warmupTarget = new RenderTexture(4, 4, 16, RenderTextureFormat.ARGB32)
+                // Match 24-bit depth+stencil and Default color format used by live worldCamera /
+                // LovePlusWorldResolution so Vulkan RenderPass PSO keys match actual rendering.
+                warmupTarget = new RenderTexture(4, 4, 24, RenderTextureFormat.Default)
                 {
                     name = "LovePlus Shader Warmup RT",
                     hideFlags = HideFlags.HideAndDontSave
@@ -145,6 +243,13 @@ namespace LovePlus.Models
                 warmupCommandBuffer.Dispose();
                 warmupCommandBuffer = null;
             }
+            foreach (var mat in WarmupDepthScratchMaterials.Values)
+            {
+                if (mat == null) continue;
+                if (Application.isPlaying) UnityEngine.Object.Destroy(mat);
+                else UnityEngine.Object.DestroyImmediate(mat);
+            }
+            WarmupDepthScratchMaterials.Clear();
             if (warmupTarget != null)
             {
                 warmupTarget.Release();

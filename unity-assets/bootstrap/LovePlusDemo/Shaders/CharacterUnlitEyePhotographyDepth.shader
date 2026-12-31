@@ -113,10 +113,20 @@ Shader "LovePlus/Character Unlit Eye Photography Depth"
             {
                 Varyings output;
                 output.position = UnityObjectToClipPos(input.vertex);
+                output.worldPosition = mul(unity_ObjectToWorld, input.vertex).xyz;
+                UNITY_BRANCH
+                if (IsOpaqueColorMaskedDepthPass())
+                {
+                    output.worldNormal = 0;
+                    output.nativeQuaternion = 0;
+                    output.color = 0;
+                    output.uv = 0;
+                    UNITY_TRANSFER_FOG(output, output.position);
+                    return output;
+                }
                 output.worldNormal = UnityObjectToWorldNormal(input.normal);
                 output.nativeQuaternion = NativeSkinQuaternion(input.nativeNormal, input.nativeIndices, input.nativeWeights,
                     input.firstNormal, input.firstIndices, input.firstWeights);
-                output.worldPosition = mul(unity_ObjectToWorld, input.vertex).xyz;
                 output.color = input.color;
                 output.uv = TRANSFORM_TEX(input.uv, _MainTex);
                 UNITY_TRANSFER_FOG(output, output.position);
@@ -129,15 +139,28 @@ Shader "LovePlus/Character Unlit Eye Photography Depth"
                 NativeCharacterClip(input.worldPosition);
                 float4 primary = _FragmentPrimary, secondary = _FragmentSecondary;
                 NativeSkinLighting(input.nativeQuaternion, input.worldNormal, input.worldPosition, primary, secondary);
-                float4 color = tex2D(_MainTex, input.uv) * _Color;
+                float4 color;
                 if (_NativeTevCount > 0)
-                    color = EvaluateNativeTev(input.uv, tex2D(_MainTex, input.uv), input.color, primary, secondary);
+                {
+                    float4 fallbackTex0 = _NativeSamplerCount > 0 ? float4(1, 1, 1, 1) : tex2D(_MainTex, input.uv);
+                    color = EvaluateNativeTev(input.uv, fallbackTex0, input.color, primary, secondary);
+                }
+                else
+                {
+                    color = tex2D(_MainTex, input.uv) * _Color;
+                }
                 NativeAlphaTest(color.a, 0);
                 UNITY_APPLY_FOG(input.fogCoord, color);
                 return color;
             }
             NativePhotoFragment captureFrag(Varyings input)
             {
+                UNITY_BRANCH
+                if (IsOpaqueColorMaskedDepthPass())
+                {
+                    NativeCharacterClip(input.worldPosition);
+                    return NativePhotoOutput(float4(0, 0, 0, 1), input.worldPosition);
+                }
                 // Execute the unchanged original material fragment first: alpha
                 // rejection, TEV, UV routing and all discard paths are retained.
                 return NativePhotoOutput(frag(input), input.worldPosition);

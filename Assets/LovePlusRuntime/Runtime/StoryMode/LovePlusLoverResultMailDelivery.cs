@@ -75,7 +75,8 @@ namespace LovePlus.Scenario
         /// original calendar holiday predicate; calendarBusy uses5d533c with its final argument1.
         /// Returns the actual stored messages; failed candidates remain queued.</summary>
         public IReadOnlyList<LovePlusFriendMail> Poll(DateTime now, bool holiday, bool calendarBusy,
-            LovePlusLoverCalendar calendar = null, LovePlusLoverSchedulePlanState schedule = null)
+            LovePlusLoverCalendar calendar = null, LovePlusLoverSchedulePlanState schedule = null,
+            bool stagePhotoMail = false)
         {
             LastPollChangedDelivery = false;
             if (!IsAvailable || !progression.LoverMode.IsActive) return Array.Empty<LovePlusFriendMail>();
@@ -168,6 +169,8 @@ namespace LovePlus.Scenario
             StoreBank(bank);
             state.WriteNativeValue(ClockKey + 5, (uint)bank.requests.Length);
             WriteTime(state, ClockKey + 3, now);
+            if (stagePhotoMail && skipOwner == null && EnsureRealtimePhotoMailStagedForDay(now, calendar))
+                LastPollChangedDelivery = true;
             DeliverRealtimeNoticesAndOrdinaryMail(now, holiday, calendarBusy, changedSourceBand, delivered, calendar, schedule, catchupDeliveredCount);
             LastPollChangedDelivery |= delivered.Count != 0;
             return delivered;
@@ -220,7 +223,12 @@ namespace LovePlus.Scenario
                     appearance.flags_20c &= ~0x200u;
             }
             LovePlusSkipMailEventSources.AdvanceRealtimeCooldowns(state, days);
+            if (LovePlusPhotoMailRules.ClearStagedOnDayChange(state, now))
+                LastPollChangedDelivery = true;
         }
+
+        public bool EnsureRealtimePhotoMailStagedForDay(DateTime now, LovePlusLoverCalendar calendar = null) =>
+            LovePlusPhotoMailRules.EnsureStagedForDay(state, progression, now, calendar);
 
         private bool HasActiveTravelOn(DateTime now)
         {

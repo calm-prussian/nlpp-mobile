@@ -189,6 +189,7 @@ namespace LovePlus.Demo
 
         private void OpenLoverTodo()
         {
+            CreateTodoScreen();
             HideLoverHome();
             EnsureLoverRoomShell();
             todoRoot.GetComponent<Image>().color = Color.clear;

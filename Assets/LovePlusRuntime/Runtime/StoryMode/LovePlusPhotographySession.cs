@@ -338,10 +338,8 @@ namespace LovePlus.Scenario
             if (!HasEventPhotographView) return false;
             if ((!taskExists && !IsStoryView) || !ready || finished || Remaining <= 0)
                 throw new InvalidOperationException("相机当前无法拍摄。");
-            // 172f28 transfers the first buffered frame to VRCameraEventView
-            // without starting the ordinary SaveThread on the event-only path.
-            if (eventPhotograph == null && eventPhotographTask == null)
-                eventPhotograph = png ?? throw new ArgumentNullException(nameof(png));
+            // 172f28 RAM-only transfer used when storage is unavailable (+0xa5 != 0) or during non-saving gallery replays.
+            BufferEventPhotographPreview(png);
             Remaining--;
             return true;
         }
@@ -351,10 +349,26 @@ namespace LovePlus.Scenario
             if (!HasEventPhotographView) return false;
             if ((!taskExists && !IsStoryView) || !ready || finished || Remaining <= 0)
                 throw new InvalidOperationException("相机当前无法拍摄。");
+            BufferEventPhotographPreviewAsync(pngTask);
+            Remaining--;
+            return true;
+        }
+
+        public bool BufferEventPhotographPreview(byte[] png)
+        {
+            if (!HasEventPhotographView) return false;
+            if (png == null) throw new ArgumentNullException(nameof(png));
+            if (eventPhotograph == null && eventPhotographTask == null)
+                eventPhotograph = png;
+            return true;
+        }
+
+        public bool BufferEventPhotographPreviewAsync(Task<byte[]> pngTask)
+        {
+            if (!HasEventPhotographView) return false;
             if (pngTask == null) throw new ArgumentNullException(nameof(pngTask));
             if (eventPhotograph == null && eventPhotographTask == null)
                 eventPhotographTask = pngTask;
-            Remaining--;
             return true;
         }
         public void Prepare3D(int girl,uint durationSeconds)
@@ -421,11 +435,18 @@ namespace LovePlus.Scenario
         }
         public LovePlusPhotoRecord Capture(LovePlusPhotoAlbum album, byte[] png, DateTime clock, int width, int height)
         {
-            if (CaptureEventPhotograph(png)) return null;
+            // 0x172f28: when VRCameraEventView (1108) is active, buffer the first shot for 1109:showPhoto AND still run
+            // SaveThread into PhotoAlbum unless storage is unavailable (+0xa5 != 0).
+            if (HasEventPhotographView && StorageUnavailable)
+            {
+                CaptureEventPhotograph(png);
+                return null;
+            }
             if ((!taskExists && !IsStoryView) || !ready || finished || Remaining <= 0 || StorageUnavailable)
                 throw new InvalidOperationException("相机当前无法拍摄。");
             //Validate the mutable original owner before publishing any file.
             work.RequireCanRecordCompletedPhotograph();
+            if (HasEventPhotographView) BufferEventPhotographPreview(png);
             var source = IsStoryView ? "original-story-camera" : Pose == 8 ? "original-task88-2d" : "original-task88-pose";
             var record = album.Save(png, clock, Girl, width, height, source, CapturedFilterItem, background?.Invoke());
             Remaining = Math.Max(0, Math.Min(Capacity, Remaining - 1));
@@ -436,8 +457,6 @@ namespace LovePlus.Scenario
 
         public void BeginAsyncCapture(out string source, out int girl, out int filterItem, out int? backgroundId)
         {
-            if (HasEventPhotographView)
-                throw new InvalidOperationException("Event photograph view uses CaptureEventPhotographAsync.");
             if ((!taskExists && !IsStoryView) || !ready || finished || Remaining <= 0 || StorageUnavailable)
                 throw new InvalidOperationException("相机当前无法拍摄。");
             work.RequireCanRecordCompletedPhotograph();

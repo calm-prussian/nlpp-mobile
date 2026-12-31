@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using LovePlus.Content;
 using UnityEngine;
 using UnityEngine.UI;
@@ -47,6 +48,7 @@ namespace LovePlus.Demo
                     entriesBuilt = true;
                     var asset = LovePlusResources.Load<TextAsset>("LovePlusDemo/Fonts/catalog");
                     var raw = asset == null ? Array.Empty<Entry>() : JsonUtility.FromJson<Catalog>(asset.text).entries;
+                    var embeddedFontResources = ResolveEmbeddedCatalogResources();
                     var ids = new HashSet<string>(StringComparer.Ordinal);
                     var resources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     var resolved = new List<Entry>();
@@ -56,7 +58,12 @@ namespace LovePlus.Demo
                             string.IsNullOrWhiteSpace(entry.resource) || !ids.Add(entry.id))
                             throw new InvalidOperationException("Invalid or duplicate font catalog entry.");
                         var isDefault = entry.resource == FallbackResource || entry.id == DefaultInterface || entry.id == DefaultStory;
-                        if (isDefault || LovePlusResources.IsExternalAvailable(entry.resource) || Resources.Load<Font>(entry.resource) != null)
+                        // Never call Resources.Load<Font>(entry.resource) during catalog discovery:
+                        // synchronously probing 12 unselected ~10-25 MB CJK fonts stalls startup by >1.0s
+                        // and pins ~132 MB of unused font data in memory.
+                        if (isDefault ||
+                            LovePlusResources.IsExternalAvailable(entry.resource) ||
+                            IsEmbeddedFontDeclared(entry.resource, embeddedFontResources))
                         {
                             resolved.Add(entry);
                             resources.Add(entry.resource);
@@ -82,6 +89,54 @@ namespace LovePlus.Demo
             }
         }
 
+        private static HashSet<string> ResolveEmbeddedCatalogResources()
+        {
+            var set = new HashSet<string>(StringComparer.Ordinal);
+            var embeddedCatalog = Resources.Load<TextAsset>("LovePlusDemo/Fonts/catalog");
+            var raw = embeddedCatalog == null ? null : JsonUtility.FromJson<Catalog>(embeddedCatalog.text)?.entries;
+            if (raw == null) return set;
+            for (var i = 0; i < raw.Length; i++)
+            {
+                var res = raw[i]?.resource;
+                if (string.IsNullOrWhiteSpace(res)) continue;
+#if UNITY_EDITOR
+                if (!EditorFontFileExists(res)) continue;
+#endif
+                set.Add(res);
+            }
+            return set;
+        }
+
+        private static bool IsEmbeddedFontDeclared(string resource, HashSet<string> embeddedFontResources)
+        {
+            if (string.IsNullOrWhiteSpace(resource)) return false;
+            if (embeddedFontResources != null && embeddedFontResources.Contains(resource))
+                return true;
+#if UNITY_EDITOR
+            return EditorFontFileExists(resource);
+#else
+            return false;
+#endif
+        }
+
+#if UNITY_EDITOR
+        private static readonly string[] EditorFontExtensions = { ".ttf", ".otf", ".ttc" };
+
+        private static bool EditorFontFileExists(string resource)
+        {
+            for (var i = 0; i < EditorFontExtensions.Length; i++)
+            {
+                var ext = EditorFontExtensions[i];
+                if (File.Exists("Assets/Resources/" + resource + ext) ||
+                    File.Exists("Assets/LovePlusContent/" + resource + ext))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+#endif
+
         public static void Configure(LovePlusGameSettingsState settings, Font originalFont = null)
         {
             settings ??= new LovePlusGameSettingsState();
@@ -90,7 +145,22 @@ namespace LovePlus.Demo
                 (originalFont != null && fallback != originalFont);
             interfaceId = settings.InterfaceFontId;
             storyId = settings.StoryFontId;
-            if (originalFont != null) fallback = originalFont;
+            if (originalFont != null)
+            {
+                fallback = originalFont;
+                if (!LovePlusResources.IsExternalAvailable(FallbackResource))
+                {
+                    foreach (var item in Entries)
+                    {
+                        if (item.resource == FallbackResource && item.Font == null)
+                        {
+                            item.Font = originalFont;
+                            item.Requested = true;
+                            item.Unavailable = false;
+                        }
+                    }
+                }
+            }
             // Resolve starts at most one request per entry; completion always reads the current IDs.
             Current(LovePlusFontRole.Interface);
             Current(LovePlusFontRole.Story);

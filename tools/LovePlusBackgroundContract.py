@@ -309,9 +309,9 @@ def verified_special_script_selectors() -> dict[str, dict]:
         "otherwise": "ordinary_bgparam",
     }
     for selector, background_ids in (
-        (168, [10724, 10098, 10097]),
-        (169, [10099, 10101, 10100]),
-        (219, [10102, 10104, 10103]),
+        (168, [10098, 10097, 10099]),
+        (169, [10101, 10100, 10102]),
+        (219, [10104, 10103, 10105]),
     ):
         result[str(selector)] = {
             "kind": "room_style_map",

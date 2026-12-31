@@ -234,6 +234,66 @@ namespace LovePlus.Demo
         public void SetEyesTowardCamera(bool enabled, uint delay) => gazeState.SetEyes(enabled, delay);
         public void SetEyeDirection(int direction) => gazeState.SetDirection(direction);
         public void UnlockFaceColor() => gazeState.FaceColor.UnlockStrength();
+        internal void SetPhotoMailCheekBlush(float strength = 1f) => gazeState.FaceColor.LockStrength(strength, 1000f);
+
+        internal bool PlayDirectPhotoMailMotion(int motionListIndex, int physicalPackage, string clipName, uint faceSelector = 18u)
+        {
+            ThrowIfDisposed();
+            if (loaded == null || string.IsNullOrEmpty(clipName) || physicalPackage <= 0)
+                return false;
+            var primary = animationLibrary?.FindMotion(physicalPackage, clipName);
+            if (!IsPlayable(primary))
+                return false;
+            if (motionManager == null) motionManager = new LovePlusNativeMotionManagerState();
+            delayedMotion = null;
+            motionDelayRemainingSeconds = 0f;
+            motionNeedsRebind = false;
+            appearanceAwaitingFirstMotion = false;
+            foreach (var visual in publishedVisuals.Values)
+                if (visual != null) visual.SetActive(true);
+
+            var axis = loaded.Asset.Character.character_axis;
+            var variant = selectedGirl >= 0 && selectedGirl < motionVariantByGirl.Length ? motionVariantByGirl[selectedGirl] : 0;
+            var logicalPackage = physicalPackage + 8;
+            var target = new LovePlusMotionTargetData
+            {
+                runtime_group = variant * LovePlusCharacterAxes.CharacterCount + Math.Max(0, selectedGirl),
+                character_axis = axis,
+                model_variant_axis = variant,
+                package_id = physicalPackage,
+                native_logical_package = logicalPackage,
+                native_motion_list_index = motionListIndex,
+                native_auto_idle = false,
+                option_raw_u16 = (int)faceSelector,
+                property_raw_u16 = 1,
+                property_mode = 1,
+                initial_phase_group = 1,
+                phase_groups = new[]
+                {
+                    new LovePlusMotionPhaseGroupData
+                    {
+                        phase_group = 1,
+                        raw_resource_group_id = 1,
+                        primary_pack_descriptor_index_one_based = 1,
+                        name_suffix = "10",
+                        primary = clipName,
+                        native_resource = ((uint)logicalPackage << 16) | 1u,
+                        native_duration = Math.Max(1, primary.duration_frames),
+                        auxiliaries = Array.Empty<string>(),
+                        parallel_auxiliary_descriptor_indices_one_based = Array.Empty<int>()
+                    }
+                },
+                portable_distinct_phase_sequence = new[] { 1 },
+                portable_terminal_behavior = "hold_last_phase",
+                grouping_status = "native_pack_descriptor_groups",
+                unclassified_clips = Array.Empty<string>(),
+                clips = new[] { clipName }
+            };
+            var req = new LovePlusMotionPlaybackRequest((uint)motionListIndex, new[] { (uint)motionListIndex }, false, false);
+            StartMotionRequest(req, target);
+            ApplyFace(faceSelector, false);
+            return true;
+        }
 
         // Original renewal 0x56b3c0 state0/state2 and short-kind3 tail.
         // Cheek strength remains locked until the explicit native1162 command.
@@ -878,7 +938,8 @@ namespace LovePlus.Demo
             }
             ReplaceItems(state.ActiveItems);
             mp3Equip[selectedGirl] = state.Mp3Equip;
-            await ApplyCommittedFashionComponentsAsync(state);
+            var deferFinalizeToHair = WillRunHairLoadOperation(state.HairResolution);
+            await ApplyCommittedFashionComponentsAsync(state, deferFinalizeToHair);
             if (lifetime != lifetimeGeneration || !active || loaded == null)
             {
                 return;
@@ -927,8 +988,23 @@ namespace LovePlus.Demo
             }
         }
 
+        private bool WillRunHairLoadOperation(LovePlusFashionResolution resolution)
+        {
+            if (performanceLibrary?.Fashion == null) return false;
+            if (resolution == null)
+            {
+                return performanceLibrary.Fashion.TryGetVisibleHairAssembly(
+                           checked((uint)selectedGirl), out var baselineAssembly) &&
+                       baselineAssembly.fixed_role_auxiliary != null;
+            }
+            var character = CharacterForStoryGirl(selectedGirl);
+            return ResolveHairAsset(resolution, character.id) != null &&
+                   ResolveFixedHairAsset(checked((uint)selectedGirl), character.id) != null;
+        }
+
         private async Task ApplyCommittedFashionComponentsAsync(
-            LovePlusCommittedFashionState state)
+            LovePlusCommittedFashionState state,
+            bool deferPostLoadFinalize = false)
         {
             if (performanceLibrary?.Fashion == null)
             {
@@ -1063,7 +1139,7 @@ namespace LovePlus.Demo
                             component.Dispose();
                         }
                     }
-                });
+                }, deferPostLoadFinalize);
         }
 
         private LovePlusPerformanceVisualVariantEntry FindPrebuiltClothVariant(
@@ -1121,13 +1197,24 @@ namespace LovePlus.Demo
             if (textureLibrary == null)
             {
                 var root = LovePlusExternalContentRoot.DefaultPath;
-                textureLibrary = await Task.Run(() => new LovePlusFashionTextureLibrary(root), token);
+                textureLibrary = await Task.Run(() => LovePlusFashionTextureLibrary.AcquireShared(root), token);
             }
-            foreach (var texture in selected.Values)
+            var overrides = selected.Values.ToArray();
+            var mipChains = await Task.Run(() =>
             {
-                var png = await Task.Run(() => textureLibrary.ReadMipChain(texture), token);
-                token.ThrowIfCancellationRequested();
-                if (component.ApplyNamedTextureOverride(texture, png) > 0)
+                var results = new byte[overrides.Length][][];
+                for (var i = 0; i < overrides.Length; i++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    results[i] = textureLibrary.ReadMipChain(overrides[i]);
+                }
+                return results;
+            }, token);
+            token.ThrowIfCancellationRequested();
+            for (var i = 0; i < overrides.Length; i++)
+            {
+                var texture = overrides[i];
+                if (component.ApplyNamedTextureOverride(texture, mipChains[i]) > 0)
                 {
                     if (!appliedFashionTexturePaths.Contains(texture.path))
                         appliedFashionTexturePaths.Add(texture.path);
@@ -1147,14 +1234,30 @@ namespace LovePlus.Demo
             Func<LovePlusFashionTextureOverrideData, byte[][], int> applyTexture,
             int physicalPackage, CancellationToken token)
         {
-            foreach (var texture in LovePlusNativeMaterialState.TextureChanges(physicalPackage))
+            var applicable = LovePlusNativeMaterialState.TextureChanges(physicalPackage)
+                .Where(hasTexture)
+                .ToArray();
+            if (applicable.Length == 0) return;
+            if (textureLibrary == null)
             {
-                if (!hasTexture(texture)) continue;
-                if (textureLibrary == null)
-                    textureLibrary = new LovePlusFashionTextureLibrary(LovePlusExternalContentRoot.DefaultPath);
-                var png = await Task.Run(() => textureLibrary.ReadMipChain(texture), token);
-                token.ThrowIfCancellationRequested();
-                if (applyTexture(texture, png) > 0 &&
+                var root = LovePlusExternalContentRoot.DefaultPath;
+                textureLibrary = await Task.Run(() => LovePlusFashionTextureLibrary.AcquireShared(root), token);
+            }
+            var mipChains = await Task.Run(() =>
+            {
+                var results = new byte[applicable.Length][][];
+                for (var i = 0; i < applicable.Length; i++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    results[i] = textureLibrary.ReadMipChain(applicable[i]);
+                }
+                return results;
+            }, token);
+            token.ThrowIfCancellationRequested();
+            for (var i = 0; i < applicable.Length; i++)
+            {
+                var texture = applicable[i];
+                if (applyTexture(texture, mipChains[i]) > 0 &&
                     !appliedFashionTexturePaths.Contains(texture.path))
                     appliedFashionTexturePaths.Add(texture.path);
             }
@@ -2518,7 +2621,7 @@ namespace LovePlus.Demo
             disposed = true;
         }
 
-        public async Task PrepareResourcesAsync()
+        public async Task PrepareResourcesAsync(int? onlyStoryGirlAxis = null)
         {
             var timing = LovePlusModelLoadTiming.Start();
             if (!await EnsureLibrariesAsync()) return;
@@ -2527,7 +2630,10 @@ namespace LovePlus.Demo
             // All jobs return to the Unity thread and share the existing frame
             // budget. Overlap file reads and decode jobs across the catalog's
             // baseline characters, without publishing instances or appearance.
-            var characters = performanceLibrary.Characters.Select(PrepareCharacterResourcesAsync).ToArray();
+            var candidates = onlyStoryGirlAxis.HasValue
+                ? performanceLibrary.Characters.Where(c => c.story_girl_axis == onlyStoryGirlAxis.Value)
+                : performanceLibrary.Characters;
+            var characters = candidates.Select(PrepareCharacterResourcesAsync).ToArray();
             await Task.WhenAll(characters.Append(motions));
             LovePlusModelLoadTiming.Mark(timing, "startup/characters-and-standby");
         }
@@ -2681,12 +2787,12 @@ namespace LovePlus.Demo
             }, "catalog/animation");
             var modelTask = MeasureCatalogPreparationAsync(() =>
             {
-                LovePlusModelDebugLibrary.TryCreate(scan, out var models, out var modelError);
+                LovePlusModelDebugLibrary.TryAcquireShared(scan, out var models, out var modelError);
                 return (models, modelError);
             }, "catalog/models");
             var textureTask = LovePlusCatalogPreparation.CompleteOptionalAsync(performanceTask,
                 () => MeasureCatalogPreparationAsync(
-                    () => new LovePlusFashionTextureLibrary(textureRoot), "catalog/images"),
+                    () => LovePlusFashionTextureLibrary.AcquireShared(textureRoot), "catalog/images"),
                 result => result.performance != null);
             Task physicsPreparation, upperPreparation;
             using (PhysicsKickoffMarker.Auto()) physicsPreparation = LovePlusNativePhysicsController.PrepareAsync();
@@ -2736,7 +2842,8 @@ namespace LovePlus.Demo
 
         private async Task RunLoadOperationAsync(
             string loadingStatus,
-            Func<int, CancellationToken, Task> operation)
+            Func<int, CancellationToken, Task> operation,
+            bool deferPostLoadFinalize = false)
         {
             SetFallbackVisible(false);
             CancelLoad();
@@ -2751,7 +2858,7 @@ namespace LovePlus.Demo
             {
                 await operation(generation, cancellation.Token);
                 cancellation.Token.ThrowIfCancellationRequested();
-                if (loaded != null && generation == loadGeneration)
+                if (!deferPostLoadFinalize && loaded != null && generation == loadGeneration)
                     await LovePlusNativeBoneMatrices.Bind(loaded.Container).PrepareRenderersAsync(cancellation.Token);
             }
             catch (OperationCanceledException)
@@ -2777,13 +2884,16 @@ namespace LovePlus.Demo
                 {
                     loadCancellation = null;
                     cancellation.Dispose();
-                    ResumeReboundMotion();
-                    if (loaded != null)
-                        LovePlusNativePhysicsController.Configure(loaded.Container,
-                            new[] { loaded.Container.GetComponent<LovePlusModelIdentity>() }.Concat(
-                                fashionComponents.Select(component => component.Container.GetComponent<LovePlusModelIdentity>())),
-                            selectedGirl, new HashSet<string>(loaded.HiddenRoles, StringComparer.Ordinal));
-                    PublishAppearance();
+                    if (!deferPostLoadFinalize || appearanceFailed)
+                    {
+                        ResumeReboundMotion();
+                        if (loaded != null)
+                            LovePlusNativePhysicsController.Configure(loaded.Container,
+                                new[] { loaded.Container.GetComponent<LovePlusModelIdentity>() }.Concat(
+                                    fashionComponents.Select(component => component.Container.GetComponent<LovePlusModelIdentity>())),
+                                selectedGirl, new HashSet<string>(loaded.HiddenRoles, StringComparer.Ordinal));
+                        PublishAppearance();
+                    }
                 }
             }
         }

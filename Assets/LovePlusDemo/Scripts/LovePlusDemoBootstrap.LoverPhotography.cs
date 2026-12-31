@@ -235,6 +235,11 @@ namespace LovePlus.Demo
             if (loverPhotographyStudio != null) ApplyLoverPhotographyStudio(loverPhotographyStudio);
             if (!owner.IsStoryView && InitializeLoverPhotographyFeedback(owner)) return false;
             BeginLoverPhotographyLens(owner);
+            if (!owner.IsStoryView && !IsTravelGalleryPlaying)
+            {
+                storyPhotographyAlbumCount = PhotoAlbum.CountCameraPhotographs();
+                owner.StorageUnavailable = storyPhotographyAlbumCount >= LovePlusPhotoAlbum.MaxCameraPhotographs;
+            }
             if (!owner.IsStoryView) ConfigureScriptedPhotographyHud(owner);
             owner.MarkPresentationReady();
             if (!owner.IsStoryView) storyPhotographyShutter.interactable = true;
@@ -247,7 +252,8 @@ namespace LovePlus.Demo
                     if (owner.IsStoryView) FailStoryPhotography(error);
                     else runtime.ReportExternalFailure(error);
                 }, useViewportOutline: true,
-                maxViewportOutlineLongEdge: LovePlusPhotographyPreview.DefaultLiveViewportOutlineMaxLongEdge);
+                maxViewportOutlineLongEdge: LovePlusPhotographyPreview.DefaultLiveViewportOutlineMaxLongEdge,
+                enableOutline: gameSettings?.EnableCharacterOutline != false);
             loverPhotographyStatus.text = string.Empty;
             return true;
         }
@@ -340,7 +346,7 @@ namespace LovePlus.Demo
             }
             var runtime = scenarioDriver.Runtime;
             owner.AcceptPhotographyShutter();
-            if (owner.Remaining == 0 || (owner.StorageUnavailable && !IsTravelGalleryPlaying))
+            if (owner.Remaining == 0 || (owner.StorageUnavailable && !IsTravelGalleryPlaying && !owner.HasEventPhotographView))
             {
                 loverPhotographyStatus.text = "当前无法继续拍摄。";
                 audioPresentation?.PlayFrameSynchronizedEffect(0x0100031d);
@@ -397,10 +403,31 @@ namespace LovePlus.Demo
                 {
                     var pngTask = Task.Run(() => EncodeCapturedPhotographPng(
                         rawPixels, rawFormat, width, height, alphaAlreadyOpaque));
-                    owner.CaptureEventPhotographAsync(pngTask);
+                    // 0x172f28 + 0x170464: buffer frame for 1109:showPhoto AND persist to PhotoAlbum unless album is full (+0xa5 != 0).
+                    if (owner.StorageUnavailable)
+                    {
+                        owner.CaptureEventPhotographAsync(pngTask);
+                    }
+                    else
+                    {
+                        owner.BufferEventPhotographPreviewAsync(pngTask);
+                        owner.BeginAsyncCapture(out var eventSource, out var eventGirl, out var eventFilter, out var eventBgId);
+                        var eventAlbum = PhotoAlbum;
+                        var eventClock = LoverLocalNow;
+                        owner.StorageUnavailable = ++storyPhotographyAlbumCount >= LovePlusPhotoAlbum.MaxCameraPhotographs;
+                        _ = eventAlbum.EnqueueSave(
+                                () => pngTask.GetAwaiter().GetResult(),
+                                eventClock, eventGirl, width, height, eventSource, eventFilter, eventBgId)
+                            .ContinueWith(task =>
+                            {
+                                if (task.IsFaulted)
+                                    Debug.LogWarning("LOVEPLUS_PHOTOGRAPH_FAILED: " +
+                                        (task.Exception?.GetBaseException().Message ?? "async save failed"));
+                            });
+                    }
                     if (current())
                     {
-                        loverPhotographyStatus.text = "拍摄完成。";
+                        loverPhotographyStatus.text = owner.StorageUnavailable ? "拍摄完成。" : "照片已保存。";
                         RefreshStoryPhotographyFilm(owner);
                         if (storyPhotographyShutter != null) storyPhotographyShutter.interactable = false;
                         FinishLoverPhotography();
@@ -410,6 +437,7 @@ namespace LovePlus.Demo
                 owner.BeginAsyncCapture(out var source, out var girl, out var filterItem, out var backgroundId);
                 var album = PhotoAlbum;
                 var clock = LoverLocalNow;
+                owner.StorageUnavailable = ++storyPhotographyAlbumCount >= LovePlusPhotoAlbum.MaxCameraPhotographs;
                 _ = album.EnqueueSave(
                         () => EncodeCapturedPhotographPng(rawPixels, rawFormat, width, height, alphaAlreadyOpaque),
                         clock, girl, width, height, source, filterItem, backgroundId)

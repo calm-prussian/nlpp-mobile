@@ -354,10 +354,18 @@ namespace LovePlus.Scenario
                     if (operationIndex < operations.Length)
                     {
                         var operation = operations[operationIndex];
-                        var location = CreateDebugLocation(operation);
-                        if (TryPauseBefore(location, operation, null))
+                        ScenarioDebugLocation location = null;
+                        if (Debugger.HasActiveBeforeChecks)
                         {
-                            break;
+                            location = CreateDebugLocation(operation);
+                            if (TryPauseBefore(location, operation, null))
+                            {
+                                break;
+                            }
+                        }
+                        else
+                        {
+                            Debugger.NoteEntryObserved();
                         }
                         operationIndex++;
                         OperationExecuting?.Invoke(operation);
@@ -369,7 +377,8 @@ namespace LovePlus.Scenario
                         catch (Exception exception)
                         {
                             OperationFailed?.Invoke(operation, exception);
-                            if (TryPauseOnError(location, operation, null, exception))
+                            if (Debugger.PauseOnError &&
+                                TryPauseOnError(location ?? CreateDebugLocation(operation), operation, null, exception))
                             {
                                 break;
                             }
@@ -381,10 +390,18 @@ namespace LovePlus.Scenario
                     }
 
                     var terminator = currentBlock.terminator;
-                    var terminatorLocation = CreateDebugLocation(terminator);
-                    if (TryPauseBefore(terminatorLocation, null, terminator))
+                    ScenarioDebugLocation terminatorLocation = null;
+                    if (Debugger.HasActiveBeforeChecks)
                     {
-                        break;
+                        terminatorLocation = CreateDebugLocation(terminator);
+                        if (TryPauseBefore(terminatorLocation, null, terminator))
+                        {
+                            break;
+                        }
+                    }
+                    else
+                    {
+                        Debugger.NoteEntryObserved();
                     }
                     TerminatorExecuting?.Invoke(terminator);
                     if (Status == ScenarioRuntimeStatus.Faulted) break;
@@ -395,8 +412,9 @@ namespace LovePlus.Scenario
                     catch (Exception exception)
                     {
                         TerminatorFailed?.Invoke(terminator, exception);
-                        if (TryPauseOnError(
-                                terminatorLocation, null, terminator, exception))
+                        if (Debugger.PauseOnError &&
+                            TryPauseOnError(
+                                terminatorLocation ?? CreateDebugLocation(terminator), null, terminator, exception))
                         {
                             break;
                         }
