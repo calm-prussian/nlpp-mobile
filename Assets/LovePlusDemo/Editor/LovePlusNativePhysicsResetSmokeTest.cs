@@ -90,6 +90,7 @@ namespace LovePlus.Demo.Editor
             }
             VerifyContentCompatibility(fixtures["cases"][0]);
             VerifySkirtAnimationDrivenAndReversalRecovery();
+            VerifyIssue47SoftSkirtInversionAndHitchRecovery();
             VerifyPortraitKissHoldCameraAndStationaryRay();
             Debug.Log("LOVEPLUS_NATIVE_PHYSICS_RESET_OK: " + count + " ARM cases; ordered matrices, untouched descendants, particle/collider history, spring lengths and legacy content.");
         }
@@ -97,6 +98,7 @@ namespace LovePlus.Demo.Editor
         public static void RunSkirtAndKissHoldRegressionFromCommandLine()
         {
             VerifySkirtAnimationDrivenAndReversalRecovery();
+            VerifyIssue47SoftSkirtInversionAndHitchRecovery();
             VerifyPortraitKissHoldCameraAndStationaryRay();
             VerifyPost2189RetrospectPersonEyesAndCalendar();
             Debug.Log("LOVEPLUS_SKIRT_AND_KISS_HOLD_REGRESSION_OK");
@@ -383,6 +385,142 @@ namespace LovePlus.Demo.Editor
                     if (santaHost30 != null) UnityEngine.Object.DestroyImmediate(santaHost30);
                     if (santaHost114 != null) UnityEngine.Object.DestroyImmediate(santaHost114);
                 }
+            }
+            finally
+            {
+                databaseField.SetValue(null, previous);
+                UnityEngine.Object.DestroyImmediate(host);
+            }
+        }
+
+        private static void VerifyIssue47SoftSkirtInversionAndHitchRecovery()
+        {
+            var databaseField = typeof(LovePlusNativePhysicsController).GetField("database", BindingFlags.Static | BindingFlags.NonPublic);
+            var previous = databaseField.GetValue(null);
+            var host = new GameObject("Nene n_01_026 Issue47 Regression");
+            try
+            {
+                var data = JsonConvert.DeserializeObject<LovePlusNativePhysicsDocument>(
+                    File.ReadAllText("unity-assets/bootstrap/LovePlusDemo/NativePhysics.json"));
+                databaseField.SetValue(null, data);
+                var reference = data.controller_references["Package_00899/n_00_000"];
+                var refById = reference.ToDictionary(row => row.id);
+                var charGroup = data.character_groups[2];
+                var ids = new HashSet<int>(refById.Keys);
+                foreach (var row in reference) if (row.parent >= 0) ids.Add(row.parent);
+                foreach (var g in data.defaults.Concat(new[] { charGroup }))
+                {
+                    foreach (var b in g.bones) ids.Add(b.id);
+                    foreach (var s in g.spheres) ids.Add(s.a);
+                    foreach (var c in g.capsules) { ids.Add(c.a); ids.Add(c.b); }
+                }
+                var bones = ids.ToDictionary(id => id, id => new GameObject("b_" + id).transform);
+                foreach (var id in ids)
+                {
+                    var pid = refById.TryGetValue(id, out var r) ? r.parent : -1;
+                    bones[id].SetParent(pid >= 0 && bones.ContainsKey(pid) ? bones[pid] : host.transform, false);
+                }
+                foreach (var row in reference)
+                    if (bones.TryGetValue(row.id, out var tr))
+                        tr.localPosition = new Vector3(-row.local[3], row.local[7], row.local[11]) * 0.01f;
+                var identity = host.AddComponent<LovePlusModelIdentity>();
+                identity.InitializeDocument(new JObject
+                {
+                    ["nodes"] = new JArray(ids.Select(id => new JObject
+                    {
+                        ["name"] = "b_" + id,
+                        ["extras"] = new JObject { ["globalBoneId"] = id }
+                    })),
+                    ["extras"] = new JObject
+                    {
+                        ["sourceBone"] = "Package_00899/n_00_000.bone",
+                        ["components"] = new JArray(new JObject
+                        {
+                            ["role"] = "clothing_body",
+                            ["sourceBone"] = "Package_01019/n_01_026.bone"
+                        })
+                    }
+                });
+
+                var controller = LovePlusNativePhysicsController.Configure(host, new[] { identity }, 2);
+                Require(controller.HasPart(2) && controller.Sources.Contains("Package_01019/n_01_026_skirt.yaml"),
+                    "Nene n_01_026_skirt.yaml was not bound on part 2.");
+                var groups = (System.Collections.IEnumerable)typeof(LovePlusNativePhysicsController)
+                    .GetField("groups", Private).GetValue(controller);
+                object skirtGroup = null;
+                foreach (var item in groups)
+                    if (((LovePlusPhysicsGroup)item.GetType().GetField("Definition").GetValue(item)).part == 2)
+                    { skirtGroup = item; break; }
+                Require(skirtGroup != null, "Bound part 2 group missing for n_01_026.");
+                var solver = (LovePlusNativePhysicsSolver)skirtGroup.GetType().GetField("Solver").GetValue(skirtGroup);
+                var lengthsField = typeof(LovePlusNativePhysicsSolver).GetField("lengths", Private);
+                var bindLengths = ((float[])lengthsField.GetValue(solver)).ToArray();
+
+                // 1. Steady-state stepping must never falsely trigger reversal recovery.
+                var recoveries = 0;
+                void ObserveStep(LovePlusNativePhysicsController c, int part, float dt, bool resetOrRecovered, bool post)
+                {
+                    if (ReferenceEquals(c, controller) && part == 2 && post && resetOrRecovered)
+                        recoveries++;
+                }
+                LovePlusNativePhysicsController.EditorSolverStep += ObserveStep;
+                try
+                {
+                    controller.Sample(0f); // initial reset
+                    recoveries = 0;
+                    for (var f = 0; f < 30; f++)
+                    {
+                        controller.RestoreAnimatedPose();
+                        controller.Sample(1f / 30f);
+                    }
+                    Require(recoveries == 0, $"Steady-state n_01_026 triggered unexpected skirt resets: {recoveries}");
+
+                    // 2. Simulate an upward-flipped FR skirt chain (bones 87/321/322 hiked above 320):
+                    //    generalized Part 2 HasReversedClothSegment must recover before rendering
+                    //    while keeping bind-pose spring rest lengths intact.
+                    var prevField = typeof(LovePlusNativePhysicsSolver).GetField("previous", Private);
+                    var prevPos = (Vector3[])prevField.GetValue(solver);
+                    // Index 20 is locked FR anchor (id=320); 21..23 are unlocked FR chain (87, 321, 322).
+                    var anchorFr = solver.Positions[20];
+                    solver.Positions[21] = anchorFr + new Vector3(0f, 10f, 4f);
+                    solver.Positions[22] = anchorFr + new Vector3(0f, 20f, 6f);
+                    solver.Positions[23] = anchorFr + new Vector3(0f, 30f, 8f);
+                    Array.Copy(solver.Positions, prevPos, prevPos.Length);
+
+                    controller.RestoreAnimatedPose();
+                    controller.Sample(1f / 30f);
+                    Require(recoveries == 1, $"Inverted n_01_026 FR skirt chain did not recover: recoveries={recoveries}");
+                    Require(solver.Positions[23].y < anchorFr.y - 10f,
+                        $"Recovered n_01_026 FR hem remained elevated: hem.y={solver.Positions[23].y:F2}, anchor.y={anchorFr.y:F2}");
+                    var afterLengths = (float[])lengthsField.GetValue(solver);
+                    for (var i = 0; i < bindLengths.Length; i++)
+                        Require(Mathf.Abs(bindLengths[i] - afterLengths[i]) < 0.001f,
+                            $"Skirt reversal recovery corrupted spring rest length [{i}].");
+                }
+                finally
+                {
+                    LovePlusNativePhysicsController.EditorSolverStep -= ObserveStep;
+                }
+
+                // 3. TryFreezeMotion must reject hitches that leave a skirt chain inverted or
+                //    inside a swept thigh capsule, while accepting a genuinely stationary hitch.
+                var targets = (Vector3[])skirtGroup.GetType().GetField("Targets").GetValue(skirtGroup);
+                var spheres = (Vector3[])skirtGroup.GetType().GetField("SphereTargets").GetValue(skirtGroup);
+                var capsules = (Vector3[][])skirtGroup.GetType().GetField("CapsuleTargets").GetValue(skirtGroup);
+                // Stationary hitch: all particles settled outside colliders and non-inverted.
+                var settledCapsules = capsules.Select(pair => new[] { pair[0], pair[1] }).ToArray();
+                solver.ResetPose(targets, spheres, settledCapsules);
+                for (var step = 0; step < 6; step++)
+                    solver.Advance(0.05f, targets, spheres, settledCapsules, 5, default, enforcePostSpringCollision: false);
+                Require(solver.TryFreezeMotion(targets, spheres, settledCapsules),
+                    "TryFreezeMotion unexpectedly rejected a settled stationary pause/resume hitch.");
+
+                // Swept thigh capsule penetrating FR hem particle during a hitch must be rejected!
+                var sweptCapsules = settledCapsules.Select(pair => new[] { pair[0], pair[1] }).ToArray();
+                sweptCapsules[0][0] = solver.Positions[22];
+                sweptCapsules[0][1] = solver.Positions[23];
+                Require(!solver.TryFreezeMotion(targets, spheres, sweptCapsules),
+                    "TryFreezeMotion accepted a hitch where a swept thigh capsule penetrated skirt particles.");
             }
             finally
             {

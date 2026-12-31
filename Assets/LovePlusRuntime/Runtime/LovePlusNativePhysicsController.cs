@@ -16,7 +16,6 @@ namespace LovePlus.Models
     [DefaultExecutionOrder(10000)]
     public sealed class LovePlusNativePhysicsController : MonoBehaviour
     {
-        private const string DixiesSkirtSource = "Package_00985/n_01_010_skirt.yaml";
         // Original 3DS 0x5bd7e8 ticks 3D characters at 30 Hz (DAT_008ab390 = 2)
         // and at 0x5bd9b8 always passes a constant 50.0 ms (0.05 s) step into
         // 0x16a268 (5 substeps of dt = 0.01 s) regardless of real frame delta.
@@ -520,16 +519,19 @@ namespace LovePlus.Models
                     while (group.TickAccumulator >= NativeTickIntervalSeconds - 1e-5f && ticks < 2)
                     {
                         Array.Copy(group.CurrentOffsets, group.PreviousOffsets, group.CurrentOffsets.Length);
+                        // Original 3DS 0x70b528 runs collision push-out BEFORE spring bind
+                        // constraints (never after). On soft Part 2 skirts (e.g. recover=10,
+                        // bind=0.05, thigh capsule radius=11.0), a second post-spring collision
+                        // pass ratchets hip/front skirt chains up over the thigh capsule.
                         group.Solver.Advance(NativeFixedStepSeconds, group.Targets, group.SphereTargets,
                             group.CapsuleTargets, database.substeps, ExternalAccelerationForPart(group.Definition.part),
-                            enforcePostSpringCollision: true);
+                            enforcePostSpringCollision: group.Definition.part != 2);
                         group.TickAccumulator = Mathf.Max(0f, group.TickAccumulator - NativeTickIntervalSeconds);
                         ticks++;
-                        // The Dixie's apron can turn against its animated chain on
-                        // slow frames. Discard that inverted pose before rendering it,
-                        // keeping the original spring rest lengths.
-                        if (group.Definition.part == 2 && group.Definition.source == DixiesSkirtSource &&
-                            HasReversedClothSegment(group))
+                        // Soft skirts/aprons can turn against their animated chain on
+                        // abrupt transitions or slow frames. Discard any inverted Part 2
+                        // pose before rendering it, keeping the original spring rest lengths.
+                        if (group.Definition.part == 2 && HasReversedClothSegment(group))
                         {
                             group.Solver.ResetPose(group.Targets, group.SphereTargets, group.CapsuleTargets);
                             SyncGroupOffsets(group, zeroOffsets: true);
