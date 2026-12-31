@@ -26,6 +26,9 @@ namespace LovePlus.Demo
         // Exact last L+ Mode published visible appearance (clothes, hair, hair color, accessories)
         private string vrLastLplusAppearanceSlot;
         private int vrLastLplusAppearanceGirl = -1;
+        private DateTime vrLastLplusAppearanceDate;
+        private sbyte vrLastLplusAppearanceActivity = -1;
+        private bool vrLastLplusAppearanceHasActivity;
         private LovePlusCoordinateAppearance vrLastLplusAppearance;
 
         private WebCamTexture vrWebCam;
@@ -89,11 +92,30 @@ namespace LovePlus.Demo
 
         internal bool IsVrCameraActive => vrCameraActive;
 
+        internal void CacheLastLplusAppearanceForVrCamera(
+            int girlId,
+            DateTime activityDate,
+            sbyte activity,
+            LovePlusCoordinateAppearance visible,
+            string slotOverride = null)
+        {
+            if (visible == null) return;
+            vrLastLplusAppearanceSlot = slotOverride ?? (persistentSession?.SlotName ?? string.Empty);
+            vrLastLplusAppearanceGirl = girlId;
+            vrLastLplusAppearanceDate = activityDate.Date;
+            vrLastLplusAppearanceActivity = activity;
+            vrLastLplusAppearanceHasActivity = true;
+            vrLastLplusAppearance = visible.Copy();
+        }
+
         internal void CacheLastLplusAppearanceForVrCamera(int girlId, LovePlusCoordinateAppearance visible)
         {
             if (visible == null) return;
             vrLastLplusAppearanceSlot = persistentSession?.SlotName ?? string.Empty;
             vrLastLplusAppearanceGirl = girlId;
+            vrLastLplusAppearanceDate = default;
+            vrLastLplusAppearanceActivity = -1;
+            vrLastLplusAppearanceHasActivity = false;
             vrLastLplusAppearance = visible.Copy();
         }
 
@@ -102,6 +124,9 @@ namespace LovePlus.Demo
             vrLastLplusAppearance = null;
             vrLastLplusAppearanceGirl = -1;
             vrLastLplusAppearanceSlot = null;
+            vrLastLplusAppearanceDate = default;
+            vrLastLplusAppearanceActivity = -1;
+            vrLastLplusAppearanceHasActivity = false;
         }
 
         internal void OpenLoverVrCamera()
@@ -407,6 +432,15 @@ namespace LovePlus.Demo
                 var catalogTask = EnsureVrCameraPoseCatalogAsync(girl);
 
                 // 2. Dress the girlfriend using her EXACT current L+ Mode model, clothes, hairstyle & accessories.
+                if (!IsSkipHome && skipSession == null && storyModeSession != null)
+                {
+                    try { ObserveLoverHomeClock(); }
+                    catch (Exception clockError)
+                    {
+                        Debug.LogWarning("LOVEPLUS_VR_CAMERA_CLOCK_SYNC_SKIPPED: " + clockError.Message);
+                    }
+                }
+                lover = ResolveActiveLoverModeForVrCamera() ?? lover;
                 var lplusVisible = ResolveCurrentLplusAppearanceForVrCamera(lover, girl);
                 var personality = lover.CharacterType ?? 0;
                 var outfit = fashionPresentation?.BuildIsolatedLoverOutfit(
@@ -448,40 +482,64 @@ namespace LovePlus.Demo
 
         /// <summary>
         /// Resolves the girlfriend's exact current L+ Mode appearance (clothes, hairstyle,
-        /// hair color, accessories) without mutating save state or live fashion state:
-        /// 1) Reuses the exact appearance published by L+ Mode if visited in this session.
-        /// 2) Otherwise evaluates L+ Mode's current real-time timetable activity & coordinate
-        ///    on cloned copies so cold-boot VR Camera matches L+ Mode identically.
+        /// hair color, suntan, accessories) without mutating save state or live fashion state:
+        /// 1) Reuses the exact appearance published by L+ Mode while still in the same date &amp; timetable activity.
+        /// 2) Otherwise evaluates L+ Mode's current real-time timetable activity &amp; 0x41d7ac(bg=487, mode=1)
+        ///    visible projection on isolated clones (using persistentSession.ScenarioState / skipSession.State
+        ///    when activeScenarioState is null in Lover Settings) so cold-boot VR Camera matches L+ Mode identically.
         /// </summary>
         private LovePlusCoordinateAppearance ResolveCurrentLplusAppearanceForVrCamera(
             LovePlusLoverModeState lover,
             int girlId)
         {
-            var activeSlot = persistentSession?.SlotName ?? string.Empty;
+            var isSkip = IsSkipHome && skipSession?.Progression?.LoverMode?.IsActive == true;
+            var activeSlot = isSkip
+                ? "skip:" + (persistentSession?.SlotName ?? string.Empty)
+                : (persistentSession?.SlotName ?? string.Empty);
+
             if (vrLastLplusAppearance != null &&
                 vrLastLplusAppearanceGirl == girlId &&
-                string.Equals(vrLastLplusAppearanceSlot, activeSlot, StringComparison.Ordinal))
+                string.Equals(vrLastLplusAppearanceSlot, activeSlot, StringComparison.Ordinal) &&
+                !vrLastLplusAppearanceHasActivity)
             {
                 return vrLastLplusAppearance.Copy();
             }
 
             try
             {
+                var scenarioState = isSkip
+                    ? skipSession.State
+                    : (activeScenarioState ?? persistentSession?.ScenarioState);
+                var progression = isSkip
+                    ? skipSession.Progression
+                    : persistentSession?.Progression;
+                var profile = isSkip
+                    ? (skipSession.Story?.Profile ?? persistentSession?.StoryMode?.Profile)
+                    : persistentSession?.StoryMode?.Profile;
+                var currentDay = isSkip
+                    ? skipSession.Story?.LoverCurrentDay
+                    : (storyModeSession?.LoverCurrentDay ?? persistentSession?.StoryMode?.LoverCurrentDay);
+
+                var clock = ReadLplusClock();
+
                 if (lover == null || !lover.CharacterType.HasValue || !lover.Feeling.HasValue ||
                     lover.Appearance == null || lover.FashionRelationship == null ||
-                    activeScenarioState == null || fashionPresentation == null)
+                    scenarioState == null || fashionPresentation == null || profile == null)
                 {
+                    if (vrLastLplusAppearance != null &&
+                        vrLastLplusAppearanceGirl == girlId &&
+                        string.Equals(vrLastLplusAppearanceSlot, activeSlot, StringComparison.Ordinal) &&
+                        vrLastLplusAppearanceDate == clock.Date)
+                    {
+                        return vrLastLplusAppearance.Copy();
+                    }
                     return null;
                 }
 
-                var clock = ReadLplusClock();
-                var calendar = lplusCalendar ?? new LovePlusLoverCalendar(
-                    persistentSession.StoryMode.Profile,
-                    persistentSession.Progression.ProfileConfessionDate,
-                    girlId);
+                var confessionDate = progression?.ProfileConfessionDate ?? lover.RelationshipStartedDate;
+                var calendar = lplusCalendar ?? new LovePlusLoverCalendar(profile, confessionDate, girlId);
                 bool Day(int query) => calendar.TryIsDay(clock, query, out var val) && val;
                 var school = false;
-                var currentDay = storyModeSession?.LoverCurrentDay;
                 if (currentDay != null && currentDay.Date == clock.Date)
                 {
                     for (var slot = 0; slot < 4; slot++)
@@ -501,6 +559,16 @@ namespace LovePlus.Demo
                     });
                 var activity = timetable.ActivityAt(clock);
 
+                if (vrLastLplusAppearance != null &&
+                    vrLastLplusAppearanceGirl == girlId &&
+                    string.Equals(vrLastLplusAppearanceSlot, activeSlot, StringComparison.Ordinal) &&
+                    vrLastLplusAppearanceHasActivity &&
+                    vrLastLplusAppearanceDate == clock.Date &&
+                    vrLastLplusAppearanceActivity == activity)
+                {
+                    return vrLastLplusAppearance.Copy();
+                }
+
                 var holiday = false;
                 foreach (var query in new[] { 115, 121, 127, 111 })
                 {
@@ -508,98 +576,40 @@ namespace LovePlus.Demo
                         holiday |= h;
                 }
 
-                var props = LovePlusLplusActivityProps.Resolve(
-                    girlId,
+                byte itemMask = 0;
+                if (!isSkip)
+                {
+                    var homeMask = LovePlusFashionDisplayCommands.ItemMaskForManager(
+                        EnsureHomeScenePresentation().FashionManagerOwner);
+                    if (homeMask != null)
+                        itemMask = homeMask.Read((uint)girlId);
+                }
+
+                var resolved = fashionPresentation.EvaluateIsolatedLplusVisibleAppearance(
+                    (uint)girlId,
+                    clock,
                     activity,
-                    mode: 0,
-                    holiday ? 0 : (int)clock.DayOfWeek,
-                    clock.Day,
-                    alternateOutfit: false);
-
-                var category = props.CoordinateContext;
-                var girl = (uint)girlId;
-                var appearanceCopy = lover.Appearance.Copy();
-                var relationshipCopy = lover.FashionRelationship.Copy();
-                var clonedRngState = ScenarioGameState.FromSnapshot(new ScenarioGameStateSnapshot
+                    holiday,
+                    LovePlusOriginalSchoolHolidayResolver.IsSchoolHoliday(clock),
+                    lover,
+                    scenarioState,
+                    titleSystemState.SpecialClothesAvailable(girlId),
+                    itemMask);
+                if (resolved != null)
                 {
-                    globals = new uint[1],
-                    random_state_words = activeScenarioState.CaptureRandomState(),
-                });
-                var tanOverride = fashionPresentation.CaptureLplusSuntanOverride(girl);
-                var equipment = fashionPresentation.CaptureEquipment(girl);
-                var charm = unchecked((short)new LovePlusPlayerAbilityState(activeScenarioState).Get(3));
-                var priorCasual = fashionPresentation.CaptureLplusCasual(girl);
-
-                if (lover.Inventory == null)
-                    return null;
-
-                bool OwnsSecondary(int item) =>
-                    lover.Inventory.TryReadSecondaryOwned(item, out var owned) && owned;
-
-                if (category == 10 || category == 15)
-                {
-                    var prepared = LovePlusLplusNightwear.Prepare(
-                        girl, category, clock, lover,
-                        OwnsSecondary,
-                        lover.Inventory.ReadDateAccessoryOwnership,
-                        clonedRngState.NextRandom,
-                        equipment, charm, priorCasual,
-                        activityMode: 2,
-                        suntanOverride: tanOverride.Mode,
-                        overrideStrength: tanOverride.Strength);
-                    return prepared?.Visible?.Copy();
+                    CacheLastLplusAppearanceForVrCamera(girlId, clock.Date, activity, resolved, activeSlot);
                 }
-
-                if (category == 6 && fashionPresentation.Database != null)
-                {
-                    var prepared = LovePlusLoverSwimsuit.PrepareSchool(
-                        girl, clock,
-                        LovePlusNativeLocationCoordinate.NormalizeBackground(props.CoordinateBackground),
-                        lover, activeScenarioState, fashionPresentation.Database,
-                        equipment, null, priorCasual,
-                        tanOverride.Mode, tanOverride.Strength,
-                        activityMode: 2);
-                    return prepared?.Coordinate?.Appearance?.Copy();
-                }
-
-                if (category == 0 || category == 1)
-                {
-                    var prepared = LovePlusLoverMeetingCoordinate.Prepare(
-                        girl, category, clock,
-                        props.CoordinateBackground,
-                        lover.CharacterType.Value, lover.Feeling.Value,
-                        appearanceCopy, relationshipCopy,
-                        OwnsSecondary,
-                        lover.Inventory.ReadDateAccessoryOwnership,
-                        clonedRngState.NextRandom,
-                        equipment, charm, activeScenarioState,
-                        LovePlusOriginalSchoolHolidayResolver.IsSchoolHoliday(clock),
-                        priorCasual,
-                        activityMode: 2,
-                        suntanOverride: tanOverride.Mode,
-                        overrideStrength: tanOverride.Strength);
-                    return prepared?.Visible?.Copy();
-                }
-
-                // Category 2 (casual) and other indoor L+ contexts: prepare casual coordinate with activityMode=2 (no outdoor coat/umbrella).
-                var casualPrepared = LovePlusLoverCasualCoordinate.Prepare(
-                    girl, 2, clock,
-                    lover.CharacterType.Value, lover.Feeling.Value,
-                    appearanceCopy, relationshipCopy,
-                    OwnsSecondary,
-                    lover.Inventory.ReadDateAccessoryOwnership,
-                    clonedRngState.NextRandom,
-                    equipment, charm,
-                    previousCasual: priorCasual,
-                    specialEvent: activeScenarioState.ReadU8Flag(0x0400083b) != 0,
-                    activityMode: 2,
-                    suntanOverride: tanOverride.Mode,
-                    overrideStrength: tanOverride.Strength);
-                return casualPrepared?.Visible?.Copy();
+                return resolved?.Copy();
             }
             catch (Exception error)
             {
                 Debug.LogWarning("LOVEPLUS_VR_CAMERA_LPLUS_OUTFIT_FALLBACK: " + error.Message);
+                if (vrLastLplusAppearance != null &&
+                    vrLastLplusAppearanceGirl == girlId &&
+                    string.Equals(vrLastLplusAppearanceSlot, activeSlot, StringComparison.Ordinal))
+                {
+                    return vrLastLplusAppearance.Copy();
+                }
                 return null;
             }
         }

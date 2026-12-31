@@ -615,8 +615,9 @@ namespace LovePlus.Demo
                         throw new InvalidOperationException("L+ original holiday predicate is unavailable.");
                     holiday|=calendarHoliday;
                 }
+                var nativeWeekday = holiday ? 0 : (int)context.Clock.DayOfWeek;
                 var props=LovePlusLplusActivityProps.Resolve(context.Girl,context.Activity,context.Mode,
-                    holiday?0:(int)context.Clock.DayOfWeek,context.Clock.Day,context.AlternateOutfit);
+                    nativeWeekday,context.Clock.Day,context.AlternateOutfit);
                 var category=props.CoordinateContext;
                 var tanOverride=owner.fashionPresentation.CaptureLplusSuntanOverride((uint)context.Girl);
                 owner.fashionPresentation.SetLplusActivityProps((uint)context.Girl,null);
@@ -626,7 +627,7 @@ namespace LovePlus.Demo
                     //422384 clears all seven manual slots before activity props.
                     owner.fashionPresentation.RestoreLplusCachedCoordinate((uint)context.Girl,appearanceCache.Capture());
                     owner.fashionPresentation.SetLplusActivityProps((uint)context.Girl,props);
-                    PublishPreparedOutfit(context,forcePublication,publishModel);
+                    PublishPreparedOutfit(context,nativeWeekday,forcePublication,publishModel);
                     return;
                 }
                 if(category==10||category==15)
@@ -716,14 +717,16 @@ namespace LovePlus.Demo
                 //the candidate comparison/resource publication decision.
                 owner.lplusHomeSession.AcknowledgeContextAppearancePrepared();
                 owner.fashionPresentation.SetLplusActivityProps((uint)context.Girl,props);
-                PublishPreparedOutfit(context,forcePublication,publishModel);
+                PublishPreparedOutfit(context,nativeWeekday,forcePublication,publishModel);
             }
-            private void PublishPreparedOutfit(LovePlusLplusHomeSession.Context context,bool forcePublication,bool publishModel)
+            private void PublishPreparedOutfit(LovePlusLplusHomeSession.Context context,int nativeWeekday,bool forcePublication,bool publishModel)
             {
                 var candidate=owner.fashionPresentation.CaptureVisibleCoordinateAppearance((uint)context.Girl);
                 var changed=appearanceCache.Accept(candidate);
                 var snapshot=appearanceCache.Capture();
-                owner.CacheLastLplusAppearanceForVrCamera(context.Girl,snapshot);
+                var vrSnapshot=owner.fashionPresentation.CaptureLplusOutfitForVrCamera(
+                    (uint)context.Girl,context.Activity,nativeWeekday,context.Clock.Day,context.AlternateOutfit) ?? snapshot;
+                owner.CacheLastLplusAppearanceForVrCamera(context.Girl,context.Clock.Date,context.Activity,vrSnapshot);
                 owner.fashionPresentation.CompleteLplusCachedAppearance((uint)context.Girl,
                     snapshot,publishModel && (forcePublication||changed));
             }

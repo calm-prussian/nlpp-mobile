@@ -104,9 +104,11 @@ namespace LovePlus.Demo
                 throw new ArgumentNullException(nameof(environment));
         }
 
-        public void InitializeCharacter(uint girlAxis)
+        public void InitializeCharacter(uint girlAxis) =>
+            InitializeCharacterState(RequireState(girlAxis), girlAxis, logInitialAppearance: true);
+
+        private void InitializeCharacterState(CharacterState state, uint girlAxis, bool logInitialAppearance)
         {
-            var state = RequireState(girlAxis);
             if (state.HasInitialAppearance)
             {
                 return;
@@ -138,16 +140,19 @@ namespace LovePlus.Demo
             }
             state.HasInitialAppearance = true;
             InitializeFashionFeedbackRaw(state);
-            Debug.Log(
-                "LOVEPLUS_FASHION_INITIAL_APPEARANCE: " +
-                $"storyGirl={girlAxis}, presentationAxis={appearance.character_axis}, " +
-                $"hairFields=[{appearance.hair_lookup_field_02}," +
-                $"{appearance.hair_lookup_field_04}], " +
-                $"hairColor=[{string.Join(",", state.HairColor)}], " +
-                "hairSelector=preserve-base, " +
-                $"hairModel={appearance.hair_model_base}, " +
-                $"fashionFallback={hairDefault.hair_selector}/" +
-                $"{hairDefault.hair_model_base}", this);
+            if (logInitialAppearance)
+            {
+                Debug.Log(
+                    "LOVEPLUS_FASHION_INITIAL_APPEARANCE: " +
+                    $"storyGirl={girlAxis}, presentationAxis={appearance.character_axis}, " +
+                    $"hairFields=[{appearance.hair_lookup_field_02}," +
+                    $"{appearance.hair_lookup_field_04}], " +
+                    $"hairColor=[{string.Join(",", state.HairColor)}], " +
+                    "hairSelector=preserve-base, " +
+                    $"hairModel={appearance.hair_model_base}, " +
+                    $"fashionFallback={hairDefault.hair_selector}/" +
+                    $"{hairDefault.hair_model_base}", this);
+            }
         }
 
         public void ResetCharacter(uint girlAxis)
@@ -1340,10 +1345,287 @@ namespace LovePlus.Demo
             return cloth.Count == 0 ? null : BuildCommittedState(girl, view, cloth[0], cloth);
         }
 
+        // Captures the live L+ outfit projected for VR Camera (0x1f3664 -> 0x41d7ac bg=487/mode=1
+        // with mode=2 activity props so clothes, hairstyle, hair color, suntan, and worn personal
+        // accessories match L+ Mode identically without attaching mode=0 hand-held scene props).
+        internal LovePlusCoordinateAppearance CaptureLplusOutfitForVrCamera(
+            uint girl,
+            sbyte activity,
+            int nativeWeekday,
+            int dayOfMonth,
+            bool alternateOutfit)
+        {
+            if (database == null || girl >= states.Length) return null;
+            var state = RequireState(girl);
+            var lplusLover = coordinateEnvironment.CurrentLoverAppearance?.Invoke(girl)?.Copy();
+            if (lplusLover == null) return CaptureVisibleCoordinateAppearance(girl);
+
+            var raw = CaptureCoordinateDescriptor(state);
+            var manualProp = state.LplusActivityProps?.ManualItem ?? -1;
+            if (manualProp >= 0)
+            {
+                for (var i = 4; i < raw.Items.Length; i++)
+                {
+                    if (raw.Items[i] == manualProp)
+                        raw.Items[i] = -1;
+                }
+            }
+
+            var itemMask = scriptItemMask?.Read(girl) ?? 0;
+            var visible = LovePlusVisibleFashion.PrepareLover(
+                girl, raw, 487, 1,
+                state.CoatEquip, state.OuterEquip, database, lplusLover, itemMask);
+            var mode2Props = LovePlusLplusActivityProps.Resolve(
+                (int)girl, activity, mode: 2, nativeWeekday, dayOfMonth, alternateOutfit);
+            return mode2Props.ApplyVisible(visible);
+        }
+
+        // Evaluates L+ Mode's exact visible appearance (0x1f3664 -> 0x419320 -> 0x41d7ac bg=487/mode=1)
+        // on isolated clones of CharacterState, LoverModeState, and ScenarioGameState so cold-start
+        // VR Camera matches L+ Mode identically without mutating live Fashion or save/RNG state.
+        internal LovePlusCoordinateAppearance EvaluateIsolatedLplusVisibleAppearance(
+            uint girl,
+            DateTime clock,
+            sbyte activity,
+            bool isHoliday,
+            bool isSchoolHoliday,
+            LovePlusLoverModeState lover,
+            ScenarioGameState sourceScenarioState,
+            bool specialClothesAvailable = false,
+            byte itemMask = 0)
+        {
+            if (database == null || girl >= states.Length ||
+                lover == null || !lover.CharacterType.HasValue || !lover.Feeling.HasValue ||
+                lover.Appearance == null || lover.FashionRelationship == null ||
+                lover.Inventory == null || sourceScenarioState == null)
+            {
+                return null;
+            }
+
+            var clonedState = sourceScenarioState.CloneInMemory();
+            LovePlusLplusHomeSession.InitializeFirstPortableEntry(clonedState);
+            new LovePlusLoverSpecialItemState(clonedState).InitializePortableEnabledBank();
+
+            var clonedLover = LovePlusLoverModeState.FromSnapshot(lover.CaptureSnapshot());
+            var appearanceCopy = clonedLover.Appearance;
+            var relationshipCopy = clonedLover.FashionRelationship;
+            var personality = clonedLover.CharacterType.Value;
+            var feeling = clonedLover.Feeling.Value;
+            appearanceCopy.EnsureInitializedForFashion(girl, (uint)Mathf.Clamp(personality, 0, 3));
+
+            var isolated = new CharacterState
+            {
+                Mp3Equip = 1u,
+                CoatEquip = 0u,
+                OuterEquip = 1u,
+                SuntanOverride = -1,
+                SuntanOverrideStrength = 0
+            };
+            isolated.ActivityMode.Set(2);
+            InitializeCharacterState(isolated, girl, logInitialAppearance: false);
+
+            var props = LovePlusLplusActivityProps.Resolve(
+                (int)girl,
+                activity,
+                mode: 2,
+                isHoliday ? 0 : (int)clock.DayOfWeek,
+                clock.Day,
+                alternateOutfit: false);
+            var category = props.CoordinateContext;
+            var charm = unchecked((short)new LovePlusPlayerAbilityState(clonedState).Get(3));
+
+            bool OwnsSecondary(int item) =>
+                clonedLover.Inventory.TryReadSecondaryOwned(item, out var owned) && owned;
+            Func<int, bool> ownsSpecial = clonedLover.Inventory.ReadDateAccessoryOwnership;
+
+            if (category == 10 || category == 15)
+            {
+                var prepared = LovePlusLplusNightwear.Prepare(
+                    girl, category, clock, personality, feeling,
+                    appearanceCopy, relationshipCopy,
+                    OwnsSecondary, ownsSpecial, clonedState.NextRandom,
+                    equipment: 1, charm, previousCasual: null,
+                    activityMode: 2, suntanOverride: -1, overrideStrength: 0);
+                RestoreCoordinateAppearance(isolated, girl, prepared.Visible);
+            }
+            else if (category == 13)
+            {
+                var prepared = LovePlusLplusAlternateCoordinate.Prepare(new LovePlusLplusAlternateCoordinate.Inputs
+                {
+                    Girl = girl,
+                    Clock = clock,
+                    Personality = personality,
+                    Feeling = feeling,
+                    Owner = appearanceCopy,
+                    Relationship = relationshipCopy,
+                    History = new LovePlusCoordinateHistory(),
+                    OwnsItem = OwnsSecondary,
+                    OwnsSpecialItem = ownsSpecial,
+                    NextRandom = clonedState.NextRandom,
+                    ReadEventMask = () => LovePlusLplusEventClothingMask.ReadFromPresentOwner(
+                        girl, new LovePlusLoverSpecialItemState(clonedState)),
+                    SpecialContentAvailable = specialClothesAvailable,
+                    SpecialEvent = clonedState.ReadU8Flag(0x0400083b) != 0,
+                    Equipment = 1,
+                    Charm = charm,
+                    ActivityMode = 2,
+                    State = clonedState,
+                    SuntanOverride = -1,
+                    OverrideStrength = 0
+                });
+                appearanceCopy = prepared.Owner;
+                RestoreCoordinateAppearance(isolated, girl, prepared.Fashion);
+            }
+            else if (category == 6)
+            {
+                var prepared = LovePlusLoverSwimsuit.PrepareSchool(
+                    girl, clock,
+                    LovePlusNativeLocationCoordinate.NormalizeBackground(props.CoordinateBackground),
+                    clonedLover, clonedState, database,
+                    equipment: 1, temporary: null, casual: null,
+                    tanMode: -1, tanStrength: 0, activityMode: 2);
+                appearanceCopy = prepared.Owner;
+                RestoreCoordinateAppearance(isolated, girl, prepared.Coordinate.Appearance);
+            }
+            else if (category == 0 || category == 1)
+            {
+                var prepared = LovePlusLoverMeetingCoordinate.Prepare(
+                    girl, category, clock,
+                    props.CoordinateBackground,
+                    personality, feeling,
+                    appearanceCopy, relationshipCopy,
+                    OwnsSecondary, ownsSpecial, clonedState.NextRandom,
+                    equipment: 1, charm, clonedState,
+                    LovePlusOriginalSchoolHolidayResolver.IsSchoolHoliday(clock),
+                    previousCasual: null,
+                    specialEvent: false,
+                    activityMode: 2,
+                    suntanOverride: -1, overrideStrength: 0);
+                RestoreCoordinateAppearance(isolated, girl, prepared.Visible);
+            }
+            else if (category == 2 ||
+                     category < 0 ||
+                     category > byte.MaxValue ||
+                     !TryApplyIsolatedLplusFixedCoordinate(
+                         isolated, girl, (byte)category, clock, props.CoordinateBackground,
+                         clonedLover, clonedState, OwnsSecondary, ownsSpecial, ref appearanceCopy))
+            {
+                var prepared = LovePlusLoverCasualCoordinate.Prepare(
+                    girl, 2, clock,
+                    personality, feeling,
+                    appearanceCopy, relationshipCopy,
+                    OwnsSecondary, ownsSpecial, clonedState.NextRandom,
+                    equipment: 1, charm,
+                    previousCasual: null,
+                    specialEvent: clonedState.ReadU8Flag(0x0400083b) != 0,
+                    activityMode: 2,
+                    temporary: null,
+                    suntanOverride: -1, overrideStrength: 0);
+                RestoreCoordinateAppearance(isolated, girl, prepared.Visible);
+            }
+
+            var rawDescriptor = CaptureCoordinateDescriptor(isolated);
+            var lplusVisible = LovePlusVisibleFashion.PrepareLover(
+                girl,
+                rawDescriptor,
+                487,
+                1,
+                isolated.CoatEquip,
+                isolated.OuterEquip,
+                database,
+                appearanceCopy,
+                itemMask);
+            return props.ApplyVisible(lplusVisible);
+        }
+
+        private bool TryApplyIsolatedLplusFixedCoordinate(
+            CharacterState isolated,
+            uint girl,
+            byte kind,
+            DateTime clock,
+            int background,
+            LovePlusLoverModeState clonedLover,
+            ScenarioGameState clonedState,
+            Func<int, bool> owns,
+            Func<int, bool> ownsSpecial,
+            ref LovePlusLoverAppearanceState appearanceOut)
+        {
+            if (coordinateResolver == null) return false;
+            var personality = clonedLover.CharacterType.Value;
+            var feeling = clonedLover.Feeling.Value;
+            var owner = clonedLover.Appearance.Copy();
+            var relationship = clonedLover.FashionRelationship.Copy();
+            owner.EnsureInitializedForFashion(girl, checked((uint)personality));
+
+            var date = LovePlusOriginalCalendarDateSeed.ForDeviceLocalDate(clock);
+            var inputs = new LovePlusFashionCoordinateEnvironment
+            {
+                CurrentDate = () => date,
+                CurrentState = () => clonedState,
+                CurrentLoverGirl = () => clonedLover.GirlId,
+                CurrentCharacterType = selectedGirl => selectedGirl == girl
+                    ? personality
+                    : coordinateEnvironment.CurrentCharacterType?.Invoke(selectedGirl) ?? 0,
+                CurrentRuntimeKind = selectedGirl => selectedGirl == girl
+                    ? LovePlusGirlFeelingRules.Level(personality, feeling)
+                    : coordinateEnvironment.CurrentRuntimeKind?.Invoke(selectedGirl),
+                CurrentLoverAppearance = selectedGirl => selectedGirl == girl
+                    ? owner
+                    : coordinateEnvironment.CurrentLoverAppearance?.Invoke(selectedGirl),
+                NextRandom = clonedState.NextRandom,
+                CurrentBackground = () => background,
+                CurrentResolvedBackground = () => LovePlusNativeLocationCoordinate.NormalizeBackground(background),
+                CurrentHour = () => clock.Hour,
+                IsLplusActive = () => true,
+            };
+
+            var result = coordinateResolver.Resolve(
+                girl, kind, isolated.LockMode, inputs, isolated.Mp3Equip, isolated.CoordinateHistory);
+            if (result.Locked || !result.Resolved) return false;
+
+            var charm = unchecked((short)new LovePlusPlayerAbilityState(clonedState).Get(3));
+            var specialEvent = clonedState.ReadU8Flag(0x0400083b) != 0;
+            var specialRestore = specialEvent && clonedState.ReadU8Flag(0x0400083c) != 0;
+            var normalizedBg = LovePlusNativeLocationCoordinate.NormalizeBackground(background);
+
+            var casual = (owner.casual_descriptor_0c ?? new LovePlusCoordinateAppearance()).Copy();
+            var ordinary = LovePlusLoverOrdinaryAppearance.Rebuild(
+                girl, owner, relationship,
+                unchecked((byte)isolated.Mp3Equip),
+                isolated.SuntanOverride,
+                isolated.SuntanOverrideStrength);
+            var selected = ordinary.Appearance;
+            Array.Copy(casual.Cloth, selected.Cloth, 4);
+            Array.Copy(casual.Variants, selected.Variants, 4);
+            var initialHair = selected.Hair;
+            var initialBodyStyle = LovePlusLoverDateAccessories.GetBody(girl, selected.Cloth[0])?.style ?? -1;
+
+            RestoreCoordinateAppearance(isolated, girl, selected);
+            isolated.BodyField05 = unchecked((sbyte)initialBodyStyle);
+            foreach (var assignment in result.Assignments)
+            {
+                ApplyCoordinateAssignment(isolated, girl, assignment.Slot, assignment.Selector, assignment.Variant);
+                LovePlusScriptClothingSeen.Record(owner, girl, unchecked((int)assignment.Selector), checked((byte)assignment.Variant));
+            }
+
+            var assigned = CaptureCoordinateDescriptor(isolated);
+            var bodyStyle = (int)isolated.BodyField05;
+            var school = kind == 11 || kind == 19 || kind == 20 || kind == 21;
+            var restoreAccessories = specialRestore ? casual : null;
+            var coordinate = LovePlusLoverDateCoordinate.Complete(
+                girl, kind, assigned, initialHair, bodyStyle,
+                clock.Month, personality,
+                LovePlusFriendModeNativeRules.GirlFeelingFiveLevel(personality, feeling),
+                charm, 2, normalizedBg, owner, owns, ownsSpecial, clonedState.NextRandom,
+                restoreAccessories, school: school, specialEvent: specialEvent);
+            RestoreCoordinateAppearance(isolated, girl, coordinate.Appearance);
+            appearanceOut = owner;
+            return true;
+        }
+
         // Builds an isolated 3D Lover outfit snapshot for VR Camera matching the current
         // L+ Mode model, clothes, hairstyle, hair color, and accessories without mutating
-        // live CharacterState or persistent Lover appearance (CoatEquip/OuterEquip = 0 so
-        // outdoor coats & rainy umbrellas are never forced on).
+        // live CharacterState or persistent Lover appearance.
         internal LovePlusCommittedFashionState BuildIsolatedLoverOutfit(
             uint girl,
             LovePlusLoverAppearanceState loverAppearance,
@@ -1355,14 +1637,11 @@ namespace LovePlus.Demo
             ownerAppearance.EnsureInitializedForFashion(girl, (uint)Mathf.Clamp(personality, 0, 3));
 
             LovePlusCoordinateAppearance working;
+            var alreadyLplusFiltered = false;
             if (lplusVisibleAppearance?.Cloth != null && lplusVisibleAppearance.Cloth.Any(value => value >= 0))
             {
                 working = lplusVisibleAppearance.Copy();
-            }
-            else if (states[girl].CommittedDescriptor?.Cloth != null &&
-                     states[girl].CommittedDescriptor.Cloth.Any(value => value >= 0))
-            {
-                working = states[girl].CommittedDescriptor.Copy();
+                alreadyLplusFiltered = true;
             }
             else if (ownerAppearance.casual_descriptor_0c?.Cloth != null &&
                      ownerAppearance.casual_descriptor_0c.Cloth.Any(value => value >= 0))
@@ -1397,11 +1676,37 @@ namespace LovePlus.Demo
                 working.Hair = (int)defaults.Hair;
             }
 
+            // Raw saved/runtime coordinate descriptors carry candidate seasonal accessories
+            // (including candidate umbrella in Items[3] and winter coat in Cloth[3]).
+            // Project fallback descriptors through L+ Mode's 0x41d7ac(background=487, mode=1)
+            // filter so candidate umbrellas and outdoor coats are never published onto the model.
+            if (!alreadyLplusFiltered)
+            {
+                try
+                {
+                    if (!ownerAppearance.display_accessory_330.HasValue)
+                        ownerAppearance.display_accessory_330 = -1;
+                    if (!ownerAppearance.display_accessory_seen_32c.HasValue)
+                        ownerAppearance.display_accessory_seen_32c = 0u;
+                    working = LovePlusVisibleFashion.PrepareLover(
+                        girl, working, 487, 1,
+                        coatEquip: 0u, outerEquip: 1u,
+                        database, ownerAppearance);
+                }
+                catch
+                {
+                    working.Cloth[3] = -1;
+                    working.Variants[3] = 0;
+                    for (var slot = 0; slot < 4; slot++)
+                        working.Items[slot] = -1;
+                }
+            }
+
             var view = new CharacterState
             {
                 HasInitialAppearance = true,
                 CoatEquip = 0u,
-                OuterEquip = 0u,
+                OuterEquip = 1u,
                 DirectPublishedAppearance = working.Copy()
             };
             RestoreCoordinateAppearance(view, girl, working);
