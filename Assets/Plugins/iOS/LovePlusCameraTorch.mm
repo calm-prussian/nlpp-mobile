@@ -18,16 +18,14 @@ int LovePlusVrCameraSetTorch(int enabled) {
     if (![device lockForConfiguration:&error]) {
         return -1;
     }
-    @try {
-        AVCaptureTorchMode target = enabled != 0 ? AVCaptureTorchModeOn : AVCaptureTorchModeOff;
-        if ([device isTorchModeSupported:target]) {
-            [device setTorchMode:target];
-            return 1;
-        }
-        return 0;
-    } @finally {
-        [device unlockForConfiguration];
+    int result = 0;
+    AVCaptureTorchMode target = enabled != 0 ? AVCaptureTorchModeOn : AVCaptureTorchModeOff;
+    if ([device isTorchModeSupported:target]) {
+        [device setTorchMode:target];
+        result = 1;
     }
+    [device unlockForConfiguration];
+    return result;
 }
 
 int LovePlusOpenIosPhotosApp() {
