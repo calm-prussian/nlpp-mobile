@@ -92,6 +92,7 @@ namespace LovePlus.Demo
                 if (aboutKnownIssuesDialogRoot != null) FitSettingsPanel((RectTransform)aboutKnownIssuesDialogRoot.transform, aboutDialogArea);
                 if (aboutDisclaimerDialogRoot != null) FitSettingsPanel((RectTransform)aboutDisclaimerDialogRoot.transform, aboutDialogArea);
                 if (aboutDebugNoticeDialogRoot != null) FitSettingsPanel((RectTransform)aboutDebugNoticeDialogRoot.transform, aboutDialogArea);
+                if (aboutExperimentalDialogRoot != null) FitSettingsPanel((RectTransform)aboutExperimentalDialogRoot.transform, aboutDialogArea);
             }
         }
 

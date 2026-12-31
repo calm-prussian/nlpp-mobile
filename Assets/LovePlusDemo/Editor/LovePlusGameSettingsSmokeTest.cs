@@ -2082,6 +2082,30 @@ namespace LovePlus.Demo.Editor
                 !overlay.IsDebugNoticeDialogVisible,
                 "Clicking Debug Mode DataPlate OFF must disable without showing the enabled notice dialog.");
 
+            // 3b. Experimental Features modal dialog + VR Camera toggle defaults OFF and toggles cleanly
+            var experimentalItem = RequireTransform(root, "About Experimental Item").GetComponent<LovePlusOptionMenuItem>();
+            var experimentalHint = RequireTransform(root, "About Experimental Hint").GetComponent<Text>();
+            Require(!settings.EnableExperimentalVrCamera && experimentalHint.text == "管理开关 ›",
+                "Experimental Features must default VR Camera OFF with management hint.");
+            experimentalItem.onClick.Invoke();
+            Require(overlay.IsExperimentalDialogVisible &&
+                RequireTransform(root, "About Experimental Dialog").GetComponent<LovePlusWindowFrame>() != null,
+                "Clicking About Experimental Item must open the Experimental Features TelephonePlus dialog.");
+            var vrToggle = RequireTransform(root, "About Experimental Vr Camera Toggle").GetComponent<LovePlusOptionMenuItem>();
+            var vrPillText = RequireTransform(root, "About Vr Camera Status Text").GetComponent<Text>();
+            Require(!vrToggle.Selected && vrPillText.text == "OFF", "VR Camera experimental toggle must default to OFF.");
+            vrToggle.onClick.Invoke();
+            Require(settings.EnableExperimentalVrCamera && vrToggle.Selected && vrPillText.text == "ON" &&
+                experimentalHint.text == "已开启 1 项 ›",
+                "Enabling VR Camera experimental toggle must update settings, ON pill, and About hint.");
+            vrToggle.onClick.Invoke();
+            Require(!settings.EnableExperimentalVrCamera && !vrToggle.Selected && vrPillText.text == "OFF" &&
+                experimentalHint.text == "管理开关 ›",
+                "Disabling VR Camera experimental toggle must revert cleanly to OFF.");
+            RequireTransform(root, "About Experimental Close").GetComponent<LovePlusStandardButton>().onClick.Invoke();
+            Require(!overlay.IsExperimentalDialogVisible && overlay.IsAboutVisible,
+                "Closing Experimental Features dialog must return to About page.");
+
             // 4. Open-Source Repository item
             var repoItem = RequireTransform(root, "About Open Repository").GetComponent<LovePlusOptionMenuItem>();
             repoItem.onClick.Invoke();
@@ -2219,6 +2243,7 @@ namespace LovePlus.Demo.Editor
                 overlay.DefaultDebugEnvironmentProvider = () => simulatedDebugBuild;
                 overlay.BugReportProvider = bootstrap.BuildApplicationBugReport;
                 type.GetField("settingsOverlay", flags).SetValue(bootstrap, overlay);
+                type.GetField("gameSettingsOverlayBuilt", flags).SetValue(bootstrap, true);
                 type.GetMethod("CreateTitleOptions", flags).Invoke(bootstrap, null);
 
                 // Create a top bar HUD to verify Season Badge (date dialog) & Mode Friend Icon (RT/FRIEND dialog) gating

@@ -2682,7 +2682,7 @@ namespace LovePlus.Demo
             return PrepareMotionSelectorsAsync(selectors);
         }
 
-        private Task PrepareMotionSelectorsAsync(IEnumerable<uint> selectors)
+        internal Task PrepareMotionSelectorsAsync(IEnumerable<uint> selectors)
         {
             if (animationLibrary == null || performanceLibrary == null) return Task.CompletedTask;
             var entries = new List<LovePlusAnimationPackEntry>();

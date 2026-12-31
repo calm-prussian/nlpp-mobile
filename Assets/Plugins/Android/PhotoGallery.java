@@ -1,8 +1,10 @@
 package dev.loveplus.content;
 
 import android.Manifest;
+import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.ContentValues;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
@@ -55,6 +57,26 @@ public final class PhotoGallery {
         } catch (Exception error) {
             resolver.delete(uri, null, null);
             throw error;
+        }
+    }
+
+    /**
+     * Opens a previously exported MediaStore image URI in the device's system
+     * photo gallery viewer so the system Back gesture returns straight to the game.
+     */
+    public static boolean openInGallery(String uriString) {
+        if (uriString == null || uriString.isEmpty()) return false;
+        Activity activity = UnityPlayer.currentActivity;
+        if (activity == null) return false;
+        try {
+            Uri uri = Uri.parse(uriString);
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            intent.setDataAndType(uri, "image/*");
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            activity.startActivity(intent);
+            return true;
+        } catch (Exception ignored) {
+            return false;
         }
     }
 }

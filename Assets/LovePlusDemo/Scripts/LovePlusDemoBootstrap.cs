@@ -1957,7 +1957,7 @@ namespace LovePlus.Demo
 
         private void RefreshAppearanceLoadingHold()
         {
-            if (scenarioFashionSession?.IsAppearanceLoading == true && !titleLoverAppearanceLoading ||
+            if (scenarioFashionSession?.IsAppearanceLoading == true && !titleLoverAppearanceLoading && !vrCameraActive ||
                 backgroundPresentation?.IsLoading == true || eventSpritePresentation?.IsLoading == true)
                 appearanceLoadingHold ??= startupSequence.HoldLoading();
             else
@@ -2043,6 +2043,7 @@ namespace LovePlus.Demo
             }
             UpdateDeviceRecoveryAcceptance();
             if (roomSleepTransition?.IsSleepTransition != true) UpdateLoverHomeClock();
+            UpdateVrCamera();
             RefreshAppearanceLoadingHold();
             if (scenarioFashionSession?.IsActive == true)
             {
@@ -2150,6 +2151,7 @@ namespace LovePlus.Demo
                     BackFromVoiceBlowDebugPage(voiceBlowDebugPage);
                     return;
                 }
+                if (HandleVrCameraBackPressed()) return;
                 if (storyPhotographyDriver != null)
                 {
                     RequestCloseStoryPhotography();
@@ -3485,7 +3487,7 @@ namespace LovePlus.Demo
 
         private void UpdateScenarioViewportLayout()
         {
-            if (backgroundPresentation == null || worldCamera == null)
+            if (backgroundPresentation == null || worldCamera == null || vrCameraActive)
             {
                 return;
             }
@@ -4456,6 +4458,8 @@ namespace LovePlus.Demo
             dataManagementUi?.Hide();
             dokodemoDateUi?.Hide();
             meishiUi?.Hide();
+            CleanupVrCameraImmediate();
+            ClearVrCameraCachedLplusAppearance();
             StopOriginalScenario();
             RetireLoverCapsuleHomeGallery();
             SetStoryModePanelsInactive();
@@ -17251,6 +17255,8 @@ namespace LovePlus.Demo
 
         private void OnDestroy()
         {
+            CleanupVrCameraImmediate();
+            ClearVrCameraCachedLplusAppearance();
             DisposeMicrophoneAndVoiceSubsystem();
             RetireVoiceBlowDebugPage();
             FinishVoiceBlowDebugTest(showMenu: false);
@@ -17325,6 +17331,7 @@ namespace LovePlus.Demo
                 ResetFriendPendingMailPacing();
             }
             SyncLplusSystemNotifications(forceReschedule: paused);
+            SetVrCameraApplicationPaused(paused);
             SetLoverRenewalPaused(paused);
             WriteDeviceRecoveryLifecycleStatus(paused);
         }
