@@ -121,6 +121,7 @@ namespace LovePlus.Demo
         public bool ShowDebugFps = true;
         public bool ShowDebugVoiceTranscript;
         public bool DebugUnlockAllGallery;
+        public bool EnableExperimentalVrCamera;
 
         public static bool IsDefaultDebugEnvironment()
         {
@@ -190,6 +191,7 @@ namespace LovePlus.Demo
             ShowDebugFps = true;
             ShowDebugVoiceTranscript = false;
             DebugUnlockAllGallery = false;
+            EnableExperimentalVrCamera = false;
         }
 
         public void ResetGraphics()
@@ -301,6 +303,7 @@ namespace LovePlus.Demo
         private const string ShowDebugFpsKey = Prefix + "ShowDebugFps";
         private const string ShowDebugVoiceTranscriptKey = Prefix + "ShowDebugVoiceTranscript";
         private const string DebugUnlockAllGalleryKey = Prefix + "DebugUnlockAllGallery";
+        private const string EnableExperimentalVrCameraKey = Prefix + "EnableExperimentalVrCamera";
 
         public static LovePlusGameSettingsState Load() => Load(PlayerPrefs.GetInt, PlayerPrefs.GetFloat, PlayerPrefs.HasKey, PlayerPrefs.GetString);
 
@@ -348,7 +351,8 @@ namespace LovePlus.Demo
                     : (bool?)null,
                 ShowDebugFps = readInt(ShowDebugFpsKey, 1) != 0,
                 ShowDebugVoiceTranscript = readInt(ShowDebugVoiceTranscriptKey, 0) != 0,
-                DebugUnlockAllGallery = readInt(DebugUnlockAllGalleryKey, 0) != 0
+                DebugUnlockAllGallery = readInt(DebugUnlockAllGalleryKey, 0) != 0,
+                EnableExperimentalVrCamera = readInt(EnableExperimentalVrCameraKey, 0) != 0
             };
             if (hasKey(HighDefinitionAllKey))
                 settings.UseHighDefinitionBackgrounds = settings.UseHighDefinitionCg = readInt(HighDefinitionAllKey, 1) != 0;
@@ -405,6 +409,7 @@ namespace LovePlus.Demo
             writeInt(ShowDebugFpsKey, settings.ShowDebugFps ? 1 : 0);
             writeInt(ShowDebugVoiceTranscriptKey, settings.ShowDebugVoiceTranscript ? 1 : 0);
             writeInt(DebugUnlockAllGalleryKey, settings.DebugUnlockAllGallery ? 1 : 0);
+            writeInt(EnableExperimentalVrCameraKey, settings.EnableExperimentalVrCamera ? 1 : 0);
             deleteKey(HighDefinitionAllKey);
             commit();
         }

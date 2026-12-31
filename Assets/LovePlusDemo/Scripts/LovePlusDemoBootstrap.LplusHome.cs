@@ -722,8 +722,10 @@ namespace LovePlus.Demo
             {
                 var candidate=owner.fashionPresentation.CaptureVisibleCoordinateAppearance((uint)context.Girl);
                 var changed=appearanceCache.Accept(candidate);
+                var snapshot=appearanceCache.Capture();
+                owner.CacheLastLplusAppearanceForVrCamera(context.Girl,snapshot);
                 owner.fashionPresentation.CompleteLplusCachedAppearance((uint)context.Girl,
-                    appearanceCache.Capture(),publishModel && (forcePublication||changed));
+                    snapshot,publishModel && (forcePublication||changed));
             }
             public LovePlusLplusHomeSession.IWait Fade(bool show)
             {

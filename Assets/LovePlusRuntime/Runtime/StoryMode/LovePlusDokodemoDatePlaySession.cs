@@ -129,6 +129,88 @@ namespace LovePlus.Scenario
         public static ulong ResolveSpotLoopToken(int girlId) =>
             ((ulong)GirlBankPrefix(girlId) << 56) | 0x0003C300_01000000UL;
 
+        /// <summary>
+        /// Resolves the exact [tka]963 Guide/Pose wrapper token for (girlId, guideId 1..46, poseIndex 0..PoseCount-1)
+        /// via the original 3DS condition_database MotionQueryHashes (0x7c97d0 / 675 dateEditMotionStart).
+        /// Falls back deterministically to the sequential 0x03C307D0..0x03C3082C offset only when
+        /// conditionDatabase is unavailable.
+        /// </summary>
+        public static ulong ResolvePoseMotionToken(
+            int girlId,
+            byte guideId,
+            byte poseIndex,
+            LovePlusFriendConditionDatabase conditionDatabase = null)
+        {
+            var girl = Math.Clamp(girlId, 0, 2);
+            var clampedGuide = (byte)Math.Clamp((int)guideId, 1, GuideTable.Length);
+            var guide = GetGuide(clampedGuide);
+            var clampedPose = (byte)Math.Clamp((int)poseIndex, 0, Math.Max(0, guide.PoseCount - 1));
+
+            var db = conditionDatabase;
+            if (db == null)
+            {
+                try { db = LovePlusFriendConditionDatabase.LoadFromResources(); }
+                catch { db = null; }
+            }
+
+            if (db != null)
+            {
+                var bestToken = 0UL;
+                var bestPriority = int.MinValue;
+                foreach (var row in db.Evaluate(
+                    MotionQueryHashes[girl],
+                    predicate => EvaluatePoseOnlyPredicate(predicate, clampedGuide, clampedPose),
+                    readResultFlag: null))
+                {
+                    var bank = row.Token >> 56;
+                    if (bank == 0 || bank > 32) continue;
+                    if (row.Priority > bestPriority || (row.Priority == bestPriority && (bestToken == 0UL || row.Token < bestToken)))
+                    {
+                        bestPriority = row.Priority;
+                        bestToken = row.Token;
+                    }
+                }
+                if (bestToken != 0UL)
+                    return bestToken;
+            }
+
+            // Fallback when condition_database is absent or has no MotionQueryHashes row (Guides 45-46
+            // are triggered outside MotionQueryHashes in Dokodemo Date). Original [tka]963 places an
+            // unused 4th slot for Guide 20 at 0x03C30800, shifting Guides 21..46 by +1 (45 -> 0x082B, 46 -> 0x082C).
+            var flatIndex = 0u;
+            for (var g = 1; g < clampedGuide; g++)
+                flatIndex += GuideTable[g - 1].PoseCount;
+            if (clampedGuide >= 21)
+                flatIndex += 1u;
+            flatIndex += clampedPose;
+            return ((ulong)GirlBankPrefix(girl) << 56) | (0x0003C307_D0000000UL + ((ulong)flatIndex << 24));
+        }
+
+        private static bool EvaluatePoseOnlyPredicate(
+            LovePlusFriendConditionPredicate predicate,
+            byte guideId,
+            byte poseIndex)
+        {
+            if (predicate.Selector == 0) return true;
+            uint actual;
+            switch (predicate.Selector)
+            {
+                case 284: actual = guideId; break;
+                case 285: actual = (uint)(poseIndex + 1); break;
+                default: return false;
+            }
+            return predicate.Operand switch
+            {
+                0 => actual == predicate.Argument,
+                1 => actual != predicate.Argument,
+                2 => actual >= predicate.Argument,
+                3 => actual <= predicate.Argument,
+                4 => actual > predicate.Argument,
+                5 => actual < predicate.Argument,
+                _ => false,
+            };
+        }
+
         private static byte GirlBankPrefix(int girlId) => girlId switch
         {
             1 => 0x0B, // Rinko (k963)

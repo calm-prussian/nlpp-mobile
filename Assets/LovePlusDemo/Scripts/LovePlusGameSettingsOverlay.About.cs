@@ -48,6 +48,7 @@ namespace LovePlus.Demo
         private LovePlusOptionMenuItem aboutDebugModeItem;
         private LovePlusRoundedRectGraphic aboutDebugPillBg;
         private Text aboutDebugPillLabel;
+        private Text aboutExperimentalHintLabel;
         private Text aboutFeedbackNoticeLabel;
 
         // Shared TelephonePlus modal dialogs
@@ -69,6 +70,10 @@ namespace LovePlus.Demo
         private GameObject aboutDisclaimerDialogRoot;
         private ScrollRect aboutDisclaimerScroll;
         private GameObject aboutDebugNoticeDialogRoot;
+        private GameObject aboutExperimentalDialogRoot;
+        private LovePlusOptionMenuItem aboutExperimentalVrCameraItem;
+        private LovePlusRoundedRectGraphic aboutExperimentalVrCameraPillBg;
+        private Text aboutExperimentalVrCameraPillLabel;
 
         private bool aboutFromHost;
 
@@ -86,6 +91,7 @@ namespace LovePlus.Demo
         public bool IsKnownIssuesDialogVisible => IsAboutModalVisible && aboutKnownIssuesDialogRoot != null && aboutKnownIssuesDialogRoot.activeSelf;
         public bool IsDisclaimerDialogVisible => IsAboutModalVisible && aboutDisclaimerDialogRoot != null && aboutDisclaimerDialogRoot.activeSelf;
         public bool IsDebugNoticeDialogVisible => IsAboutModalVisible && aboutDebugNoticeDialogRoot != null && aboutDebugNoticeDialogRoot.activeSelf;
+        public bool IsExperimentalDialogVisible => IsAboutModalVisible && aboutExperimentalDialogRoot != null && aboutExperimentalDialogRoot.activeSelf;
 
         public void SetDirectAboutEntryVisible(bool visible)
         {
@@ -188,13 +194,13 @@ namespace LovePlus.Demo
                 ToggleDebugMode, interactive: true);
             CreateDebugStatusPill(aboutDebugModeItem);
 
-            // 4. 实验功能（暂时点击无用）
+            // 4. 实验功能（打开实验性功能开关弹窗）
             var experimentalItem = CreateAboutDataPlateItem(
                 aboutPanel, "About Experimental Item", "实验功能",
                 new Vector2(0f, firstRowY - rowStep * 3f), rowWidth, rowHeight,
-                null, interactive: false);
-            AddDataPlateRightText(experimentalItem, "About Experimental Hint",
-                "敬请期待", 10, FontStyle.Normal, new Color32(154, 166, 170, 255));
+                OpenExperimentalFeaturesDialog, interactive: true);
+            aboutExperimentalHintLabel = AddDataPlateRightText(experimentalItem, "About Experimental Hint",
+                "管理开关 ›", 10, FontStyle.Normal, AboutSubtleInk);
 
             // 5. 开源仓库
             var repoItem = CreateAboutDataPlateItem(
@@ -366,6 +372,7 @@ namespace LovePlus.Demo
             BuildKnownIssuesTelephoneDialog(aboutDialogArea);
             BuildDisclaimerTelephoneDialog(aboutDialogArea);
             BuildDebugNoticeTelephoneDialog(aboutDialogArea);
+            BuildExperimentalFeaturesTelephoneDialog(aboutDialogArea);
 
             aboutDialogModal.gameObject.SetActive(false);
         }
@@ -858,6 +865,109 @@ namespace LovePlus.Demo
             aboutDebugNoticeDialogRoot.SetActive(false);
         }
 
+        private void BuildExperimentalFeaturesTelephoneDialog(Transform parent)
+        {
+            var frame = LovePlusWindowFrame.Create(parent, "About Experimental Dialog",
+                LovePlusWindowStyle.TelephonePlus, Vector2.zero, new Vector2(226f, 254f));
+            frame.raycastTarget = true;
+            aboutExperimentalDialogRoot = frame.gameObject;
+
+            CreateAboutLabel(frame.transform, "Experimental Dialog Title", "实验功能",
+                14, FontStyle.Bold, TextAnchor.MiddleCenter, AboutTitleInk,
+                new Vector2(0f, 101f), new Vector2(196f, 22f));
+            AddSolidImage("Experimental Dialog Divider", frame.transform, AboutDividerColor,
+                new Vector2(0f, 83f), new Vector2(196f, 1f));
+
+            var intro = CreateAboutLabel(frame.transform, "Experimental Dialog Intro",
+                "开启后将在对应界面显示实验性功能入口。",
+                10, FontStyle.Normal, TextAnchor.MiddleCenter, AboutSubtleInk,
+                new Vector2(0f, 62f), new Vector2(196f, 24f));
+            intro.horizontalOverflow = HorizontalWrapMode.Wrap;
+
+            aboutExperimentalVrCameraItem = CreateAboutDataPlateItem(
+                frame.transform, "About Experimental Vr Camera Toggle", "VR 摄影",
+                new Vector2(0f, 24f), 196f, 34f,
+                ToggleExperimentalVrCamera, interactive: true);
+            CreateToggleStatusPill(
+                aboutExperimentalVrCameraItem,
+                "About Vr Camera Status Pill",
+                "About Vr Camera Status Text",
+                out aboutExperimentalVrCameraPillBg,
+                out aboutExperimentalVrCameraPillLabel);
+
+            var vrDesc = CreateAboutLabel(frame.transform, "Experimental Vr Camera Description",
+                "在恋人模式「选项菜单」中显示「VR 摄影」，进入后可直接打开相机并选择自由约会姿势与女友合影保存。",
+                10, FontStyle.Normal, TextAnchor.UpperLeft, SettingLabelInk,
+                new Vector2(0f, -26f), new Vector2(192f, 52f));
+            vrDesc.lineSpacing = 1.25f;
+            vrDesc.horizontalOverflow = HorizontalWrapMode.Wrap;
+            vrDesc.verticalOverflow = VerticalWrapMode.Overflow;
+
+            AddSolidImage("Experimental Footer Divider", frame.transform, AboutDividerColor,
+                new Vector2(0f, -66f), new Vector2(196f, 1f));
+
+            var closeButton = LovePlusStandardButton.Create(frame.transform, font,
+                "About Experimental Close", "关闭", new Vector2(0f, -94f), new Vector2(114f, 34f),
+                CancelAboutDialog);
+            ConfigureDialogButton(closeButton);
+
+            aboutExperimentalDialogRoot.SetActive(false);
+        }
+
+        private void CreateToggleStatusPill(
+            LovePlusOptionMenuItem item,
+            string pillName,
+            string textName,
+            out LovePlusRoundedRectGraphic pillBg,
+            out Text pillLabel)
+        {
+            var visualParent = item.Label.transform.parent;
+            var pill = CreateRectObject(pillName, visualParent);
+            var pillRect = (RectTransform)pill.transform;
+            pillRect.anchorMin = new Vector2(1f, 0.5f);
+            pillRect.anchorMax = new Vector2(1f, 0.5f);
+            pillRect.pivot = new Vector2(1f, 0.5f);
+            pillRect.anchoredPosition = new Vector2(-12f, 0f);
+            pillRect.sizeDelta = new Vector2(44f, 20f);
+
+            pillBg = pill.AddComponent<LovePlusRoundedRectGraphic>();
+            pillBg.ConfigureBorder(10f, 1.2f, new Color32(194, 204, 206, 255), 0.7f);
+            pillBg.color = new Color32(238, 242, 243, 255);
+            pillBg.raycastTarget = false;
+
+            var textNode = CreateRectObject(textName, pill.transform);
+            Stretch((RectTransform)textNode.transform);
+            pillLabel = textNode.AddComponent<Text>();
+            LovePlusFonts.Bind(pillLabel, font);
+            pillLabel.fontSize = 10;
+            pillLabel.fontStyle = FontStyle.Bold;
+            pillLabel.alignment = TextAnchor.MiddleCenter;
+            pillLabel.supportRichText = false;
+            pillLabel.raycastTarget = false;
+        }
+
+        private static void ApplyToggleStatusPillStyle(
+            LovePlusRoundedRectGraphic pillBg,
+            Text pillLabel,
+            bool enabled)
+        {
+            if (pillBg == null || pillLabel == null) return;
+            if (enabled)
+            {
+                pillBg.color = new Color32(226, 248, 247, 255);
+                pillBg.ConfigureBorder(10f, 1.2f, new Color32(72, 206, 206, 255), 0.7f);
+                pillLabel.text = "ON";
+                pillLabel.color = AboutAccentInk;
+            }
+            else
+            {
+                pillBg.color = new Color32(238, 242, 243, 255);
+                pillBg.ConfigureBorder(10f, 1.2f, new Color32(194, 204, 206, 255), 0.7f);
+                pillLabel.text = "OFF";
+                pillLabel.color = new Color32(126, 138, 142, 255);
+            }
+        }
+
         private void BuildDisclaimerTelephoneDialog(Transform parent)
         {
             var frame = LovePlusWindowFrame.Create(parent, "About Disclaimer Dialog",
@@ -984,6 +1094,22 @@ namespace LovePlus.Demo
                 ShowAboutModal(aboutDebugNoticeDialogRoot);
         }
 
+        private void OpenExperimentalFeaturesDialog()
+        {
+            Play(confirmSound);
+            RefreshAboutControls();
+            ShowAboutModal(aboutExperimentalDialogRoot);
+        }
+
+        private void ToggleExperimentalVrCamera()
+        {
+            if (settings == null) return;
+            settings.EnableExperimentalVrCamera = !settings.EnableExperimentalVrCamera;
+            Play(confirmSound);
+            RefreshAboutControls();
+            CommitChange();
+        }
+
         public void RefreshAboutControls()
         {
             if (settings == null) return;
@@ -1008,23 +1134,18 @@ namespace LovePlus.Demo
 #if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
             RefreshDeveloperToolsVisibility();
 #endif
-            if (aboutDebugPillBg != null && aboutDebugPillLabel != null)
+            ApplyToggleStatusPillStyle(aboutDebugPillBg, aboutDebugPillLabel, debugEnabled);
+            var vrCameraEnabled = settings.EnableExperimentalVrCamera;
+            if (aboutExperimentalHintLabel != null)
             {
-                if (debugEnabled)
-                {
-                    aboutDebugPillBg.color = new Color32(226, 248, 247, 255);
-                    aboutDebugPillBg.ConfigureBorder(10f, 1.2f, new Color32(72, 206, 206, 255), 0.7f);
-                    aboutDebugPillLabel.text = "ON";
-                    aboutDebugPillLabel.color = AboutAccentInk;
-                }
-                else
-                {
-                    aboutDebugPillBg.color = new Color32(238, 242, 243, 255);
-                    aboutDebugPillBg.ConfigureBorder(10f, 1.2f, new Color32(194, 204, 206, 255), 0.7f);
-                    aboutDebugPillLabel.text = "OFF";
-                    aboutDebugPillLabel.color = new Color32(126, 138, 142, 255);
-                }
+                aboutExperimentalHintLabel.text = vrCameraEnabled ? "已开启 1 项 ›" : "管理开关 ›";
+                aboutExperimentalHintLabel.color = vrCameraEnabled ? AboutAccentInk : AboutSubtleInk;
             }
+            if (aboutExperimentalVrCameraItem != null)
+            {
+                aboutExperimentalVrCameraItem.Selected = vrCameraEnabled;
+            }
+            ApplyToggleStatusPillStyle(aboutExperimentalVrCameraPillBg, aboutExperimentalVrCameraPillLabel, vrCameraEnabled);
         }
 
         private void OnAboutResourcePackClicked()
@@ -1054,6 +1175,7 @@ namespace LovePlus.Demo
             if (aboutKnownIssuesDialogRoot != null) aboutKnownIssuesDialogRoot.SetActive(targetDialog == aboutKnownIssuesDialogRoot);
             if (aboutDisclaimerDialogRoot != null) aboutDisclaimerDialogRoot.SetActive(targetDialog == aboutDisclaimerDialogRoot);
             if (aboutDebugNoticeDialogRoot != null) aboutDebugNoticeDialogRoot.SetActive(targetDialog == aboutDebugNoticeDialogRoot);
+            if (aboutExperimentalDialogRoot != null) aboutExperimentalDialogRoot.SetActive(targetDialog == aboutExperimentalDialogRoot);
             aboutDialogModal.gameObject.SetActive(true);
             aboutDialogModal.SetAsLastSibling();
         }
@@ -1226,6 +1348,7 @@ namespace LovePlus.Demo
             if (aboutKnownIssuesDialogRoot != null) aboutKnownIssuesDialogRoot.SetActive(false);
             if (aboutDisclaimerDialogRoot != null) aboutDisclaimerDialogRoot.SetActive(false);
             if (aboutDebugNoticeDialogRoot != null) aboutDebugNoticeDialogRoot.SetActive(false);
+            if (aboutExperimentalDialogRoot != null) aboutExperimentalDialogRoot.SetActive(false);
             if (aboutDialogModal != null) aboutDialogModal.gameObject.SetActive(false);
         }
 

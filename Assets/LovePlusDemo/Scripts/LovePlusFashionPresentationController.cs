@@ -69,6 +69,7 @@ namespace LovePlus.Demo
             new CharacterState(), new CharacterState(), new CharacterState()
         };
         private LovePlusFashionDocument database;
+        internal LovePlusFashionDocument Database => database;
         private LovePlusFashionCoordinateResolver coordinateResolver;
         private LovePlusFashionCoordinateEnvironment coordinateEnvironment =
             LovePlusFashionCoordinateEnvironment.PortableDefault();
@@ -1330,6 +1331,77 @@ namespace LovePlus.Demo
                 HasInitialAppearance = true,
                 CoatEquip = plan.RemoveCoat ? 0u : 1u,
                 OuterEquip = plan.ClearOuterAndHandProps ? 0u : 1u,
+                DirectPublishedAppearance = working.Copy()
+            };
+            RestoreCoordinateAppearance(view, girl, working);
+            view.HasCloth = working.Cloth.Any(value => value >= 0);
+            view.HasCommittedFashion = view.HasCloth;
+            var cloth = EffectiveClothResolutions(girl, view);
+            return cloth.Count == 0 ? null : BuildCommittedState(girl, view, cloth[0], cloth);
+        }
+
+        // Builds an isolated 3D Lover outfit snapshot for VR Camera matching the current
+        // L+ Mode model, clothes, hairstyle, hair color, and accessories without mutating
+        // live CharacterState or persistent Lover appearance (CoatEquip/OuterEquip = 0 so
+        // outdoor coats & rainy umbrellas are never forced on).
+        internal LovePlusCommittedFashionState BuildIsolatedLoverOutfit(
+            uint girl,
+            LovePlusLoverAppearanceState loverAppearance,
+            LovePlusCoordinateAppearance lplusVisibleAppearance = null,
+            int personality = 0)
+        {
+            if (database == null || girl >= states.Length) return null;
+            var ownerAppearance = loverAppearance != null ? loverAppearance.Copy() : LovePlusLoverAppearanceState.CreateNew();
+            ownerAppearance.EnsureInitializedForFashion(girl, (uint)Mathf.Clamp(personality, 0, 3));
+
+            LovePlusCoordinateAppearance working;
+            if (lplusVisibleAppearance?.Cloth != null && lplusVisibleAppearance.Cloth.Any(value => value >= 0))
+            {
+                working = lplusVisibleAppearance.Copy();
+            }
+            else if (states[girl].CommittedDescriptor?.Cloth != null &&
+                     states[girl].CommittedDescriptor.Cloth.Any(value => value >= 0))
+            {
+                working = states[girl].CommittedDescriptor.Copy();
+            }
+            else if (ownerAppearance.casual_descriptor_0c?.Cloth != null &&
+                     ownerAppearance.casual_descriptor_0c.Cloth.Any(value => value >= 0))
+            {
+                working = ownerAppearance.casual_descriptor_0c.Copy();
+            }
+            else if (states[girl].HasCloth)
+            {
+                working = CaptureCoordinateDescriptor(states[girl]);
+            }
+            else
+            {
+                var defaults = LovePlusNativeFriendPrelude.Resolve(girl, 0u, 0);
+                working = new LovePlusCoordinateAppearance
+                {
+                    Hair = (int)defaults.Hair
+                };
+                working.Cloth[0] = (int)defaults.Body;
+                working.Cloth[2] = defaults.Leg;
+                working.Variants[2] = defaults.LegVariant;
+                Array.Copy(defaults.HairColor, working.Color, Math.Min(defaults.HairColor.Length, working.Color.Length));
+            }
+
+            if (working.Hair < 0 && ownerAppearance.hair_210 >= 0)
+            {
+                var hairSel = LovePlusLoverDateHair.Selector((int)girl, ownerAppearance.hair_210, ownerAppearance.hair_212);
+                if (hairSel >= 0) working.Hair = hairSel;
+            }
+            if (working.Hair < 0)
+            {
+                var defaults = LovePlusNativeFriendPrelude.Resolve(girl, 0u, 0);
+                working.Hair = (int)defaults.Hair;
+            }
+
+            var view = new CharacterState
+            {
+                HasInitialAppearance = true,
+                CoatEquip = 0u,
+                OuterEquip = 0u,
                 DirectPublishedAppearance = working.Copy()
             };
             RestoreCoordinateAppearance(view, girl, working);

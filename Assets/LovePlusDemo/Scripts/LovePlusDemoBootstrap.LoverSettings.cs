@@ -16,6 +16,19 @@ namespace LovePlus.Demo
         private LovePlusRoomWallpaperStore RoomWallpaper =>
             LovePlusRoomWallpaperStore.ForSlot(gallerySaveRoot, persistentSession?.SlotName);
 
+        public bool IsLoverVrCameraMenuAvailable =>
+            IsExperimentalVrCameraEnabled && ResolveActiveLoverModeForVrCamera() != null;
+
+        private LovePlusLoverModeState ResolveActiveLoverModeForVrCamera()
+        {
+            if (IsSkipHome && skipSession?.Progression?.LoverMode?.IsActive == true)
+                return skipSession.Progression.LoverMode;
+            if (persistentSession?.Progression?.LoverMode?.IsActive == true &&
+                persistentSession.Progression.IsRetrospectActive != true)
+                return persistentSession.Progression.LoverMode;
+            return null;
+        }
+
         private void ShowLoverSettingsMenu(bool fromSkip)
         {
             CreateGameSettingsOverlay();
@@ -40,6 +53,8 @@ namespace LovePlus.Demo
             };
             if (!fromSkip)
                 entries.Add(("Lover Time Settings", "时间设置", ShowLoverTimeSettings, true));
+            if (IsLoverVrCameraMenuAvailable)
+                entries.Add(("Lover VR Camera", "VR 摄影", OpenLoverVrCamera, true));
             if (IsDebugModeEnabled)
                 entries.Add(("Lover UI Debug Settings", "调试菜单", ShowLoverRoomDebugMenu, false));
             entries.Add(("Lover About Settings", "关于", ShowLoverAboutPage, true));
