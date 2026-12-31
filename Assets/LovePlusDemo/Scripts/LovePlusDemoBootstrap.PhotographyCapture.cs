@@ -146,7 +146,7 @@ namespace LovePlus.Demo
                 // intermediate HDR/resolve path even for an unchanged actor.
                 capture = new LovePlusPhotographyPreview(camera, CaptureLoverPhotographyFrameSource(),
                     useViewportOutline: true,
-                    enableOutline: gameSettings?.EnableCharacterOutline != false);
+                    enableOutline: gameSettings?.EnableCharacterOutline == true);
                 capture.RenderFrame();
                 var mask = owner.RequiresSceneMask ? LovePlusPhotographyStencilCapture.ReadMask(target) : null;
                 RenderTexture.active = target;

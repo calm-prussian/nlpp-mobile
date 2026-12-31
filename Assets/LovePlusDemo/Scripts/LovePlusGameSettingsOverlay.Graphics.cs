@@ -356,7 +356,7 @@ namespace LovePlus.Demo
                     CommitChange();
                 }, fontSize: 11);
             RowLabel("Character Outline Label", "角色描边", -43);
-            characterOutlineToggle = LovePlusTexturedButton.Create(panel, font, "Character Outline", "原版开启",
+            characterOutlineToggle = LovePlusTexturedButton.Create(panel, font, "Character Outline", "关闭",
                 new Vector2(32, -43), new Vector2(134, 25), () =>
                 {
                     settings.EnableCharacterOutline = !settings.EnableCharacterOutline;

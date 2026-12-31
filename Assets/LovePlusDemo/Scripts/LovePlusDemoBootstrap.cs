@@ -1835,7 +1835,7 @@ namespace LovePlus.Demo
                 startupContentScan?.Status == TaskStatus.RanToCompletion ? startupContentScan.Result : null);
             scenarioFashionSession.BindCharacterCamera(worldCamera);
             scenarioFashionSession.ConfigureCharacterOutline(
-                gameSettings?.EnableCharacterOutline != false,
+                gameSettings?.EnableCharacterOutline == true,
                 () => loverPhotographyPreview != null ||
                       loverPhotography != null ||
                       storyPhotographyDriver != null ||

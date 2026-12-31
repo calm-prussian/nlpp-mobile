@@ -579,7 +579,7 @@ namespace LovePlus.Demo
                     modelSession = new LovePlusExternalModelCommandSession(
                         actorPlacement, fallbackAvatar, startupPerformanceLibrary, scan);
                     modelSession.BindCharacterCamera(captureCamera);
-                    modelSession.ConfigureCharacterOutline(gameSettings?.EnableCharacterOutline != false, () => false);
+                    modelSession.ConfigureCharacterOutline(gameSettings?.EnableCharacterOutline == true, () => false);
                     await modelSession.ApplyFashionStateAsync(outfit);
                     coordinateRoot.localPosition = Vector3.zero;
                     coordinateRoot.localRotation = Quaternion.Euler(0f, 180f, 0f);

@@ -26,7 +26,7 @@ namespace LovePlus.Demo
             public int SyncedLightingPreset;
         }
 
-        private bool regularOutlineEnabled = true;
+        private bool regularOutlineEnabled;
         private Func<bool> regularOutlineSuspended;
         private bool suppressRegularOutline;
         private CommandBuffer regularOutlinePrepassCommands;
