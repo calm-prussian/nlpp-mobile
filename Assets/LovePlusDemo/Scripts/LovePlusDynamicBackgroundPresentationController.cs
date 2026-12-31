@@ -33,6 +33,7 @@ namespace LovePlus.Demo
             private readonly List<Mesh> ownedMeshes;
             private readonly List<IDisposable> textureLeases;
             private readonly Dictionary<int, Material> animationMaterials = new Dictionary<int, Material>();
+            private bool hasUploadedInitialManm;
             public LovePlusNativeManmPlayer Animation { get; private set; }
             public int NativeSlot { get; }
 
@@ -105,6 +106,8 @@ namespace LovePlus.Demo
             public void StepMaterials(float frames)
             {
                 if (Animation == null) return;
+                if (frames == 0f && hasUploadedInitialManm) return;
+                hasUploadedInitialManm = true;
                 Animation.StepFrames(frames);
                 foreach (var pair in Animation.Targets)
                 {
@@ -144,11 +147,15 @@ namespace LovePlus.Demo
             }
         }
 
-        private const int MaxCachedBackgroundTemplates = 8;
+        private const int MaxCachedBackgroundTemplates = 14;
+        private const long BackgroundTextureCacheByteBudget = 64L * 1024L * 1024L;
         private readonly Dictionary<string, (GltfImport importer, LinkedListNode<string> node)> modelTemplateCache =
             new Dictionary<string, (GltfImport importer, LinkedListNode<string> node)>(StringComparer.Ordinal);
         private readonly LinkedList<string> modelTemplateLru = new LinkedList<string>();
-        private readonly LovePlusOriginalTextureCache originalTextureCache = new LovePlusOriginalTextureCache(96);
+        private readonly Dictionary<(string model, int slot), Mesh> patchedSecondaryUvMeshCache =
+            new Dictionary<(string, int), Mesh>();
+        private readonly LovePlusOriginalTextureCache originalTextureCache =
+            new LovePlusOriginalTextureCache(BackgroundTextureCacheByteBudget);
 
         private Camera worldCamera;
         private Transform coordinateRoot;
@@ -350,7 +357,7 @@ namespace LovePlus.Demo
                 if (synchronous)
                 {
                     resolvedScan = injectedScan ?? LovePlusExternalContentScanner.ScanFast(root);
-                    textureLibrary = new LovePlusFashionTextureLibrary(resolvedScan.RootPath);
+                    textureLibrary = LovePlusFashionTextureLibrary.AcquireShared(resolvedScan.RootPath);
                     resourcePreparation = Task.CompletedTask;
                 }
                 else
@@ -366,7 +373,7 @@ namespace LovePlus.Demo
             resolvedScan = injectedScan ?? await Task.Run(() =>
                 LovePlusExternalContentScanner.ScanFast(root)).ConfigureAwait(false);
             textureLibrary = await Task.Run(() =>
-                new LovePlusFashionTextureLibrary(resolvedScan.RootPath)).ConfigureAwait(false);
+                LovePlusFashionTextureLibrary.AcquireShared(resolvedScan.RootPath)).ConfigureAwait(false);
         }
 
         public bool Present(uint backgroundId, uint contextMask, int previousWeather = 0,
@@ -488,6 +495,7 @@ namespace LovePlus.Demo
                 await PrepareResourcesAsync();
                 cancellationToken.ThrowIfCancellationRequested();
                 var scan = resolvedScan;
+                var prefetchedBytes = await BeginModelBytePrefetchAsync(scene, roomClock, scan, cancellationToken);
 
                 for (var index = 0; index < scene.Native.models.Length; index++)
                 {
@@ -498,10 +506,11 @@ namespace LovePlus.Demo
                     if (string.IsNullOrEmpty(model)) continue;
                     var component = model.Substring(model.LastIndexOf('_') + 1);
                     var importer = await AcquireTemplateImporterAsync(
-                        scene, component, model, scan, cancellationToken);
+                        scene, component, model, scan, cancellationToken, prefetchedBytes);
                     var part = await InstantiatePartFromTemplateAsync(
                         component, model, index - 1, importer, presentationRoot, gameObject.layer,
                         cancellationToken, textureLibrary, originalTextureCache,
+                        patchedSecondaryUvMeshCache,
                         scene9: scene.Native.scene_type == 314);
                     // Original1d08cc adds -10 native units to the stationary room model,
                     // then attaches seasonal bedding and (at night) closed curtains via 1ceea0.
@@ -509,7 +518,7 @@ namespace LovePlus.Demo
                     {
                         part.Container.transform.localPosition = new Vector3(0, 0, scene.Native.translation_z * .01f);
                         await LoadRoomScene8AttachmentsAsync(
-                            scene, part, roomClock, scan, cancellationToken);
+                            scene, part, roomClock, scan, cancellationToken, prefetchedBytes);
                     }
                     staged.Add(part);
                     if (palette.HasValue) part.SetPalette(palette.Value);
@@ -575,7 +584,8 @@ namespace LovePlus.Demo
             LoadedPart mainPart,
             DateTime roomClock,
             LovePlusContentScanResult scan,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            IReadOnlyDictionary<string, Task<byte[]>> prefetchedBytes = null)
         {
             var sceneType = scene.Native.scene_type;
             var bedding = LovePlusRoomAttachmentData.SeasonalBeddingModel(sceneType, roomClock.Month);
@@ -586,7 +596,7 @@ namespace LovePlus.Demo
                 cancellationToken.ThrowIfCancellationRequested();
                 var attachmentName = attachmentModel.Substring(attachmentModel.LastIndexOf('/') + 1);
                 var importer = await AcquireTemplateImporterAsync(
-                    scene, attachmentName, attachmentModel, scan, cancellationToken);
+                    scene, attachmentName, attachmentModel, scan, cancellationToken, prefetchedBytes);
                 var container = new GameObject("Room Attachment - " + attachmentName);
                 container.layer = gameObject.layer;
                 container.transform.SetParent(mainPart.Container.transform, false);
@@ -625,12 +635,112 @@ namespace LovePlus.Demo
             }
         }
 
+        private async Task<Dictionary<string, Task<byte[]>>> BeginModelBytePrefetchAsync(
+            LovePlusDynamicBackgroundScene scene,
+            DateTime roomClock,
+            LovePlusContentScanResult scan,
+            CancellationToken cancellationToken)
+        {
+            var requested = new List<(string model, string component)>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var model in scene.Native.models)
+            {
+                if (string.IsNullOrEmpty(model) || modelTemplateCache.ContainsKey(model) || !seen.Add(model))
+                    continue;
+                requested.Add((model, model.Substring(model.LastIndexOf('_') + 1)));
+            }
+            if (scene.Native.scene_type >= 0 && scene.Native.scene_type < 9)
+            {
+                var bedding = LovePlusRoomAttachmentData.SeasonalBeddingModel(scene.Native.scene_type, roomClock.Month);
+                var curtain = LovePlusRoomAttachmentData.NightCurtainModel(scene.Native.scene_type, roomClock);
+                foreach (var attachment in new[] { bedding, curtain })
+                {
+                    if (string.IsNullOrEmpty(attachment) || modelTemplateCache.ContainsKey(attachment) || !seen.Add(attachment))
+                        continue;
+                    requested.Add((attachment, attachment.Substring(attachment.LastIndexOf('/') + 1)));
+                }
+            }
+            if (requested.Count <= 1) return null;
+
+            var needsModelLib = false;
+            for (var i = 0; i < requested.Count; i++)
+            {
+                var file = scan.FindFile(LovePlusDynamicBackgroundResolver.ContentPackageId, scene.ContentFileId(requested[i].component));
+                if (file == null || file.Status != LovePlusContentFileStatus.Available)
+                {
+                    needsModelLib = true;
+                    break;
+                }
+            }
+            if (needsModelLib && modelLibrary == null)
+            {
+                var (acquired, error) = await Task.Run(() =>
+                {
+                    var ok = LovePlusModelDebugLibrary.TryAcquireShared(scan, out var lib, out var err);
+                    return (ok ? lib : null, err);
+                }, cancellationToken);
+                if (acquired == null) throw new InvalidDataException(error);
+                modelLibrary = acquired;
+            }
+
+            var tasks = new Dictionary<string, Task<byte[]>>(requested.Count, StringComparer.Ordinal);
+            var libRef = modelLibrary;
+            for (var i = 0; i < requested.Count; i++)
+            {
+                var (model, component) = requested[i];
+                var file = scan.FindFile(LovePlusDynamicBackgroundResolver.ContentPackageId, scene.ContentFileId(component));
+                if (file != null && file.Status == LovePlusContentFileStatus.Available)
+                {
+                    var fullPath = file.FullPath;
+                    tasks[model] = Task.Run(() => File.ReadAllBytes(fullPath), cancellationToken);
+                }
+                else
+                {
+                    var asset = libRef?.Find(model);
+                    if (asset != null)
+                        tasks[model] = Task.Run(asset.ReadModelBytes, cancellationToken);
+                }
+            }
+            return tasks;
+        }
+
+        private static bool AllModelDrawsUseComplexTextures(string model)
+        {
+            var draws = LovePlusNativeLighting.ResolveCompositeDrawOrder(new[] { model });
+            if (draws == null || draws.Count == 0) return false;
+            return LovePlusNativeMaterialState.AllSlotsUseComplexTextures(
+                model, draws.Select(draw => draw.MaterialSlot));
+        }
+
+        private void EvictPatchedMeshesForModel(string model)
+        {
+            if (patchedSecondaryUvMeshCache.Count == 0 || string.IsNullOrEmpty(model)) return;
+            List<(string model, int slot)> toRemove = null;
+            foreach (var key in patchedSecondaryUvMeshCache.Keys)
+            {
+                if (string.Equals(key.model, model, StringComparison.Ordinal))
+                {
+                    toRemove ??= new List<(string, int)>();
+                    toRemove.Add(key);
+                }
+            }
+            if (toRemove == null) return;
+            for (var i = 0; i < toRemove.Count; i++)
+            {
+                var key = toRemove[i];
+                if (patchedSecondaryUvMeshCache.TryGetValue(key, out var mesh))
+                    DestroyObject(mesh);
+                patchedSecondaryUvMeshCache.Remove(key);
+            }
+        }
+
         private async Task<GltfImport> AcquireTemplateImporterAsync(
             LovePlusDynamicBackgroundScene scene,
             string component,
             string model,
             LovePlusContentScanResult scan,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            IReadOnlyDictionary<string, Task<byte[]>> prefetchedBytes = null)
         {
             if (modelTemplateCache.TryGetValue(model, out var cached))
             {
@@ -638,29 +748,46 @@ namespace LovePlus.Demo
                 modelTemplateLru.AddLast(cached.node);
                 return cached.importer;
             }
-            var file = scan.FindFile(
-                LovePlusDynamicBackgroundResolver.ContentPackageId,
-                scene.ContentFileId(component));
             byte[] bytes;
-            if (file != null && file.Status == LovePlusContentFileStatus.Available)
-                bytes = await Task.Run(() => File.ReadAllBytes(file.FullPath), cancellationToken);
+            if (prefetchedBytes != null && prefetchedBytes.TryGetValue(model, out var prefetchedTask))
+            {
+                bytes = await prefetchedTask;
+            }
             else
             {
-                if (modelLibrary == null && !LovePlusModelDebugLibrary.TryCreate(scan, out modelLibrary, out var error))
-                    throw new InvalidDataException(error);
-                var asset = modelLibrary.Find(model);
-                if (asset == null) throw new InvalidDataException("Missing dynamic model: " + model);
-                bytes = await Task.Run(asset.ReadModelBytes, cancellationToken);
+                var file = scan.FindFile(
+                    LovePlusDynamicBackgroundResolver.ContentPackageId,
+                    scene.ContentFileId(component));
+                if (file != null && file.Status == LovePlusContentFileStatus.Available)
+                    bytes = await Task.Run(() => File.ReadAllBytes(file.FullPath), cancellationToken);
+                else
+                {
+                    if (modelLibrary == null)
+                    {
+                        var (acquired, error) = await Task.Run(() =>
+                        {
+                            var ok = LovePlusModelDebugLibrary.TryAcquireShared(scan, out var lib, out var err);
+                            return (ok ? lib : null, err);
+                        }, cancellationToken);
+                        if (acquired == null) throw new InvalidDataException(error);
+                        modelLibrary = acquired;
+                    }
+                    var asset = modelLibrary.Find(model);
+                    if (asset == null) throw new InvalidDataException("Missing dynamic model: " + model);
+                    bytes = await Task.Run(asset.ReadModelBytes, cancellationToken);
+                }
             }
             var importer = new GltfImport(
                 deferAgent: deferAgent,
                 materialGenerator: new LovePlusModelMaterialGenerator());
             try
             {
+                var needGltfMips = Application.isMobilePlatform && !Application.isEditor &&
+                                   !AllModelDrawsUseComplexTextures(model);
                 var settings = new ImportSettings
                 {
                     AnimationMethod = AnimationMethod.None,
-                    GenerateMipMaps = Application.isMobilePlatform && !Application.isEditor,
+                    GenerateMipMaps = needGltfMips,
                     AnisotropicFilterLevel = 1,
                     NodeNameMethod = NameImportMethod.Original,
                 };
@@ -687,6 +814,7 @@ namespace LovePlus.Demo
                     if (modelTemplateCache.TryGetValue(oldestKey, out var evicted))
                     {
                         modelTemplateCache.Remove(oldestKey);
+                        EvictPatchedMeshesForModel(oldestKey);
                         evicted.importer.Dispose();
                     }
                 }
@@ -709,6 +837,7 @@ namespace LovePlus.Demo
             CancellationToken cancellationToken,
             LovePlusFashionTextureLibrary textures,
             LovePlusOriginalTextureCache textureCache,
+            IDictionary<(string model, int slot), Mesh> patchedMeshCache,
             bool scene9 = false)
         {
             var container = new GameObject("Dynamic Background - " + component);
@@ -736,7 +865,7 @@ namespace LovePlus.Demo
                         "glTFast could not instantiate " + model + ".");
                 }
                 cancellationToken.ThrowIfCancellationRequested();
-                PatchMissingRoomSecondaryUvs(container, model, ownedMeshes);
+                PatchMissingRoomSecondaryUvs(container, model, ownedMeshes, patchedMeshCache);
                 ApplyEnvironmentUnlitMaterials(container, ownedMaterials, model, scene9);
                 await LovePlusNativeMaterialState.LoadComplexTexturesAsync(
                     container, ownedTextures, cancellationToken, textures, importer.DeferAgent, textureCache, textureLeases);
@@ -770,6 +899,7 @@ namespace LovePlus.Demo
                 {
                     modelTemplateCache.Remove(key);
                     modelTemplateLru.Remove(entry.node);
+                    EvictPatchedMeshesForModel(key);
                     entry.importer.Dispose();
                 }
             }
@@ -779,7 +909,8 @@ namespace LovePlus.Demo
         private static void PatchMissingRoomSecondaryUvs(
             GameObject root,
             string model,
-            ICollection<Mesh> ownedMeshes)
+            ICollection<Mesh> ownedMeshes,
+            IDictionary<(string model, int slot), Mesh> patchedMeshCache = null)
         {
             foreach (var renderer in root.GetComponentsInChildren<Renderer>(true))
             {
@@ -793,6 +924,15 @@ namespace LovePlus.Demo
                 var match = Regex.Match(materials[0].name, @"(?:^|::)material_(\d+)");
                 if (!match.Success) continue;
                 var slot = int.Parse(match.Groups[1].Value);
+                var cacheKey = (model, slot);
+                if (patchedMeshCache != null &&
+                    patchedMeshCache.TryGetValue(cacheKey, out var cachedPatchedMesh) &&
+                    cachedPatchedMesh != null)
+                {
+                    if (skinned != null) skinned.sharedMesh = cachedPatchedMesh;
+                    else if (filter != null) filter.sharedMesh = cachedPatchedMesh;
+                    continue;
+                }
                 if (!LovePlusRoomSecondaryUvData.TryGet(model, slot, out var uvData)) continue;
                 var sourceIndices = sourceMesh.triangles;
                 if (sourceIndices.Length != uvData.CornerUvIndices.Length) continue;
@@ -854,7 +994,10 @@ namespace LovePlus.Demo
                     patched.bindposes = sourceMesh.bindposes;
                 }
                 patched.SetTriangles(newIndices, 0, calculateBounds: true);
-                ownedMeshes.Add(patched);
+                if (patchedMeshCache != null)
+                    patchedMeshCache[cacheKey] = patched;
+                else
+                    ownedMeshes.Add(patched);
                 if (skinned != null) skinned.sharedMesh = patched;
                 else if (filter != null) filter.sharedMesh = patched;
             }
@@ -1058,6 +1201,8 @@ namespace LovePlus.Demo
             foreach (var entry in modelTemplateCache.Values) entry.importer?.Dispose();
             modelTemplateCache.Clear();
             modelTemplateLru.Clear();
+            foreach (var mesh in patchedSecondaryUvMeshCache.Values) DestroyObject(mesh);
+            patchedSecondaryUvMeshCache.Clear();
             originalTextureCache.Dispose();
             if (presentationRoot != null)
             {

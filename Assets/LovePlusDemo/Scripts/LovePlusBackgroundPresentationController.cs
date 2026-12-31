@@ -620,7 +620,7 @@ namespace LovePlus.Demo
                 filterMode = FilterMode.Bilinear,
                 wrapMode = TextureWrapMode.Clamp
             };
-            if (!texture.LoadImage(File.ReadAllBytes(path), false))
+            if (!texture.LoadImage(File.ReadAllBytes(path), !Application.isEditor))
             {
                 Destroy(texture);
                 throw new InvalidDataException(
@@ -899,7 +899,7 @@ namespace LovePlus.Demo
             var isPyramidCamelDualScreen = staticImageBackgroundId == 20020u &&
                 Current?.Resource.background_id == staticImageBackgroundId &&
                 sprite != solidColorSprite && storyPhotographyViewRotation.Equals(Quaternion.identity);
-            var isSeatedRoomTable = staticImageBackgroundId is 10103u or 10104u &&
+            var isSeatedRoomTable = staticImageBackgroundId is 10103u or 10104u or 10105u &&
                 Current?.Resource.background_id == staticImageBackgroundId &&
                 HasVisibleSceneObject &&
                 sprite != solidColorSprite && storyPhotographyViewRotation.Equals(Quaternion.identity) &&

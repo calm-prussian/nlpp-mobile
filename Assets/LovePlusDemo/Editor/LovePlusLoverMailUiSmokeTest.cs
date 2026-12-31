@@ -22,6 +22,8 @@ namespace LovePlus.Demo.Editor
         private static int stage;
         private static readonly DateTime MailClock = new DateTime(2012, 4, 8, 9, 0, 0);
         private static bool meetingReply;
+        private static bool photoMailSmoke;
+        private static double photoViewerFadeDeadline;
         private static int selectedReply;
         private static byte legacyResultKind;
         private static GameObject cameraRoot;
@@ -33,19 +35,23 @@ namespace LovePlus.Demo.Editor
             if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
                 throw new InvalidOperationException("Mail UI smoke needs a graphics device; omit -nographics.");
             meetingReply=Environment.GetEnvironmentVariable("LOVEPLUS_MAIL_MEETING_REPLY")=="1";
+            photoMailSmoke=Environment.GetEnvironmentVariable("LOVEPLUS_MAIL_PHOTO_SMOKE")=="1";
             var legacyKind=Environment.GetEnvironmentVariable("LOVEPLUS_MAIL_LEGACY_RESULT");
             legacyResultKind=string.IsNullOrWhiteSpace(legacyKind)?(byte)0:byte.Parse(legacyKind);
             if(legacyResultKind!=0 && (legacyResultKind<11 || legacyResultKind>14 || meetingReply))
                 throw new InvalidOperationException("Legacy result mail UI requires one original kind11..14 and no meeting reply.");
             selectedReply=Environment.GetEnvironmentVariable("LOVEPLUS_MAIL_MEETING_DECLINE")=="1"?190:189;
-            output=Path.GetFullPath("build/lover-mail-ui/"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss"));
+            output=Path.GetFullPath("Builds/tmp/lover-mail-ui/"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss"));
             Directory.CreateDirectory(output);
             previousContentRoot=Environment.GetEnvironmentVariable("LOVEPLUS_EXTERNAL_CONTENT_ROOT");
             if(string.IsNullOrWhiteSpace(previousContentRoot))
             {
-                var full=Path.GetFullPath("build/LovePlusContentFull/v1");
-                Environment.SetEnvironmentVariable("LOVEPLUS_EXTERNAL_CONTENT_ROOT",Directory.Exists(full)
-                    ? full : Path.GetFullPath("build/LovePlusContent/v1"));
+                var full=Path.GetFullPath("Builds/compiled/macos");
+                var rom=Path.GetFullPath("resource/rom");
+                if(LovePlus.Content.LovePlusResources.HasContentIndex(full) && File.Exists(Path.Combine(full,"catalog.json")))
+                    Environment.SetEnvironmentVariable("LOVEPLUS_EXTERNAL_CONTENT_ROOT",full);
+                else if(File.Exists(Path.Combine(rom,"catalog.json")))
+                    Environment.SetEnvironmentVariable("LOVEPLUS_EXTERNAL_CONTENT_ROOT",rom);
             }
             previousRoot=Environment.GetEnvironmentVariable("LOVEPLUS_DEMO_SAVE_ROOT");
             Environment.SetEnvironmentVariable("LOVEPLUS_DEMO_SAVE_ROOT",Path.Combine(output,"saves"));
@@ -132,7 +138,28 @@ namespace LovePlus.Demo.Editor
                     session.ScenarioState.RestoreSnapshot(snapshot);
                     var delivery=new LovePlusLoverResultMailDelivery(session.ScenarioState,session.Progression);
                     LovePlusFriendMail received;
-                    if(meetingReply)
+                    if(photoMailSmoke)
+                    {
+                        session.Progression.LoverMode.AddFriendshipDelta(1000);
+                        session.Progression.LoverMode.Appearance.EnsureInitializedForFashion(0u, 3u);
+                        session.Progression.LoverMode.Appearance.flags_20c &= ~0x80u;
+                        session.ScenarioState.WriteNativeValue(LovePlusLoverStatisticsState.ClockTotalsKnownKey, 1u);
+                        session.ScenarioState.WriteNativeValue(LovePlusLoverStatisticsState.ClockTotalsKnownKey + 1u, 23u);
+                        var preNotices = new LovePlusLoverMailNotificationState(session.ScenarioState);
+                        foreach (var fixedId in new[] { 0x532, 0x545, 0x563 })
+                            preNotices.ObserveReceived(fixedId, 0, true);
+                        var photoClock = new DateTime(2012, 4, 8, 12, 15, 0);
+                        Set("loverEditorClock", (Func<DateTime>)(() => photoClock));
+                        LovePlusPhotoMailRules.StageExplicit(session.ScenarioState, photoClock, 0x597, 2);
+                        var count = (int)Call("PollLoverResultMail", photoClock);
+                        Require(count == 1, "PollLoverResultMail did not deliver isolated staged 0x597 Photo Mail");
+                        received = session.Progression.FriendMode.Communications.Mail.Single(m => m.NativeMailId == 0x597);
+                        Require(received.NativeHasAttachment && received.NativeDownloadedGroup == 2,
+                            "0x597 Photo Mail missing NativeHasAttachment or NativeDownloadedGroup");
+                        mailId = received.Id;
+                        stage = 10; return;
+                    }
+                    else if(meetingReply)
                     {
                         new LovePlusLoverMailNotificationState(session.ScenarioState).ObservePrivateFlag(14,false);
                         received=delivery.AttemptMeeting(MailClock.Date.AddHours(8),false,false).Received;
@@ -154,6 +181,27 @@ namespace LovePlus.Demo.Editor
                     Require(received!=null,"Real fixed-mail receiver fixture failed");mailId=received.Id;
                     friendBaseline=FriendState(session);loverBaseline=JsonConvert.SerializeObject(session.Progression.LoverMode.CaptureSnapshot());
                     stage=2;return;
+                }
+                if(stage==10)
+                {
+                    var captureTask = Get<System.Threading.Tasks.Task>("activePhotoMailCaptureQueue");
+                    if (captureTask != null && !captureTask.IsCompleted) return;
+                    var incoming = session.Progression.FriendMode.Communications.Mail.Single(m => m.Id == mailId);
+                    var entry = (LovePlusPhotoAlbumEntry)Call("ResolveLoverMailPhotoAttachment", incoming);
+                    Require(entry != null && File.Exists(entry.ImagePath), "Offscreen 3D Photo Mail PNG was not written to PhotoAlbum");
+                    var renderedBytes = File.ReadAllBytes(entry.ImagePath);
+                    File.Copy(entry.ImagePath, Path.Combine(output, "rendered-photo-mail-200x200.png"), true);
+                    var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                    Require(tex.LoadImage(renderedBytes) && tex.width == 200 && tex.height == 200,
+                        $"Expected 200x200 Photo Mail PNG, got {tex.width}x{tex.height}");
+                    var px = tex.GetPixels32();
+                    UnityEngine.Object.DestroyImmediate(tex);
+                    Require(px.All(c => c.a == 255), "Photo Mail PNG contains non-opaque alpha pixels");
+                    var distinctColors = px.Select(c => ((int)c.r << 16) | ((int)c.g << 8) | c.b).Distinct().Count();
+                    Require(distinctColors > 200, $"Photo Mail 3D render looks blank/flat (only {distinctColors} distinct RGB colors)");
+                    friendBaseline = FriendState(session);
+                    loverBaseline = JsonConvert.SerializeObject(session.Progression.LoverMode.CaptureSnapshot());
+                    stage = 2; return;
                 }
                 if(stage==2)
                 {
@@ -190,6 +238,16 @@ namespace LovePlus.Demo.Editor
                     Canvas.ForceUpdateCanvases();
                     Require(!body.text.Contains("▲"),"Unbound mail name token shown");
                     Capture("letter");
+                    if(photoMailSmoke)
+                    {
+                        var attachBtn = ui.GetComponentsInChildren<RectTransform>(true).SingleOrDefault(r => r.name == "Pts_BtnAttach");
+                        Require(attachBtn != null && attachBtn.gameObject.activeInHierarchy &&
+                            attachBtn.GetComponentsInChildren<Text>(true).Length == 0,
+                            "Letter page missing graphical Pts_BtnAttach button");
+                        attachBtn.Find("Touch").GetComponent<Button>().onClick.Invoke();
+                        photoViewerFadeDeadline = EditorApplication.timeSinceStartup + 0.35;
+                        stage = 11; return;
+                    }
                     if(meetingReply)
                     {
                         var reply = ui.GetComponentsInChildren<LovePlusTexturedButton>().Single(button => button.name == "Reply Button");
@@ -206,6 +264,28 @@ namespace LovePlus.Demo.Editor
                     }
                     ui.Back();
                     stage=5;return;
+                }
+                if(stage==11)
+                {
+                    if (EditorApplication.timeSinceStartup < photoViewerFadeDeadline) return;
+                    Require(ui.IsAttachmentViewerOpen, "Photo attachment viewer did not open");
+                    var flame = ui.GetComponentsInChildren<RectTransform>(true).SingleOrDefault(r => r.name == "Mail_Pic_Flame");
+                    var photo = ui.GetComponentsInChildren<RectTransform>(true).SingleOrDefault(r => r.name == "Attachment Photo");
+                    Require(flame != null && flame.gameObject.activeInHierarchy && flame.sizeDelta == new Vector2(256, 256) &&
+                        photo != null && photo.gameObject.activeInHierarchy && photo.sizeDelta == new Vector2(200, 200),
+                        "Photo viewer missing 256x256 Mail_Pic_Flame or 200x200 Attachment Photo");
+                    Capture("photo-viewer");
+                    ui.transform.Find("Attachment Overlay/Modal Input Blocker").GetComponent<Button>().onClick.Invoke();
+                    photoViewerFadeDeadline = EditorApplication.timeSinceStartup + 0.35;
+                    stage = 12; return;
+                }
+                if(stage==12)
+                {
+                    if (EditorApplication.timeSinceStartup < photoViewerFadeDeadline) return;
+                    Require(!ui.IsAttachmentViewerOpen && ui.CurrentPage == LovePlusFriendMailUi.Page.Letter,
+                        "Tap-anywhere dismiss did not return cleanly to Page.Letter");
+                    ui.Back();
+                    stage = 5; return;
                 }
                 if(stage==7)
                 {

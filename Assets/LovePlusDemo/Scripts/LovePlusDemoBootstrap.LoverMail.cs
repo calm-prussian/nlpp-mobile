@@ -15,6 +15,11 @@ namespace LovePlus.Demo
         private ScenarioGameState loverMailBoundState;
         private LovePlusFriendMailNativeCatalog loverMailNativeCatalog;
         private System.Collections.Generic.IReadOnlyList<LovePlusPhotoAlbumEntry> loverMailPhotoAttachmentCache;
+        private readonly System.Collections.Generic.HashSet<int> pendingPhotoMailCaptureSlots =
+            new System.Collections.Generic.HashSet<int>();
+        private System.Threading.Tasks.Task activePhotoMailCaptureQueue = System.Threading.Tasks.Task.CompletedTask;
+        private const int PhotoMailPixelSize = 200;
+        private const int PhotoMailStudioLayer = 31;
 
         private void BindLoverMailState()
         {
@@ -63,9 +68,10 @@ namespace LovePlus.Demo
             loverMailNativeCatalog ??= LovePlusFriendMailNativeCatalog.LoadFromResources();
             var receiver = new LovePlusLoverResultMailDelivery(persistentSession.ScenarioState, persistentSession.Progression, loverMailNativeCatalog);
             var day = storyModeSession?.LoverCurrentDay;
-            var result = receiver.Poll(now, holiday, busy, calendar, day?.Date == now.Date ? day.Plan : null);
-            var attachedPhotoMail = result.Count > 0 && !profilePreviewOnly && TryAttachGeneratedPhotoMailToDeliveredLetters(result, now);
-            if ((receiver.LastPollChangedDelivery || result.Count > 0 || attachedPhotoMail) && !profilePreviewOnly)
+            var result = receiver.Poll(now, holiday, busy, calendar, day?.Date == now.Date ? day.Plan : null, stagePhotoMail: true);
+            if (!profilePreviewOnly)
+                QueuePendingPhotoMailCaptures(result, now);
+            if ((receiver.LastPollChangedDelivery || result.Count > 0) && !profilePreviewOnly)
                 TryPersistBrowsingMutation("lover-mail-poll");
             if (result.Count > 0)
             {
@@ -133,7 +139,7 @@ namespace LovePlus.Demo
                 }, PlayUiSoundEffect);
                 loverNativeMailUi.ConfigureLover(PlayLoverMailRingtone, null, SendLoverNativeCompose,
                     LoverNativeReplyOptions, SendLoverNativeReply, BeginLoverNativeCompose);
-                loverNativeMailUi.ConfigureAttachments(ResolveLoverMailPhotoAttachment);
+                loverNativeMailUi.ConfigureAttachments(ResolveLoverMailPhotoAttachment, IsLoverMailPhotoCapturePending);
             }
             EnsureLoverRoomShell();
             loverNativeMailUi.BindSession(persistentSession);
@@ -165,6 +171,9 @@ namespace LovePlus.Demo
                 throw;
             }
         }
+
+        private bool IsLoverMailPhotoCapturePending(LovePlusFriendMail mail) =>
+            mail != null && pendingPhotoMailCaptureSlots.Contains(mail.NativeSlotIndex);
 
         private LovePlusPhotoAlbumEntry ResolveLoverMailPhotoAttachment(LovePlusFriendMail mail)
         {
@@ -202,104 +211,487 @@ namespace LovePlus.Demo
                 ((dateTitle != null && e.Record.title == dateTitle) || e.Record.title == slotTitle));
         }
 
-        private bool TryAttachGeneratedPhotoMailToDeliveredLetters(
-            System.Collections.Generic.IReadOnlyList<LovePlusFriendMail> delivered,
+        private void QueuePendingPhotoMailCaptures(
+            System.Collections.Generic.IReadOnlyList<LovePlusFriendMail> newlyDelivered,
             DateTime now)
         {
             var album = PhotoAlbum;
             var girl = persistentSession?.Progression?.LoverMode?.GirlId ?? -1;
-            if (album == null || delivered == null || delivered.Count == 0 || girl < 0 || girl > 2)
-                return false;
+            if (album == null || girl < 0 || girl > 2) return;
 
-            var changed = false;
-            for (var i = 0; i < delivered.Count; i++)
+            var candidates = new System.Collections.Generic.List<LovePlusFriendMail>();
+            if (newlyDelivered != null)
             {
-                var mail = delivered[i];
-                if (mail == null || mail.Direction != LovePlusFriendMailDirection.Incoming || mail.GirlSelector != girl)
-                    continue;
-
-                // Eligible incoming letters: native attachment flag already set, or special stationery (bodyStyle >= 14).
-                var eligible = mail.NativeHasAttachment || mail.NativeBodyStyle >= 14;
-                if (!eligible || album.CountPhotoMailEntries() >= LovePlusPhotoAlbum.MaxPhotoMailEntries)
-                    continue;
-
-                loverMailPhotoAttachmentCache = null;
-                if (mail.NativeHasAttachment && ResolveLoverMailPhotoAttachment(mail) != null)
-                    continue;
-
-                var png = CaptureHeroinePhotoMailPng(girl, out var width, out var height);
-                if (png == null || png.Length == 0)
-                    continue;
-
-                var month = mail.HasNativeTimestamp ? mail.NativeMonth.Value : (byte)now.Month;
-                var day = mail.HasNativeTimestamp ? mail.NativeDay.Value : (byte)now.Day;
-                var hour = mail.HasNativeTimestamp ? mail.NativeHour.Value : (byte)now.Hour;
-                var minute = mail.HasNativeTimestamp ? mail.NativeMinute.Value : (byte)now.Minute;
-                var title = $"照片邮件 {month:D2}/{day:D2} {hour:D2}:{minute:D2}";
-                var saved = album.SaveGeneratedPhotoMail(
-                    png,
-                    now,
-                    girl,
-                    width,
-                    height,
-                    mail.NativeSlotIndex,
-                    title,
-                    backgroundPresentation?.Current != null ? (int?)backgroundPresentation.CurrentScriptBackground : null);
-                if (saved != null)
+                for (var i = 0; i < newlyDelivered.Count; i++)
                 {
-                    mail.ObserveNativeAttachment(true);
-                    loverMailPhotoAttachmentCache = null;
-                    changed = true;
+                    var m = newlyDelivered[i];
+                    if (m != null && !candidates.Contains(m)) candidates.Add(m);
                 }
             }
-            return changed;
+            var inbox = persistentSession?.Progression?.FriendMode?.Communications?.Mail;
+            if (inbox != null)
+            {
+                for (var i = 0; i < inbox.Count; i++)
+                {
+                    var m = inbox[i];
+                    if (m != null && m.NativeHasAttachment && LovePlusPhotoMailRules.IsPhotoMailId(m.NativeMailId) && !candidates.Contains(m))
+                        candidates.Add(m);
+                }
+            }
+            if (candidates.Count == 0) return;
+
+            loverMailPhotoAttachmentCache = null;
+            for (var i = 0; i < candidates.Count; i++)
+            {
+                var mail = candidates[i];
+                if (mail == null || mail.Direction != LovePlusFriendMailDirection.Incoming || mail.GirlSelector != girl)
+                    continue;
+                if (!mail.NativeHasAttachment && !LovePlusPhotoMailRules.IsPhotoMailId(mail.NativeMailId))
+                    continue;
+                if (pendingPhotoMailCaptureSlots.Contains(mail.NativeSlotIndex))
+                    continue;
+                if (ResolveLoverMailPhotoAttachment(mail) != null)
+                    continue;
+                if (album.CountPhotoMailEntries() >= LovePlusPhotoAlbum.MaxPhotoMailEntries)
+                    break;
+
+                var slotIndex = mail.NativeSlotIndex;
+                var boundState = persistentSession?.ScenarioState;
+                pendingPhotoMailCaptureSlots.Add(slotIndex);
+                activePhotoMailCaptureQueue = EnqueuePhotoMailCaptureAsync(activePhotoMailCaptureQueue, mail, slotIndex, boundState, now);
+            }
         }
 
-        internal byte[] CaptureHeroinePhotoMailPng(int girl, out int width, out int height)
+        private async System.Threading.Tasks.Task EnqueuePhotoMailCaptureAsync(
+            System.Threading.Tasks.Task predecessor,
+            LovePlusFriendMail mail,
+            int slotIndex,
+            ScenarioGameState expectedState,
+            DateTime captureClock)
         {
-            width = 240;
-            height = 320;
-            var rt = RenderTexture.GetTemporary(width, height, 24, RenderTextureFormat.ARGB32);
-            var previousActive = RenderTexture.active;
-            Texture2D tex = null;
             try
             {
-                if (worldCamera != null && characterRoot != null && characterRoot.activeInHierarchy)
+                if (predecessor != null) await predecessor;
+                if (this == null || persistentSession?.ScenarioState != expectedState) return;
+                var saved = await CapturePhotoMailForLetterAsync(mail, captureClock);
+                if (saved != null && !profilePreviewOnly && persistentSession?.ScenarioState == expectedState)
                 {
-                    var prevTarget = worldCamera.targetTexture;
-                    try
-                    {
-                        worldCamera.targetTexture = rt;
-                        worldCamera.Render();
-                    }
-                    finally
-                    {
-                        worldCamera.targetTexture = prevTarget;
-                    }
+                    TryPersistBrowsingMutation("photo-mail-captured");
+                    if (loverNativeMailRoot != null && loverNativeMailRoot.activeInHierarchy)
+                        loverNativeMailUi?.RefreshLiveMailView();
                 }
-                else
-                {
-                    RenderTexture.active = rt;
-                    GL.Clear(true, true, new Color32(252, 242, 245, 255));
-                    var portrait = LovePlus.Content.LovePlusResources.Load<Texture2D>(
-                        "LovePlusDemo/UI/Gallery/Gallery_icon_" + new[] { "m", "r", "n" }[Mathf.Clamp(girl, 0, 2)]);
-                    if (portrait != null)
-                        Graphics.Blit(portrait, rt);
-                }
-
-                RenderTexture.active = rt;
-                tex = new Texture2D(width, height, TextureFormat.RGB24, false);
-                tex.ReadPixels(new Rect(0, 0, width, height), 0, 0, false);
-                tex.Apply(false, false);
-                return ImageConversion.EncodeToPNG(tex);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning("LOVEPLUS_PHOTO_MAIL_CAPTURE_FAILED: " + exception);
             }
             finally
             {
-                RenderTexture.active = previousActive;
-                if (tex != null)
+                pendingPhotoMailCaptureSlots.Remove(slotIndex);
+            }
+        }
+
+        internal async System.Threading.Tasks.Task<LovePlusPhotoAlbumEntry> CapturePhotoMailForLetterAsync(
+            LovePlusFriendMail mail,
+            DateTime captureClock)
+        {
+            var album = PhotoAlbum;
+            var lover = persistentSession?.Progression?.LoverMode;
+            if (album == null || mail == null || lover?.IsActive != true) return null;
+            var girl = mail.GirlSelector;
+            if (girl < 0 || girl > 2) return null;
+
+            loverMailPhotoAttachmentCache = null;
+            var existing = ResolveLoverMailPhotoAttachment(mail);
+            if (existing != null) return existing;
+            if (album.CountPhotoMailEntries() >= LovePlusPhotoAlbum.MaxPhotoMailEntries) return null;
+
+            var seed = unchecked((uint)(
+                (mail.NativeMailId * 397) ^
+                ((int)mail.NativeSequence * 7919) ^
+                (mail.NativeSlotIndex * 131) ^
+                (mail.NativeDownloadedGroup ?? 0)));
+            var rngState = seed == 0u ? 0x6D2B79F5u : seed;
+            uint NextCaptureRandom(uint bound)
+            {
+                if (bound <= 1u) return 0u;
+                rngState ^= rngState << 13;
+                rngState ^= rngState >> 17;
+                rngState ^= rngState << 5;
+                return rngState % bound;
+            }
+
+            var plan = LovePlusPhotoMailRules.BuildCapturePlan(
+                mail.NativeMailId,
+                girl,
+                mail.NativeDownloadedGroup,
+                lover.Appearance,
+                NextCaptureRandom);
+
+            var pngResult = await RenderAuthenticHeroinePhotoMailPngAsync(plan, captureClock);
+            if (pngResult.Png == null || pngResult.Png.Length == 0) return null;
+
+            var month = mail.HasNativeTimestamp ? mail.NativeMonth.Value : (byte)captureClock.Month;
+            var day = mail.HasNativeTimestamp ? mail.NativeDay.Value : (byte)captureClock.Day;
+            var hour = mail.HasNativeTimestamp ? mail.NativeHour.Value : (byte)captureClock.Hour;
+            var minute = mail.HasNativeTimestamp ? mail.NativeMinute.Value : (byte)captureClock.Minute;
+            var title = $"照片邮件 {month:D2}/{day:D2} {hour:D2}:{minute:D2}";
+            var savedRecord = album.SaveGeneratedPhotoMail(
+                pngResult.Png,
+                captureClock,
+                girl,
+                PhotoMailPixelSize,
+                PhotoMailPixelSize,
+                mail.NativeSlotIndex,
+                title,
+                pngResult.ResolvedBackgroundId >= 0 ? (int?)pngResult.ResolvedBackgroundId : plan.SpotSelector);
+            if (savedRecord == null) return null;
+            mail.ObserveNativeAttachment(true);
+            loverMailPhotoAttachmentCache = null;
+            return ResolveLoverMailPhotoAttachment(mail);
+        }
+
+        private async System.Threading.Tasks.Task<(byte[] Png, int ResolvedBackgroundId)> RenderAuthenticHeroinePhotoMailPngAsync(
+            LovePlusPhotoMailRules.CapturePlan plan,
+            DateTime captureClock)
+        {
+            var girl = Mathf.Clamp(plan.Girl, 0, 2);
+            var progression = persistentSession?.Progression;
+            var lover = progression?.LoverMode;
+            var personality = lover?.CharacterType ?? 0;
+
+            var bgDb = backgroundPreparation != null
+                ? await backgroundPreparation
+                : LovePlusBackgroundDocument.FromJson(
+                    LovePlus.Content.LovePlusResources.Load<TextAsset>("LovePlusDemo/Runtime/unity_backgrounds_v1").text);
+            var camDb = cameraPreparation != null
+                ? await cameraPreparation
+                : LovePlusCameraPresetDocument.FromJson(
+                    LovePlus.Content.LovePlusResources.Load<TextAsset>("LovePlusDemo/Runtime/unity_camera_presets_v1").text);
+
+            var resolvedBackgroundId = -1;
+            Sprite backdropSprite = null;
+            Texture2D transientBackdropTex = null;
+            var backdropIsUpright = true;
+            if (bgDb != null && progression != null)
+            {
+                var variants = new int[3];
+                for (var g = 0; g < 3; g++)
                 {
-                    if (Application.isPlaying) Destroy(tex);
-                    else DestroyImmediate(tex);
+                    var charType = lover?.IsActive == true && lover.GirlId == g && lover.CharacterType.HasValue
+                        ? lover.CharacterType.Value
+                        : progression.Relationship((uint)g).CharacterType;
+                    variants[g] = LovePlusLoverQuizContext.BackgroundVariant(g, charType);
+                }
+                var season = LovePlusFriendModeHomeRoomResolver.SeasonIndexForMonth(captureClock.Month);
+                var timeSlot = LovePlusFriendModeHomeRoomResolver.TimeIndexForSeasonalHour(season, plan.ClockHour);
+                var contextMask = (1u << season) | (0x10u << timeSlot);
+                var runtimeState = new LovePlusBackgroundRuntimeState(
+                    progression.OpeningProfile.RoomStyle, variants[0], variants[1], variants[2]);
+
+                if (bgDb.TryResolve((uint)plan.SpotSelector, 0u, 0u, contextMask, runtimeState, out var resolved) &&
+                    resolved?.Resource != null)
+                {
+                    var resource = resolved.Resource;
+                    if (resource.status == "static_jpeg" &&
+                        bgDb.TryResolveImageVariant(resource.background_id, 1u, out var variantResource))
+                    {
+                        resource = variantResource;
+                    }
+                    resolvedBackgroundId = checked((int)resource.background_id);
+                    if (resource.status == "static_jpeg" && !string.IsNullOrEmpty(resource.unity_resource_path))
+                    {
+                        var useHd = backgroundPresentation?.UseHighDefinitionAssets == true || LovePlusHighDefinitionUi.Enabled;
+                        var hdPath = !string.IsNullOrEmpty(resource.asset)
+                            ? "LovePlusDemo/HighDefinition/Backgrounds/" + System.IO.Path.GetFileNameWithoutExtension(resource.asset)
+                            : null;
+                        var loadedHd = useHd && hdPath != null
+                            ? LovePlus.Content.LovePlusResources.Load<Sprite>(hdPath)
+                            : null;
+                        backdropSprite = loadedHd ?? LovePlus.Content.LovePlusResources.Load<Sprite>(resource.unity_resource_path);
+                        backdropIsUpright = LovePlusBackgroundPresentationController.IsUprightStaticSprite(
+                            backdropSprite, loadedHd != null);
+                    }
+                }
+            }
+
+            var studio = new GameObject("PhotoMail Offscreen Studio");
+            var rt = RenderTexture.GetTemporary(PhotoMailPixelSize, PhotoMailPixelSize, 24, RenderTextureFormat.ARGB32);
+            rt.filterMode = FilterMode.Bilinear;
+            Texture2D readback = null;
+            Material backdropMat = null;
+            LovePlusExternalModelCommandSession modelSession = null;
+            var previousLightingPreset = LovePlus.Models.LovePlusNativeLighting.ScenePreset;
+            var previousActiveRt = RenderTexture.active;
+
+            try
+            {
+                studio.layer = PhotoMailStudioLayer;
+                studio.transform.position = new Vector3(260f, 0f, 0f);
+
+                // Match originalCharacterCoordinateRoot orientation & scale so world-space
+                // LovePlusNativeLighting and NativePointToUnity camera presets match 1:1.
+                var coordinateGo = new GameObject("PhotoMail Coordinate Root");
+                coordinateGo.layer = PhotoMailStudioLayer;
+                var coordinateRoot = coordinateGo.transform;
+                coordinateRoot.SetParent(studio.transform, false);
+                coordinateRoot.localPosition = Vector3.zero;
+                coordinateRoot.localRotation = Quaternion.Euler(0f, 180f, 0f);
+                coordinateRoot.localScale = Vector3.one;
+                coordinateGo.AddComponent<LovePlus.Models.LovePlusNativePresentationSpace>();
+
+                // Keep fallback presentation/avatar on a disabled child so its Update()
+                // never resets coordinateRoot.localRotation back to Quaternion.identity.
+                var fallbackGo = new GameObject("PhotoMail Fallback Host");
+                fallbackGo.layer = PhotoMailStudioLayer;
+                fallbackGo.transform.SetParent(studio.transform, false);
+                var cameraAxis = LovePlusCharacterAxes.PresentationAxisFromStoryGirl((uint)girl);
+                var fallbackPresentation = fallbackGo.AddComponent<LovePlusCharacterPresentationController>();
+                fallbackPresentation.MotionCharacterAxis = cameraAxis;
+                fallbackPresentation.enabled = false;
+                var fallbackAvatar = fallbackGo.AddComponent<LovePlusCharacterAvatarController>();
+                fallbackAvatar.Initialize(fallbackPresentation, ApplyOriginalUnlitMaterials);
+                fallbackAvatar.enabled = false;
+                fallbackGo.SetActive(false);
+
+                var actorPlacement = new GameObject("PhotoMail Actor Placement").transform;
+                actorPlacement.SetParent(coordinateRoot, false);
+                actorPlacement.localPosition = new Vector3(
+                    0f,
+                    LovePlus.Models.LovePlusNativeSceneObjects.CharacterHeightOffsetMeters(girl),
+                    0f);
+                actorPlacement.gameObject.layer = PhotoMailStudioLayer;
+
+                var camGo = new GameObject("PhotoMail Camera", typeof(Camera));
+                camGo.layer = PhotoMailStudioLayer;
+                camGo.transform.SetParent(studio.transform, false);
+                var captureCamera = camGo.GetComponent<Camera>();
+                captureCamera.enabled = false;
+                captureCamera.orthographic = false;
+                captureCamera.cullingMask = 1 << PhotoMailStudioLayer;
+                captureCamera.clearFlags = CameraClearFlags.SolidColor;
+                captureCamera.backgroundColor = new Color32(246, 240, 243, 255);
+                captureCamera.nearClipPlane = 0.015f;
+                captureCamera.farClipPlane = 20f;
+                captureCamera.allowHDR = false;
+                captureCamera.allowMSAA = false;
+                captureCamera.targetTexture = rt;
+                captureCamera.aspect = 1f;
+
+                bool TryResolveCaptureCameraPreset(out LovePlusCameraPresetData resolvedPreset)
+                {
+                    resolvedPreset = null;
+                    if (camDb == null) return false;
+                    return (camDb.TryGet((uint)plan.CameraSelector, cameraAxis, out resolvedPreset) && resolvedPreset != null) ||
+                           (camDb.TryGet((uint)plan.CameraSelector, 1, out resolvedPreset) && resolvedPreset != null);
+                }
+
+                void ApplyCameraPoseFromCoordinateRoot()
+                {
+                    Vector3 posW;
+                    Vector3 lookW;
+                    var rollTurnUnits = 0;
+                    if (TryResolveCaptureCameraPreset(out var p))
+                    {
+                        var yawTurnUnits = LovePlusCameraPresentationController.OriginalDegreesToTurnUnits(
+                            p.orientation_angle_a_degrees);
+                        rollTurnUnits = LovePlusCameraPresentationController.OriginalDegreesToTurnUnits(
+                            p.orientation_angle_b_degrees);
+                        var yaw = Quaternion.AngleAxis(
+                            -LovePlusCameraPresentationController.OriginalTurnUnitsToDegrees(yawTurnUnits),
+                            Vector3.up);
+                        var rawPos = yaw * (new Vector3(
+                            p.position_original_cm[0],
+                            p.position_original_cm[1],
+                            p.position_original_cm[2]) / 100f);
+                        var rawLook = yaw * (new Vector3(
+                            p.look_at_original_cm[0],
+                            p.look_at_original_cm[1],
+                            p.look_at_original_cm[2]) / 100f);
+                        var pNat = new Vector3(-rawPos.x, rawPos.y, rawPos.z);
+                        var lNat = new Vector3(-rawLook.x, rawLook.y, rawLook.z);
+                        posW = coordinateRoot.TransformPoint(pNat);
+                        lookW = coordinateRoot.TransformPoint(lNat);
+                    }
+                    else
+                    {
+                        posW = coordinateRoot.TransformPoint(new Vector3(0f, 1.34f, 0.48f));
+                        lookW = coordinateRoot.TransformPoint(new Vector3(0f, 1.32f, 0f));
+                    }
+                    var fwd = lookW - posW;
+                    if (fwd.sqrMagnitude < 1e-6f) fwd = Vector3.forward;
+                    var camRot = Quaternion.LookRotation(fwd.normalized, Vector3.up);
+                    if (rollTurnUnits != 0)
+                    {
+                        var rollDeg = LovePlusCameraPresentationController.OriginalTurnUnitsToDegrees(rollTurnUnits);
+                        camRot *= Quaternion.AngleAxis(-rollDeg, Vector3.forward);
+                    }
+                    captureCamera.transform.SetPositionAndRotation(posW, camRot);
+                }
+
+                var nativeFovDeg = 59f;
+                if (TryResolveCaptureCameraPreset(out var preset))
+                    nativeFovDeg = (int)preset.field_of_view_degrees;
+
+                var fov200 = 2f * Mathf.Atan((200f / 240f) * Mathf.Tan(nativeFovDeg * 0.5f * Mathf.Deg2Rad)) * Mathf.Rad2Deg;
+                captureCamera.fieldOfView = fov200;
+                ApplyCameraPoseFromCoordinateRoot();
+
+                if (backdropSprite != null)
+                {
+                    const float backdropDistance = 12f;
+                    var bgGo = new GameObject("PhotoMail Backdrop", typeof(SpriteRenderer));
+                    bgGo.layer = PhotoMailStudioLayer;
+                    bgGo.transform.SetParent(captureCamera.transform, false);
+                    bgGo.transform.localPosition = new Vector3(0f, 0f, backdropDistance);
+                    bgGo.transform.localRotation = backdropIsUpright
+                        ? Quaternion.identity
+                        : Quaternion.Euler(0f, 0f, -90f);
+                    var sr = bgGo.GetComponent<SpriteRenderer>();
+                    sr.sprite = backdropSprite;
+                    sr.sortingOrder = -100;
+                    var unlitShader = Shader.Find("Sprites/Default");
+                    if (unlitShader != null)
+                    {
+                        backdropMat = new Material(unlitShader);
+                        sr.sharedMaterial = backdropMat;
+                    }
+
+                    // Cover the full 400x240 3DS view at backdropDistance so the 200x200 camera captures the center 200x200 crop.
+                    var cropWorldSize = 2f * backdropDistance * Mathf.Tan(fov200 * 0.5f * Mathf.Deg2Rad);
+                    var full3dsHeight = cropWorldSize * (240f / 200f);
+                    var full3dsWidth = cropWorldSize * (400f / 200f);
+                    var visW = backdropIsUpright ? backdropSprite.bounds.size.x : backdropSprite.bounds.size.y;
+                    var visH = backdropIsUpright ? backdropSprite.bounds.size.y : backdropSprite.bounds.size.x;
+                    if (visW > 1e-4f && visH > 1e-4f)
+                    {
+                        var bgScale = Mathf.Max(full3dsWidth / visW, full3dsHeight / visH);
+                        bgGo.transform.localScale = new Vector3(bgScale, bgScale, 1f);
+                    }
+                }
+
+                var outfit = fashionPresentation != null
+                    ? fashionPresentation.BuildIsolatedPhotoMailOutfit((uint)girl, plan, resolvedBackgroundId, lover?.Appearance, personality)
+                    : null;
+                var scan = startupContentScan != null ? await startupContentScan : null;
+                if (outfit != null && startupPerformanceLibrary != null)
+                {
+                    modelSession = new LovePlusExternalModelCommandSession(
+                        actorPlacement, fallbackAvatar, startupPerformanceLibrary, scan);
+                    modelSession.BindCharacterCamera(captureCamera);
+                    modelSession.ConfigureCharacterOutline(gameSettings?.EnableCharacterOutline != false, () => false);
+                    await modelSession.ApplyFashionStateAsync(outfit);
+                    coordinateRoot.localPosition = Vector3.zero;
+                    coordinateRoot.localRotation = Quaternion.Euler(0f, 180f, 0f);
+                    coordinateRoot.localScale = Vector3.one;
+                    actorPlacement.localPosition = new Vector3(
+                        0f,
+                        LovePlus.Models.LovePlusNativeSceneObjects.CharacterHeightOffsetMeters(girl),
+                        0f);
+                    ApplyCameraPoseFromCoordinateRoot();
+                    modelSession.SetVisible(true);
+                    modelSession.SetFaceTowardCamera(true, 0);
+                    modelSession.SetEyesTowardCamera(true, 0);
+                    modelSession.SetPhotoMailCheekBlush(1f);
+                    // 0x00279708 passes the direct MotionList index to FUN_005b8bd0 -> FUN_0021fab0
+                    // alongside facial expression 0x12 (18).
+                    if (!LovePlusPhotoMailRules.TryResolveDirectMotionResource(plan.MotionSelector, out var physPkg, out var clipName) ||
+                        !modelSession.PlayDirectPhotoMailMotion(plan.MotionSelector, physPkg, clipName, faceSelector: 18u))
+                    {
+                        var motionId = (uint)plan.MotionSelector;
+                        modelSession.PlayMotion(motionId, false, new[] { motionId });
+                    }
+                    modelSession.Tick(0f);
+
+                    foreach (var tr in studio.GetComponentsInChildren<Transform>(true))
+                        tr.gameObject.layer = PhotoMailStudioLayer;
+                    var gazes = studio.GetComponentsInChildren<LovePlus.Models.LovePlusNativeGazeController>(true);
+                    foreach (var gaze in gazes)
+                        gaze.TargetCamera = captureCamera;
+                    foreach (var smr in studio.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                        smr.updateWhenOffscreen = true;
+
+                    void StepStudioPresentation(float dt)
+                    {
+                        foreach (var gaze in gazes) gaze.RestoreAnimation();
+                        modelSession.Tick(dt);
+                        foreach (var gaze in gazes)
+                        {
+                            gaze.SampleHead(dt);
+                            gaze.SampleEyes(dt);
+                        }
+                    }
+
+                    // Advance 12 ticks @ 60 Hz matching MailPhoto::Update state 7 settle window,
+                    // yield one Unity frame, and publish native bone matrices so gaze, blush,
+                    // physics, and affine proxy skinning are flushed before offscreen Render().
+                    for (var tick = 0; tick < 12; tick++)
+                        StepStudioPresentation(1f / 60f);
+                    await System.Threading.Tasks.Task.Yield();
+                    coordinateRoot.localPosition = Vector3.zero;
+                    coordinateRoot.localRotation = Quaternion.Euler(0f, 180f, 0f);
+                    coordinateRoot.localScale = Vector3.one;
+                    ApplyCameraPoseFromCoordinateRoot();
+                    StepStudioPresentation(1f / 60f);
+                    foreach (var bm in studio.GetComponentsInChildren<LovePlus.Models.LovePlusNativeBoneMatrices>(true))
+                        bm.Publish();
+
+                    foreach (var tr in studio.GetComponentsInChildren<Transform>(true))
+                        tr.gameObject.layer = PhotoMailStudioLayer;
+                }
+
+                if (resolvedBackgroundId >= 0)
+                {
+                    var season = LovePlusFriendModeHomeRoomResolver.SeasonIndexForMonth(captureClock.Month);
+                    var clockSlot = LovePlusFriendModeHomeRoomResolver.TimeIndexForSeasonalHour(season, plan.ClockHour);
+                    LovePlus.Models.LovePlusNativeLighting.SetScenePreset(
+                        LovePlus.Models.LovePlusNativeSceneLighting.ResolvePreset(resolvedBackgroundId, clockSlot, 0));
+                }
+
+                captureCamera.Render();
+                LovePlus.Models.LovePlusNativeLighting.SetScenePreset(previousLightingPreset);
+
+                RenderTexture.active = rt;
+                readback = new Texture2D(PhotoMailPixelSize, PhotoMailPixelSize, TextureFormat.RGBA32, false);
+                readback.ReadPixels(new Rect(0, 0, PhotoMailPixelSize, PhotoMailPixelSize), 0, 0, false);
+                var raw = readback.GetRawTextureData();
+                ForceOpaqueAlphaInPlace(raw);
+                var png = ImageConversion.EncodeArrayToPNG(
+                    raw,
+                    readback.graphicsFormat,
+                    (uint)PhotoMailPixelSize,
+                    (uint)PhotoMailPixelSize);
+                return (png, resolvedBackgroundId);
+            }
+            finally
+            {
+                LovePlus.Models.LovePlusNativeLighting.SetScenePreset(previousLightingPreset);
+                RenderTexture.active = previousActiveRt;
+                modelSession?.Dispose();
+                if (readback != null)
+                {
+                    if (Application.isPlaying) Destroy(readback);
+                    else DestroyImmediate(readback);
+                }
+                if (backdropMat != null)
+                {
+                    if (Application.isPlaying) Destroy(backdropMat);
+                    else DestroyImmediate(backdropMat);
+                }
+                if (transientBackdropTex != null)
+                {
+                    if (backdropSprite != null)
+                    {
+                        if (Application.isPlaying) Destroy(backdropSprite);
+                        else DestroyImmediate(backdropSprite);
+                    }
+                    if (Application.isPlaying) Destroy(transientBackdropTex);
+                    else DestroyImmediate(transientBackdropTex);
+                }
+                if (studio != null)
+                {
+                    if (Application.isPlaying) Destroy(studio);
+                    else DestroyImmediate(studio);
                 }
                 RenderTexture.ReleaseTemporary(rt);
             }

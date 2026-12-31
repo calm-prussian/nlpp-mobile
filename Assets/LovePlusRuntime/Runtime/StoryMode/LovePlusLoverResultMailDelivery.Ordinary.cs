@@ -138,6 +138,7 @@ namespace LovePlus.Scenario
             // 27e744 calls 287cac at 27e824, 27ea44, 27ea58 and 27ea6c.
             // 0x531 uses selector zero and does not admit the RTM mode bit.
             foreach (var id in RealtimeFixedNoticeIds) Deliver(id, true);
+            DeliverStagedRealtimePhotoMail(girl, now, holiday, calendarBusy, delivered, calendar, relationshipDaysOverride);
             sources.ProduceRealtimeCalendarNotices();
             sources.ProduceRealtimeFlagNotices();
             if (changedBand)
@@ -232,6 +233,25 @@ namespace LovePlus.Scenario
             return variant != 0 && LovePlusFriendQuestState.IsFinished(state, 1)
                 ? 0x42c + (byte)(variant - 1)
                 : 0x42c;
+        }
+
+        private void DeliverStagedRealtimePhotoMail(int girl, DateTime now, bool holiday, bool calendarBusy,
+            List<LovePlusFriendMail> delivered, LovePlusLoverCalendar calendar, uint? relationshipDaysOverride)
+        {
+            // 0x0027e744 (0x27ea74..0x27eafc): right after fixed notices 0x532/0x545/0x563,
+            // deliver the staged Photo Mail (mailbox + 0x426e) when FUN_00284228(..., param_5: 1)
+            // and FUN_00280190 both pass.
+            if (skipOwner != null || !LovePlusPhotoMailRules.TryReadStaged(state, out var stagedMailId, out var extraByte))
+                return;
+            if (!LovePlusPhotoMailRules.CanDeliverStaged(state, progression, stagedMailId, now, holiday, calendar, relationshipDaysOverride))
+                return;
+            var mail = ReceiveRealtimeNotice(stagedMailId, girl, now, holiday, calendarBusy, delivered, once: false, qualify: true);
+            if (mail == null) return;
+            mail.ObserveNativeAttachment(true);
+            if (stagedMailId is 0x590 or 0x597)
+                mail.ObserveNativeDownloadedGroup(extraByte);
+            LovePlusPhotoMailRules.ConsumeStaged(state);
+            LastPollChangedDelivery = true;
         }
 
         private bool TryDeliverRealtimeNotice(int id, int girl, DateTime now, bool holiday, bool calendarBusy,

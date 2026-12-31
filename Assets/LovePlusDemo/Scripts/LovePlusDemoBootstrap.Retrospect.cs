@@ -47,6 +47,7 @@ namespace LovePlus.Demo
             }
             catch (Exception error)
             {
+                CreateSaveSelectScreen();
                 saveInformationPanel.Clear();
                 saveSlotInformationText.gameObject.SetActive(true);
                 saveSlotInformationText.text = "暂时无法进入所选模式。\n可切换模式重试，原存档已保留。";

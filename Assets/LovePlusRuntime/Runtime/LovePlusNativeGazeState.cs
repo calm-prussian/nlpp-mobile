@@ -10,6 +10,7 @@ namespace LovePlus.Models
         private LovePlusNativeBlinkState blink;
         public LovePlusNativeBlinkState Blink => blink ?? (blink = new LovePlusNativeBlinkState());
         public bool HasPoseDriver { get; set; }
+        public LovePlusNativeGazeController ActiveDriver { get; internal set; }
         public event Action BlinkSampled;
         private LovePlusNativeFaceColorState faceColor;
         public LovePlusNativeFaceColorState FaceColor => faceColor ?? (faceColor = new LovePlusNativeFaceColorState());

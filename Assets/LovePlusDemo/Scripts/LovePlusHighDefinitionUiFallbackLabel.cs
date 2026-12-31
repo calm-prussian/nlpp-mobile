@@ -15,10 +15,15 @@ namespace LovePlus.Demo
         {
             source = image;
             label = fallback;
-            Refresh();
+            if (isActiveAndEnabled)
+                Refresh();
         }
 
-        private void OnEnable() => LovePlusHighDefinitionUi.Changed += Refresh;
+        private void OnEnable()
+        {
+            LovePlusHighDefinitionUi.Changed += Refresh;
+            Refresh();
+        }
         private void OnDisable() => LovePlusHighDefinitionUi.Changed -= Refresh;
 
         private void Refresh()

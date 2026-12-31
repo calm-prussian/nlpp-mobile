@@ -31,9 +31,9 @@ struct lp_asr_context {
 
 namespace {
 
-/* Minimum encoder context in 20 ms frames (384 * 20 ms = 7.68 s), keeping generous
- * silence tail for Whisper's EOT head while cutting short-command encoder FLOPs >2.3x vs 768. */
-constexpr int kMinShortCommandAudioCtx = 384;
+/* Minimum encoder context in 20 ms frames (192 * 20 ms = 3.84 s), keeping >1.28 s
+ * silence tail for Whisper's EOT head while roughly halving 1-2.5 s short-command encoder FLOPs vs 384. */
+constexpr int kMinShortCommandAudioCtx = 192;
 
 std::once_flag g_log_init_once;
 std::mutex g_error_mutex;
@@ -474,7 +474,19 @@ int lp_asr_transcribe_bilingual(
         set_last_error("whisper_full Japanese pass failed.");
         return -4;
     }
-    collect_decode_result(ctx->handle, out_ja_utf8, out_ja_capacity, out_ja_avg_prob, out_ja_no_speech_prob);
+    float ja_avg_prob = 0.0f;
+    float ja_no_speech_prob = 1.0f;
+    const int ja_len = collect_decode_result(
+        ctx->handle, out_ja_utf8, out_ja_capacity, &ja_avg_prob, &ja_no_speech_prob);
+    if (out_ja_avg_prob) *out_ja_avg_prob = ja_avg_prob;
+    if (out_ja_no_speech_prob) *out_ja_no_speech_prob = ja_no_speech_prob;
+
+    /* Acoustic no_speech probability comes from Whisper's encoder features; if Pass 1 confirms
+     * ambient noise / non-speech with high confidence, skip Pass 2 decoder work entirely. */
+    if (ja_no_speech_prob >= 0.88f && (ja_len == 0 || ja_avg_prob < 0.25f)) {
+        if (out_zh_no_speech_prob) *out_zh_no_speech_prob = ja_no_speech_prob;
+        return 0;
+    }
 
     /* Pass 2 ("zh"): passes (nullptr, 0) to reuse the already-computed Mel & chunk-0 encoder KV cache! */
     struct whisper_full_params zh_params = build_greedy_params(threads, audio_ctx, "zh", zh_initial_prompt);

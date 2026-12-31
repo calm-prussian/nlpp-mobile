@@ -419,7 +419,8 @@ namespace LovePlus.Demo
                 : 2.5f;
             // Match physical screen pixel density (with 1.25x supersampling) and clamp
             // uniformly so aspect ratio stays 1:1 with the UI rect and avoids stretching.
-            var pixelScale = Mathf.Max(canvasScale, 2.5f) * 1.25f;
+            var qualityScale = LovePlusWorldResolution.CurrentResolutionPercent / 100f;
+            var pixelScale = Mathf.Max(canvasScale, 2.5f) * 1.25f * qualityScale;
             var rawWidth = logicalWidth * pixelScale;
             var rawHeight = logicalHeight * pixelScale;
             var maxSide = Mathf.Min(1024, SystemInfo.maxTextureSize);
@@ -443,27 +444,50 @@ namespace LovePlus.Demo
                 wrapMode = TextureWrapMode.Clamp
             };
             target.Create(); image.texture = target;
-            if (camera != null) camera.targetTexture = target;
+            if (camera != null)
+            {
+                camera.allowHDR = false;
+                camera.allowMSAA = msaa > 1;
+                camera.targetTexture = target;
+            }
             if (previous != null) { previous.Release(); Destroy(previous); }
         }
 
         private static int ResolveMsaaSamples()
         {
-            var descriptor = new RenderTextureDescriptor(64, 64, RenderTextureFormat.ARGB32, 24) { msaaSamples = 4 };
+            var descriptor = new RenderTextureDescriptor(64, 64, RenderTextureFormat.ARGB32, 24);
+            var requestedWorldSamples = LovePlusWorldResolution.CurrentWorldSamples;
+            if (requestedWorldSamples > 1)
+                return LovePlusWorldResolution.SupportedSamples(descriptor, requestedWorldSamples);
+            if (LovePlusWorldResolution.CurrentResolutionPercent < 100)
+                return 1;
+            descriptor.msaaSamples = 4;
             var supported = SystemInfo.GetRenderTextureSupportedMSAASampleCount(descriptor);
             if (supported >= 4) return 4;
             if (supported >= 2) return 2;
             return 1;
         }
-        private void OnEnable() { if (select != null) ScheduleActivation(); }
+        private void OnEnable()
+        {
+            LovePlusWorldResolution.GraphicsScaleChanged += OnRectTransformDimensionsChange;
+            if (select != null) ScheduleActivation();
+        }
         private void OnDisable()
         {
+            LovePlusWorldResolution.GraphicsScaleChanged -= OnRectTransformDimensionsChange;
             if (pendingActivation != null) StopCoroutine(pendingActivation);
             pendingActivation = null;
             cancellation?.Cancel();
             phase = 4;
-            if (image != null) image.enabled = false;
-            ClearTarget();
+            if (image != null) { image.enabled = false; image.texture = null; }
+            if (camera != null) camera.targetTexture = null;
+            if (target != null)
+            {
+                target.Release();
+                if (Application.isPlaying) Destroy(target);
+                else DestroyImmediate(target);
+                target = null;
+            }
             if (stage != null) stage.SetActive(false);
         }
         private void DestroyModel()
@@ -478,6 +502,7 @@ namespace LovePlus.Demo
         }
         private void OnDestroy()
         {
+            LovePlusWorldResolution.GraphicsScaleChanged -= OnRectTransformDimensionsChange;
             cancellation?.Cancel(); cancellation?.Dispose(); DestroyModel();
             foreach (var texture in textures.Values) Destroy(texture);
             if (camera != null) camera.targetTexture = null;

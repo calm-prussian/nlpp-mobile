@@ -303,6 +303,9 @@ def main() -> None:
         '--download-model', choices=tuple(MODELS.keys()),
         help='Optionally fetch a SHA-256-verified multilingual GGML Whisper model')
     parser.add_argument(
+        '--stage-builtin-model', action='store_true',
+        help='Fetch and verify the default built-in tiny-q5_1 model into gitignored Assets/StreamingAssets/asr/')
+    parser.add_argument(
         '--model-output', type=Path,
         help='Destination file path for --download-model (defaults to Builds/asr-native/models/<file>)')
     parser.add_argument(
@@ -321,6 +324,12 @@ def main() -> None:
         license_text = f'{WHISPER_NAME}\n' + (extracted / 'LICENSE').read_text(encoding='utf-8')
         (ROOT / 'runtime/asr/THIRD_PARTY_NOTICES.txt').write_text(license_text, encoding='utf-8')
         print('Built ASR plugins: ' + ', '.join(platforms))
+
+    if args.stage_builtin_model:
+        filename, url, digest = MODELS['tiny-q5_1']
+        destination = ROOT / 'Assets/StreamingAssets/asr' / filename
+        saved = download_verified(url, destination, digest, filename)
+        print(f'Staged built-in ASR model (tiny-q5_1): {saved}')
 
     if args.download_model:
         filename, url, digest = MODELS[args.download_model]

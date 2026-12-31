@@ -248,11 +248,7 @@ Shader "LovePlus/Character Unlit Cutout"
                 if (_NativeTevCount > 0)
                 {
                     float2 uv1 = _NativeUvSetCount > 1 ? input.uv1 : input.uv;
-#if defined(_NATIVE_HW_SAMPLER)
                     float4 fallbackTex0 = _NativeSamplerCount > 0 ? float4(1, 1, 1, 1) : tex2D(_MainTex, input.uv);
-#else
-                    float4 fallbackTex0 = tex2D(_MainTex, input.uv);
-#endif
                     float4 native = EvaluateNativeTevCoordinates(input.uv, uv1, input.uv,
                         fallbackTex0, input.color, primary, secondary,
                         _NativeConstant0, _NativeTevConstants[1]);

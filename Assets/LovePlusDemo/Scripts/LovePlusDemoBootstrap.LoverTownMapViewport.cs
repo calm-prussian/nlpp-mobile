@@ -66,17 +66,92 @@ namespace LovePlus.Demo
             BindRoomSubmenuPressSound(button);
         }
 
+        private bool townMapHdTexturesPrewarmed;
+        private Coroutine townMapViewportTransitionCoroutine;
+
         private void ShowLoverTownMapAreas() => ShowLoverTownMapViewport(-1);
 
         private void ShowLoverTownMapViewport(int area)
         {
             townMapTransition = canvas.GetComponent<LovePlusScreenTransition>() ?? canvas.gameObject.AddComponent<LovePlusScreenTransition>();
             var picker = CurrentTownMapPicker;
+            if (!synchronousLoading && Application.isPlaying && !townMapHdTexturesPrewarmed)
+            {
+                if (townMapTransition.IsRunning)
+                    return;
+                if (townMapViewportTransitionCoroutine != null)
+                    StopCoroutine(townMapViewportTransitionCoroutine);
+                townMapViewportTransitionCoroutine = StartCoroutine(ShowLoverTownMapViewportPrewarmedCoroutine(area, picker));
+                return;
+            }
+            if (picker?.ScriptMapMode == 5 && !synchronousLoading && Application.isPlaying)
+            {
+                _ = LovePlus.Content.LovePlusResources.PrefetchLooseTextureBytesAsync("LovePlusDemo/UI/FoodHeaderArt/");
+            }
             townMapTransition.Play(() =>
             {
                 if (ReferenceEquals(picker, CurrentTownMapPicker) && (picker == null || picker.IsCurrent()))
                     BuildLoverTownMapViewport(area);
             });
+        }
+
+        private System.Collections.IEnumerator ShowLoverTownMapViewportPrewarmedCoroutine(
+            int area,
+            LoverTownMapPicker picker)
+        {
+            try
+            {
+                if (picker?.ScriptMapMode == 5)
+                {
+                    _ = LovePlus.Content.LovePlusResources.PrefetchLooseTextureBytesAsync(
+                        "LovePlusDemo/HighDefinition/UI/TownMap/",
+                        "LovePlusDemo/UI/TownMap",
+                        "LovePlusDemo/UI/FoodHeaderArt/");
+                }
+                else
+                {
+                    _ = LovePlus.Content.LovePlusResources.PrefetchLooseTextureBytesAsync(
+                        "LovePlusDemo/HighDefinition/UI/TownMap/",
+                        "LovePlusDemo/UI/TownMap");
+                }
+
+                townMapTransition.Cover(0.16f);
+                var prewarmBudget = System.Diagnostics.Stopwatch.StartNew();
+                while (townMapTransition != null && townMapTransition.IsRunning && !townMapTransition.IsCovered)
+                {
+                    yield return null;
+                }
+                if (townMapTransition == null || !townMapTransition.IsCovered)
+                    yield break;
+
+                // Spread the 17 MB of TownMap HD PNG + mipmap decodes across opaque covered frames
+                // instead of stalling 500+ ms in a single frame inside BuildLoverTownMapViewport.
+                yield return LovePlusHighDefinitionUi.PrewarmCatalogTexturesCoroutine(
+                    "LovePlusDemo/HighDefinition/UI/TownMap/", prewarmBudget, 7);
+                yield return LovePlus.Content.LovePlusResources.PrewarmLooseSpritesCoroutine(
+                    "LovePlusDemo/UI/TownMap", prewarmBudget, 7);
+                townMapHdTexturesPrewarmed = true;
+
+                if (townMapTransition == null || !townMapTransition.IsCovered)
+                    yield break;
+
+                try
+                {
+                    if (ReferenceEquals(picker, CurrentTownMapPicker) && (picker == null || picker.IsCurrent()))
+                        BuildLoverTownMapViewport(area);
+                }
+                catch (Exception exception)
+                {
+                    Debug.LogException(exception);
+                }
+
+                if (townMapTransition != null && townMapTransition.IsCovered)
+                    townMapTransition.Finish(0.22f);
+            }
+            finally
+            {
+                townMapViewportTransitionCoroutine = null;
+            }
         }
 
         private void BuildLoverTownMapViewport(int area)

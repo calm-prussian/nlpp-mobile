@@ -74,6 +74,54 @@ namespace LovePlus.Scenario
         public static ScenarioCommandResult Execute(NativeCommandContext context) =>
             ScenarioCommandResult.Completed(Resolve(context.Runtime) ? 1u : 0u);
 
+        internal static bool TryResolve(ScenarioRuntime runtime, out bool mood)
+        {
+            mood = false;
+            if (runtime == null) return false;
+            if (!bindings.TryGetValue(runtime, out var binding))
+                return false;
+            if (!ReferenceEquals(binding.Process, ProcessFor(runtime)) ||
+                !ReferenceEquals(binding.Stage, runtime.LoverDateStageContext) ||
+                binding.Stage?.IsDisposed == true ||
+                !ReferenceEquals(binding.State, runtime.GameState))
+                return false;
+            if (binding.Validate != null)
+            {
+                try { binding.Validate(); }
+                catch (InvalidOperationException) { return false; }
+                catch (NotSupportedException) { return false; }
+            }
+            if (binding.Process == null) return true;
+            var datePresent = binding.DatePresent?.Invoke();
+            if (!datePresent.HasValue) return false;
+            if (datePresent.Value)
+            {
+                var date = binding.Date?.Invoke();
+                if (date == null) return false;
+                if (date.Stage is >= 10 and <= 18)
+                {
+                    if (date.CheckDateEffect(19)) { mood = false; return true; }
+                    if (date.CheckDateEffect(20)) { mood = true; return true; }
+                }
+            }
+            var clock = binding.Clock?.Invoke();
+            if (!clock.HasValue || binding.Calendar == null || binding.ReadCurrentSpotRoot == null)
+                return false;
+            var dt = clock.Value;
+            var timestamp = new DateTime(dt.Year, dt.Month, dt.Day, dt.Hour, 0, 0);
+            var background = LovePlusReviewedStateQueryCommands.BackgroundOverride(runtime);
+            try
+            {
+                mood = LovePlusRenewalEnvironment.ResolveProcessSpotMood(background, timestamp,
+                    query => binding.Calendar.TryIsDay(timestamp, query, out var value) ? value :
+                        throw new NotSupportedException("The App GlobalToday SpotMood query is unavailable: " + query),
+                    binding.ReadCurrentSpotRoot);
+                return true;
+            }
+            catch (NotSupportedException) { return false; }
+            catch (InvalidOperationException) { return false; }
+        }
+
         internal static bool Resolve(ScenarioRuntime runtime)
         {
             if (!bindings.TryGetValue(runtime, out var binding))

@@ -10,6 +10,8 @@ namespace LovePlus.Demo
     {
         private Font sharedFont;
         private readonly List<LovePlusOptionMenuItem> sharedListRows = new();
+        private static readonly Texture2D[] CachedHeroineIcons = new Texture2D[3];
+        private static Texture2D cachedNewMarkerTexture;
         public Texture[] HeroineIcons { get; set; }
         private const float HeroineItemHeight = 52;
         private const float HeroineRowPitch = 54;
@@ -48,12 +50,44 @@ namespace LovePlus.Demo
             var y = (1 - girl) * HeroineRowPitch;
             if (!UsesTitleHost) return style.GirlButton(pageRoot, girl, y - 8, action);
             var texture = HeroineIcons != null && girl < HeroineIcons.Length ? HeroineIcons[girl] : null;
-            texture ??= LovePlus.Content.LovePlusResources.Load<Texture2D>(ResourceRoot +
-                "Gallery_icon_" + new[] { "m", "r", "n" }[girl]);
+            if (texture == null)
+            {
+                var cached = CachedHeroineIcons[girl];
+                if (cached == null)
+                {
+                    cached = LovePlus.Content.LovePlusResources.Load<Texture2D>(ResourceRoot +
+                        "Gallery_icon_" + new[] { "m", "r", "n" }[girl]);
+                    CachedHeroineIcons[girl] = cached;
+                }
+                texture = cached;
+            }
             return LovePlusIconMenuItem.CreateTelephone(pageRoot, sharedFont, "Gallery Girl " + girl,
                 new[] { "高岭 爱花", "小早川 凛子", "姊崎 宁宁" }[girl], texture,
                 new Vector2(0, y), action,
                 width: 218, height: HeroineItemHeight, fontSize: HeroineFontSize);
+        }
+
+        internal static RawImage CreateGalleryNewMarker(Transform parent, bool active, Material animatedMaterial)
+        {
+            if (cachedNewMarkerTexture == null)
+            {
+                cachedNewMarkerTexture = LovePlus.Content.LovePlusResources.Load<Texture2D>(
+                    ResourceRoot + "common_icon_new_RGBA4");
+                if (cachedNewMarkerTexture == null)
+                    throw new InvalidOperationException("Missing original gallery texture: common_icon_new_RGBA4");
+            }
+            var markerRect = new GameObject("New", typeof(RectTransform)).GetComponent<RectTransform>();
+            markerRect.SetParent(parent, false);
+            markerRect.anchoredPosition = new Vector2(81, -6);
+            markerRect.sizeDelta = new Vector2(34, 16);
+            // Deactivate before attaching LovePlusHighDefinitionUiRawImage when hidden so 200+ read rows
+            // do not fire OnEnable/OnDisable Canvas rebuilds or HD replacement lookups on entry.
+            if (!active) markerRect.gameObject.SetActive(false);
+            var marker = markerRect.gameObject.AddComponent<LovePlusHighDefinitionUiRawImage>();
+            marker.texture = cachedNewMarkerTexture;
+            marker.raycastTarget = false;
+            marker.material = animatedMaterial;
+            return marker;
         }
 
         private float BuildSharedEntryList(int count, Func<int, string> titleFor, Func<int, bool> isNew,
@@ -137,8 +171,7 @@ namespace LovePlus.Demo
                 title.text = preview;
                 listTitles.Add((title, fullTitle, preview, glyphs));
                 if (compactTripTitle || preview != fullTitle) ShowListTitlePreview(i);
-                var marker = Texture(rect, "New", "common_icon_new_RGBA4", new Vector2(81, -6), new Vector2(34, 16));
-                marker.material = newMarkerAnimation.Material; marker.gameObject.SetActive(isNew(i));
+                var marker = CreateGalleryNewMarker(rect, isNew(i), newMarkerAnimation.Material);
                 newMarkers.Add(marker.gameObject); sharedListRows.Add(option);
                 adornRow?.Invoke(rect, i);
             }

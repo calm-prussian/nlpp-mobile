@@ -829,9 +829,7 @@ namespace LovePlus.Demo
                 title.alignByGeometry = true;
                 listTitles.Add((title, fullTitle, preview, glyphCount));
                 if (preview != fullTitle) ShowListTitlePreview(i);
-                var marker = Texture(row, "New", "common_icon_new_RGBA4", new Vector2(81, -6), new Vector2(34, 16));
-                marker.material = newMarkerAnimation.Material;
-                marker.gameObject.SetActive(isNew(i));
+                var marker = CreateGalleryNewMarker(row, isNew(i), newMarkerAnimation.Material);
                 newMarkers.Add(marker.gameObject);
                 Hit(row, row.sizeDelta, GuardPage(() => select(index)));
             }

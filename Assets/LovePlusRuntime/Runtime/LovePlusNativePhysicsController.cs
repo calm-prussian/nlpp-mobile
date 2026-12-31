@@ -122,9 +122,25 @@ namespace LovePlus.Models
         public static Vector3 SceneAcceleration { get; set; }
         public int GroupCount => groups.Count;
         public string ControllerReferenceSource { get; private set; }
-        public bool HasPart(int part) => groups.Any(group => group.Definition.part == part);
-        public bool IsPartAnimationDriven(int part) => groups.Any(group =>
-            group.Definition.part == part && group.AnimationDriven);
+        public bool HasPart(int part)
+        {
+            for (var i = 0; i < groups.Count; i++)
+            {
+                if (groups[i].Definition.part == part)
+                    return true;
+            }
+            return false;
+        }
+        public bool IsPartAnimationDriven(int part)
+        {
+            for (var i = 0; i < groups.Count; i++)
+            {
+                var group = groups[i];
+                if (group.Definition.part == part && group.AnimationDriven)
+                    return true;
+            }
+            return false;
+        }
 
         // Native 0x5b8808 -> 0x16a758. Input uses the solver's centimetre
         // coordinate frame; do not reinterpret it as a Unity-space impulse.
@@ -147,9 +163,13 @@ namespace LovePlus.Models
         // destroying the bound solver or its bind-pose spring rest lengths.
         public void SetPartAnimationDriven(int part, bool driven)
         {
-            foreach (var group in groups.Where(group => group.Definition.part == part))
+            for (var i = 0; i < groups.Count; i++)
             {
-                if (group.AnimationDriven && !driven) group.PendingReset = true;
+                var group = groups[i];
+                if (group.Definition.part != part)
+                    continue;
+                if (group.AnimationDriven && !driven)
+                    group.PendingReset = true;
                 group.AnimationDriven = driven;
             }
         }

@@ -2999,6 +2999,21 @@ namespace LovePlus.Demo.Editor
             PlayerSettings.iOS.targetOSVersionString = "13.0";
             PlayerSettings.iOS.sdkVersion = iOSSdkVersion.DeviceSDK;
             PlayerSettings.iOS.appleEnableAutomaticSigning = true;
+            if (string.IsNullOrWhiteSpace(PlayerSettings.iOS.cameraUsageDescription))
+                PlayerSettings.iOS.cameraUsageDescription = "需要使用相机以支持随时约会实景背景与二维码名片扫描。";
+            if (string.IsNullOrWhiteSpace(PlayerSettings.iOS.microphoneUsageDescription))
+                PlayerSettings.iOS.microphoneUsageDescription = "需要使用麦克风以支持吹气互动与本地离线语音识别（音频仅在本地设备处理，不会上传）。";
+            var projectSettingsAssets = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/ProjectSettings.asset");
+            if (projectSettingsAssets != null && projectSettingsAssets.Length > 0 && projectSettingsAssets[0] != null)
+            {
+                using var serializedProjectSettings = new SerializedObject(projectSettingsAssets[0]);
+                var proMotionProp = serializedProjectSettings.FindProperty("appleEnableProMotion");
+                if (proMotionProp != null && proMotionProp.intValue != 1)
+                {
+                    proMotionProp.intValue = 1;
+                    serializedProjectSettings.ApplyModifiedPropertiesWithoutUndo();
+                }
+            }
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.iOS, false);
             PlayerSettings.SetGraphicsAPIs(BuildTarget.iOS, new[] { UnityEngine.Rendering.GraphicsDeviceType.Metal });
             PlayerSettings.stripEngineCode = true;

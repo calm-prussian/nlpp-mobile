@@ -166,10 +166,8 @@ namespace LovePlus.Scenario
             if (Input.GetMouseButtonDown(0)) AcceptPointerBegan(Input.mousePosition);
         }
 
-#if UNITY_EDITOR
         public byte ResolveEditorRegion(Vector2 position) => hitRegion?.Invoke(position) ?? (byte)0;
         public void FeedEditorPointerBegan(Vector2 position) => AcceptPointerBegan(position);
-#endif
 
         private void AcceptPointerBegan(Vector2 position)
         {

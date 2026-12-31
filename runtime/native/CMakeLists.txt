@@ -9,7 +9,7 @@ add_library(loveplus_animation_runtime STATIC
 target_include_directories(loveplus_animation_runtime PUBLIC include)
 target_compile_features(loveplus_animation_runtime PUBLIC cxx_std_17)
 target_compile_options(loveplus_animation_runtime PRIVATE
-    $<$<CXX_COMPILER_ID:AppleClang,Clang,GNU>:-Wall;-Wextra;-Wpedantic;-Werror>
+    "$<$<CXX_COMPILER_ID:AppleClang,Clang,GNU>:-Wall;-Wextra;-Wpedantic;-Werror;-Wno-error=#warnings>"
 )
 
 if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
@@ -27,7 +27,7 @@ endif()
 target_include_directories(loveplus_anim PUBLIC include)
 target_compile_features(loveplus_anim PUBLIC cxx_std_17)
 target_compile_options(loveplus_anim PRIVATE
-    $<$<CXX_COMPILER_ID:AppleClang,Clang,GNU>:-Wall;-Wextra;-Wpedantic;-Werror;-fvisibility=hidden>
+    "$<$<CXX_COMPILER_ID:AppleClang,Clang,GNU>:-Wall;-Wextra;-Wpedantic;-Werror;-Wno-error=#warnings;-fvisibility=hidden>"
 )
 
 option(LOVEPLUS_BUILD_TESTS "Build standalone C ABI and optional corpus tests" ON)

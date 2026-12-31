@@ -72,7 +72,7 @@ namespace LovePlus.Models
 
     public sealed class LovePlusMotClip
     {
-        internal sealed class Value
+        internal struct Value
         {
             public float Scalar;
             public float Incoming;
@@ -173,6 +173,31 @@ namespace LovePlus.Models
             {
                 throw new InvalidDataException("MOT header ranges are invalid.");
             }
+            var nativeHandle = LovePlusNativeAnimationBridge.TryParseMot(bytes);
+#if !UNITY_EDITOR
+            if (!LovePlusNativeAnimationBridge.ForceManagedFallbackForTesting &&
+                nativeHandle != null &&
+                !nativeHandle.IsInvalid &&
+                !nativeHandle.IsClosed)
+            {
+                // Native C++ parseMot already validated all offsets, channel masks,
+                // sorted keyframes, alignment markers, and Hermite/linear table bounds.
+                // Use compile-time #if !UNITY_EDITOR (never Application.isEditor, which
+                // throws UnityException on Task.Run worker threads!).
+                var lightTracks = new Track[trackCount];
+                for (var trackIndex = 0; trackIndex < trackCount; trackIndex++)
+                {
+                    lightTracks[trackIndex] = new Track
+                    {
+                        BoneId = reader.Int32(boneMapOffset + trackIndex * 4),
+                        Channels = Array.Empty<int>(),
+                        Frames = Array.Empty<ushort>(),
+                        Values = Array.Empty<Value>()
+                    };
+                }
+                return new LovePlusMotClip(frameCount, lightTracks, nativeHandle);
+            }
+#endif
             var offsets = new int[trackCount];
             for (var index = 0; index < trackCount; index++)
             {
@@ -182,9 +207,9 @@ namespace LovePlus.Models
             {
                 throw new InvalidDataException("MOT first track offset is invalid.");
             }
-            var trackSectionEnd = new[] { boneMapOffset, curveOffset, linearOffset }
-                .Where(value => value > 0)
-                .Min();
+            var trackSectionEnd = boneMapOffset;
+            if (curveOffset > 0 && curveOffset < trackSectionEnd) trackSectionEnd = curveOffset;
+            if (linearOffset > 0 && linearOffset < trackSectionEnd) trackSectionEnd = linearOffset;
             var curveEnd = linearOffset > 0 ? linearOffset : boneMapOffset;
             if (curveOffset < 0 || linearOffset < 0 ||
                 (curveOffset > 0 && (curveEnd < curveOffset || (curveEnd - curveOffset) % 12 != 0)) ||
@@ -195,6 +220,7 @@ namespace LovePlus.Models
             var curveCount = curveOffset == 0 ? 0 : (curveEnd - curveOffset) / 12;
             var linearCount = linearOffset == 0 ? 0 : (boneMapOffset - linearOffset) / 4;
             var tracks = new Track[trackCount];
+            var channelScratch = new int[9];
             for (var trackIndex = 0; trackIndex < trackCount; trackIndex++)
             {
                 var offset = offsets[trackIndex];
@@ -207,11 +233,14 @@ namespace LovePlus.Models
                 {
                     throw new InvalidDataException("MOT track uses unknown channel bits.");
                 }
-                var channels = ChannelMasks
-                    .Select((mask, index) => new { mask, index })
-                    .Where(value => (channelMask & value.mask) != 0)
-                    .Select(value => value.index)
-                    .ToArray();
+                var channelCount = 0;
+                for (var c = 0; c < ChannelMasks.Length; c++)
+                {
+                    if ((channelMask & ChannelMasks[c]) != 0)
+                        channelScratch[channelCount++] = c;
+                }
+                var channels = new int[channelCount];
+                Array.Copy(channelScratch, 0, channels, 0, channelCount);
                 var frames = new ushort[keyCount];
                 for (var key = 0; key < keyCount; key++)
                 {
@@ -271,13 +300,13 @@ namespace LovePlus.Models
             return new LovePlusMotClip(
                 frameCount,
                 tracks,
-                LovePlusNativeAnimationBridge.TryParseMot(bytes));
+                nativeHandle);
         }
     }
 
     public sealed class LovePlusManmClip
     {
-        internal sealed class Key
+        internal struct Key
         {
             public float Frame;
             public float Scalar;
@@ -701,14 +730,109 @@ namespace LovePlus.Models
             if (!disposed) Sample();
         }
 
+        public struct SampledBonePose
+        {
+            public Vector3 Position;
+            public Vector3 Scale;
+            public Quaternion Rotation;
+
+            public static SampledBonePose Read(Transform bone) => new SampledBonePose
+            {
+                Position = bone.localPosition,
+                Rotation = bone.localRotation,
+                Scale = bone.localScale
+            };
+
+            public void Apply(Transform bone)
+            {
+                bone.localPosition = Position;
+                bone.localRotation = Rotation;
+                bone.localScale = Scale;
+            }
+
+            public static SampledBonePose Blend(SampledBonePose first, SampledBonePose second, float weight) => new SampledBonePose
+            {
+                Position = Vector3.LerpUnclamped(first.Position, second.Position, weight),
+                Scale = Vector3.LerpUnclamped(first.Scale, second.Scale, weight),
+                Rotation = LovePlusNativePoseBlend.Rotation(first.Rotation, second.Rotation, weight)
+            };
+        }
+
         private void Sample()
         {
-            SamplePose(CurrentFrame, (bone, position, rotation, scale) =>
+            if (disposed || mot == null) return;
+            var frame = Mathf.Clamp(CurrentFrame, 0f, DurationFrames);
+            var count = boundTracks.Count;
+            if (count == 0) return;
+
+            if (nativeBindings != null &&
+                LovePlusNativeAnimationBridge.TrySampleMotBatch(
+                    mot.NativeHandle,
+                    frame,
+                    nativeBindings,
+                    count,
+                    nativePoses))
             {
-                bone.localPosition = position;
-                bone.localRotation = rotation;
-                bone.localScale = scale;
-            });
+                for (var i = 0; i < count; i++)
+                {
+                    ref readonly var pose = ref nativePoses[i];
+                    var bone = boundTracks[i].Transform;
+                    bone.localPosition = pose.Position;
+                    bone.localRotation = pose.Rotation;
+                    bone.localScale = pose.Scale;
+                }
+                return;
+            }
+
+            for (var i = 0; i < count; i++)
+            {
+                var value = boundTracks[i];
+                EvaluateManagedTrack(value, frame, out var position, out var rotation, out var scale);
+                value.Transform.localPosition = position;
+                value.Transform.localRotation = rotation;
+                value.Transform.localScale = scale;
+            }
+        }
+
+        public void SamplePose(float frame, Dictionary<Transform, SampledBonePose> output)
+        {
+            if (disposed || mot == null || output == null) return;
+            frame = Mathf.Clamp(frame, 0f, DurationFrames);
+            var count = boundTracks.Count;
+            if (count == 0) return;
+
+            if (nativeBindings != null &&
+                LovePlusNativeAnimationBridge.TrySampleMotBatch(
+                    mot.NativeHandle,
+                    frame,
+                    nativeBindings,
+                    count,
+                    nativePoses))
+            {
+                for (var i = 0; i < count; i++)
+                {
+                    ref readonly var pose = ref nativePoses[i];
+                    output[boundTracks[i].Transform] = new SampledBonePose
+                    {
+                        Position = pose.Position,
+                        Rotation = pose.Rotation,
+                        Scale = pose.Scale
+                    };
+                }
+                return;
+            }
+
+            for (var i = 0; i < count; i++)
+            {
+                var value = boundTracks[i];
+                EvaluateManagedTrack(value, frame, out var position, out var rotation, out var scale);
+                output[value.Transform] = new SampledBonePose
+                {
+                    Position = position,
+                    Rotation = rotation,
+                    Scale = scale
+                };
+            }
         }
 
         // Side-effect-free sampling is required by the native region
@@ -740,30 +864,42 @@ namespace LovePlus.Models
                 return;
             }
 
-            foreach (var value in boundTracks)
+            for (var i = 0; i < count; i++)
             {
-                var translation = value.BaseTranslation;
-                var euler = value.BaseEuler;
-                var scale = value.BaseScale;
-                for (var channelIndex = 0; channelIndex < value.Track.Channels.Length; channelIndex++)
-                {
-                    var scalar = value.Track.Evaluate(channelIndex, frame);
-                    switch (value.Track.Channels[channelIndex])
-                    {
-                        case 0: translation.x = scalar; break;
-                        case 1: translation.y = scalar; break;
-                        case 2: translation.z = scalar; break;
-                        case 3: euler.x = scalar; break;
-                        case 4: euler.y = scalar; break;
-                        case 5: euler.z = scalar; break;
-                        case 6: scale.x = scalar; break;
-                        case 7: scale.y = scalar; break;
-                        case 8: scale.z = scalar; break;
-                    }
-                }
-                publish(value.Transform, SourceToUnityTranslation(translation),
-                    SourceEulerToUnityQuaternion(euler), scale);
+                var value = boundTracks[i];
+                EvaluateManagedTrack(value, frame, out var position, out var rotation, out var scale);
+                publish(value.Transform, position, rotation, scale);
             }
+        }
+
+        private static void EvaluateManagedTrack(
+            BoundTrack value,
+            float frame,
+            out Vector3 position,
+            out Quaternion rotation,
+            out Vector3 scale)
+        {
+            var translation = value.BaseTranslation;
+            var euler = value.BaseEuler;
+            scale = value.BaseScale;
+            for (var channelIndex = 0; channelIndex < value.Track.Channels.Length; channelIndex++)
+            {
+                var scalar = value.Track.Evaluate(channelIndex, frame);
+                switch (value.Track.Channels[channelIndex])
+                {
+                    case 0: translation.x = scalar; break;
+                    case 1: translation.y = scalar; break;
+                    case 2: translation.z = scalar; break;
+                    case 3: euler.x = scalar; break;
+                    case 4: euler.y = scalar; break;
+                    case 5: euler.z = scalar; break;
+                    case 6: scale.x = scalar; break;
+                    case 7: scale.y = scalar; break;
+                    case 8: scale.z = scalar; break;
+                }
+            }
+            position = SourceToUnityTranslation(translation);
+            rotation = SourceEulerToUnityQuaternion(euler);
         }
 
         private static int ParseSlot(string name) =>

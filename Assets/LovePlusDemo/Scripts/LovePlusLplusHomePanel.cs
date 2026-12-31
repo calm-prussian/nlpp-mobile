@@ -55,6 +55,10 @@ namespace LovePlus.Demo
             var bubbleRect = (RectTransform)bubbles.transform;
             bubbleRect.anchorMin = Vector2.zero; bubbleRect.anchorMax = Vector2.one;
             bubbleRect.offsetMin = bubbleRect.offsetMax = Vector2.zero;
+            // Isolate 5-6 continuously floating/scaling keyword bubbles into a nested sub-Canvas
+            // (preserving hierarchy draw order) so they never force root Canvas rebuilds.
+            bubbles.AddComponent<Canvas>();
+            bubbles.AddComponent<GraphicRaycaster>();
             keywords = bubbles.AddComponent<LovePlusLplusKeywordBubbles>(); keywords.Initialize(font);
             exitButton = Footer("Lplus Exit", "结束对话", false, () =>
             { if(!disposed && exitButton.interactable && pendingGuide==null) this.exit(); });
@@ -62,6 +66,10 @@ namespace LovePlus.Demo
                 toolsButton = Footer("Lplus Tools", "菜单", true, () =>
                 { if (!disposed && toolsButton.interactable && pendingGuide == null) tools(); });
         }
+        private long lastFormattedClockMinuteKey = long.MinValue;
+        private int? lastStatusTextItem;
+        private bool lastStatusKnown;
+
         public void Refresh(LovePlusLplusHomeSession session)
         {
             if(disposed) return;
@@ -74,18 +82,35 @@ namespace LovePlus.Demo
                 return;
             }
             var status = session.ScriptState.Status;
-            if (session.Current.Clock != default)
-                date.text = session.Current.Clock.ToString("MM/dd", System.Globalization.CultureInfo.InvariantCulture) +
-                    "（" + "日一二三四五六"[(int)session.Current.Clock.DayOfWeek] + "） " +
-                    session.Current.Clock.ToString("tt hh:mm", System.Globalization.CultureInfo.InvariantCulture);
+            var clock = session.Current.Clock;
+            if (clock != default)
+            {
+                var minuteKey = (((((long)clock.Year * 13L + clock.Month) * 32L + clock.Day) * 24L + clock.Hour) * 60L + clock.Minute) * 8L + (int)clock.DayOfWeek;
+                if (minuteKey != lastFormattedClockMinuteKey)
+                {
+                    lastFormattedClockMinuteKey = minuteKey;
+                    date.text = clock.ToString("MM/dd", System.Globalization.CultureInfo.InvariantCulture) +
+                        "（" + "日一二三四五六"[(int)clock.DayOfWeek] + "） " +
+                        clock.ToString("tt hh:mm", System.Globalization.CultureInfo.InvariantCulture);
+                }
+            }
             hud.Refresh(hasMail?.Invoke() == true, hasCall?.Invoke() == true,
                 session.TimeTools?.AlarmEnabled == true, session.TimeTools?.TimerEnabled == true,
                 session.TimeTools?.RemainingMilliseconds ?? 0);
             //The view exists before task initialization/appearance completes.
             //Keep that unpublished label hidden until its actual producer runs.
             activity.enabled = status.IsKnown;
-            if (status.IsKnown)
+            if (status.IsKnown && (!lastStatusKnown || lastStatusTextItem != status.TextItem))
+            {
+                lastStatusKnown = true;
+                lastStatusTextItem = status.TextItem;
                 activity.text = status.TextItem.HasValue ? originalText(0x4000,status.TextItem.Value) : string.Empty;
+            }
+            else if (!status.IsKnown)
+            {
+                lastStatusKnown = false;
+                lastStatusTextItem = null;
+            }
             var modal = pendingGuide != null || session.NativeState == 17;
             var canInterruptObject = session.CanInterruptObject && isObjectInterruptBlocked?.Invoke() != true;
             var showExit = !modal && (session.CanExit || session.CanEndConversation || canInterruptObject);

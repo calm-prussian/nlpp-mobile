@@ -9,6 +9,21 @@ namespace LovePlus.Demo
     [RequireComponent(typeof(Camera))]
     public sealed class LovePlusWorldResolution : MonoBehaviour
     {
+        public static int CurrentResolutionPercent { get; private set; } = 100;
+        public static int CurrentWorldSamples { get; private set; } = 1;
+        public static event System.Action GraphicsScaleChanged;
+
+        public static void SetGlobalQuality(int resolutionPercent, int worldSamples)
+        {
+            var clampedPercent = LovePlusGameSettingsState.ValidScale(resolutionPercent) ? resolutionPercent : 100;
+            var clampedSamples = (worldSamples == 2 || worldSamples == 4) ? worldSamples : 1;
+            if (CurrentResolutionPercent == clampedPercent && CurrentWorldSamples == clampedSamples)
+                return;
+            CurrentResolutionPercent = clampedPercent;
+            CurrentWorldSamples = clampedSamples;
+            GraphicsScaleChanged?.Invoke();
+        }
+
         internal static int SupportedSamples(RenderTextureDescriptor desc, int requested)
         {
             if (requested <= 1) return 1;
@@ -42,6 +57,7 @@ namespace LovePlus.Demo
             output.allowHDR = false;
             output.allowMSAA = false;
             output.depth = source.depth + 1f;
+            LovePlus.Models.LovePlusNativeLighting.IgnoreCamera(output);
         }
 
         public void Configure(int value, int requestedSamples)

@@ -13,19 +13,44 @@ namespace LovePlus.Demo
         [Serializable] private sealed class Source { public string resource; public string drawing; }
         [Serializable] private sealed class Catalog { public Source[] sources; }
         private static Dictionary<string, string> sources;
+        private static string cachedCatalogRoot;
         private static readonly Dictionary<string, Texture2D> Textures = new();
+
+        public static void EnsureCatalogLoaded()
+        {
+            var currentRoot = LovePlusResources.MountedRoot;
+            if (sources != null && string.Equals(cachedCatalogRoot, currentRoot, StringComparison.Ordinal))
+                return;
+            cachedCatalogRoot = currentRoot;
+            sources = new Dictionary<string, string>(StringComparer.Ordinal);
+            string jsonText = null;
+            if (LovePlusResources.TryReadDirectBytes(Prefix + "catalog", out var rawBytes) &&
+                rawBytes != null && rawBytes.Length > 0)
+            {
+                jsonText = System.Text.Encoding.UTF8.GetString(rawBytes);
+            }
+            else
+            {
+                var json = LovePlusResources.Load<TextAsset>(Prefix + "catalog");
+                if (json != null)
+                    jsonText = json.text;
+            }
+            if (string.IsNullOrWhiteSpace(jsonText))
+                return;
+            if (jsonText[0] == '\uFEFF')
+                jsonText = jsonText.Substring(1);
+            var catalog = JsonUtility.FromJson<Catalog>(jsonText);
+            foreach (var item in catalog?.sources ?? Array.Empty<Source>())
+            {
+                if (item != null && !string.IsNullOrEmpty(item.resource) && !sources.ContainsKey(item.resource))
+                    sources.Add(item.resource, item.drawing);
+            }
+        }
 
         public static void Register(Sprite original, string resource)
         {
             if (original == null) return;
-            if (sources == null)
-            {
-                sources = new Dictionary<string, string>(StringComparer.Ordinal);
-                var json = LovePlusResources.Load<TextAsset>(Prefix + "catalog");
-                var catalog = json == null ? null : JsonUtility.FromJson<Catalog>(json.text);
-                foreach (var item in catalog?.sources ?? Array.Empty<Source>())
-                    sources.Add(item.resource, item.drawing);
-            }
+            EnsureCatalogLoaded();
             if (!sources.TryGetValue(resource, out var drawing)) return;
             if (!Textures.TryGetValue(drawing, out var texture))
             {

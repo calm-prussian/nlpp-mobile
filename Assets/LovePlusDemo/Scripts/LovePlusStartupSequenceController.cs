@@ -20,17 +20,17 @@ namespace LovePlus.Demo
     [DisallowMultipleComponent]
     public sealed class LovePlusStartupSequenceController : MonoBehaviour
     {
-        public const float KonamiDuration = 1.9f;
-        public const float ProductionDuration = 1.9f;
-        public const float PatchNoticeDuration = 2.2f;
+        public const float KonamiDuration = 1.0f;
+        public const float ProductionDuration = 1.0f;
+        public const float PatchNoticeDuration = 1.0f;
         // Cached transitions should not replace the scene with a one-frame white page.
         public const float TransitionLoadingDelay = 0.25f;
         public const int LoadingFrameCount = 8;
         public const float LoadingFramesPerSecond = 5f;
 
-        private const float LogoFadeDuration = 0.55f;
-        private const float LogoHoldDuration = 0.8f;
-        private const float PatchNoticeHoldDuration = 1.1f;
+        private const float LogoFadeDuration = 0.25f;
+        private const float LogoHoldDuration = 0.50f;
+        private const float PatchNoticeHoldDuration = 0.50f;
         private const float MinimumGameplayLoadingHoldSeconds = 0.45f;
         private const float GameplayLoadingFadeOutSeconds = 0.40f;
 
@@ -144,6 +144,7 @@ namespace LovePlus.Demo
 
         public LovePlusStartupPhase Phase { get; private set; } =
             LovePlusStartupPhase.Hidden;
+        public bool IsLogoHoldingStatic { get; private set; }
         public int LoadingFrameIndex => loadingFrameIndex;
         public int LoadingPresentationCount { get; private set; }
         public bool IsLoading => loadingRequested || loadingHolds > 0;
@@ -403,10 +404,36 @@ namespace LovePlus.Demo
             onComplete?.Invoke();
         }
 
+        private System.Threading.Tasks.Task<byte[]> patchCesaPrefetchTask;
+        private string patchCesaPrefetchRomDir;
+
+        public void BeginBackgroundPatchNoticePrefetch()
+        {
+            var romDir = LovePlus.Content.LovePlusResources.ActiveRomDirectoryPath;
+            if (string.IsNullOrEmpty(romDir))
+                return;
+            if (patchCesaResolved && string.Equals(patchCesaResolvedRomDir, romDir, StringComparison.Ordinal))
+                return;
+            if (patchCesaPrefetchTask != null && string.Equals(patchCesaPrefetchRomDir, romDir, StringComparison.Ordinal))
+                return;
+            patchCesaPrefetchRomDir = romDir;
+            patchCesaPrefetchTask = System.Threading.Tasks.Task.Run(
+                () => TryReadRomPatchCesaBytesFromDiskOnly(romDir, out var bytes) ? bytes : null);
+        }
+
         private IEnumerator PlayLogoPageCoroutine(float holdSeconds = LogoHoldDuration)
         {
+            IsLogoHoldingStatic = false;
             yield return FadeLogoCoroutine(0f, 1f);
-            yield return new WaitForSecondsRealtime(holdSeconds);
+            IsLogoHoldingStatic = true;
+            try
+            {
+                yield return new WaitForSecondsRealtime(holdSeconds);
+            }
+            finally
+            {
+                IsLogoHoldingStatic = false;
+            }
             yield return FadeLogoCoroutine(1f, 0f);
         }
 
@@ -488,8 +515,18 @@ namespace LovePlus.Demo
                 Destroy(ownedPatchCesaTexture);
                 ownedPatchCesaTexture = null;
             }
-            if (!TryReadRomPatchCesaBytes(romDir, out var pngBytes) || pngBytes == null || pngBytes.Length == 0)
+            byte[] pngBytes = null;
+            if (patchCesaPrefetchTask != null && string.Equals(patchCesaPrefetchRomDir, romDir, StringComparison.Ordinal))
+            {
+                try { pngBytes = patchCesaPrefetchTask.GetAwaiter().GetResult(); }
+                catch { pngBytes = null; }
+                patchCesaPrefetchTask = null;
+            }
+            if ((pngBytes == null || pngBytes.Length == 0) &&
+                (!TryReadRomPatchCesaBytes(romDir, out pngBytes) || pngBytes == null || pngBytes.Length == 0))
+            {
                 return;
+            }
             if (!TryDecodePatchedCesaTexture(pngBytes, out var decoded))
                 return;
             ownedPatchCesaTexture = decoded;
@@ -532,6 +569,11 @@ namespace LovePlus.Demo
             {
                 return true;
             }
+            return TryReadRomPatchCesaBytesFromDiskOnly(romDir, out pngBytes);
+        }
+
+        private static bool TryReadRomPatchCesaBytesFromDiskOnly(string romDir, out byte[] pngBytes)
+        {
             pngBytes = null;
             if (string.IsNullOrEmpty(romDir)) return false;
             foreach (var subFolder in new[] { "images/patch-overlay", "images/all" })

@@ -10,6 +10,15 @@ namespace LovePlus.Demo
         Myroom
     }
 
+    public enum LovePlusGraphicsPreset
+    {
+        Custom = -1,
+        PowerSave = 0,
+        Balanced = 1,
+        HighRefreshHd = 2,
+        OriginalExact = 3
+    }
+
     [Serializable]
     public sealed class LovePlusGameSettingsState
     {
@@ -17,6 +26,7 @@ namespace LovePlus.Demo
         public const int MaximumTextSpeed = 4;
         public const int MinimumMicrophoneSensitivity = 1;
         public const int MaximumMicrophoneSensitivity = 4;
+        public const int DefaultMicrophoneSensitivity = 3; // High sensitivity by default for mobile microphones
         internal const bool DefaultHelpEveryTime = false; // Original settings initializer 3d84d4 clears +0x20.
 
         public string InterfaceFontId = LovePlusFonts.DefaultInterface;
@@ -26,7 +36,7 @@ namespace LovePlus.Demo
         public float BgmVolume = 1f;
         public float SoundEffectVolume = 1f;
         public float VoiceVolume = 1f;
-        public int MicrophoneSensitivity = 2;
+        public int MicrophoneSensitivity = DefaultMicrophoneSensitivity;
         public bool EnableMicrophoneBlow = true;
         public bool EnableVoiceRecognition = true;
         public bool UseHighDefinitionBackgrounds = true;
@@ -47,16 +57,69 @@ namespace LovePlus.Demo
         public Optimization Optimizations;
         public const int DefaultTargetFps = 60;
         private static readonly int[] FrameRates = { 30, 45, 48, 60, 72, 90, 120, 144 };
+        private static readonly int[] Ios60HzFrameRates = { 30, 60 };
+        private static readonly int[] IosProMotionFrameRates = { 30, 48, 60, 120 };
         public int TargetFps = DefaultTargetFps;
+
+        private static int[] GetSelectableFrameRates()
+        {
+            if (Application.isEditor || !Application.isMobilePlatform)
+                return FrameRates;
+
+            double maxHz = 60.0;
+            try
+            {
+                var currentHz = Screen.currentResolution.refreshRateRatio.value;
+                if (currentHz > maxHz) maxHz = currentHz;
+                var modes = Screen.resolutions;
+                if (modes != null)
+                {
+                    for (var i = 0; i < modes.Length; i++)
+                    {
+                        var hz = modes[i].refreshRateRatio.value;
+                        if (hz > maxHz) maxHz = hz;
+                    }
+                }
+            }
+            catch
+            {
+            }
+
+            if (Application.platform == RuntimePlatform.IPhonePlayer)
+                return maxHz >= 118.0 ? IosProMotionFrameRates : Ios60HzFrameRates;
+
+            var valid = new System.Collections.Generic.List<int>(FrameRates.Length);
+            for (var i = 0; i < FrameRates.Length; i++)
+            {
+                var candidate = FrameRates[i];
+                if (candidate <= 60 || candidate <= maxHz + 1.5)
+                    valid.Add(candidate);
+            }
+            return valid.Count > 0 ? valid.ToArray() : Ios60HzFrameRates;
+        }
 
         public int StepFrameRate(int direction)
         {
-            var index = Array.IndexOf(FrameRates, TargetFps);
-            if (index < 0) return DefaultTargetFps;
-            return FrameRates[(index + Math.Sign(direction) + FrameRates.Length) % FrameRates.Length];
+            var choices = GetSelectableFrameRates();
+            var step = Math.Sign(direction);
+            if (step == 0) return TargetFps;
+            var index = Array.IndexOf(choices, TargetFps);
+            if (index >= 0)
+                return choices[(index + step + choices.Length) % choices.Length];
+
+            if (step > 0)
+            {
+                for (var i = 0; i < choices.Length; i++)
+                    if (choices[i] > TargetFps) return choices[i];
+                return choices[0];
+            }
+            for (var i = choices.Length - 1; i >= 0; i--)
+                if (choices[i] < TargetFps) return choices[i];
+            return choices[choices.Length - 1];
         }
         public bool? DebugModeOverride;
         public bool ShowDebugFps = true;
+        public bool ShowDebugVoiceTranscript;
         public bool DebugUnlockAllGallery;
 
         public static bool IsDefaultDebugEnvironment()
@@ -115,7 +178,7 @@ namespace LovePlus.Demo
             BgmVolume = 1f;
             SoundEffectVolume = 1f;
             VoiceVolume = 1f;
-            MicrophoneSensitivity = 2;
+            MicrophoneSensitivity = DefaultMicrophoneSensitivity;
             EnableMicrophoneBlow = true;
             EnableVoiceRecognition = true;
             UseHighDefinitionBackgrounds = true;
@@ -125,6 +188,7 @@ namespace LovePlus.Demo
             ResetGraphics();
             DebugModeOverride = null;
             ShowDebugFps = true;
+            ShowDebugVoiceTranscript = false;
             DebugUnlockAllGallery = false;
         }
 
@@ -137,6 +201,93 @@ namespace LovePlus.Demo
             WorldSamples = 1;
             ResolutionPercent = 100;
         }
+
+        private static int GetRecommendedHighRefreshTargetFps()
+        {
+            var choices = GetSelectableFrameRates();
+            var best = DefaultTargetFps;
+            for (var i = 0; i < choices.Length; i++)
+            {
+                if (choices[i] > best && choices[i] <= 120)
+                    best = choices[i];
+            }
+            return best;
+        }
+
+        public LovePlusGraphicsPreset DetectGraphicsPreset()
+        {
+            if (ResolutionPercent == 100 &&
+                WorldSamples == 1 &&
+                HairQuality == 0 &&
+                EnableCharacterOutline &&
+                Optimizations == Optimization.None &&
+                TargetFps == DefaultTargetFps)
+            {
+                return LovePlusGraphicsPreset.OriginalExact;
+            }
+            if (ResolutionPercent == 75 &&
+                WorldSamples == 1 &&
+                HairQuality == 2 &&
+                !EnableCharacterOutline &&
+                Optimizations == (Optimization.Character | Optimization.Background | Optimization.NearestMip) &&
+                TargetFps <= DefaultTargetFps)
+            {
+                return LovePlusGraphicsPreset.PowerSave;
+            }
+            if (ResolutionPercent == 85 &&
+                WorldSamples == 2 &&
+                HairQuality == 1 &&
+                EnableCharacterOutline &&
+                Optimizations == (Optimization.Character | Optimization.Background) &&
+                TargetFps == DefaultTargetFps)
+            {
+                return LovePlusGraphicsPreset.Balanced;
+            }
+            if (ResolutionPercent == 100 &&
+                WorldSamples == 2 &&
+                HairQuality == 1 &&
+                EnableCharacterOutline &&
+                Optimizations == Optimization.None &&
+                TargetFps >= DefaultTargetFps)
+            {
+                return LovePlusGraphicsPreset.HighRefreshHd;
+            }
+            return LovePlusGraphicsPreset.Custom;
+        }
+
+        public void ApplyGraphicsPreset(LovePlusGraphicsPreset preset)
+        {
+            switch (preset)
+            {
+                case LovePlusGraphicsPreset.PowerSave:
+                    TargetFps = DefaultTargetFps;
+                    ResolutionPercent = 75;
+                    WorldSamples = 1;
+                    HairQuality = 2;
+                    EnableCharacterOutline = false;
+                    Optimizations = Optimization.Character | Optimization.Background | Optimization.NearestMip;
+                    break;
+                case LovePlusGraphicsPreset.Balanced:
+                    TargetFps = DefaultTargetFps;
+                    ResolutionPercent = 85;
+                    WorldSamples = 2;
+                    HairQuality = 1;
+                    EnableCharacterOutline = true;
+                    Optimizations = Optimization.Character | Optimization.Background;
+                    break;
+                case LovePlusGraphicsPreset.HighRefreshHd:
+                    TargetFps = GetRecommendedHighRefreshTargetFps();
+                    ResolutionPercent = 100;
+                    WorldSamples = 2;
+                    HairQuality = 1;
+                    EnableCharacterOutline = true;
+                    Optimizations = Optimization.None;
+                    break;
+                case LovePlusGraphicsPreset.OriginalExact:
+                    ResetGraphics();
+                    break;
+            }
+        }
     }
 
     public static class LovePlusGameSettingsStore
@@ -148,6 +299,7 @@ namespace LovePlus.Demo
         private const string HelpFrequencyKey = Prefix + "HelpFrequency";
         private const string DebugModeOverrideKey = Prefix + "DebugModeOverride";
         private const string ShowDebugFpsKey = Prefix + "ShowDebugFps";
+        private const string ShowDebugVoiceTranscriptKey = Prefix + "ShowDebugVoiceTranscript";
         private const string DebugUnlockAllGalleryKey = Prefix + "DebugUnlockAllGallery";
 
         public static LovePlusGameSettingsState Load() => Load(PlayerPrefs.GetInt, PlayerPrefs.GetFloat, PlayerPrefs.HasKey, PlayerPrefs.GetString);
@@ -170,7 +322,7 @@ namespace LovePlus.Demo
                 VoiceVolume = readFloat(Prefix + "VoiceVolume", 1f),
                 MicrophoneSensitivity = readInt(
                     Prefix + "MicrophoneSensitivity",
-                    2),
+                    LovePlusGameSettingsState.DefaultMicrophoneSensitivity),
                 EnableMicrophoneBlow = readInt(
                     Prefix + "EnableMicrophoneBlow",
                     1) != 0,
@@ -195,6 +347,7 @@ namespace LovePlus.Demo
                     ? readInt(DebugModeOverrideKey, 0) != 0
                     : (bool?)null,
                 ShowDebugFps = readInt(ShowDebugFpsKey, 1) != 0,
+                ShowDebugVoiceTranscript = readInt(ShowDebugVoiceTranscriptKey, 0) != 0,
                 DebugUnlockAllGallery = readInt(DebugUnlockAllGalleryKey, 0) != 0
             };
             if (hasKey(HighDefinitionAllKey))
@@ -250,6 +403,7 @@ namespace LovePlus.Demo
             else
                 deleteKey(DebugModeOverrideKey);
             writeInt(ShowDebugFpsKey, settings.ShowDebugFps ? 1 : 0);
+            writeInt(ShowDebugVoiceTranscriptKey, settings.ShowDebugVoiceTranscript ? 1 : 0);
             writeInt(DebugUnlockAllGalleryKey, settings.DebugUnlockAllGallery ? 1 : 0);
             deleteKey(HighDefinitionAllKey);
             commit();
@@ -350,6 +504,7 @@ namespace LovePlus.Demo
             DismissGraphicsModalImmediately();
             fromCategoryMenu = false;
             SelectCategory(soundPage);
+            ResetSoundDisplayScrollToTop();
             navigationHost = host;
             debugMenuFromHost = false;
             aboutFromHost = false;
@@ -400,6 +555,7 @@ namespace LovePlus.Demo
 
         private void Update()
         {
+            if (benchmarkRunning) { TickBenchmark(); return; }
 #if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
             if (labRunning) { TickLab(); return; }
 #endif
@@ -407,6 +563,7 @@ namespace LovePlus.Demo
             {
                 return;
             }
+            TickBenchmark();
             TickVoiceMicMeter();
             var charactersPerSecond = settings.TypewriterCharactersPerSecond;
             var typingSeconds = TextSpeedPreviewMessage.Length / charactersPerSecond;
@@ -442,6 +599,7 @@ namespace LovePlus.Demo
             BuildComponentPreview();
             BuildTutorialBrowser();
             BuildAboutPage();
+            BuildBenchmarkPage();
         }
 
         private void HideHostObjects(GameObject[] objects)

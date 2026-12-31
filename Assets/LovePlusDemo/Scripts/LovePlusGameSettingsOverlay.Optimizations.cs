@@ -139,23 +139,27 @@ namespace LovePlus.Demo
             toolsPage = CreateRectObject("Developer Page", overlayRoot.transform);
             Stretch((RectTransform)toolsPage.transform);
             var tools = LovePlusWindowFrame.Create(toolsPage.transform, "Tools Panel",
-                LovePlusWindowStyle.TelephonePlus, Vector2.zero, new Vector2(226, 228)).rectTransform;
+                LovePlusWindowStyle.TelephonePlus, Vector2.zero, new Vector2(226, 286)).rectTransform;
             SettingsLabel(tools, "Tools Title", "开发者工具", 15,
-                new Vector2(0, 86), new Vector2(196, 24), TextAnchor.MiddleCenter);
+                new Vector2(0, 114), new Vector2(196, 24), TextAnchor.MiddleCenter);
+            LovePlusTexturedButton.Create(tools, font, "Open Benchmark", "性能与启动测试  ›",
+                new Vector2(0, 77), new Vector2(196, 29), OpenBenchmarkFromTools, fontSize: 11);
+            SettingsLabel(tools, "Benchmark Help", "10秒帧率采样与启动各阶段耗时", 10,
+                new Vector2(0, 52), new Vector2(196, 20), TextAnchor.MiddleCenter);
             LovePlusTexturedButton.Create(tools, font, "Graphics Lab", "实时人物测试  ›",
-                new Vector2(0, 48), new Vector2(196, 29), () => ShowSubpage(labPage), fontSize: 11);
+                new Vector2(0, 19), new Vector2(196, 29), () => ShowSubpage(labPage), fontSize: 11);
             SettingsLabel(tools, "Lab Help", "预览调整不会保存到游戏", 10,
-                new Vector2(0, 22), new Vector2(196, 20), TextAnchor.MiddleCenter);
+                new Vector2(0, -6), new Vector2(196, 20), TextAnchor.MiddleCenter);
             LovePlusTexturedButton.Create(tools, font, "Open Diagnostics", "游戏内材质诊断  ›",
-                new Vector2(0, -12), new Vector2(196, 29), () =>
+                new Vector2(0, -39), new Vector2(196, 29), () =>
                 {
                     RefreshDiagnostics();
                     ShowSubpage(diagnosticPage);
                 }, fontSize: 11);
             SettingsLabel(tools, "Tools Help", "影响实际游戏，重启后清除", 10,
-                new Vector2(0, -38), new Vector2(196, 20), TextAnchor.MiddleCenter);
+                new Vector2(0, -64), new Vector2(196, 20), TextAnchor.MiddleCenter);
             LovePlusTexturedButton.Create(tools, font, "Tools Back", "返回",
-                new Vector2(0, -81), new Vector2(112, 27), CloseSubpage, fontSize: 11);
+                new Vector2(0, -108), new Vector2(112, 27), CloseSubpage, fontSize: 11);
             toolsPage.SetActive(false);
             LovePlusTexturedButton.Create(optimizationPanel, font, "Reset Optimizations", "全部关闭",
                 new Vector2(-51, -176), new Vector2(94, 27), () => SetOptimizations(Option.None), fontSize: 11);

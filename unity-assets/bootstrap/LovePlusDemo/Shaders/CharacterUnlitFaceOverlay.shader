@@ -144,7 +144,8 @@ Shader "LovePlus/Character Unlit Face Overlay"
                 NativeSkinLighting(input.nativeQuaternion, input.worldNormal, input.worldPosition, primary, secondary);
                 if (_NativeTevCount > 0)
                 {
-                    float4 native = EvaluateNativeTevConstants(input.uv, tex2D(_MainTex, input.uv),
+                    float4 fallbackTex0 = _NativeSamplerCount > 0 ? float4(1, 1, 1, 1) : tex2D(_MainTex, input.uv);
+                    float4 native = EvaluateNativeTevConstants(input.uv, fallbackTex0,
                         input.color, primary, secondary, _FaceConstant0, _FaceConstant1);
                     NativeAlphaTest(native.a, 0);
                     UNITY_APPLY_FOG(input.fogCoord, native);

@@ -138,10 +138,11 @@ namespace LovePlus.Scenario
             (39250, 164), (43250, 165), (47500, 166)
         };
 
-        // Offline evaluation of native 4ad938..4addc4 conditions whose counters
+        // Offline evaluation of native 4ad938..4addc4 / 4ae9d4 conditions whose counters
         // exist locally in Unity saves.
         public int[] SyncOfflineAchievements(int relationshipDays, int girlId = -1,
-            LovePlusLoverItemInventory inventory = null, int photoCount = -1, int? friendship = null)
+            LovePlusLoverItemInventory inventory = null, int photoCount = -1, int? friendship = null,
+            int? walletBalance = null)
         {
             if (!IsAvailable) return Array.Empty<int>();
             var acquired = new System.Collections.Generic.List<int>();
@@ -169,7 +170,18 @@ namespace LovePlus.Scenario
                     acquired.Add(id);
             }
 
+            if (LovePlusRenewalKissStatistics.TryReadTotal(state, out var kissTotal))
+            {
+                if (kissTotal >= 50) Grant(12);
+                if (kissTotal >= 100) Grant(13);
+                if (kissTotal >= 500) Grant(14);
+                if (kissTotal >= 1000) Grant(15);
+                if (kissTotal >= 5000) Grant(16);
+                if (kissTotal >= 10000) Grant(17);
+            }
+
             if (LovePlusFriendQuestState.ReadQuestPoints(state) >= 500) Grant(73);
+            if (relationshipDays >= 1) Grant(167);
             var dayThresholds = new (int Days, uint Item)[]
             {
                 (365, 74), (500, 75), (1000, 76), (2000, 77),
@@ -181,6 +193,14 @@ namespace LovePlus.Scenario
             if (photoCount >= 50) Grant(20);
             if (photoCount >= 100) Grant(21);
             if (photoCount >= 500) Grant(22);
+            if (photoCount >= 1000) Grant(23);
+
+            if (walletBalance.HasValue)
+            {
+                if (walletBalance.Value >= 1000) Grant(48);
+                if (walletBalance.Value >= 5000) Grant(49);
+                if (walletBalance.Value >= 10000) Grant(50);
+            }
 
             if (inventory != null)
             {
@@ -194,13 +214,31 @@ namespace LovePlus.Scenario
                 if (given >= 50) Grant(47);
             }
 
+            // FUN_004addc4: SpecialItem 56..58 = 20/50/80 recipes (51..55 are login-streak days).
             var foodCount = LovePlusFoodCollection.Read(state).Count;
-            if (foodCount >= 20) Grant(51);
-            if (foodCount >= 50) Grant(52);
-            if (foodCount >= 80) Grant(53);
+            if (foodCount >= 20) Grant(56);
+            if (foodCount >= 50) Grant(57);
+            if (foodCount >= 80) Grant(58);
+
+            var commCount = state.ReadU8Flag(0x0400081d);
+            if (commCount >= 10) Grant(133);
+            if (commCount >= 50) Grant(134);
+            if (commCount >= 100) Grant(135);
+
+            var atamiTrips = state.ReadU8Flag(0x04000886);
+            if (atamiTrips >= 1) Grant(182);
+            if (atamiTrips >= 2) Grant(183);
+            var nikkoTrips = state.ReadU8Flag(0x04000887);
+            if (nikkoTrips >= 1) Grant(184);
+            if (nikkoTrips >= 2) Grant(185);
+            var hakoneTrips = state.ReadU8Flag(0x04000888);
+            if (hakoneTrips >= 1) Grant(186);
+            if (hakoneTrips >= 2) Grant(187);
 
             if (girlId is >= 0 and <= 2)
             {
+                uint youthPageFlag = girlId == 0 ? 0x94001e01u : girlId == 1 ? 0x8b001e0cu : 0x81001df5u;
+                if (state.ReadBitFlag(youthPageFlag) != 0) Grant(1);
                 uint firstLoveFlag = girlId == 0 ? 0x94003177u : girlId == 1 ? 0x8b0031c1u : 0x8100313du;
                 if (state.ReadBitFlag(firstLoveFlag) != 0) Grant(140);
                 if (CountGirlSeenEvents(state, girlId) >= 240) Grant(45);
@@ -230,12 +268,13 @@ namespace LovePlus.Scenario
             if (specialItemId >= 12 && specialItemId <= 19) return $"特典 #{specialItemId:000}（亲密互动服装／铃声）";
             if (specialItemId >= 20 && specialItemId <= 23) return $"特典 #{specialItemId:000}（摄影配件／服装）";
             if (specialItemId >= 24 && specialItemId <= 26) return $"特典 #{specialItemId:000}（约会地点／梦境特典）";
-            if (specialItemId >= 44 && specialItemId <= 54) return $"特典 #{specialItemId:000}（收集与料理特典）";
+            if (specialItemId >= 44 && specialItemId <= 59) return $"特典 #{specialItemId:000}（收集与料理特典）";
             if (specialItemId >= 60 && specialItemId <= 67) return $"特典 #{specialItemId:000}（小游戏特典）";
             if (specialItemId == 73) return "特典 #073（ToDo 积分 500 特典）";
             if (specialItemId >= 74 && specialItemId <= 81) return $"特典 #{specialItemId:000}（交往纪念日特典）";
-            if (specialItemId >= 136 && specialItemId <= 143) return $"特典 #{specialItemId:000}（回忆与旅行特典）";
-            if (specialItemId >= 156 && specialItemId <= 163) return $"特典 #{specialItemId:000}（图鉴与系统要素）";
+            if (specialItemId >= 139 && specialItemId <= 143) return $"特典 #{specialItemId:000}（回忆与朋友篇特典）";
+            if (specialItemId >= 144 && specialItemId <= 166) return $"特典 #{specialItemId:000}（亲密度与系统要素）";
+            if (specialItemId >= 167 && specialItemId <= 191) return $"特典 #{specialItemId:000}（日常、旅行与浪漫特典）";
             return $"成就特典 #{specialItemId:000}";
         }
 

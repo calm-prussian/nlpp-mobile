@@ -8,17 +8,32 @@ namespace LovePlus.Demo
         private const string CursorSuffix = "\u00a0<size=12>▼</size>";
         private int visibleCharacterCount;
         private bool cursorVisible;
+        private float lastCursorOffset = float.NaN;
+        private bool isolatedSubCanvasChecked;
+
+        protected override void OnEnable()
+        {
+            base.OnEnable();
+            if (!isolatedSubCanvasChecked && Application.isPlaying)
+            {
+                isolatedSubCanvasChecked = true;
+                if (GetComponent<Canvas>() == null)
+                    gameObject.AddComponent<Canvas>();
+            }
+        }
 
         internal void BeginLine(string content)
         {
             visibleCharacterCount = 0;
             cursorVisible = false;
+            lastCursorOffset = float.NaN;
             text = content + CursorSuffix;
             SetVerticesDirty();
         }
 
         internal void RevealCharacters(int count)
         {
+            if (visibleCharacterCount == count) return;
             visibleCharacterCount = count;
             SetVerticesDirty();
         }
@@ -26,6 +41,7 @@ namespace LovePlus.Demo
         internal void CompleteLine()
         {
             cursorVisible = true;
+            lastCursorOffset = QuantizedCursorOffset();
             SetVerticesDirty();
         }
 
@@ -33,12 +49,20 @@ namespace LovePlus.Demo
         {
             visibleCharacterCount = 0;
             cursorVisible = false;
+            lastCursorOffset = float.NaN;
             text = string.Empty;
         }
 
+        private static float QuantizedCursorOffset() =>
+            Mathf.Round(LovePlusNextIndicatorAnimator.VerticalOffset * 12f) / 12f;
+
         private void Update()
         {
-            if (cursorVisible) SetVerticesDirty();
+            if (!cursorVisible) return;
+            var nextOffset = QuantizedCursorOffset();
+            if (Mathf.Approximately(nextOffset, lastCursorOffset)) return;
+            lastCursorOffset = nextOffset;
+            SetVerticesDirty();
         }
 
         protected override void OnPopulateMesh(VertexHelper vertices)
@@ -47,7 +71,7 @@ namespace LovePlus.Demo
             var cursorVertex = Mathf.Max(0, vertices.currentVertCount - 4);
             var firstVertex = cursorVisible ? cursorVertex :
                 Mathf.Min(visibleCharacterCount * 4, cursorVertex);
-            var offset = cursorVisible ? LovePlusNextIndicatorAnimator.VerticalOffset : 0f;
+            var offset = cursorVisible ? (float.IsNaN(lastCursorOffset) ? QuantizedCursorOffset() : lastCursorOffset) : 0f;
             var vertex = new UIVertex();
             // Keep all characters and the cursor in the layout. Reveal only their
             // geometry so centering and wrapping never depend on the typing progress.

@@ -21,6 +21,7 @@ namespace LovePlus.Demo
             public float Born, Retired = -1, Selected = -1;
         }
         private readonly List<Entry> entries = new();
+        private readonly Stack<Entry> pool = new();
         private readonly List<(int index, string caption)> words = new();
         private readonly System.Random visualRandom = new System.Random(5196);
         private Font font;
@@ -54,29 +55,57 @@ namespace LovePlus.Demo
         {
             if (entries.Count >= 6) return;
             var word = words[nextWord++ % words.Count]; var at = Time.unscaledTime;
-            var rect = new GameObject("Lplus Keyword Bubble " + word.index, typeof(RectTransform), typeof(CanvasGroup)).GetComponent<RectTransform>();
-            rect.SetParent(transform, false); rect.anchorMin = rect.anchorMax = new Vector2(.5f, 0); rect.sizeDelta = new Vector2(128, 32);
-            var graphic = rect.gameObject.AddComponent<LovePlusLplusBubbleGraphic>(); graphic.raycastTarget = false;
-            var label = new GameObject("Caption", typeof(RectTransform), typeof(Text)).GetComponent<Text>();
-            label.transform.SetParent(rect, false); label.rectTransform.anchoredPosition = new Vector2(0, 4);
-            label.rectTransform.sizeDelta = new Vector2(122, 18); LovePlusFonts.Bind(label, font);
-            label.text = word.caption; label.fontSize = 12; label.resizeTextForBestFit = true;
-            label.resizeTextMinSize = 8; label.resizeTextMaxSize = 12; label.alignment = TextAnchor.MiddleCenter;
-            label.color = Color.black; label.raycastTarget = false; label.supportRichText = false;
-            var hit = new GameObject("Bod_Balloon", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
-            hit.transform.SetParent(rect, false); hit.rectTransform.anchoredPosition = new Vector2(0, 4);
-            hit.rectTransform.sizeDelta = new Vector2(128, 24); hit.color = Color.clear;
-            var button = rect.gameObject.AddComponent<Button>(); button.targetGraphic = graphic; button.transition = Selectable.Transition.None;
-            var entry = new Entry { Rect = rect, Button = button, Label = label, Alpha = rect.GetComponent<CanvasGroup>(), Born = at };
+            Entry entry;
+            if (pool.Count > 0)
+            {
+                entry = pool.Pop();
+                entry.Rect.gameObject.name = "Lplus Keyword Bubble " + word.index;
+                entry.Rect.gameObject.SetActive(true);
+                entry.Rect.SetAsLastSibling();
+                entry.Label.text = word.caption;
+                entry.Label.color = Color.black;
+                entry.Button.onClick.RemoveAllListeners();
+                entry.Button.interactable = true;
+                entry.Alpha.blocksRaycasts = true;
+                entry.Born = at;
+                entry.Retired = -1f;
+                entry.Selected = -1f;
+            }
+            else
+            {
+                var rect = new GameObject("Lplus Keyword Bubble " + word.index, typeof(RectTransform), typeof(CanvasGroup)).GetComponent<RectTransform>();
+                rect.SetParent(transform, false); rect.anchorMin = rect.anchorMax = new Vector2(.5f, 0); rect.sizeDelta = new Vector2(128, 32);
+                var graphic = rect.gameObject.AddComponent<LovePlusLplusBubbleGraphic>(); graphic.raycastTarget = false;
+                var label = new GameObject("Caption", typeof(RectTransform), typeof(Text)).GetComponent<Text>();
+                label.transform.SetParent(rect, false); label.rectTransform.anchoredPosition = new Vector2(0, 4);
+                label.rectTransform.sizeDelta = new Vector2(122, 18); LovePlusFonts.Bind(label, font);
+                label.text = word.caption; label.fontSize = 12; label.resizeTextForBestFit = true;
+                label.resizeTextMinSize = 8; label.resizeTextMaxSize = 12; label.alignment = TextAnchor.MiddleCenter;
+                label.color = Color.black; label.raycastTarget = false; label.supportRichText = false;
+                var hit = new GameObject("Bod_Balloon", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+                hit.transform.SetParent(rect, false); hit.rectTransform.anchoredPosition = new Vector2(0, 4);
+                hit.rectTransform.sizeDelta = new Vector2(128, 24); hit.color = Color.clear;
+                var button = rect.gameObject.AddComponent<Button>(); button.targetGraphic = graphic; button.transition = Selectable.Transition.None;
+                entry = new Entry { Rect = rect, Button = button, Label = label, Alpha = rect.GetComponent<CanvasGroup>(), Born = at };
+            }
             var y = 0f;
             for (var tries = 0; tries < 100; tries++)
             {
                 y = (float)(visualRandom.NextDouble() * 112 - 56);
-                if (entries.Where(x => x.Retired < 0).All(x => Mathf.Abs(x.OffsetY - y) >= 20)) break;
+                var clear = true;
+                for (var e = 0; e < entries.Count; e++)
+                {
+                    if (entries[e].Retired < 0 && Mathf.Abs(entries[e].OffsetY - y) < 20f)
+                    {
+                        clear = false;
+                        break;
+                    }
+                }
+                if (clear) break;
             }
             entry.NormalizedX = (float)(visualRandom.NextDouble() * 2 - 1); entry.OffsetY = y;
             var captured = session; var stamp = revision; var isAnswer = answers;
-            button.onClick.AddListener(() =>
+            entry.Button.onClick.AddListener(() =>
             {
                 if (entry.Retired >= 0 || !ReferenceEquals(session, captured) ||
                     !captured.RequestKeywordTouch(word.index, stamp, isAnswer)) return;
@@ -86,24 +115,49 @@ namespace LovePlus.Demo
             });
             entries.Add(entry); Animate(entry, at);
         }
+        private void RecycleEntryAt(int index)
+        {
+            var entry = entries[index];
+            entries.RemoveAt(index);
+            if (entry.Rect == null) return;
+            entry.Button.onClick.RemoveAllListeners();
+            entry.Rect.gameObject.SetActive(false);
+            if (pool.Count < 8)
+                pool.Push(entry);
+            else
+                Destroy(entry.Rect.gameObject);
+        }
         private void Update()
         {
             var at = Time.unscaledTime;
             if (session != null && !session.HasPendingKeywordTouch && session.CanTouchKeywords && words.Count > 0 && at >= nextRotation)
             {
-                var oldest = entries.FirstOrDefault(x => x.Retired < 0);
+                Entry oldest = null;
+                for (var i = 0; i < entries.Count; i++)
+                {
+                    if (entries[i].Retired < 0) { oldest = entries[i]; break; }
+                }
                 if (oldest != null) Retire(oldest);
                 Spawn(); nextRotation = at + 2;
             }
+            var activeUnretired = 0;
             for (var i = entries.Count - 1; i >= 0; i--)
             {
                 var entry = entries[i];
                 if (entry.Retired >= 0 && at - entry.Retired >= 15 / 60f)
-                { Destroy(entry.Rect.gameObject); entries.RemoveAt(i); continue; }
+                { RecycleEntryAt(i); continue; }
+                if (entry.Retired < 0) activeUnretired++;
                 Animate(entry, at);
             }
             if (session != null && session.CanTouchKeywords && !session.HasPendingKeywordTouch && words.Count > 0)
-                while (entries.Count < 6 && entries.Count(x => x.Retired < 0) < Math.Min(words.Count, 5)) Spawn();
+            {
+                var targetActive = Math.Min(words.Count, 5);
+                while (entries.Count < 6 && activeUnretired < targetActive)
+                {
+                    Spawn();
+                    activeUnretired++;
+                }
+            }
         }
         private void Animate(Entry entry, float at)
         {

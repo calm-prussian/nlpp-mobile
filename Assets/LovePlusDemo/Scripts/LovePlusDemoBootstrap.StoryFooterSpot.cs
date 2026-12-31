@@ -61,15 +61,7 @@ namespace LovePlus.Demo
 
         internal static bool TryReadScenarioSpotMood(ScenarioRuntime runtime)
         {
-            if (runtime == null) return false;
-            try
-            {
-                return LovePlusSpotMoodCommands.Resolve(runtime);
-            }
-            // Unknown/retired inputs hide this cosmetic indicator and retry on
-            // the next refresh. Gameplay queries retain their strict failures.
-            catch (NotSupportedException) { return false; }
-            catch (InvalidOperationException) { return false; }
+            return LovePlusSpotMoodCommands.TryResolve(runtime, out var mood) && mood;
         }
     }
 }

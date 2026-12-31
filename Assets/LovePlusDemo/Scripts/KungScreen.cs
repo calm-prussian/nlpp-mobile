@@ -179,6 +179,9 @@ namespace LovePlus.Demo.Bee
                 kungOverHold30 += dt30;
                 if (!ranking && kungOverHold30 >= 75f)
                     ranking = true;
+                // FUN_00502908 / FUN_0050225c: 300 ticks @ 30 Hz (10.0s) auto-exit on post-game SCORE RANKING.
+                if (ranking && !testing && kungOverHold30 >= 75f + 300f)
+                    FinishPostGameRanking();
             }
         }
 
@@ -1031,7 +1034,7 @@ namespace LovePlus.Demo.Bee
                 finally { GUI.EndGroup(); }
                 DrawKungCabinetFrame();
                 if (kungOverHold30 >= 90f && GUI.Button(new Rect(-120, 0, 240, 240), GUIContent.none, GUIStyle.none) && !IsPointerOverUgui(-1))
-                    ReturnToKungTitle();
+                    FinishPostGameRanking();
                 return;
             }
 
@@ -1178,7 +1181,7 @@ namespace LovePlus.Demo.Bee
                 Box(new Rect(-120, 0, 240, 240), Color.black);
                 DrawKungCabinetFrame();
                 if (GUI.Button(new Rect(-120, 0, 240, 240), GUIContent.none, GUIStyle.none) && !IsPointerOverUgui(-1))
-                    StartRound();
+                    CompleteUnpluggedRoundAndExit();
                 return;
             }
 

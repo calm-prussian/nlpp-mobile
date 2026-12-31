@@ -241,6 +241,90 @@ namespace LovePlus.Models
         public const string PackageId = "model-baselines";
         public const string CatalogFileId = "model-debug-catalog";
 
+        private sealed class CachedModelLibrary
+        {
+            public string RootPath;
+            public string CatalogFullPath;
+            public long CatalogLength;
+            public long CatalogWriteTicks;
+            public LovePlusModelDebugLibrary Instance;
+        }
+
+        private static readonly object SharedCacheLock = new object();
+        private static readonly List<CachedModelLibrary> SharedCache = new List<CachedModelLibrary>(2);
+
+        public static void ClearSharedCache()
+        {
+            lock (SharedCacheLock)
+                SharedCache.Clear();
+        }
+
+        public static bool TryAcquireShared(
+            LovePlusContentScanResult scan,
+            out LovePlusModelDebugLibrary library,
+            out string error)
+        {
+            library = null;
+            error = null;
+            var catalogFile = scan?.FindFile(PackageId, CatalogFileId);
+            if (IsAvailable(catalogFile))
+            {
+                try
+                {
+                    var fullCatalog = Path.GetFullPath(catalogFile.FullPath);
+                    var rootPath = string.IsNullOrEmpty(scan.RootPath) ? string.Empty : Path.GetFullPath(scan.RootPath);
+                    var info = new FileInfo(fullCatalog);
+                    if (info.Exists)
+                    {
+                        var len = info.Length;
+                        var ticks = info.LastWriteTimeUtc.Ticks;
+                        lock (SharedCacheLock)
+                        {
+                            for (var i = 0; i < SharedCache.Count; i++)
+                            {
+                                var cached = SharedCache[i];
+                                if (string.Equals(cached.CatalogFullPath, fullCatalog, StringComparison.Ordinal) &&
+                                    string.Equals(cached.RootPath, rootPath, StringComparison.Ordinal) &&
+                                    cached.CatalogLength == len &&
+                                    cached.CatalogWriteTicks == ticks)
+                                {
+                                    library = cached.Instance;
+                                    return true;
+                                }
+                            }
+                        }
+                        if (!TryCreate(scan, out library, out error))
+                            return false;
+                        lock (SharedCacheLock)
+                        {
+                            for (var i = SharedCache.Count - 1; i >= 0; i--)
+                            {
+                                if (string.Equals(SharedCache[i].CatalogFullPath, fullCatalog, StringComparison.Ordinal) &&
+                                    string.Equals(SharedCache[i].RootPath, rootPath, StringComparison.Ordinal))
+                                    SharedCache.RemoveAt(i);
+                            }
+                            if (SharedCache.Count >= 2)
+                                SharedCache.RemoveAt(0);
+                            SharedCache.Add(new CachedModelLibrary
+                            {
+                                RootPath = rootPath,
+                                CatalogFullPath = fullCatalog,
+                                CatalogLength = len,
+                                CatalogWriteTicks = ticks,
+                                Instance = library,
+                            });
+                        }
+                        return true;
+                    }
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
+                {
+                    // Fall back to direct unshared TryCreate validation.
+                }
+            }
+            return TryCreate(scan, out library, out error);
+        }
+
         private readonly Dictionary<string, LovePlusModelDebugAsset> assetsById;
 
         private LovePlusModelDebugLibrary(

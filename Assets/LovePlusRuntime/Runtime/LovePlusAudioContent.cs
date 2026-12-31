@@ -167,6 +167,7 @@ namespace LovePlus.Scenario
             if (voiceAsset != null) cachedBuiltInVoiceCatalogJson = voiceAsset.text;
             builtInCatalogsPreloaded = true;
         }
+
         public const string SourcePortablePrefix = "resource/audio/portable/";
         public const string ContentPortablePrefix = "audio/portable/";
         public const string SourceVoicePrefix = "resource/audio/voice/wav/";

@@ -103,10 +103,12 @@ namespace LovePlus.Demo
                     {
                         if (LovePlusPhotographyTextInput.TryMatchTranscript(transcript, out var matchedId))
                         {
+                            microphoneService.Asr.RecordMatchResult(transcript.UtteranceSequence, matched: true);
                             hasLiveRec = true;
                             liveRecId = matchedId;
                             break;
                         }
+                        microphoneService.Asr.RecordMatchResult(transcript.UtteranceSequence, matched: false);
                     }
                     var amp10 = gameSettings != null && gameSettings.EnableMicrophoneBlow
                         ? microphoneService.Processor.CopyAmplitudeHistory10()

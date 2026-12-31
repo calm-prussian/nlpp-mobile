@@ -14,6 +14,7 @@ namespace LovePlus.Demo
         private void ShowGameDebugMenu(LovePlusGameSettingsHost host)
         {
             if (!IsDebugModeEnabled) return;
+            CreateGameSettingsOverlay();
             if (host == LovePlusGameSettingsHost.Title &&
                 TryTitleSettingsTransition(() => ShowGameDebugMenu(host))) return;
             gameDebugHost = host;

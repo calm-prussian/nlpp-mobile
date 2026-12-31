@@ -280,13 +280,13 @@ namespace LovePlus.Scenario
                     return false;
                 case 168u:
                     return TryRoomStyleMap(
-                        state, 10724u, 10098u, 10097u, out backgroundId);
+                        state, 10098u, 10097u, 10099u, out backgroundId);
                 case 169u:
                     return TryRoomStyleMap(
-                        state, 10099u, 10101u, 10100u, out backgroundId);
+                        state, 10101u, 10100u, 10102u, out backgroundId);
                 case 219u:
                     return TryRoomStyleMap(
-                        state, 10102u, 10104u, 10103u, out backgroundId);
+                        state, 10104u, 10103u, 10105u, out backgroundId);
                 case 221u: return TryStateOffset(state, 0, 10119u, out backgroundId);
                 case 222u: return TryStateOffset(state, 1, 10131u, out backgroundId);
                 case 223u: return TryStateOffset(state, 2, 10143u, out backgroundId);

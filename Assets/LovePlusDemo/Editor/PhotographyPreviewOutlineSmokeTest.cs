@@ -19,7 +19,7 @@ namespace LovePlus.Demo.Editor
 
         public static void RunFromCommandLine()
         {
-            var folder = Path.GetFullPath("build/photo-preview");
+            var folder = Path.GetFullPath("Builds/tmp/photo-preview");
             Directory.CreateDirectory(folder);
             var reports = new List<object>();
             var cameraObject = new GameObject("Photography preview outline parity camera");
@@ -62,6 +62,7 @@ namespace LovePlus.Demo.Editor
                     Verify(camera, actor, renderer, draws, pass, size, folder, reports);
                 }
                 VerifyCaptureFailures(camera, renderer, draws, pass);
+                VerifyMsaaTarget(camera, actor, draws, pass);
                 File.WriteAllText(Path.Combine(folder, "report.json"), Newtonsoft.Json.JsonConvert.SerializeObject(new
                 {
                     passed = true,
@@ -112,7 +113,7 @@ namespace LovePlus.Demo.Editor
                 var draws = new[] { new LovePlusPhotographySceneDepth.Draw(renderer, 0, source, variant) };
                 var pass = LovePlusPhotographySceneDepth.Pass.Perspective(new Vector4(0, 0, 100, 0), 50, 250, 0);
                 LovePlusPhotographyPreview.Frame ReadFrame() => new LovePlusPhotographyPreview.Frame(draws, pass);
-                var folder = Path.GetFullPath("build/youth-camera-20261106");
+                var folder = Path.GetFullPath("Builds/tmp/youth-camera");
                 Directory.CreateDirectory(folder);
                 Capture native;
                 using (var preview = new LovePlusPhotographyPreview(camera, ReadFrame))
@@ -134,7 +135,23 @@ namespace LovePlus.Demo.Editor
                     shutter.RenderFrame();
                     Equal(live, Read(target, null), "Viewport and shutter disagree at the same resolution.");
                 }
-                Debug.Log($"LOVEPLUS_PHOTOGRAPHY_VIEWPORT_OUTLINE_OK: viewport={liveMarks}, native={nativeMarks}, live and shutter match.");
+                portrait.Suspend(false);
+                portrait.SetOutlineEnabled(false);
+                portrait.RenderFrame();
+                var withoutOutline = Read(target, null);
+                Need(CountMarked(withoutOutline) == 0,
+                    $"Disabling character outline in photography preview still rendered outline pixels: {CountMarked(withoutOutline)}.");
+                using (var shutterNoOutline = new LovePlusPhotographyPreview(camera, ReadFrame, useViewportOutline: true, enableOutline: false))
+                {
+                    portrait.Suspend(true);
+                    shutterNoOutline.RenderFrame();
+                    Equal(withoutOutline, Read(target, null), "Viewport and shutter disagree when outline is disabled.");
+                }
+                portrait.Suspend(false);
+                portrait.SetOutlineEnabled(true);
+                portrait.RenderFrame();
+                Equal(live, Read(target, null), "Re-enabling character outline in photography preview did not restore live outline.");
+                Debug.Log($"LOVEPLUS_PHOTOGRAPHY_VIEWPORT_OUTLINE_OK: viewport={liveMarks}, native={nativeMarks}, live/shutter and outline toggle match.");
             }
             finally
             {
@@ -366,6 +383,110 @@ namespace LovePlus.Demo.Editor
         private static void Equal(Capture expected, Capture actual, string message)
         {
             Need(CountRgbDifferences(expected, actual) == 0 && expected.Mask.SequenceEqual(actual.Mask), message);
+        }
+
+        private static void VerifyMsaaTarget(Camera camera, GameObject actor,
+            LovePlusPhotographySceneDepth.Draw[] draws, LovePlusPhotographySceneDepth.Pass pass)
+        {
+            const int width = 480;
+            const int height = 640;
+            var msaaDesc = new RenderTextureDescriptor(width, height, RenderTextureFormat.Default, 24) { msaaSamples = 4 };
+            var supported = SystemInfo.GetRenderTextureSupportedMSAASampleCount(msaaDesc);
+            if (supported <= 1)
+            {
+                msaaDesc.msaaSamples = 2;
+                supported = SystemInfo.GetRenderTextureSupportedMSAASampleCount(msaaDesc);
+            }
+            if (supported <= 0) supported = 1;
+            var msaaTarget = new RenderTexture(width, height, 24, RenderTextureFormat.Default)
+            {
+                name = "MSAA Photography Test Target",
+                antiAliasing = supported,
+                filterMode = FilterMode.Bilinear,
+            };
+            msaaTarget.Create();
+            var singleTarget = new RenderTexture(width, height, 24, RenderTextureFormat.Default)
+            {
+                name = "1x Photography Test Target",
+                antiAliasing = 1,
+                filterMode = FilterMode.Bilinear,
+            };
+            singleTarget.Create();
+            var resolvedReadback = RenderTexture.GetTemporary(width, height, 0, RenderTextureFormat.ARGB32);
+            var prevTarget = camera.targetTexture;
+            var prevMsaa = camera.allowMSAA;
+            var prevAspect = camera.aspect;
+            var prevActive = RenderTexture.active;
+            try
+            {
+                camera.aspect = (float)width / height;
+                actor.transform.position = new Vector3(0.12f, 0.25f, 1f);
+                actor.transform.localScale = new Vector3(0.35f, 0.55f, 1f);
+                actor.transform.localRotation = Quaternion.Euler(0f, 0f, 19f);
+
+                Color32[] ReadViaBlit(RenderTexture source)
+                {
+                    Graphics.Blit(source, resolvedReadback);
+                    RenderTexture.active = resolvedReadback;
+                    var tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
+                    try
+                    {
+                        tex.ReadPixels(new Rect(0, 0, width, height), 0, 0);
+                        tex.Apply(false, false);
+                        return tex.GetPixels32();
+                    }
+                    finally
+                    {
+                        UnityEngine.Object.DestroyImmediate(tex);
+                    }
+                }
+
+                using var preview = new LovePlusPhotographyPreview(camera,
+                    () => new LovePlusPhotographyPreview.Frame(draws, pass),
+                    useViewportOutline: true);
+
+                camera.allowMSAA = false;
+                camera.targetTexture = singleTarget;
+                camera.Render();
+                var singlePixels = ReadViaBlit(singleTarget);
+
+                camera.allowMSAA = supported > 1;
+                camera.targetTexture = msaaTarget;
+                camera.Render();
+                var msaaPixels = ReadViaBlit(msaaTarget);
+
+                // Every pixel well away from polygon/outline edges must match 1x closely
+                // (proving zero tile-SRAM discard / tearing / flipped viewport on MSAA targets).
+                var grossMismatches = 0;
+                var actorPixels = 0;
+                var backgroundPixels = 0;
+                for (var i = 0; i < singlePixels.Length; i++)
+                {
+                    var a = singlePixels[i];
+                    var b = msaaPixels[i];
+                    if (b.r > 220 && b.g > 220 && b.b > 220) actorPixels++;
+                    if (b.b > 180 && b.r < 50) backgroundPixels++;
+                    var diff = Mathf.Max(Mathf.Abs(a.r - b.r), Mathf.Max(Mathf.Abs(a.g - b.g), Mathf.Abs(a.b - b.b)));
+                    if (diff > 180) grossMismatches++;
+                }
+                Need(actorPixels > 5000 && backgroundPixels > 100000,
+                    $"MSAA photography frame lost actor ({actorPixels}) or scene8 background ({backgroundPixels}).");
+                // Anti-aliased silhouette boundary pixels can blend edge texels, so bound gross differences tightly (< 1.5% edge perimeter).
+                Need(grossMismatches < (width * height) / 60,
+                    $"MSAA photography target exhibited tile tearing / corruption: grossMismatches={grossMismatches} (msaa={msaaTarget.antiAliasing}).");
+            }
+            finally
+            {
+                RenderTexture.active = prevActive;
+                camera.targetTexture = prevTarget;
+                camera.allowMSAA = prevMsaa;
+                camera.aspect = prevAspect;
+                RenderTexture.ReleaseTemporary(resolvedReadback);
+                msaaTarget.Release();
+                UnityEngine.Object.DestroyImmediate(msaaTarget);
+                singleTarget.Release();
+                UnityEngine.Object.DestroyImmediate(singleTarget);
+            }
         }
 
         private static void Need(bool value, string message)

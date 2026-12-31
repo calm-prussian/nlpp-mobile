@@ -463,6 +463,8 @@ namespace LovePlus.Content
         public static void UnmountForReload()
         {
             UnmountForTests();
+            LovePlus.Models.LovePlusFashionTextureLibrary.ClearSharedCache();
+            LovePlus.Models.LovePlusModelDebugLibrary.ClearSharedCache();
             string fallbackSbinirRoot = null;
             try { fallbackSbinirRoot = Path.Combine(UnityEngine.Application.temporaryCachePath, "loveplus-sbinir-v1"); }
             catch { }
@@ -690,6 +692,28 @@ namespace LovePlus.Content
         public static bool IsLooseExtra(string path) => ActiveLooseExtraStore()?.Contains(path) == true;
         public static bool IsDirectBytes(string path) => IsLooseExtra(path) || IsRomDirect(path);
 
+        public static bool TryGetCachedRomAudioClip(string path, out AudioClip clip)
+        {
+            var activeRom = ActiveRomStore();
+            if (activeRom != null && activeRom.TryGetCachedAudioClip(path, out clip))
+                return true;
+            clip = null;
+            return false;
+        }
+
+        public static void RegisterCachedRomAudioClip(string path, AudioClip clip) =>
+            ActiveRomStore()?.RegisterCachedAudioClip(path, clip);
+
+        public static Task<(string Name, LovePlusVorbisDecoder.NativeDecodedPcm Pcm)> DecodeRomVorbisToNativePcmAsync(
+            string path,
+            Action<IntPtr, int> postProcessNativePcm = null)
+        {
+            var activeRom = ActiveRomStore();
+            return activeRom != null
+                ? activeRom.DecodeVorbisEntryToNativePcmAsync(path, postProcessNativePcm)
+                : Task.FromResult<(string, LovePlusVorbisDecoder.NativeDecodedPcm)>((null, null));
+        }
+
         // Thread-safe raw file/pack byte read that never touches UnityEngine.Object APIs,
         // allowing startup catalog preparation to run off the Unity main thread.
         public static bool TryReadDirectBytes(string path, out byte[] bytes)
@@ -706,24 +730,64 @@ namespace LovePlus.Content
         public static IReadOnlyList<string> LooseFontResources() =>
             ActiveLooseExtraStore()?.GetFontResources() ?? Array.Empty<string>();
 
+        public static System.Threading.Tasks.Task PrefetchLooseTextureBytesAsync(params string[] prefixes) =>
+            ActiveLooseExtraStore()?.PrefetchTextureBytesAsync(prefixes, null) ?? System.Threading.Tasks.Task.CompletedTask;
+
+        public static System.Threading.Tasks.Task PrefetchLooseTextureBytesAsync(
+            IReadOnlyList<string> prefixes,
+            Func<string, bool> include) =>
+            ActiveLooseExtraStore()?.PrefetchTextureBytesAsync(prefixes, include) ?? System.Threading.Tasks.Task.CompletedTask;
+
+        public static void ClearPrefetchedLooseTextureBytes() =>
+            ActiveLooseExtraStore()?.ClearPrefetchedBytes();
+
+        public static bool TryGetLooseExtraDiagnostics(out LovePlusLooseExtraStore.DiagnosticsSnapshot snapshot)
+        {
+            var loose = ActiveLooseExtraStore();
+            if (loose != null)
+            {
+                snapshot = loose.GetDiagnosticsSnapshot();
+                return true;
+            }
+            snapshot = default;
+            return false;
+        }
+
         // Incrementally pre-decodes loose HD direct-redraw sprites across frames so
         // creating UI screens never bursts dozens of PNG + mipmap decodes in one frame.
         public static System.Collections.IEnumerator PrewarmLooseSpritesCoroutine(
             string prefix,
             System.Diagnostics.Stopwatch budget,
-            long maxFrameMs = 10)
+            long maxFrameMs = 10,
+            Func<long> dynamicBudgetMs = null) =>
+            PrewarmLooseSpritesCoroutine(prefix, budget, maxFrameMs, dynamicBudgetMs, null);
+
+        public static System.Collections.IEnumerator PrewarmLooseSpritesCoroutine(
+            string prefix,
+            System.Diagnostics.Stopwatch budget,
+            long maxFrameMs,
+            Func<long> dynamicBudgetMs,
+            Func<string, bool> include)
         {
             var loose = ActiveLooseExtraStore();
             if (loose == null || string.IsNullOrEmpty(prefix)) yield break;
             var resources = loose.GetTextureResourcesWithPrefix(prefix);
             for (var i = 0; i < resources.Count; i++)
             {
-                if (budget != null && budget.ElapsedMilliseconds >= maxFrameMs)
+                var id = resources[i];
+                if (include != null && !include(id))
+                {
+                    loose.NotePrewarmCandidate(included: false);
+                    continue;
+                }
+                loose.NotePrewarmCandidate(included: true);
+                var limitMs = dynamicBudgetMs?.Invoke() ?? maxFrameMs;
+                if (budget != null && budget.ElapsedMilliseconds >= limitMs)
                 {
                     yield return null;
                     budget.Restart();
                 }
-                Load<Sprite>(resources[i]);
+                Load<Sprite>(id);
             }
         }
         public static bool IsExternalAvailable(string path) =>

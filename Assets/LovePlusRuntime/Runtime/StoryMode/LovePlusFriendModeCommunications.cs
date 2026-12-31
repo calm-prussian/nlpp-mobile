@@ -183,6 +183,7 @@ namespace LovePlus.Scenario
         }
         public void ObserveLoverAtReceipt(bool loverAtReceipt) => NativeLoverAtReceipt = loverAtReceipt;
         public void ObserveNativeAttachment(bool hasAttachment) => NativeHasAttachment = hasAttachment;
+        public void ObserveNativeDownloadedGroup(byte group) => NativeDownloadedGroup = group;
         public void ObserveNativeEmoji(int emojiIndex) =>
             NativeEmojiIndex = emojiIndex >= 0 && emojiIndex < LovePlusFriendMailCallbackState.EmojiCount
                 ? emojiIndex : (int?)null;

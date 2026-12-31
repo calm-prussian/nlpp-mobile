@@ -39,10 +39,9 @@ namespace LovePlus.Scenario
         public Vector2 Delta { get; private set; }
 
         public bool Active => active;
-#if UNITY_EDITOR
         private bool editorSamples;
-        // Editor QA supplies screen coordinates to the same hit resolver and
-        // input machine. It cannot publish stage results or bypass pause.
+        // QA and Debug-Mode automated benchmarks supply screen coordinates to
+        // the same hit resolver and input machine without bypassing pause.
         public void SetEditorSamples(bool enabled) => editorSamples = enabled;
         public byte ResolveEditorRegion(Vector2 screenPosition) => active && hitRegion != null ? hitRegion(screenPosition) : (byte)0;
         public void FeedEditorSample(bool held, bool released, Vector2 screenPosition)
@@ -56,7 +55,6 @@ namespace LovePlus.Scenario
             }
             Pump(held, released, screenPosition);
         }
-#endif
 
         public void Begin(Func<Vector2, byte> resolveHitRegion,
             Action<LovePlusRenewalKissInput> onSample, Action onCancelled, Action onContactInterrupted = null)
@@ -107,9 +105,7 @@ namespace LovePlus.Scenario
 
         private void Update()
         {
-#if UNITY_EDITOR
             if (editorSamples) return;
-#endif
             if (!active || paused) return;
             if (resumeRequiresRelease)
             {

@@ -3,8 +3,10 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using UnityEngine;
 
 namespace LovePlus.Content
@@ -60,6 +62,9 @@ namespace LovePlus.Content
     {
         public const long MinimumValidModelBytes = 8L * 1024L * 1024L;
         public const string ImportedModelFileName = "ggml-model.bin";
+        public const string BuiltInModelFileName = "ggml-tiny-q5_1.bin";
+        public const string BuiltInExtractedModelFileName = "builtin-" + BuiltInModelFileName;
+        private const string BuiltInAndroidApkEntry = "assets/asr/" + BuiltInModelFileName;
 
         private static readonly string[] PreferredModelFileNames =
         {
@@ -82,6 +87,7 @@ namespace LovePlus.Content
 
         public const int MaxPendingUtterances = 3;
         private readonly object contextGate = new object();
+        private readonly object loadGate = new object();
         private readonly object pendingQueueGate = new object();
         private readonly Queue<PendingRequest> pendingQueue = new Queue<PendingRequest>(MaxPendingUtterances);
         private readonly AutoResetEvent workSignal = new AutoResetEvent(false);
@@ -92,10 +98,51 @@ namespace LovePlus.Content
         private volatile bool hasLoadedContext;
         private volatile bool workerBusy;
         private Thread workerThread;
+        private Task<bool> asyncLoadTask;
         private volatile bool stopping;
         private int sequenceCounter;
         private long nextDiscoveryAttemptTimestamp;
+        private volatile bool modelDiscoveryExhausted;
+        private volatile string cachedDiscoveredModelPath = string.Empty;
+        private long cachedDiscoveryTimestamp;
         private string customModelPath;
+        private string cachedPersistentDataPath = string.Empty;
+        private string cachedStreamingAssetsPath = string.Empty;
+        private string cachedDataPath = string.Empty;
+        private bool cachedIsAndroid;
+        private int androidBuiltInApkProbeState; // 0 = unknown, 1 = present, -1 = absent
+        private volatile int lastTranscriptSequence;
+        private long lastTranscriptTimestampTicks;
+        private volatile string lastRecognizedText = string.Empty;
+        private volatile string lastMatchFeedback = string.Empty;
+
+        public LovePlusOfflineAsrEngine()
+        {
+            CaptureRuntimePathsSafe();
+        }
+
+        private void CaptureRuntimePathsSafe()
+        {
+            if (string.IsNullOrEmpty(cachedPersistentDataPath))
+            {
+                try { cachedPersistentDataPath = Application.persistentDataPath ?? string.Empty; }
+                catch { }
+            }
+            if (string.IsNullOrEmpty(cachedStreamingAssetsPath))
+            {
+                try { cachedStreamingAssetsPath = Application.streamingAssetsPath ?? string.Empty; }
+                catch { }
+            }
+            if (string.IsNullOrEmpty(cachedDataPath))
+            {
+                try
+                {
+                    cachedDataPath = Application.dataPath ?? string.Empty;
+                    cachedIsAndroid = Application.platform == RuntimePlatform.Android;
+                }
+                catch { }
+            }
+        }
 
         public int PendingUtteranceCount
         {
@@ -109,8 +156,20 @@ namespace LovePlus.Content
         public string ActiveModelPath { get; private set; } = string.Empty;
         public string LastStatusMessage { get; private set; } = string.Empty;
         public string LastTranscriptSummary { get; private set; } = string.Empty;
+        public string LastRecognizedText => lastRecognizedText;
+        public string LastMatchFeedback => lastMatchFeedback;
+        public int LastTranscriptSequence => lastTranscriptSequence;
+        public bool IsUsingBuiltInModel => hasLoadedContext && IsBuiltInModelPath(ActiveModelPath);
         public bool IsMultilingualModel { get; private set; }
         public bool IsBusy => workerBusy || PendingUtteranceCount > 0;
+        public bool IsLoading
+        {
+            get
+            {
+                lock (loadGate)
+                    return asyncLoadTask != null && !asyncLoadTask.IsCompleted;
+            }
+        }
 
         public string CustomModelPath
         {
@@ -120,17 +179,88 @@ namespace LovePlus.Content
                 if (!string.Equals(customModelPath, value, StringComparison.Ordinal))
                 {
                     customModelPath = value;
-                    Interlocked.Exchange(ref nextDiscoveryAttemptTimestamp, 0L);
+                    InvalidateModelDiscovery();
                 }
             }
         }
 
-        public void ClearLastTranscriptSummary() => LastTranscriptSummary = string.Empty;
+        public void InvalidateModelDiscovery()
+        {
+            modelDiscoveryExhausted = false;
+            cachedDiscoveredModelPath = string.Empty;
+            Interlocked.Exchange(ref cachedDiscoveryTimestamp, 0L);
+            Interlocked.Exchange(ref nextDiscoveryAttemptTimestamp, 0L);
+        }
+
+        public void ClearLastTranscriptSummary()
+        {
+            LastTranscriptSummary = string.Empty;
+            lastRecognizedText = string.Empty;
+            lastMatchFeedback = string.Empty;
+            lastTranscriptSequence = 0;
+            Interlocked.Exchange(ref lastTranscriptTimestampTicks, 0L);
+        }
+
+        public void RecordMatchResult(int utteranceSequence, bool matched, string matchedLabel = null)
+        {
+            if (utteranceSequence <= 0 || utteranceSequence != lastTranscriptSequence)
+                return;
+            if (matched)
+            {
+                lastMatchFeedback = string.IsNullOrWhiteSpace(matchedLabel)
+                    ? "✓"
+                    : "✓ " + matchedLabel.Trim();
+            }
+            else
+            {
+                lastMatchFeedback = string.IsNullOrWhiteSpace(matchedLabel)
+                    ? "× 未匹配"
+                    : "× " + matchedLabel.Trim();
+            }
+            Interlocked.Exchange(ref lastTranscriptTimestampTicks, Stopwatch.GetTimestamp());
+        }
+
+        public string FormatDebugHudText(bool isListeningSpeech, bool isBlowOnly, int blowVolume)
+        {
+            if (isBlowOnly)
+                return $"吹气 {blowVolume}/10";
+            if (IsBusy)
+                return "识别中…";
+            if (isListeningSpeech)
+                return "收音中…";
+
+            var observedTicks = Interlocked.Read(ref lastTranscriptTimestampTicks);
+            var text = lastRecognizedText;
+            var feedback = lastMatchFeedback;
+            if (observedTicks > 0L && (!string.IsNullOrEmpty(text) || !string.IsNullOrEmpty(feedback)))
+            {
+                var elapsedSec = (double)(Stopwatch.GetTimestamp() - observedTicks) / Stopwatch.Frequency;
+                if (elapsedSec <= 12.0)
+                {
+                    if (!string.IsNullOrEmpty(text) && !string.IsNullOrEmpty(feedback))
+                        return $"{text} ({feedback})";
+                    return !string.IsNullOrEmpty(text) ? text : feedback;
+                }
+            }
+
+            if (!IsReady && IsLoading)
+                return "模型加载中…";
+            return "等待说话…";
+        }
 
         private void ObserveTranscriptSummary(LovePlusBilingualTranscript transcript)
         {
             if (!transcript.HasAnyText)
+            {
+                if (transcript.HasMeasuredLoudness && transcript.NativePeakVolume >= 5)
+                {
+                    lastTranscriptSequence = transcript.UtteranceSequence;
+                    lastRecognizedText = "(未识别出文字)";
+                    lastMatchFeedback = string.Empty;
+                    Interlocked.Exchange(ref lastTranscriptTimestampTicks, Stopwatch.GetTimestamp());
+                }
                 return;
+            }
             var zh = (transcript.ChineseText ?? string.Empty).Trim();
             var ja = (transcript.JapaneseText ?? string.Empty).Trim();
             string label;
@@ -140,6 +270,10 @@ namespace LovePlus.Content
                 label = !string.IsNullOrEmpty(zh) ? zh : ja;
             if (label.Length > 26)
                 label = label.Substring(0, 26) + "…";
+            lastTranscriptSequence = transcript.UtteranceSequence;
+            lastRecognizedText = label;
+            lastMatchFeedback = string.Empty;
+            Interlocked.Exchange(ref lastTranscriptTimestampTicks, Stopwatch.GetTimestamp());
             LastTranscriptSummary = transcript.ElapsedMilliseconds > 0.5
                 ? $"{label} ({transcript.ElapsedMilliseconds:F0}ms)"
                 : label;
@@ -160,31 +294,187 @@ namespace LovePlus.Content
         public static string PersistentImportedModelPath =>
             Path.Combine(PersistentAsrDirectory, ImportedModelFileName);
 
+        private string ResolvePersistentAsrDirectory() =>
+            string.IsNullOrWhiteSpace(cachedPersistentDataPath)
+                ? string.Empty
+                : Path.Combine(cachedPersistentDataPath, "asr");
+
+        private string ResolveBuiltInExtractedModelPath()
+        {
+            var dir = ResolvePersistentAsrDirectory();
+            return string.IsNullOrEmpty(dir) ? string.Empty : Path.Combine(dir, BuiltInExtractedModelFileName);
+        }
+
+        private string ResolveDirectStreamingBuiltInModelPath()
+        {
+            if (string.IsNullOrWhiteSpace(cachedStreamingAssetsPath) || cachedIsAndroid)
+                return string.Empty;
+            var candidate = Path.Combine(cachedStreamingAssetsPath, "asr", BuiltInModelFileName);
+            return IsCandidateModelFile(candidate) ? Path.GetFullPath(candidate) : string.Empty;
+        }
+
+        public bool IsBuiltInModelPath(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+                return false;
+            var fileName = Path.GetFileName(path);
+            if (string.Equals(fileName, BuiltInExtractedModelFileName, StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (!string.IsNullOrWhiteSpace(cachedStreamingAssetsPath) && !cachedIsAndroid)
+            {
+                var streamingBuiltIn = Path.GetFullPath(Path.Combine(cachedStreamingAssetsPath, "asr", BuiltInModelFileName));
+                if (string.Equals(Path.GetFullPath(path), streamingBuiltIn, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+
+        public bool HasBuiltInPackagedModel()
+        {
+            CaptureRuntimePathsSafe();
+            if (!string.IsNullOrEmpty(ResolveDirectStreamingBuiltInModelPath()))
+                return true;
+            var extracted = ResolveBuiltInExtractedModelPath();
+            if (IsCandidateModelFile(extracted))
+                return true;
+            return ProbeAndroidApkBuiltInModel();
+        }
+
+        private bool ProbeAndroidApkBuiltInModel()
+        {
+            if (!cachedIsAndroid || string.IsNullOrWhiteSpace(cachedDataPath))
+                return false;
+            var state = androidBuiltInApkProbeState;
+            if (state != 0)
+                return state == 1;
+            try
+            {
+                if (!File.Exists(cachedDataPath))
+                {
+                    androidBuiltInApkProbeState = -1;
+                    return false;
+                }
+                using var archive = ZipFile.OpenRead(cachedDataPath);
+                var entry = archive.GetEntry(BuiltInAndroidApkEntry);
+                var present = entry != null && entry.Length >= MinimumValidModelBytes;
+                androidBuiltInApkProbeState = present ? 1 : -1;
+                return present;
+            }
+            catch
+            {
+                androidBuiltInApkProbeState = -1;
+                return false;
+            }
+        }
+
+        private string EnsureBuiltInModelExtracted()
+        {
+            var direct = ResolveDirectStreamingBuiltInModelPath();
+            if (!string.IsNullOrEmpty(direct))
+                return direct;
+
+            var extractedPath = ResolveBuiltInExtractedModelPath();
+            if (string.IsNullOrEmpty(extractedPath))
+                return string.Empty;
+
+            if (!cachedIsAndroid || string.IsNullOrWhiteSpace(cachedDataPath) || !File.Exists(cachedDataPath))
+                return IsCandidateModelFile(extractedPath) ? Path.GetFullPath(extractedPath) : string.Empty;
+
+            try
+            {
+                using var archive = ZipFile.OpenRead(cachedDataPath);
+                var entry = archive.GetEntry(BuiltInAndroidApkEntry);
+                if (entry == null || entry.Length < MinimumValidModelBytes)
+                    return IsCandidateModelFile(extractedPath) ? Path.GetFullPath(extractedPath) : string.Empty;
+
+                if (File.Exists(extractedPath) && new FileInfo(extractedPath).Length == entry.Length)
+                    return Path.GetFullPath(extractedPath);
+
+                var dir = Path.GetDirectoryName(extractedPath);
+                if (!string.IsNullOrEmpty(dir))
+                    Directory.CreateDirectory(dir);
+                var tempPath = extractedPath + ".extracting";
+                using (var source = entry.Open())
+                using (var dest = File.Create(tempPath))
+                {
+                    source.CopyTo(dest, 81920);
+                }
+                if (File.Exists(extractedPath))
+                    File.Delete(extractedPath);
+                File.Move(tempPath, extractedPath);
+                return Path.GetFullPath(extractedPath);
+            }
+            catch
+            {
+                TryDeleteFile(extractedPath + ".extracting");
+                return IsCandidateModelFile(extractedPath) ? Path.GetFullPath(extractedPath) : string.Empty;
+            }
+        }
+
+        public string PeekDiscoveredModelPath()
+        {
+            CaptureRuntimePathsSafe();
+            if (hasLoadedContext && !string.IsNullOrEmpty(ActiveModelPath))
+                return ActiveModelPath;
+            if (modelDiscoveryExhausted)
+                return string.Empty;
+
+            var nowTicks = Stopwatch.GetTimestamp();
+            var cachedAt = Interlocked.Read(ref cachedDiscoveryTimestamp);
+            var cachedPath = cachedDiscoveredModelPath;
+            if (!string.IsNullOrEmpty(cachedPath) && cachedAt > 0 && nowTicks - cachedAt < Stopwatch.Frequency * 5L)
+                return cachedPath;
+
+            var discovered = DiscoverModelPath();
+            if (string.IsNullOrEmpty(discovered) && !HasBuiltInPackagedModel())
+                modelDiscoveryExhausted = true;
+            return discovered;
+        }
+
         public string DiscoverModelPath()
         {
+            CaptureRuntimePathsSafe();
             if (!string.IsNullOrWhiteSpace(CustomModelPath) && IsCandidateModelFile(CustomModelPath))
-                return Path.GetFullPath(CustomModelPath);
+            {
+                var fullCustom = Path.GetFullPath(CustomModelPath);
+                cachedDiscoveredModelPath = fullCustom;
+                modelDiscoveryExhausted = false;
+                Interlocked.Exchange(ref cachedDiscoveryTimestamp, Stopwatch.GetTimestamp());
+                return fullCustom;
+            }
 
             var candidateDirs = new List<string>();
-            if (!string.IsNullOrWhiteSpace(Application.persistentDataPath))
+            if (!string.IsNullOrWhiteSpace(cachedPersistentDataPath))
             {
-                candidateDirs.Add(PersistentAsrDirectory);
+                candidateDirs.Add(Path.Combine(cachedPersistentDataPath, "asr"));
                 // Also support dropping ggml-*.bin directly into iOS Files / persistentDataPath root.
                 foreach (var preferred in PreferredModelFileNames)
                 {
-                    var rootCandidate = Path.Combine(Application.persistentDataPath, preferred);
+                    var rootCandidate = Path.Combine(cachedPersistentDataPath, preferred);
                     if (IsCandidateModelFile(rootCandidate))
-                        return Path.GetFullPath(rootCandidate);
+                    {
+                        var foundRoot = Path.GetFullPath(rootCandidate);
+                        cachedDiscoveredModelPath = foundRoot;
+                        modelDiscoveryExhausted = false;
+                        Interlocked.Exchange(ref cachedDiscoveryTimestamp, Stopwatch.GetTimestamp());
+                        return foundRoot;
+                    }
                 }
                 try
                 {
-                    if (Directory.Exists(Application.persistentDataPath))
+                    if (Directory.Exists(cachedPersistentDataPath))
                     {
-                        var rootGgml = Directory.GetFiles(Application.persistentDataPath, "ggml*.bin", SearchOption.TopDirectoryOnly)
+                        var rootGgml = Directory.GetFiles(cachedPersistentDataPath, "ggml*.bin", SearchOption.TopDirectoryOnly)
                             .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
                             .FirstOrDefault(IsCandidateModelFile);
                         if (!string.IsNullOrEmpty(rootGgml))
-                            return Path.GetFullPath(rootGgml);
+                        {
+                            var foundGgml = Path.GetFullPath(rootGgml);
+                            cachedDiscoveredModelPath = foundGgml;
+                            modelDiscoveryExhausted = false;
+                            Interlocked.Exchange(ref cachedDiscoveryTimestamp, Stopwatch.GetTimestamp());
+                            return foundGgml;
+                        }
                     }
                 }
                 catch
@@ -201,9 +491,12 @@ namespace LovePlus.Content
             }
 
 #if UNITY_EDITOR
-            var projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
-            candidateDirs.Add(Path.Combine(projectRoot, "resource", "extra", "ASR"));
-            candidateDirs.Add(Path.Combine(projectRoot, "Builds", "asr-native", "models"));
+            if (!string.IsNullOrWhiteSpace(cachedDataPath))
+            {
+                var projectRoot = Path.GetFullPath(Path.Combine(cachedDataPath, ".."));
+                candidateDirs.Add(Path.Combine(projectRoot, "resource", "extra", "ASR"));
+                candidateDirs.Add(Path.Combine(projectRoot, "Builds", "asr-native", "models"));
+            }
 #endif
 
             foreach (var dir in candidateDirs.Where(d => !string.IsNullOrWhiteSpace(d) && Directory.Exists(d)))
@@ -212,16 +505,29 @@ namespace LovePlus.Content
                 {
                     var full = Path.Combine(dir, preferred);
                     if (IsCandidateModelFile(full))
-                        return Path.GetFullPath(full);
+                    {
+                        var foundPreferred = Path.GetFullPath(full);
+                        cachedDiscoveredModelPath = foundPreferred;
+                        modelDiscoveryExhausted = false;
+                        Interlocked.Exchange(ref cachedDiscoveryTimestamp, Stopwatch.GetTimestamp());
+                        return foundPreferred;
+                    }
                 }
 
                 try
                 {
                     var anyBin = Directory.GetFiles(dir, "*.bin", SearchOption.TopDirectoryOnly)
+                        .Where(p => !string.Equals(Path.GetFileName(p), BuiltInExtractedModelFileName, StringComparison.OrdinalIgnoreCase))
                         .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
                         .FirstOrDefault(IsCandidateModelFile);
                     if (!string.IsNullOrEmpty(anyBin))
-                        return Path.GetFullPath(anyBin);
+                    {
+                        var foundAny = Path.GetFullPath(anyBin);
+                        cachedDiscoveredModelPath = foundAny;
+                        modelDiscoveryExhausted = false;
+                        Interlocked.Exchange(ref cachedDiscoveryTimestamp, Stopwatch.GetTimestamp());
+                        return foundAny;
+                    }
                 }
                 catch (IOException)
                 {
@@ -231,6 +537,27 @@ namespace LovePlus.Content
                 }
             }
 
+            // Built-in default model fallback (lower priority than any user-imported or extra/ASR model).
+            var directBuiltIn = ResolveDirectStreamingBuiltInModelPath();
+            if (!string.IsNullOrEmpty(directBuiltIn))
+            {
+                cachedDiscoveredModelPath = directBuiltIn;
+                modelDiscoveryExhausted = false;
+                Interlocked.Exchange(ref cachedDiscoveryTimestamp, Stopwatch.GetTimestamp());
+                return directBuiltIn;
+            }
+            var extractedBuiltIn = ResolveBuiltInExtractedModelPath();
+            if (IsCandidateModelFile(extractedBuiltIn))
+            {
+                var foundBuiltIn = Path.GetFullPath(extractedBuiltIn);
+                cachedDiscoveredModelPath = foundBuiltIn;
+                modelDiscoveryExhausted = false;
+                Interlocked.Exchange(ref cachedDiscoveryTimestamp, Stopwatch.GetTimestamp());
+                return foundBuiltIn;
+            }
+
+            cachedDiscoveredModelPath = string.Empty;
+            Interlocked.Exchange(ref cachedDiscoveryTimestamp, Stopwatch.GetTimestamp());
             return string.Empty;
         }
 
@@ -249,6 +576,69 @@ namespace LovePlus.Content
             }
         }
 
+        /// <summary>
+        /// Non-blocking model loader for main-thread gameplay and UI ticks.
+        /// Caches "no model installed" without periodic main-thread Directory.GetFiles polling,
+        /// and loads discovered GGML weights on a background worker thread.
+        /// </summary>
+        public bool RequestAsyncLoad()
+        {
+            if (TestTranscriberOverride != null)
+            {
+                LastStatusMessage = "已启用测试语音识别器";
+                return true;
+            }
+
+            if (hasLoadedContext)
+                return true;
+
+            if (stopping)
+                return false;
+
+            if (!LovePlusOfflineAsrNative.IsLibraryAvailable())
+            {
+                var reason = LovePlusOfflineAsrNative.GetLastError();
+                LastStatusMessage = string.IsNullOrWhiteSpace(reason)
+                    ? "未检测到原生离线语音插件 (loveplus_asr)"
+                    : reason;
+                return false;
+            }
+
+            lock (loadGate)
+            {
+                if (hasLoadedContext)
+                    return true;
+                if (asyncLoadTask != null && !asyncLoadTask.IsCompleted)
+                    return false;
+            }
+
+            var discovered = PeekDiscoveredModelPath();
+            var needsBuiltInExtract = string.IsNullOrEmpty(discovered) && HasBuiltInPackagedModel();
+            if (string.IsNullOrEmpty(discovered) && !needsBuiltInExtract)
+            {
+                LastStatusMessage = "未安装离线语音模型 (.bin)";
+                return false;
+            }
+
+            lock (loadGate)
+            {
+                if (hasLoadedContext)
+                    return true;
+                if (asyncLoadTask == null || asyncLoadTask.IsCompleted)
+                {
+                    LastStatusMessage = needsBuiltInExtract
+                        ? "正在准备内置离线语音模型…"
+                        : "正在后台加载离线语音模型…";
+                    asyncLoadTask = Task.Run(() =>
+                    {
+                        var modelPath = needsBuiltInExtract ? EnsureBuiltInModelExtracted() : discovered;
+                        return !string.IsNullOrEmpty(modelPath) && ReloadFromFile(modelPath);
+                    });
+                }
+            }
+            return hasLoadedContext;
+        }
+
         public bool EnsureLoaded()
         {
             if (TestTranscriberOverride != null)
@@ -259,6 +649,15 @@ namespace LovePlus.Content
 
             if (hasLoadedContext)
                 return true;
+
+            Task<bool> inflight = null;
+            lock (loadGate)
+            {
+                if (asyncLoadTask != null && !asyncLoadTask.IsCompleted)
+                    inflight = asyncLoadTask;
+            }
+            if (inflight != null)
+                return inflight.GetAwaiter().GetResult();
 
             if (!LovePlusOfflineAsrNative.IsLibraryAvailable())
             {
@@ -275,8 +674,11 @@ namespace LovePlus.Content
                 return false;
 
             var discovered = DiscoverModelPath();
+            if (string.IsNullOrEmpty(discovered) && HasBuiltInPackagedModel())
+                discovered = EnsureBuiltInModelExtracted();
             if (string.IsNullOrEmpty(discovered))
             {
+                modelDiscoveryExhausted = true;
                 Interlocked.Exchange(ref nextDiscoveryAttemptTimestamp, nowTicks + Stopwatch.Frequency * 3L);
                 LastStatusMessage = "未安装离线语音模型 (.bin)";
                 return false;
@@ -318,12 +720,20 @@ namespace LovePlus.Content
 
             lock (contextGate)
             {
+                if (stopping)
+                {
+                    LovePlusOfflineAsrNative.Free(loaded);
+                    return false;
+                }
                 if (nativeContext != IntPtr.Zero)
                     LovePlusOfflineAsrNative.Free(nativeContext);
                 nativeContext = loaded;
                 hasLoadedContext = true;
+                modelDiscoveryExhausted = false;
+                cachedDiscoveredModelPath = Path.GetFullPath(modelPath);
+                Interlocked.Exchange(ref cachedDiscoveryTimestamp, Stopwatch.GetTimestamp());
                 Interlocked.Exchange(ref nextDiscoveryAttemptTimestamp, 0L);
-                ActiveModelPath = Path.GetFullPath(modelPath);
+                ActiveModelPath = cachedDiscoveredModelPath;
                 IsMultilingualModel = true;
                 LastStatusMessage = "已就绪 (" + Path.GetFileName(ActiveModelPath) + ")";
                 EnsureWorkerStartedLocked();
@@ -381,6 +791,7 @@ namespace LovePlus.Content
             }
 
             CustomModelPath = null;
+            InvalidateModelDiscovery();
             if (LovePlusOfflineAsrNative.IsLibraryAvailable())
             {
                 if (!ReloadFromFile(finalTarget))
@@ -407,7 +818,7 @@ namespace LovePlus.Content
                 var seq = Interlocked.Increment(ref sequenceCounter);
                 var result = overrideHook(copy, count, japanesePrompt, chinesePrompt);
                 ComputeUtteranceLoudness(pcm16kMono, count, out var overridePeak, out var overrideNativeVol);
-                completed.Enqueue(new LovePlusBilingualTranscript(
+                var produced = new LovePlusBilingualTranscript(
                     result.JapaneseText,
                     result.JapaneseConfidence,
                     result.JapaneseNoSpeech,
@@ -417,7 +828,9 @@ namespace LovePlus.Content
                     result.ElapsedMilliseconds,
                     seq,
                     result.PeakAmplitude >= 0f ? result.PeakAmplitude : overridePeak,
-                    result.NativePeakVolume >= 0 ? result.NativePeakVolume : overrideNativeVol));
+                    result.NativePeakVolume >= 0 ? result.NativePeakVolume : overrideNativeVol);
+                ObserveTranscriptSummary(produced);
+                completed.Enqueue(produced);
                 return true;
             }
 
@@ -503,6 +916,7 @@ namespace LovePlus.Content
             {
                 Name = "LovePlusOfflineAsrWorker",
                 IsBackground = true,
+                Priority = System.Threading.ThreadPriority.BelowNormal,
             };
             workerThread.Start();
         }
@@ -545,10 +959,11 @@ namespace LovePlus.Content
                 {
                     workerBusy = false;
                 }
-                if (!stopping && transcript.HasAnyText)
+                if (!stopping)
                 {
                     ObserveTranscriptSummary(transcript);
-                    completed.Enqueue(transcript);
+                    if (transcript.HasAnyText)
+                        completed.Enqueue(transcript);
                 }
             }
         }
@@ -657,6 +1072,17 @@ namespace LovePlus.Content
         public void Dispose()
         {
             stopping = true;
+            Task<bool> inflight = null;
+            lock (loadGate)
+            {
+                if (asyncLoadTask != null && !asyncLoadTask.IsCompleted)
+                    inflight = asyncLoadTask;
+            }
+            if (inflight != null)
+            {
+                try { inflight.Wait(1000); }
+                catch { }
+            }
             lock (pendingQueueGate)
                 pendingQueue.Clear();
             workSignal.Set();

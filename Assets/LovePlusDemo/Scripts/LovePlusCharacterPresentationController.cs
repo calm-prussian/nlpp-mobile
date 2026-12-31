@@ -147,6 +147,7 @@ namespace LovePlus.Demo
         private int eyeDirection = -1;
         public LovePlus.Models.LovePlusNativeGazeState GazeState { get; private set; } = new LovePlus.Models.LovePlusNativeGazeState();
         private LovePlus.Models.LovePlusNativeGazeState subscribedGazeState;
+        private int lastLegacyAnimationSampledFrame = -1;
         public void UseGazeState(LovePlus.Models.LovePlusNativeGazeState state)
         {
             if (subscribedGazeState != null) subscribedGazeState.BlinkSampled -= ApplyNativeBlinkPose;
@@ -399,6 +400,11 @@ namespace LovePlus.Demo
             legacyAnimation = animation;
             legacyAnimation.playAutomatically = false;
             legacyAnimation.Stop();
+            foreach (AnimationState state in legacyAnimation)
+            {
+                state.enabled = false;
+                state.weight = 0f;
+            }
             ResetPresentationState();
             CaptureLegacyFaceBindPoses();
             var clips = animationClips.Where(value => value != null).ToArray();
@@ -1046,8 +1052,17 @@ namespace LovePlus.Demo
         private void LateUpdate()
         {
             // The external owner writes body MOT channels during Update.
-            // Facial layers must be composed afterwards, independent of script order.
-            if (externalBodyDriven) SampleLegacyAnimation();
+            // When an active LovePlusNativeGazeController drives GazeState at order 9000,
+            // its AdvanceBlink -> BlinkSampled callback already composes facial layers once
+            // with up-to-date weights right before head/eye solving, avoiding double sampling.
+            if (!externalBodyDriven) return;
+            var driver = GazeState?.ActiveDriver;
+            var drivenByActiveGaze = driver != null &&
+                driver.isActiveAndEnabled &&
+                driver.IsBound &&
+                ReferenceEquals(driver.State, GazeState);
+            if (!drivenByActiveGaze && lastLegacyAnimationSampledFrame != Time.frameCount)
+                SampleLegacyAnimation();
         }
 
         private void StartMotion(
@@ -1402,7 +1417,7 @@ namespace LovePlus.Demo
                     appliedEye = true;
                 }
             }
-            if (!appliedEye && GazeState.Brow.Source == null && GazeState.Mouth.Source == null) return;
+            if (!appliedEye && !externalBodyDriven && GazeState.Brow.Source == null && GazeState.Mouth.Source == null) return;
             ApplyFaceBlendWeights(brow, GazeState.Brow);
             ApplyFaceBlendWeights(mouth, GazeState.Mouth);
             SampleLegacyAnimation();
@@ -1470,11 +1485,12 @@ namespace LovePlus.Demo
             {
                 return;
             }
-            foreach (AnimationState state in legacyAnimation)
-            {
-                state.enabled = false;
-                state.weight = 0f;
-            }
+            lastLegacyAnimationSampledFrame = Time.frameCount;
+            ClearSelectedLegacyState(body);
+            ClearSelectedLegacyState(skirt);
+            ClearSelectedLegacyState(brow);
+            ClearSelectedLegacyState(eye);
+            ClearSelectedLegacyState(mouth);
             if (!externalBodyDriven)
             {
                 SampleLegacyLayer(body);
@@ -1484,6 +1500,18 @@ namespace LovePlus.Demo
             SampleLegacyFaceBlend(brow, GazeState.Brow);
             SampleLegacyEyePair();
             SampleLegacyFaceBlend(mouth, GazeState.Mouth);
+        }
+
+        private static void ClearSelectedLegacyState(ClipLayer layer)
+        {
+            if (layer.SelectedIndex < 0 || layer.SelectedIndex >= layer.States.Count)
+            {
+                return;
+            }
+            var state = layer.States[layer.SelectedIndex];
+            if (state == null) return;
+            state.enabled = false;
+            state.weight = 0f;
         }
 
         internal void CaptureLegacyFaceBindPoses()
@@ -1645,6 +1673,7 @@ namespace LovePlus.Demo
             embeddedFaceColor?.Release();
             if (subscribedGazeState != null) subscribedGazeState.BlinkSampled -= ApplyNativeBlinkPose;
             subscribedGazeState = null;
+            lastLegacyAnimationSampledFrame = -1;
             embeddedMotion?.Dispose();
             embeddedMotion = null;
             externalFacialPoseSampler = null;
