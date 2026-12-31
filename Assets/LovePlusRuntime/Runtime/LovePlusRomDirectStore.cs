@@ -87,6 +87,7 @@ namespace LovePlus.Content
         private readonly Dictionary<string, AudioClip> audioCache = new Dictionary<string, AudioClip>(StringComparer.Ordinal);
         private readonly LinkedList<string> audioLru = new LinkedList<string>();
         private readonly Dictionary<string, LinkedListNode<string>> audioLruNodes = new Dictionary<string, LinkedListNode<string>>(StringComparer.Ordinal);
+        private int audioCacheGeneration;
         private readonly Dictionary<string, GameObject> prefabCache = new Dictionary<string, GameObject>(StringComparer.Ordinal);
         private readonly Dictionary<string, AnimationClip[]> animationClipCache = new Dictionary<string, AnimationClip[]>(StringComparer.Ordinal);
         private readonly Dictionary<string, Task<Object>> inFlightPrefabs = new Dictionary<string, Task<Object>>(StringComparer.Ordinal);
@@ -1118,13 +1119,6 @@ namespace LovePlus.Content
                 TouchLru(audioLru, audioLruNodes, entry.resource);
                 return cached;
             }
-            if (inFlightAudio.TryGetValue(entry.resource, out var completedTask) &&
-                completedTask.IsCompletedSuccessfully && completedTask.Result is AudioClip completedClip &&
-                completedClip != null)
-            {
-                TouchLru(audioLru, audioLruNodes, entry.resource);
-                return completedClip;
-            }
             var bytes = ReadEntryBytes(entry);
             var name = AssetName(entry.resource);
             AudioClip clip;
@@ -1207,6 +1201,21 @@ namespace LovePlus.Content
         }
 
         /// <summary>
+        /// Invalidates cached runtime-created AudioClips after an OS audio device/route reset
+        /// (e.g. Android AudioSettings.OnAudioConfigurationChanged), where Unity recreates the
+        /// underlying FMOD system and zero-fills AudioClip.Create(..., stream: false) buffers.
+        /// </summary>
+        public void InvalidateAudioCache()
+        {
+            if (disposed) return;
+            audioCacheGeneration++;
+            audioCache.Clear();
+            audioLru.Clear();
+            audioLruNodes.Clear();
+            inFlightAudio.Clear();
+        }
+
+        /// <summary>
         /// Releases transient cache pins so Resources.UnloadUnusedAssets can reclaim unreferenced
         /// ROM textures, sprites, text and audio while preserving active UI objects and warmed GLBs.
         /// </summary>
@@ -1218,9 +1227,11 @@ namespace LovePlus.Content
             textureLru.Clear();
             textureLruNodes.Clear();
             cachedTextureBytes = 0;
+            audioCacheGeneration++;
             audioCache.Clear();
             audioLru.Clear();
             audioLruNodes.Clear();
+            inFlightAudio.Clear();
             textCache.Clear();
             textLru.Clear();
             textLruNodes.Clear();

@@ -704,6 +704,14 @@ namespace LovePlus.Content
         public static void RegisterCachedRomAudioClip(string path, AudioClip clip) =>
             ActiveRomStore()?.RegisterCachedAudioClip(path, clip);
 
+        public static void InvalidateRuntimeAudioCaches()
+        {
+            romStore?.InvalidateAudioCache();
+#if UNITY_EDITOR
+            editorRomStore?.InvalidateAudioCache();
+#endif
+        }
+
         public static Task<(string Name, LovePlusVorbisDecoder.NativeDecodedPcm Pcm)> DecodeRomVorbisToNativePcmAsync(
             string path,
             Action<IntPtr, int> postProcessNativePcm = null)
