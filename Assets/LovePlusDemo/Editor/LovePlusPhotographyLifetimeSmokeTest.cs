@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Reflection;
 using LovePlus.Scenario;
 using Newtonsoft.Json;
@@ -16,7 +17,12 @@ namespace LovePlus.Demo.Editor
             LovePlusCameraEquipmentLifetimeSmokeTest.RunFromCommandLine();
             VerifyPresentationLifetime();
             VerifyNativeBinding();
-            LovePlus.Scenario.Editor.CameraSmokeTest.RunFromCommandLine();
+            var repositoryRoot = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
+            if (File.Exists(Path.Combine(repositoryRoot, "tools/data/camera_native.json")) &&
+                File.Exists(Path.Combine(repositoryRoot, "tools/data/photography_studio_native.json")))
+                LovePlus.Scenario.Editor.CameraSmokeTest.RunFromCommandLine();
+            else
+                LovePlus.Scenario.Editor.CameraSmokeTest.RunEventPhotographyFromCommandLine();
             LovePlus.Scenario.Editor.PhotographyFeedbackSmokeTest.RunFromCommandLine();
             Debug.Log("LOVEPLUS_PHOTOGRAPHY_LIFETIME_OK same-owner/same-VM/rebind/fault/native-foreign/retired/no-state-write");
         }

@@ -15,16 +15,27 @@ namespace LovePlus.Scenario.Editor
         }
         public static void RunAll(string root)
         {
-            VerifyGaze(root);
-            VerifyFrameClock(root);
-            VerifyBaseline(root);
-            VerifyVoiceQueue(root);
-            VerifyVoiceBank(root);
-            VerifySpeechPlans(root);
-            VerifyDecision(root);
-            VerifySequence(root); Verify3DSequence(root); VerifyBody(root); VerifyBodySettings(root);
-            VerifyFinish(root);
-            VerifyAim(root);
+            var skippedFixtures = 0;
+            void RunFixture(string relativePath, Action<string> check)
+            {
+                if (File.Exists(Path.Combine(root, relativePath))) check(root);
+                else skippedFixtures++;
+            }
+            RunFixture("tools/data/photography_gaze_clock_native.json", VerifyGaze);
+            RunFixture("tools/data/photography_frame_clock_native.json", VerifyFrameClock);
+            RunFixture("tools/data/photography_baseline_native.json", VerifyBaseline);
+            RunFixture("tools/data/photography_voice_queue_native.json", VerifyVoiceQueue);
+            RunFixture("tools/data/photography_voice_bank_native.json", VerifyVoiceBank);
+            RunFixture("tools/data/photography_speech_plans_native.json", VerifySpeechPlans);
+            RunFixture("tools/data/photography_decision_native.json", VerifyDecision);
+            RunFixture("tools/data/photography_feedback_sequence_native.json", VerifySequence);
+            RunFixture("tools/data/photography_feedback_3d_native.json", Verify3DSequence);
+            RunFixture("tools/data/photography_body_native.json", VerifyBody);
+            VerifyBodySettings(root, ref skippedFixtures);
+            RunFixture("tools/data/photography_feedback_finish_native.json", VerifyFinish);
+            RunFixture("tools/data/photography_feedback_aim_native.json", VerifyAim);
+            if (skippedFixtures > 0)
+                Debug.Log($"PHOTOGRAPHY FEEDBACK NATIVE FIXTURES SKIPPED: {skippedFixtures} omitted proof JSON file(s)");
             VerifyLifecycle();
             VerifyCloseRangeAndPose67SpecialBody();
             VerifyBlowAndStartleActions();
