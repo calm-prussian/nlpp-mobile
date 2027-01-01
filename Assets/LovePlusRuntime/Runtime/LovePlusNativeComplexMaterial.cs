@@ -512,7 +512,12 @@ namespace LovePlus.Models
                 };
                 ownedTextures.Add(texture);
                 for (var index = 0; index < decoded.Count; index++)
-                    texture.SetPixels32(decoded[index].GetPixels32(), index);
+                {
+                    var pixels = decoded[index].GetPixels32();
+                    if (LovePlusOriginalTexture.TryHealLegacyLa8FaceColPixels(source.name, pixels))
+                        Debug.LogWarning($"LOVEPLUS_LEGACY_LA8_FACE_COL_HEALED: texture={source.name}, mip={index}");
+                    texture.SetPixels32(pixels, index);
+                }
                 // Keep the original mip texels; never regenerate them.
                 // Release duplicate CPU-side mip memory on mobile runtime builds while keeping
                 // textures readable in the Unity Editor for readback/diagnostic tests.

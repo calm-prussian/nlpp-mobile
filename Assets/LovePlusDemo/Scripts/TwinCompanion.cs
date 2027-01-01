@@ -313,15 +313,19 @@ namespace LovePlus.Demo.Bee
                 LovePlusResources.Load<TextAsset>("LovePlusDemo/Runtime/unity_presentation_v3").text);
             motion.SetDatabase(presentation);
             foreach (var tr in actor.GetComponentsInChildren<Transform>(true)) tr.gameObject.layer = 31;
-            var tint = LovePlusDemoBootstrap.DefaultOriginalHairColor("mrn"[Partner]);
-            foreach (var r in actor.GetComponentsInChildren<Renderer>(true))
-            foreach (var m in r.sharedMaterials)
-            {
-                if (!m || !m.HasProperty("_LovePlusFastTev") || m.GetFloat("_LovePlusFastTev") != 5) continue;
-                LovePlusNativeMaterialState.ApplyConstant1(m, tint);
-                if (m.HasProperty("_HairColor")) m.SetColor("_HairColor", tint);
-            }
+            ApplyPartnerMaterialState(actor, Partner);
             BindPartner();
+        }
+
+        internal static void ApplyPartnerMaterialState(GameObject root, int partnerIndex)
+        {
+            if (root == null || partnerIndex < 0 || partnerIndex > 2) return;
+            var tint = (Color32)LovePlusDemoBootstrap.DefaultOriginalHairColor("mrn"[partnerIndex]);
+            LovePlusDemoBootstrap.ApplyFashionMaterialState(
+                root,
+                new uint[] { tint.r, tint.g, tint.b },
+                0u,
+                null);
         }
 
         void CreateStudio()

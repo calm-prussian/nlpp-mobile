@@ -614,6 +614,7 @@ namespace LovePlus.Models
                 foreach (var property in new[]
                          {
                              "_BaseColorTexture",
+                             "baseColorTexture",
                              "_BaseMap",
                              "_MainTex"
                          })
@@ -717,8 +718,12 @@ namespace LovePlus.Models
                 var isEye = texture != null &&
                     texture.name.EndsWith("_eye", StringComparison.Ordinal) &&
                     EyeWetTexture != null && EyeLightTexture != null;
-                var isOverlay = FaceOverlayTexture != null &&
-                    source.name.StartsWith("face::material_3", StringComparison.Ordinal);
+                var isOverlay = ShouldUseFaceOverlayShader(
+                    Asset.Entry.id,
+                    source.name,
+                    texture,
+                    FaceOverlayTexture,
+                    out var requireOverlayArchive);
                 var isHair = texture != null &&
                     LovePlusDemoBootstrap.IsOriginalHairBaseTextureName(
                         texture.name);
@@ -746,7 +751,8 @@ namespace LovePlus.Models
                         texture,
                         FaceOverlayTexture,
                         LovePlusDemoBootstrap.OriginalCharacterPrefix(
-                            Asset.Entry.character));
+                            Asset.Entry.character),
+                        requireOverlayArchive);
                 }
                 else if (isHair)
                 {
@@ -975,9 +981,31 @@ namespace LovePlus.Models
             return bounds;
         }
 
+        public static bool ShouldUseFaceOverlayShader(
+            string modelId,
+            string materialName,
+            Texture texture,
+            Texture faceOverlayTexture,
+            out bool requireOverlayArchive)
+        {
+            var isOverlayTexture = texture != null &&
+                LovePlusDemoBootstrap.IsOriginalFaceOverlayTextureName(texture.name);
+            var isFaceSlot3 = !string.IsNullOrEmpty(materialName) &&
+                materialName.StartsWith("face::material_3", StringComparison.Ordinal);
+            if (faceOverlayTexture != null)
+            {
+                requireOverlayArchive = false;
+                return isFaceSlot3 || isOverlayTexture;
+            }
+            requireOverlayArchive = isOverlayTexture &&
+                LovePlusNativeMaterialState.AllSlotsUseComplexTextures(
+                    modelId, new[] { 3 });
+            return requireOverlayArchive;
+        }
+
         private static Texture FindTexture(Material material)
         {
-            foreach (var name in new[] { "_BaseColorTexture", "_BaseMap", "_MainTex" })
+            foreach (var name in new[] { "_BaseColorTexture", "baseColorTexture", "_BaseMap", "_MainTex" })
             {
                 if (material.HasProperty(name) && material.GetTexture(name) != null)
                 {
