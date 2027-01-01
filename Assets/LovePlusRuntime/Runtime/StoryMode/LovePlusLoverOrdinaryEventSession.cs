@@ -27,17 +27,25 @@ namespace LovePlus.Scenario
         public LovePlusLoverOrdinaryEventSession(ScenarioRuntime runtime, NativeCommandRegistry commands,
             LovePlusProgressionState progression, LovePlusPlayerProfile profile, LovePlusLoverDayState day,
             DateTime clock, Func<int, DateTime, bool> specialSpot = null)
-            : this(runtime, commands, progression, profile, day, clock, specialSpot, false, null, null, null) { }
+            : this(runtime, commands, progression, profile, day, clock, specialSpot, false, false, null, null, null, null, null) { }
 
         public static LovePlusLoverOrdinaryEventSession CreateDeferred(ScenarioRuntime runtime, NativeCommandRegistry commands,
             LovePlusProgressionState progression, LovePlusPlayerProfile profile, LovePlusLoverDayState currentDay,
             DateTime clock, byte? category, byte? grade, short? map, Func<int, DateTime, bool> specialSpot = null) =>
             new LovePlusLoverOrdinaryEventSession(runtime, commands, progression, profile, currentDay, clock,
-                specialSpot, true, category, grade, map);
+                specialSpot, true, false, null, null, category, grade, map);
+
+        public static LovePlusLoverOrdinaryEventSession CreateSkip(ScenarioRuntime runtime, NativeCommandRegistry commands,
+            LovePlusProgressionState progression, LovePlusPlayerProfile profile, LovePlusLoverDayState currentDay,
+            DateTime clock, DateTime entryClock, byte weekday, byte? category, byte? grade, short? map,
+            Func<int, DateTime, bool> specialSpot = null) =>
+            new LovePlusLoverOrdinaryEventSession(runtime, commands, progression, profile, currentDay, clock,
+                specialSpot, true, true, entryClock, weekday, category, grade, map);
 
         private LovePlusLoverOrdinaryEventSession(ScenarioRuntime runtime, NativeCommandRegistry commands,
             LovePlusProgressionState progression, LovePlusPlayerProfile profile, LovePlusLoverDayState day,
-            DateTime clock, Func<int, DateTime, bool> specialSpot, bool deferred, byte? category, byte? grade, short? map)
+            DateTime clock, Func<int, DateTime, bool> specialSpot, bool deferred, bool skipMode,
+            DateTime? skipEntryClock, byte? skipWeekday, byte? category, byte? grade, short? map)
         {
             this.runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
             this.progression = progression ?? throw new ArgumentNullException(nameof(progression));
@@ -60,12 +68,16 @@ namespace LovePlus.Scenario
             process = runtime.LoverScriptProcess;
             this.clock = clock;
             this.specialSpot = specialSpot;
+            // 3f1d9c copies Process+120 (Calendar, NULL in Skip 4c150c) and Process+e5 (+b5 = 0 in Skip 4c150c).
             var input = new LovePlusLoverDreamProgressionInput(progression, clock,
+                dayKind: skipWeekday,
                 bitFlagsAvailable: true, byteFlagsAvailable: true, spotCountsAvailable: true,
                 scenarioState: runtime.GameState, playerProfile: profile, weatherAvailable: true,
-                currentDay: day, calendarEnabled: true)
+                currentDay: day, calendarEnabled: !skipMode)
             {
-                NativeClockTime = day.ObservedAt, IsFriendContext = false, IgnoreFixedStudySessionCapacity = true,
+                NativeClockTime = skipEntryClock ?? day.ObservedAt,
+                IsFriendContext = false,
+                IgnoreFixedStudySessionCapacity = !skipMode,
                 CurrentActionCategory = category, CurrentActionGrade = grade, CurrentActionLocation = map
             };
             conditions = new LovePlusLoverCallingConditionContext(runtime.GameState, input,

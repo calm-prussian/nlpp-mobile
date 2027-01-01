@@ -16,9 +16,9 @@ namespace LovePlus.Demo
             //The scheduled Quiz already owns a separate TaskCB/FoodDraw pair.
             //Its adapters run before this final checkpoint binding.
             if (!IsScheduledLoverScene || owner == null || loverQuizActivity != null) return;
-            if (scheduledItemText == null) throw new InvalidOperationException("Scheduled food text scope is unavailable.");
-            var text = scheduledItemText;
-            owner.ConfigureFood(commands, storyModeSession.LoverCurrentDay,
+            var text = IsSkipActionScene ? skipText : scheduledItemText;
+            if (text == null) throw new InvalidOperationException("Scheduled food text scope is unavailable.");
+            owner.ConfigureFood(commands, ScheduledLoverStory.LoverCurrentDay,
                 loverItemSession?.Inventory ?? ScheduledLoverProgression.LoverMode.Inventory,
                 () => unchecked((ulong)(System.Diagnostics.Stopwatch.GetTimestamp() *
                     (1000000000.0 / System.Diagnostics.Stopwatch.Frequency))),

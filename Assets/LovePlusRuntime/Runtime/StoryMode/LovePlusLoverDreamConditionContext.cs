@@ -22,7 +22,8 @@ namespace LovePlus.Scenario
         Owner28ClockTotal10, AppointmentSlot3Status, AppointmentSlot3DateTicks, PlayerBirthdayMonthDaySum,
         DownloadedSpotEventMatch, StorageTaskPresent, StorageTaskError,
         AppointmentOwnerPresent, AppointmentDraftDateTicks,
-        PreviousYearStatus7GiftCategory
+        PreviousYearStatus7GiftCategory,
+        PlayerPersonalityChange, LoverDaysSinceCounterReset, PreviousSlot2AfterSchoolEncounterMatch
     }
 
     public interface ILovePlusLoverDreamConditionInput
@@ -51,6 +52,19 @@ namespace LovePlus.Scenario
         private static readonly int[] SumSpots = { 613, 414, 310, 217, 115, 19 };
         private static readonly int[] SpecialDates = { 5,27,10,13,2,9,7,19,12,4,2,11,3,9 };
         private static readonly uint[] GirlFlags = { 0x0100001au, 0x0200001cu, 0x03000019u };
+        // 40628c case 0x128 -> DAT_007c8f38..007c8f7c (3 girls x 3 groups x 3 SINF bitflags).
+        private static readonly uint[][] ObentoTutorialFlags =
+        {
+            new[] { 0x940005c1u, 0x940005c2u, 0x940005c3u },
+            new[] { 0x940005c7u, 0x940005c8u, 0x940005c9u },
+            new[] { 0x940005cdu, 0x940005ceu, 0x940005cfu },
+            new[] { 0x8b0005c1u, 0x8b0005c2u, 0x8b0005c3u },
+            new[] { 0x8b0005c7u, 0x8b0005c8u, 0x8b0005c9u },
+            new[] { 0x8b0005cdu, 0x8b0005ceu, 0x8b0005cfu },
+            new[] { 0x810005c1u, 0x810005c2u, 0x810005c3u },
+            new[] { 0x810005c7u, 0x810005c8u, 0x810005c9u },
+            new[] { 0x810005cdu, 0x810005ceu, 0x810005cfu }
+        };
 
         public LovePlusLoverDreamConditionContext(ScenarioGameState state,
             ILovePlusLoverDreamConditionInput input)
@@ -162,22 +176,27 @@ namespace LovePlus.Scenario
                     return Invert(seasonal, operand);
                 case 35: return Invert(TimeMatches(argument), operand);
                 case 38:
+                    if (CalendarDisabled()) return false;
                     if (!(input is ILovePlusLoverCalendarWeekConditionInput weekCalendar) ||
                         !weekCalendar.TryEvaluateUpcomingWeeks(argument, auxiliary, operand, out var upcomingWeek))
                         throw new NotSupportedException("Original upcoming week calendar query is unavailable.");
                     return upcomingWeek;
                 case 39:
+                    if (CalendarDisabled()) return false;
                     if (!(input is ILovePlusLoverCalendarConditionInput dayCalendar) ||
                         !dayCalendar.TryEvaluateCalendarDayUpcoming(argument, auxiliary, operand, out var calendarUpcoming))
                         throw new NotSupportedException("Unavailable original calendar-day upcoming query.");
                     return calendarUpcoming;
                 case 40:
+                    if (CalendarDisabled()) return false;
                     return Invert(Read(LovePlusLoverDreamField.CalendarSpecialDayMatch,
                         checked((int)argument)) != 0, operand);
                 case 41:
+                    if (CalendarDisabled()) return true;
                     return !Invert(Read(LovePlusLoverDreamField.CalendarSpecialDayMatch,
                         checked((int)argument)) != 0, operand);
                 case 42:
+                    if (CalendarDisabled()) return false;
                     if (!(input is ILovePlusLoverCalendarWeekConditionInput previousCalendar) ||
                         !previousCalendar.TryEvaluateDaysSince(argument, auxiliary, operand, out var previousDays))
                         throw new NotSupportedException("Original days-since calendar query is unavailable.");
@@ -198,6 +217,7 @@ namespace LovePlus.Scenario
                     return (Date(LovePlusLoverDreamField.Owner20Date38Ticks).Year ==
                         Date(LovePlusLoverDreamField.CurrentDateTicks).Year) == (argument != 0);
                 case 52:
+                    if (CalendarDisabled()) return false;
                     if (!(input is ILovePlusLoverCalendarConditionInput calendar) ||
                         !calendar.TryEvaluateUpcoming(argument, auxiliary, operand, out var upcoming))
                         throw new NotSupportedException("Unavailable original upcoming calendar query.");
@@ -250,6 +270,10 @@ namespace LovePlus.Scenario
                         checked((uint)Read(LovePlusLoverDreamField.LoverFriendship))), expected, operand);
                 case 90: case 91: case 92: case 93:
                     return Compare(Read(LovePlusLoverDreamField.PlayerBiorhythmGrade, selector - 90), argument, operand);
+                case 100:
+                    // 40628c case 0x64: *(Player+38)+28 personality-change code 1..4 (3e59e4); ignores operand.
+                    var personalityChange = Read(LovePlusLoverDreamField.PlayerPersonalityChange);
+                    return argument < 4 && personalityChange == (long)argument + 1;
                 case 206:
                 {
                     var good = 0; var great = 0; var best = 0;
@@ -300,7 +324,9 @@ namespace LovePlus.Scenario
                 case 188: return Read(LovePlusLoverDreamField.IsFriendContext) != 0
                     ? argument == 0 : (argument == 0) != (operand == 1);
                 case 120:
-                    return (Read(LovePlusLoverDreamField.CalendarEnabled) ^ (argument == 0 ? 1 : 0)) != 0;
+                    var liveCalendarContext = input.TryRead(LovePlusLoverDreamField.IsLiveCalendarContext, 0, out var isLive)
+                        ? isLive != 0 : Read(LovePlusLoverDreamField.CalendarEnabled) != 0;
+                    return (liveCalendarContext != (argument == 0)) != (operand == 1);
                 case 170:
                     Available(LovePlusLoverDreamField.BitFlagsAvailable);
                     return (state.ReadBitFlag(0x04000611u) != 0) != (argument == 0);
@@ -325,6 +351,9 @@ namespace LovePlus.Scenario
                 case 159: return Compare(unchecked((uint)Read(LovePlusLoverDreamField.Owner44UIntB4)), argument, operand);
                 case 160: return Compare(unchecked((uint)Read(LovePlusLoverDreamField.Owner28UIntB8)), argument, operand);
                 case 183: return Compare(unchecked((ushort)Read(LovePlusLoverDreamField.Owner24Child30UShort34)), unchecked((int)argument), operand);
+                case 184:
+                    return Compare(unchecked((ushort)Read(LovePlusLoverDreamField.LoverDaysSinceCounterReset)),
+                        unchecked((int)argument), operand);
                 case 194:
                     // 40628c draws once even for unconditional/unsupported modes;
                     // operand is ignored. The caller rolls back RNG on failure.
@@ -392,6 +421,10 @@ namespace LovePlus.Scenario
                     Available(LovePlusLoverDreamField.SpotCountsAvailable);
                     return Compare(argument < 3 ? LovePlusFriendSpotCounts.ReadAggregate(state, 0, (int)argument + 3) : 0,
                         unchecked((short)auxiliary), operand);
+                case 222:
+                    // 40628c case 0xde -> 78b438(match, arg != 0, operand).
+                    return Compare(Read(LovePlusLoverDreamField.PreviousSlot2AfterSchoolEncounterMatch) != 0 ? 1 : 0,
+                        argument != 0 ? 1 : 0, operand);
                 case 223:
                     if (!(input is ILovePlusLoverStudySessionConditionInput study) ||
                         !study.TryHasStudySession(out var hasStudy))
@@ -402,6 +435,9 @@ namespace LovePlus.Scenario
                 case 229:
                     if (auxiliary > 2) throw new NotSupportedException("Original girl flag index outside verified range");
                     return Compare(ByteFlag(GirlFlags[auxiliary]), unchecked((byte)argument), operand);
+                case 230:
+                    // 40628c case 0xe6: 726288(u8Flags, 0x03000016) == 1.
+                    return ((ByteFlag(0x03000016u) == 1) != (argument == 0)) != (operand == 1);
                 case 233:
                     var evenGiftCheck = argument == 0 || argument == 2 || argument == 4 || argument == 6;
                     return Invert(((Read(LovePlusLoverDreamField.GiftStatus1Count) > 0) ^ evenGiftCheck) != true, operand);
@@ -428,6 +464,16 @@ namespace LovePlus.Scenario
                     return Invert(argument == giftCategory, operand);
                 }
                 case 240: return Compare(ByteFlag(0x0400081au), unchecked((byte)argument), operand);
+                case 254:
+                {
+                    // 40628c case 0xfe -> 2616c8(selectedGirl, genre, u8Flags) -> 78b5a8(rating, aux, operand).
+                    if (argument >= 5) throw new NotSupportedException("Cooking genre outside verified native range: " + argument);
+                    Available(LovePlusLoverDreamField.U8FlagsAvailable);
+                    var cookingGirl = Read(LovePlusLoverDreamField.SelectedGirl);
+                    var rating = LovePlusLoverFoodSession.CookingRating(state,
+                        cookingGirl >= 0 ? (uint)cookingGirl : uint.MaxValue, (int)argument, debugOverride: false);
+                    return Compare(rating, unchecked((int)auxiliary), operand);
+                }
                 case 267: return Compare(ByteFlag(unchecked(0x0400020au + argument)), unchecked((int)auxiliary), operand);
                 case 268: return Compare(Spot(2, 606), unchecked((int)argument), operand);
                 case 271: return Compare(Spot(2, 11301), unchecked((int)argument), operand);
@@ -436,6 +482,24 @@ namespace LovePlus.Scenario
                     foreach (var sumSpot in SumSpots) actual += Spot(2, sumSpot);
                     return Compare(actual, unchecked((int)argument), operand);
                 case 273: return Compare(Spot(2, 607), unchecked((int)argument), operand);
+                case 296:
+                {
+                    // 40628c case 0x128: DAT_007c8f38 obento tutorial SINF bitflag lookup.
+                    Available(LovePlusLoverDreamField.BitFlagsAvailable);
+                    var anyObentoSeen = false;
+                    if (argument < 3)
+                    {
+                        for (var sub = 0; sub < 3 && !anyObentoSeen; sub++)
+                            foreach (var obentoFlag in ObentoTutorialFlags[argument * 3 + sub])
+                                if (state.ReadBitFlag(obentoFlag) != 0) { anyObentoSeen = true; break; }
+                    }
+                    else if (argument < 12)
+                    {
+                        foreach (var obentoFlag in ObentoTutorialFlags[argument - 3])
+                            if (state.ReadBitFlag(obentoFlag) != 0) { anyObentoSeen = true; break; }
+                    }
+                    return (anyObentoSeen != (auxiliary == 0)) != (operand == 1);
+                }
                 case 299:
                     Available(LovePlusLoverDreamField.U8FlagsAvailable);
                     return LovePlusTravelTicketValidity.Evaluate(state,
@@ -492,12 +556,21 @@ namespace LovePlus.Scenario
             }
         }
 
+        private bool CalendarDisabled() =>
+            input.TryRead(LovePlusLoverDreamField.CalendarEnabled, 0, out var calendarEnabled) && calendarEnabled == 0;
+
         private bool DayMatches(uint argument)
         {
             var day = (int)Read(LovePlusLoverDreamField.CurrentDayKind);
             if (argument < 7) return day == (argument == 6 ? 0 : argument + 1);
             if (argument > 10) return false;
-            var holiday = day == 0 || Read(LovePlusLoverDreamField.CalendarHolidayMatch) != 0;
+            // 40bcd4 queries Calendar->IsSchoolHoliday only when Context+b8 == 0,
+            // Context+b9 != 0 and Context+04 (Calendar) != NULL; otherwise only Sunday is holiday.
+            var useSchoolCalendar =
+                (!input.TryRead(LovePlusLoverDreamField.IsFriendContext, 0, out var isFriend) || isFriend == 0) &&
+                (!input.TryRead(LovePlusLoverDreamField.IsLiveCalendarContext, 0, out var isLive) || isLive != 0) &&
+                !CalendarDisabled();
+            var holiday = day == 0 || (useSchoolCalendar && Read(LovePlusLoverDreamField.CalendarHolidayMatch) != 0);
             return argument == 7 ? !holiday && day != 6 : argument == 8 ? !holiday :
                 argument == 9 ? holiday || day != 6 : holiday;
         }

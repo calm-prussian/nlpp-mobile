@@ -10,7 +10,9 @@ namespace LovePlus.Demo
         private void ConfigurePlayerActiveRuntime(NativeCommandRegistry commands)
         {
             playerActiveSession = null;
-            if (activePlayMode != DemoPlayMode.Story && activePlayMode != DemoPlayMode.StoryOpening &&
+            // SkipModeHome 4c150c leaves Context+88 (PlayerActive) NULL so Skip never charges RTM Active.
+            if (IsSkipActionScene ||
+                activePlayMode != DemoPlayMode.Story && activePlayMode != DemoPlayMode.StoryOpening &&
                 !IsScheduledLoverScene && activePlayMode != DemoPlayMode.PostActionReaction) return;
             //This owner is only for actual gameplay Active costs (including
             //the scheduled interaction). Missing legacy Active cannot block

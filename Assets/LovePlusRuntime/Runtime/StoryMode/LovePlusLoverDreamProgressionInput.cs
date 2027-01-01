@@ -267,6 +267,29 @@ namespace LovePlus.Scenario
                         index < 0 || !lover.TryReadCounter((uint)index, out var counter)) return false;
                     value = counter;
                     return true;
+                case LovePlusLoverDreamField.PlayerPersonalityChange:
+                    var personalityChange = progression.FriendMode?.MailCallbacks?.PersonalityChange;
+                    if (!personalityChange.HasValue) return false;
+                    value = personalityChange.Value;
+                    return true;
+                case LovePlusLoverDreamField.LoverDaysSinceCounterReset:
+                    if (!lover.HasNativeRecord) return false;
+                    if (!lover.IsActive) { value = 0; return true; }
+                    if (!lover.DaysSinceCounterReset.HasValue) return false;
+                    value = lover.DaysSinceCounterReset.Value;
+                    return true;
+                case LovePlusLoverDreamField.PreviousSlot2AfterSchoolEncounterMatch:
+                    if (!IgnoreFixedStudySessionCapacity.HasValue) return false;
+                    if (!IgnoreFixedStudySessionCapacity.Value)
+                    {
+                        if (PreviousActionOwner == null) { value = 0; return true; }
+                        if (PreviousActionOwner.Count != 4) return false;
+                        value = PreviousActionOwner[2]?.event_state?.subtype == 13 ? 1 : 0;
+                        return true;
+                    }
+                    // 4e15ac / 4cf754 leaves Context+91 at 0 for Schedule RTM.
+                    value = 0;
+                    return true;
                 default: return false;
             }
         }

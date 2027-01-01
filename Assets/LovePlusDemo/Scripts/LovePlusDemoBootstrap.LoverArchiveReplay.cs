@@ -246,11 +246,12 @@ namespace LovePlus.Demo
                 ConfigureLoverAllowance(commands);
             }
             //Scheduled quiz/presentation adapters can replace921. The real
-            //Home process wins after all adapters and before archive capture.
-            if (activePlayMode == DemoPlayMode.ScheduledEvent && scheduledInteraction != null)
+            //Home/Skip process wins after all adapters and before archive capture.
+            if ((activePlayMode == DemoPlayMode.ScheduledEvent || IsSkipActionScene) && scheduledInteraction != null)
             {
                 scheduledInteraction.Process.ConfigureHomeActionMapQuery(commands);
-                LovePlusLoverRtcEventCommands.BindHistory(scenarioDriver.Runtime);
+                if (!IsSkipActionScene)
+                    LovePlusLoverRtcEventCommands.BindHistory(scenarioDriver.Runtime);
                 scheduledInteraction.GuardSceneCommands(commands, 853, 854, 855, 921);
             }
             ConfigureReviewedStateQueryOwners(commands);
@@ -275,7 +276,7 @@ namespace LovePlus.Demo
             activeBookMonthSession.Configure(
                 commands,
                 runtime,
-                readClock: () => storyModeSession?.LoverCurrentDay?.ObservedAt ?? LoverLocalNow,
+                readClock: () => CurrentLoverScriptTime ?? storyModeSession?.LoverCurrentDay?.ObservedAt ?? LoverLocalNow,
                 onReadingMonthUpdated: updated => lplusReadingMonth = updated);
         }
 

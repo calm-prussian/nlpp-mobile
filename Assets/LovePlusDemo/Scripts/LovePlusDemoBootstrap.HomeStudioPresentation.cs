@@ -90,6 +90,7 @@ namespace LovePlus.Demo
         private void PrepareHomeScenePresentation(DemoPlayMode mode)
         {
             if (mode == DemoPlayMode.CallingDate || mode == DemoPlayMode.LoverDeferredEvent ||
+                mode == DemoPlayMode.Skip && skipSession != null && !skipMailLimitNotice ||
                 mode == DemoPlayMode.ScheduledEvent && persistentSession.Progression.LoverMode.IsActive)
                 EnsureHomeScenePresentation();
         }
@@ -97,7 +98,7 @@ namespace LovePlus.Demo
         private void ConfigureHomeSceneBackup(NativeCommandRegistry commands)
         {
             if (activePlayMode != DemoPlayMode.CallingDate && !IsScheduledLoverScene) return;
-            if (persistentSession.Progression.LoverMode.IsActive != true) return;
+            if (ScheduledLoverProgression?.LoverMode.IsActive != true) return;
             var runtime = scenarioDriver?.Runtime ?? throw new InvalidOperationException("Home studio has no active script.");
             var owner = EnsureHomeScenePresentation();
             owner.BindBackup(commands, runtime,

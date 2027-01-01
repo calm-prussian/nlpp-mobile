@@ -64,6 +64,17 @@ namespace LovePlus.Scenario
             row.grade = (byte)grade; row.event_processed = 1;
             return grade;
         }
+        internal void RecordEvent(int slot, LovePlusLoverScheduleEvent value)
+        {
+            var row = Row(slot);
+            row.event_state = value == null ? null : new LovePlusLoverSchedulePlanEventSnapshot
+            {
+                type = value.Type,
+                subtype = value.Subtype,
+                token = value.Token,
+                date = value.Date.ToString("O", System.Globalization.CultureInfo.InvariantCulture)
+            };
+        }
         internal void BeginDate(ScenarioGameState state)
         {
             var row = Row(CurrentSlot);

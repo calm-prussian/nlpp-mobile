@@ -295,6 +295,18 @@ namespace LovePlus.Demo.Editor
                 {
                     if (skipContinuousProof) VerifySkipDateHud();
                     Require(ReferenceEquals(runtime.GameState,session.State) && !ReferenceEquals(runtime.GameState,skipParityAnchor.ScenarioState),"Skip VM borrowed RTM state.");
+                    if (!Get<bool>("skipMailLimitNotice"))
+                    {
+                        var skipInteraction = Get<LovePlusLoverScheduledSkinshipSession>("scheduledInteraction");
+                        Require(skipInteraction != null &&
+                            ReferenceEquals(runtime.LoverScriptProcess, skipInteraction.Process) &&
+                            ReferenceEquals(session.ScriptProcess, skipInteraction.Process) &&
+                            ReferenceEquals(runtime.LoverSkinshipHost, skipInteraction.Host) &&
+                            Get<LovePlusLoverOrdinaryEventSession>("scheduledEventQueries") != null &&
+                            Get<LovePlusPlayerActiveSession>("playerActiveSession") == null &&
+                            Get<LovePlusLoverEventArchiveCapture>("scheduledEventArchive") == null,
+                            "Skip scheduled scene lost original SkinshipControlOwner/OrdinaryEventSession wiring or leaked RTM Active/Archive owners.");
+                    }
                     LovePlus.Scenario.Editor.NativeNameVoiceSmokeTest.VerifyBoundSceneNameOwner(Get<UnityScenarioPresentationSink>("scenarioPresentation"),session.State,session.Progression.LoverMode,session.Story.Profile);
                     if(skipHandoffBank!=null)
                     {
@@ -337,8 +349,10 @@ namespace LovePlus.Demo.Editor
             }
             if(skipParityStep==5)
             {
-                var dialog=Get<GameObject>("loverInventoryRoot").GetComponent<LovePlusMyroomSaveDialog>();
-                Require(dialog.IsVisible, "Skip return did not show its confirmation.");
+                var settingsRoot = Get<GameObject>("loverInventoryRoot");
+                if (settingsRoot == null || LovePlusMenuSlide.IsPlaying(settingsRoot.transform)) return;
+                var dialog = settingsRoot.GetComponent<LovePlusMyroomSaveDialog>();
+                Require(dialog != null && dialog.IsVisible, "Skip return did not show its confirmation.");
                 skipParitySavePath=Path.Combine(output,"saves",persistent.SlotName);
                 skipModeReturnDisk = File.ReadAllBytes(skipParitySavePath + ".json");
                 Directory.CreateDirectory(skipParitySavePath + ".tmp");

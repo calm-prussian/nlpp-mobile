@@ -119,7 +119,7 @@ namespace LovePlus.Demo
                 activePlayMode != DemoPlayMode.StoryOpening) return;
             LovePlusLoverItemSession.Register(commands);
             var clock = CurrentLoverScriptTime;
-            if (IsDeferredScene)
+            if (IsDeferredScene || IsSkipActionScene)
                 loverItemSession = LovePlusLoverItemSession.AttachForDate(scenarioDriver.Runtime,
                     ScheduledLoverProgression.LoverMode.Inventory, LovePlusLoverDateStageRules.Clock.FromDateTime(clock.Value));
             else
@@ -167,11 +167,12 @@ namespace LovePlus.Demo
         private void CommitLoverItemRuntime()
         {
             if (loverItemSession == null || loverItemSession.IsCommitted) return;
-            if (IsDeferredScene)
+            if (IsDeferredScene || IsSkipActionScene)
             {
-                if (!ReferenceEquals(loverItemSession.Inventory, loverDeferred.Progression.LoverMode.Inventory))
-                    throw new InvalidOperationException("Deferred inventory lost its enclosing activity owner.");
-                return; //The enclosing deferred transaction alone publishes it.
+                var expected = IsDeferredScene ? loverDeferred.Progression.LoverMode.Inventory : skipSession.Progression.LoverMode.Inventory;
+                if (!ReferenceEquals(loverItemSession.Inventory, expected))
+                    throw new InvalidOperationException("Deferred/Skip inventory lost its enclosing activity owner.");
+                return; //The enclosing transaction alone publishes it.
             }
             loverItemSession.Commit(scenarioDriver.Runtime);
         }

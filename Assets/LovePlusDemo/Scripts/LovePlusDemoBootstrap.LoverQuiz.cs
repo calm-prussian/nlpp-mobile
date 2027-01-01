@@ -141,13 +141,14 @@ namespace LovePlus.Demo
         private void ConfigureScheduledLoverQuizRuntime(NativeCommandRegistry commands,
             LovePlusLoverScheduledSkinshipSession interaction)
         {
+            if (IsSkipActionScene) return;
             if (IsDeferredScene)
             {
                 if (loverDeferred.Subtype != 0x11) return;
             }
             else
             {
-                if (!storyModeSession.IsExecutingLoverAction) return;
+                if (storyModeSession?.IsExecutingLoverAction != true) return;
                 var selected = storyModeSession.CurrentExecutingEvent;
                 if (selected?.Type != 3 || selected.Subtype != 0x11) return;
             }
