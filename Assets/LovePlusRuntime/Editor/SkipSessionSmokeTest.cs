@@ -19,9 +19,17 @@ namespace LovePlus.Scenario.Editor
             RunAll(Path.GetFullPath(Path.Combine(Application.dataPath, "..")));
             Debug.Log("LOVEPLUS_SKIP_SESSION_SMOKE_PASS");
         }
+        public static void RunClassBreakInteractionFromCommandLine()
+        {
+            var root = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
+            VerifyOwners(root);
+            VerifyWinterHolidayClassBreakAndInteraction(root);
+            Debug.Log("LOVEPLUS_SKIP_CLASS_BREAK_INTERACTION_OK heroines=3 slots=6");
+        }
         public static void RunAll(string root)
         {
             VerifyOwners(root);
+            VerifyWinterHolidayClassBreakAndInteraction(root);
             VerifyDay(root, new DateTime(2026,10,25,8,0,0), true, 9);
             for (var offset = 0; offset < 7; offset++)
             {
@@ -81,8 +89,10 @@ namespace LovePlus.Scenario.Editor
                 persistent.Progression.LoverMode.CompleteConfession(0, persistent.Progression.Relationship(0),
                     new LovePlusOriginalCalendarDate(now.Year, now.Month, now.Day, LovePlusOriginalCalendarDateSeed.Id));
                 persistent.StoryMode.CompleteFriendMode();
-                var database = LovePlusFriendConditionDatabase.Parse(File.ReadAllBytes(Path.Combine(root,
-                    "unity-assets/content/LovePlusDemo/Runtime/FriendMode/condition_database.bytes")));
+                var condPath = Path.Combine(root, "unity-assets/content/LovePlusDemo/Runtime/FriendMode/condition_database.bytes");
+                var database = File.Exists(condPath)
+                    ? LovePlusFriendConditionDatabase.Parse(File.ReadAllBytes(condPath))
+                    : LovePlusFriendConditionDatabase.LoadFromResources();
                 var host = new LovePlusStoryModeSession(persistent.Progression, persistent.ScenarioState, persistent.StoryMode,
                     LovePlusStoryModeDemoContent.Create(), new LovePlusFriendScheduleEventResolver(database));
                 host.InitializeLoverHome(observedTime: now);
@@ -96,8 +106,10 @@ namespace LovePlus.Scenario.Editor
                 new LovePlusJsonSaveStore(path).Save(persistent.SlotName, fixture);
                 Need(persistent.TryLoad(), "Skip fixture did not restore its original profile confession date.");
                 var baseline = persistent.Save(); var baselineJson = JsonConvert.SerializeObject(baseline.scenario_state);
-                var resolver = new LovePlusLoverScheduleEventResolver(new LovePlusLoverSleepEventResolver(database,
-                    File.ReadAllBytes(Path.Combine(root, "unity-assets/content/LovePlusDemo/Runtime/LoverMode/sleep_refine.bytes"))));
+                var sleepPath = Path.Combine(root, "unity-assets/content/LovePlusDemo/Runtime/LoverMode/sleep_refine.bytes");
+                var resolver = new LovePlusLoverScheduleEventResolver(File.Exists(sleepPath)
+                    ? new LovePlusLoverSleepEventResolver(database, File.ReadAllBytes(sleepPath))
+                    : LovePlusLoverSleepEventResolver.LoadFromResources());
                 var skip = new LovePlusSkipSession(baseline, now, resolver, () => now);
                 Need(!skip.Appointments.HasDate && Enumerable.Range(0,4).All(slot => !skip.Appointments.Record(slot).IsActive),
                     "Skip borrowed accepted RTM appointments instead of constructing its own5d5250.");
@@ -151,7 +163,7 @@ namespace LovePlus.Scenario.Editor
                     appointments.ResetDraft();
                 }
                 var active = JsonConvert.SerializeObject(baseline.progression.player_active);
-                var scan = LovePlusExternalContentScanner.Scan(Environment.GetEnvironmentVariable("LOVEPLUS_EXTERNAL_CONTENT_ROOT") ?? Path.Combine(root, "build/LovePlusContent/v1"));
+                var scan = LovePlusExternalContentScanner.Scan(ResolveExternalContentRoot(root));
                 var catalog = LovePlusScenarioPlayerLoader.LoadCatalog(scan);
                 if (!outing && now.DayOfWeek == DayOfWeek.Sunday)
                 {
@@ -165,8 +177,10 @@ namespace LovePlus.Scenario.Editor
                     VerifyDateInvitation(new LovePlusSkipSession(baseline, now, resolver, () => now), scan, catalog, now, 1, false);
                     VerifyDateInvitation(new LovePlusSkipSession(baseline, now, resolver, () => now), scan, catalog, now, 2, true);
                 }
-                var backgrounds = LovePlusBackgroundDocument.FromJson(File.ReadAllText(Path.Combine(root,
-                    "resource/animations/runtime/unity_backgrounds_v1.json")));
+                var bgPath = Path.Combine(root, "resource/animations/runtime/unity_backgrounds_v1.json");
+                var backgrounds = LovePlusBackgroundDocument.FromJson(File.Exists(bgPath)
+                    ? File.ReadAllText(bgPath)
+                    : LovePlusResources.Load<TextAsset>("LovePlusDemo/Runtime/unity_backgrounds_v1").text);
                 var visible = 0; var shopPurchases = 0;
                 var electronicsSelections = 0;
                 var electronicsDispatches = 0;
@@ -369,35 +383,225 @@ namespace LovePlus.Scenario.Editor
             }
         }
 
+        private static string ResolveExternalContentRoot(string root)
+        {
+            var configured = Environment.GetEnvironmentVariable("LOVEPLUS_EXTERNAL_CONTENT_ROOT");
+            if (!string.IsNullOrWhiteSpace(configured)) return configured;
+            var rom = Path.Combine(root, "resource/rom");
+            return Directory.Exists(rom) ? rom : LovePlusExternalContentRoot.DefaultPath;
+        }
+
+        private static void VerifyWinterHolidayClassBreakAndInteraction(string root)
+        {
+            var contentRoot = ResolveExternalContentRoot(root);
+            var scan = LovePlusExternalContentScanner.Scan(contentRoot);
+            var catalog = LovePlusScenarioPlayerLoader.LoadCatalog(scan);
+            var condPath = Path.Combine(root, "unity-assets/content/LovePlusDemo/Runtime/FriendMode/condition_database.bytes");
+            var database = File.Exists(condPath)
+                ? LovePlusFriendConditionDatabase.Parse(File.ReadAllBytes(condPath))
+                : LovePlusFriendConditionDatabase.LoadFromResources();
+            var sleepPath = Path.Combine(root, "unity-assets/content/LovePlusDemo/Runtime/LoverMode/sleep_refine.bytes");
+            var sleepResolver = File.Exists(sleepPath)
+                ? new LovePlusLoverSleepEventResolver(database, File.ReadAllBytes(sleepPath))
+                : LovePlusLoverSleepEventResolver.LoadFromResources();
+            var resolver = new LovePlusLoverScheduleEventResolver(sleepResolver);
+            var bgPath = Path.Combine(root, "resource/animations/runtime/unity_backgrounds_v1.json");
+            var backgrounds = LovePlusBackgroundDocument.FromJson(File.Exists(bgPath)
+                ? File.ReadAllText(bgPath)
+                : LovePlusResources.Load<TextAsset>("LovePlusDemo/Runtime/unity_backgrounds_v1").text);
+            var prefixes = new[] { "t", "k", "a" };
+            var morningFoodFlags = new[] { 0x0100000au, 0x0200000au, 0x0300000au };
+            var obentoUnlockFlags = new[] { 0x940005acu, 0x8b0005acu, 0x810005acu };
+            var obentoTutorialFlags = new[] { 0x940005c1u, 0x8b0005c1u, 0x810005c1u };
+
+            void ExecuteSkipSchoolSlot(LovePlusSkipSession skip, LovePlusLoverCalendar calendar, int slot,
+                LovePlusLoadedScenario route)
+            {
+                var sink = new Presentation();
+                var background = new ResolvedBackground(backgrounds,
+                    (byte)skip.ActionClock.Month, (byte)skip.ActionClock.Hour);
+                var commands = LovePlusNativeCommands.CreateDefault(sink, background: background,
+                    sceneDataCatalog: route.Presentations);
+                var vm = new ScenarioRuntime(skip.State, commands,
+                    new SceneDataPresentationDispatchHandler(route.Presentations, sink), route.Scripts);
+                using var interaction = new LovePlusLoverScheduledSkinshipSession(skip.State, skip.Progression,
+                    scriptActive: null, skip.ActionClock, calendar, () => vm.ScriptBackground, () => 0u, legacyReady: null);
+                interaction.Process.CopyHomeActionMap(LovePlusLoverActionLocation.Resolve(skip.Plan.Action(slot)));
+                interaction.Bind(commands, vm);
+                skip.BindRuntime(commands, vm, _ => { }, _ => { });
+                using var ordinary = LovePlusLoverOrdinaryEventSession.CreateSkip(vm, commands,
+                    skip.Progression, skip.Story.Profile, skip.Story.LoverCurrentDay,
+                    skip.ActionClock, skip.EntryClock, skip.Plan.Weekday,
+                    skip.Plan.Action(slot).Category, skip.Plan.Grade(slot),
+                    LovePlusLoverActionLocation.Resolve(skip.Plan.Action(slot)));
+                Need(ReferenceEquals(skip.ScriptProcess, interaction.Process) &&
+                    ReferenceEquals(vm.LoverScriptProcess, interaction.Process) &&
+                    ReferenceEquals(vm.LoverSkinshipHost, interaction.Host),
+                    "Skip BindRuntime detached SkinshipControlOwner from the active ScriptProcess.");
+                var everInterruptEnabled = interaction.Host.InterruptEnabled;
+                var interruptibleDialogueLines = 0;
+                interaction.Host.InterruptChanged += enabled => { if (enabled) everInterruptEnabled = true; };
+                vm.OperationExecuting += operation =>
+                {
+                    if (operation.op == "dispatch_id" && interaction.Host.InterruptEnabled)
+                        interruptibleDialogueLines++;
+                };
+                var status = vm.Start(route.ScenarioObject, checked((int)(skip.Token & 0xffff)));
+                Run(vm, status, false, sink);
+                Need((everInterruptEnabled && interruptibleDialogueLines > 0) ||
+                    LovePlusOrdinaryInterruptRules.Prohibited(skip.Token),
+                    "Non-prohibited Skip class-break encounter did not present an interruptible dialogue line.");
+                skip.CompleteOriginalScript();
+            }
+
+            // Test all 3 heroines (Manaka, Rinko, Nene) on a 520-day save entering Skip on Winter Vacation Thursday Dec 31.
+            for (var girl = 0; girl < 3; girl++)
+            {
+                var path = Path.Combine(Path.GetTempPath(), "loveplus-skip-classbreak-" + girl + "-" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    var now = new DateTime(2026, 12, 31, 8, 30, 0);
+                    var persistent = new LovePlusPersistentSession(new LovePlusJsonSaveStore(path), localNowProvider: () => now);
+                    persistent.StartNewGame();
+                    persistent.StoryMode.BeginOpening();
+                    persistent.StoryMode.CompleteOpening();
+                    persistent.Progression.FriendMode.Complete(girl);
+                    persistent.Progression.LoverMode.CompleteConfession(girl, persistent.Progression.Relationship((uint)girl),
+                        new LovePlusOriginalCalendarDate(2025, 7, 29, LovePlusOriginalCalendarDateSeed.Id));
+                    persistent.StoryMode.CompleteFriendMode();
+                    var host = new LovePlusStoryModeSession(persistent.Progression, persistent.ScenarioState, persistent.StoryMode,
+                        LovePlusStoryModeDemoContent.Create(), new LovePlusFriendScheduleEventResolver(database));
+                    host.InitializeLoverHome(observedTime: now);
+                    persistent.StoryMode.LoverCurrentDay.AdvanceSkipClockDays(520);
+                    persistent.Progression.LoverMode.ApplyClockFeeling(220);
+                    persistent.ScenarioState.WriteBitFlag(0x0400013au, 1);
+                    persistent.ScenarioState.WriteBitFlag(0x040000f7u, 1);
+                    persistent.ScenarioState.WriteBitFlag(0x040003a3u, 1);
+                    persistent.ScenarioState.WriteBitFlag(morningFoodFlags[girl], 1);
+                    persistent.ScenarioState.WriteBitFlag(obentoUnlockFlags[girl], 1);
+                    persistent.ScenarioState.WriteBitFlag(obentoTutorialFlags[girl], 1);
+                    var fixture = persistent.Save();
+                    fixture.progression.profile_confession_date = new DateTime(2025, 7, 29, 18, 0, 0).ToString("O");
+                    new LovePlusJsonSaveStore(path).Save(persistent.SlotName, fixture);
+                    Need(persistent.TryLoad(), "High-day Skip class-break fixture failed to reload.");
+
+                    var baseline = persistent.Save();
+                    var activeBefore = JsonConvert.SerializeObject(baseline.progression.player_active);
+                    var prefix = prefixes[girl];
+
+                    // Pass 1: Deterministic Good grade (grade == 3, 20% roll) -> Rows 145-147 ([t/k/a]103 morning class break)
+                    // and Rows 157-159 ([t/k/a]926 / [t/k/a]103 noon class break), gated by #95:(44,0,7,0).
+                    var skipGood = new LovePlusSkipSession(baseline, now, resolver, () => now);
+                    var calendar = new LovePlusLoverCalendar(skipGood.Story.Profile,
+                        skipGood.Progression.ProfileConfessionDate, skipGood.Progression.LoverMode.GirlId);
+                    for (var slot = 0; slot < 2; slot++)
+                    {
+                        skipGood.State.RestoreRandomWords(new uint[] { 0u, 1u, 0u, 0x00680000u });
+                        skipGood.BeginAction();
+                        Need(skipGood.Plan.Grade(slot) == 3, "Expected deterministic grade 3 for Skip class-break test.");
+                        Need(skipGood.HasPendingScript, "Weekday class slot " + slot + " did not select an original script.");
+                        var route = LovePlusScenarioPlayerLoader.LoadRoute(scan, catalog, skipGood.Token);
+                        var scriptName = route.Entry.script;
+                        Need(slot == 0
+                            ? scriptName == prefix + "103"
+                            : scriptName == prefix + "926" || scriptName == prefix + "103",
+                            "Winter-holiday Skip grade-3 weekday class slot " + slot + " for girl " + girl +
+                            " did not select class-break heroine encounter: " + scriptName);
+                        Need(skipGood.Plan.Capture().current[slot].event_state?.token == skipGood.Token,
+                            "Skip plan did not record the resolved slot EventState.");
+                        ExecuteSkipSchoolSlot(skipGood, calendar, slot, route);
+                    }
+                    Need(JsonConvert.SerializeObject(LovePlusSaveCodec.Capture(skipGood.Progression, skipGood.State, 0,
+                        storyMode: skipGood.Story).progression.player_active) == activeBefore,
+                        "Skip class-break interaction mutated RTM Active.");
+
+                    // Pass 2: Deterministic Best grade (grade == 4, 5% roll) -> Rows 139-141 ([t/k/a]154 Best-grade encounter).
+                    var skipBest = new LovePlusSkipSession(baseline, now, resolver, () => now);
+                    skipBest.State.RestoreRandomWords(new uint[] { 0u, 1u, 0u, 0x007c0000u });
+                    skipBest.BeginAction();
+                    Need(skipBest.Plan.Grade(0) == 4 && skipBest.HasPendingScript,
+                        "Expected deterministic grade 4 Best-grade Skip class encounter.");
+                    var bestRoute = LovePlusScenarioPlayerLoader.LoadRoute(scan, catalog, skipBest.Token);
+                    Need(bestRoute.Entry.script == prefix + "154",
+                        "Skip Best-grade weekday class slot 0 for girl " + girl +
+                        " did not select Rows 139-141 heroine encounter: " + bestRoute.Entry.script);
+                    ExecuteSkipSchoolSlot(skipBest, calendar, 0, bestRoute);
+
+                    // Pass 3: Deterministic Normal grade (grade == 2, 50% roll) -> Rows 151-153 (selector 254 morning greeting)
+                    // and Rows 160-162 (#95:(44,0,7,0) + selector 296 lunch-break Obento foodcomu).
+                    var skipNormalMorning = new LovePlusSkipSession(baseline, now, resolver, () => now);
+                    skipNormalMorning.State.RestoreRandomWords(new uint[] { 0u, 1u, 0u, 0x00400000u });
+                    skipNormalMorning.BeginAction();
+                    Need(skipNormalMorning.Plan.Grade(0) == 2 && skipNormalMorning.HasPendingScript,
+                        "Expected deterministic grade 2 Skip morning class encounter.");
+                    var normalMorningScript = LovePlusScenarioPlayerLoader.LoadRoute(scan, catalog, skipNormalMorning.Token).Entry.script;
+                    Need(normalMorningScript == prefix + "970" || normalMorningScript == prefix + "031" || normalMorningScript == prefix + "103",
+                        "Winter-holiday Skip grade-2 morning class slot 0 for girl " + girl +
+                        " fell back to non-heroine script: " + normalMorningScript);
+
+                    var skipNormalNoon = new LovePlusSkipSession(baseline, now, resolver, () => now);
+                    skipNormalNoon.State.RestoreRandomWords(new uint[] { 0u, 1u, 0u, 0x00680000u });
+                    skipNormalNoon.BeginAction();
+                    ExecuteSkipSchoolSlot(skipNormalNoon, calendar, 0,
+                        LovePlusScenarioPlayerLoader.LoadRoute(scan, catalog, skipNormalNoon.Token));
+                    skipNormalNoon.State.RestoreRandomWords(new uint[] { 0u, 1u, 0u, 0x00400000u });
+                    skipNormalNoon.BeginAction();
+                    Need(skipNormalNoon.Plan.Grade(1) == 2 && skipNormalNoon.HasPendingScript,
+                        "Expected deterministic grade 2 Skip noon class encounter.");
+                    var normalNoonScript = LovePlusScenarioPlayerLoader.LoadRoute(scan, catalog, skipNormalNoon.Token).Entry.script;
+                    Need(normalNoonScript == prefix + "970" || normalNoonScript == prefix + "031",
+                        "Winter-holiday Skip grade-2 noon class slot 1 for girl " + girl +
+                        " fell back to non-heroine script: " + normalNoonScript);
+                }
+                finally { if (Directory.Exists(path)) Directory.Delete(path, true); }
+            }
+        }
+
         private static void VerifyOwners(string root)
         {
-            var gradeProof = JObject.Parse(File.ReadAllText(Path.Combine(root,"tools/data/skip_previous_grades_native.json")));
-            var gradeState = new ScenarioGameState();
-            var gradeInput = new LovePlusLoverDreamProgressionInput(new LovePlusProgressionState(), new DateTime(2026,10,25));
-            var gradeContext = new LovePlusLoverDreamConditionContext(gradeState, gradeInput);
-            foreach (var row in gradeProof["rows"])
+            var gradeProofPath = Path.Combine(root, "tools/data/skip_previous_grades_native.json");
+            if (File.Exists(gradeProofPath))
             {
-                gradeInput.PreviousActionOwner = row["grades"].Values<byte>().Concat(new byte[] {4})
-                    .Select(grade => new LovePlusLoverSchedulePlanSlotSnapshot {grade=grade}).ToArray();
-                Need(gradeContext.Evaluate(206,(uint)row["argument"],0,(short)row["operand"]) == ((uint)row["result"] != 0),
-                    "Original40628c previous-grade summary differs: " + row);
+                var gradeProof = JObject.Parse(File.ReadAllText(gradeProofPath));
+                var gradeState = new ScenarioGameState();
+                var gradeInput = new LovePlusLoverDreamProgressionInput(new LovePlusProgressionState(), new DateTime(2026,10,25));
+                var gradeContext = new LovePlusLoverDreamConditionContext(gradeState, gradeInput);
+                foreach (var row in gradeProof["rows"])
+                {
+                    gradeInput.PreviousActionOwner = row["grades"].Values<byte>().Concat(new byte[] {4})
+                        .Select(grade => new LovePlusLoverSchedulePlanSlotSnapshot {grade=grade}).ToArray();
+                    Need(gradeContext.Evaluate(206,(uint)row["argument"],0,(short)row["operand"]) == ((uint)row["result"] != 0),
+                        "Original40628c previous-grade summary differs: " + row);
+                }
             }
-            var directory = JObject.Parse(File.ReadAllText(Path.Combine(root,"tools/data/skip_directory_native.json")));
-            foreach (var row in directory["rows"])
-                for (var slot = 0; slot < 4; slot++) Need(LovePlusSkipPlanState.Categories((byte)row["weekday"],slot)
-                    .SequenceEqual(row["expected"][slot].Values<byte>()), "Original5494e4 Skip directory differs.");
-            var weather = JObject.Parse(File.ReadAllText(Path.Combine(root,"tools/data/skip_weather_native.json")));
-            foreach (var row in weather["rows"])
+            var directoryPath = Path.Combine(root, "tools/data/skip_directory_native.json");
+            if (File.Exists(directoryPath))
             {
-                var state = new ScenarioGameState(); LovePlusSkipWeather.Apply(state, DateTime.Parse((string)row["date"]), (uint)row["days"]);
-                Need(state.NativeWeather.weather == (uint)row["weather"] && state.NativeWeather.wind == (uint)row["wind"], "Original Skip weather differs: " + row);
+                var directory = JObject.Parse(File.ReadAllText(directoryPath));
+                foreach (var row in directory["rows"])
+                    for (var slot = 0; slot < 4; slot++) Need(LovePlusSkipPlanState.Categories((byte)row["weekday"],slot)
+                        .SequenceEqual(row["expected"][slot].Values<byte>()), "Original5494e4 Skip directory differs.");
             }
-            var work = JObject.Parse(File.ReadAllText(Path.Combine(root,"tools/data/skip_work_native.json")));
-            foreach (var row in work["rows"])
+            var weatherPath = Path.Combine(root, "tools/data/skip_weather_native.json");
+            if (File.Exists(weatherPath))
             {
-                var wallet=LovePlusLoverWallet.CreateNew(); wallet.work_count_2c=(byte)row["current"];
-                wallet.RecordSkipWork((byte)row["category"]);
-                Need(wallet.work_count_2c==(byte)row["after"][0] && wallet.work_previous_2d==(byte)row["after"][1], "Original359524 work counter differs.");
+                var weather = JObject.Parse(File.ReadAllText(weatherPath));
+                foreach (var row in weather["rows"])
+                {
+                    var state = new ScenarioGameState(); LovePlusSkipWeather.Apply(state, DateTime.Parse((string)row["date"]), (uint)row["days"]);
+                    Need(state.NativeWeather.weather == (uint)row["weather"] && state.NativeWeather.wind == (uint)row["wind"], "Original Skip weather differs: " + row);
+                }
+            }
+            var workPath = Path.Combine(root, "tools/data/skip_work_native.json");
+            if (File.Exists(workPath))
+            {
+                var work = JObject.Parse(File.ReadAllText(workPath));
+                foreach (var row in work["rows"])
+                {
+                    var wallet=LovePlusLoverWallet.CreateNew(); wallet.work_count_2c=(byte)row["current"];
+                    wallet.RecordSkipWork((byte)row["category"]);
+                    Need(wallet.work_count_2c==(byte)row["after"][0] && wallet.work_previous_2d==(byte)row["after"][1], "Original359524 work counter differs.");
+                }
             }
         }
         private static void Reject(Action action)

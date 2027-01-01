@@ -189,6 +189,7 @@ namespace LovePlus.Scenario
                 };
                 current = resolver.ResolveMain(ActionClock, new LovePlusLoverDreamConditionContext(State, input).Evaluate,
                     null, count => (int)State.NextRandom((uint)count), State.ReadBitFlag);
+                Plan.RecordEvent(slot, current);
                 if (current.Token == 0) CompleteActionCore();
             }
             catch
@@ -233,7 +234,10 @@ namespace LovePlus.Scenario
             runtime.ScriptClockHour = (byte)clock.Hour; runtime.ScriptWeather = State.NativeWeather.weather;
             runtime.LoverHistoryGirl = lover.GirlId; runtime.LoverHistoryDate = clock;
             runtime.QuestCompletionDate = clock;
-            ScriptProcess = new LovePlusLoverScriptProcessState(contextClockMode: 0); ScriptProcess.Configure(commands);
+            // 4c04f4/4c0690 attaches SkinshipControlOwner (0xcf) onto the live Skip
+            // ScriptProcess; headless callers without an interaction host create a bare state.
+            ScriptProcess = vm.LoverScriptProcess ?? new LovePlusLoverScriptProcessState(contextClockMode: 0);
+            ScriptProcess.Configure(commands);
             runtime.LoverScriptProcess = ScriptProcess;
             var appointmentOwner = Appointments;
             var appointmentProcess = ScriptProcess;

@@ -286,6 +286,8 @@ namespace LovePlus.Demo
                 return (eventGalleryContext ?? throw new InvalidOperationException("The Gallery Fashion root is unavailable.")).FashionManagerOwner;
             if (activePlayMode == DemoPlayMode.LoverArchiveReplay && loverArchiveEvent != null)
                 return loverArchiveEvent.FashionDisplayManagerOwner;
+            if (activePlayMode == DemoPlayMode.Skip && skipSession != null)
+                return skipSession;
             //The Home+d4 manager survives its ScriptProcess. Ordinary replay
             //borrows it too;4b5740 restores only the display descriptor, not
             //the shared+60 candidates or+6f last displayed hairstyle.

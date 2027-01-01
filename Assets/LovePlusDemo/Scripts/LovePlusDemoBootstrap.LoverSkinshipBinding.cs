@@ -91,10 +91,10 @@ namespace LovePlus.Demo
 
         private void ConfigureLoverSkinshipRuntime(NativeCommandRegistry commands)
         {
-            // Live scheduled scripts use the full persistent checkpoint. Gallery
-            // replays and independent phone transactions do not inherit it.
+            // Live scheduled scripts use the full persistent checkpoint or the
+            // isolated Skip transaction (4c04f4/4c0690 SkinshipControlOwner 0xcf).
             if (!IsScheduledLoverScene || ScheduledLoverProgression?.LoverMode.IsActive != true ||
-                !IsDeferredScene && !persistentSession.HasScheduledEventCheckpoint) return;
+                !IsDeferredScene && !IsSkipActionScene && !persistentSession.HasScheduledEventCheckpoint) return;
             var clock = CurrentLoverScriptTime ??
                 throw new InvalidOperationException("Scheduled interaction requires its checkpoint's script clock.");
             var progression = ScheduledLoverProgression;
@@ -130,20 +130,33 @@ namespace LovePlus.Demo
             var runtime = scenarioDriver.Runtime;
             LovePlusLoverDateUmbrellaQuery.ConfigureScheduled(commands, runtime, interaction.Process,
                 CaptureUmbrellaQueryBackground, CaptureInteractionQueryAppearance);
-            scheduledItemText = CreateLoverHomeTextScope();
-            BindLoverCallingNameText(scheduledItemText, activeScenarioState, progression.LoverMode, ScheduledLoverStory.Profile);
-            scheduledItemText.SetStageClock(LovePlusLoverDateStageRules.Clock.FromDateTime(clock));
-            var entry = storyModeSession.StoryMode.PendingFollowupEvent;
-            if (storyModeSession.IsExecutingLoverHomeSecondary && entry.Type == 8 && entry.Subtype == 0x2f)
+            if (IsSkipActionScene)
             {
-                interaction.Process.ConfigureSeasonalSpotChoices(commands, scheduledItemText.SetNativeSlot,
-                    LovePlusFriendMailTextCatalog.LoadFromResources());
-                interaction.GuardSceneCommands(commands, 1098, 1099, 1100, 1101);
+                skipText = CreateLoverHomeTextScope();
+                BindLoverCallingNameText(skipText, activeScenarioState, progression.LoverMode, ScheduledLoverStory.Profile);
+                skipText.SetStageClock(LovePlusLoverDateStageRules.Clock.FromDateTime(clock));
+                BindSceneCallingNameVoice(ref skipVoiceNames, skipText,
+                    activeScenarioState, progression.LoverMode, ScheduledLoverStory.Profile);
+                ConfigureScheduledTravelInvitation(commands, interaction, calendar);
+                LovePlusLoverPledgeState.Configure(commands, skipText.SetNativeSlot, () => progression.LoverMode.GirlId);
             }
-            BindSceneCallingNameVoice(ref scheduledVoiceNames, scheduledItemText,
-                activeScenarioState, progression.LoverMode, ScheduledLoverStory.Profile);
-            ConfigureScheduledTravelInvitation(commands, interaction, calendar);
-            LovePlusLoverPledgeState.Configure(commands, scheduledItemText.SetNativeSlot, () => progression.LoverMode.GirlId);
+            else
+            {
+                scheduledItemText = CreateLoverHomeTextScope();
+                BindLoverCallingNameText(scheduledItemText, activeScenarioState, progression.LoverMode, ScheduledLoverStory.Profile);
+                scheduledItemText.SetStageClock(LovePlusLoverDateStageRules.Clock.FromDateTime(clock));
+                var entry = storyModeSession?.StoryMode.PendingFollowupEvent;
+                if (storyModeSession?.IsExecutingLoverHomeSecondary == true && entry != null && entry.Type == 8 && entry.Subtype == 0x2f)
+                {
+                    interaction.Process.ConfigureSeasonalSpotChoices(commands, scheduledItemText.SetNativeSlot,
+                        LovePlusFriendMailTextCatalog.LoadFromResources());
+                    interaction.GuardSceneCommands(commands, 1098, 1099, 1100, 1101);
+                }
+                BindSceneCallingNameVoice(ref scheduledVoiceNames, scheduledItemText,
+                    activeScenarioState, progression.LoverMode, ScheduledLoverStory.Profile);
+                ConfigureScheduledTravelInvitation(commands, interaction, calendar);
+                LovePlusLoverPledgeState.Configure(commands, scheduledItemText.SetNativeSlot, () => progression.LoverMode.GirlId);
+            }
             scheduledDialogueCache = new LovePlusOrdinaryDialogueCache();
             scenarioPresentation.DialogueCache = scheduledDialogueCache;
             LovePlusOrdinarySceneCommands.BindStudioSlots(commands, EnsureHomeScenePresentation().State, backgroundPresentation);

@@ -10,9 +10,12 @@ namespace LovePlus.Demo
         private DateTime loverDeferredViewedDate;
         private bool loverDeferredStopping;
         private bool IsDeferredScene => activePlayMode == DemoPlayMode.LoverDeferredEvent && loverDeferred != null;
-        private bool IsScheduledLoverScene => activePlayMode == DemoPlayMode.ScheduledEvent || IsDeferredScene;
-        private LovePlusProgressionState ScheduledLoverProgression => IsDeferredScene ? loverDeferred.Progression : persistentSession.Progression;
-        private LovePlusStoryModeState ScheduledLoverStory => IsDeferredScene ? loverDeferred.Story : persistentSession.StoryMode;
+        private bool IsSkipActionScene => activePlayMode == DemoPlayMode.Skip && skipSession != null && !skipMailLimitNotice;
+        private bool IsScheduledLoverScene => activePlayMode == DemoPlayMode.ScheduledEvent || IsDeferredScene || IsSkipActionScene;
+        private LovePlusProgressionState ScheduledLoverProgression => IsSkipActionScene ? skipSession.Progression :
+            IsDeferredScene ? loverDeferred.Progression : persistentSession.Progression;
+        private LovePlusStoryModeState ScheduledLoverStory => IsSkipActionScene ? skipSession.Story :
+            IsDeferredScene ? loverDeferred.Story : persistentSession.StoryMode;
 
         private Action DeferredAdvanceCallback()
         {

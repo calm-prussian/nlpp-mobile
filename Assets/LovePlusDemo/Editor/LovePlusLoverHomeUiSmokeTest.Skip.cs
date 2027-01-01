@@ -60,8 +60,12 @@ namespace LovePlus.Demo.Editor
                 var select = Get<GameObject>("saveSelectRoot");
                 if (!skipReloadRequested && select?.activeInHierarchy == true)
                 {
-                    var fixtureSlot = Array.FindIndex(Get<LovePlusSaveDocument[]>("saveSlotDocuments"), document => document != null);
-                    if (fixtureSlot < 0 || Get<float>("saveSlotTransition") < 1f) return;
+                    var fixtureSlot = -1;
+                    for (var i = 0; i < LovePlusJsonSaveStore.StorySlotCount; i++)
+                        if ((bool)Call("HasSaveSlotData", i)) { fixtureSlot = i; break; }
+                    var inputReady = (bool)typeof(LovePlusDemoBootstrap)
+                        .GetProperty("SaveSlotInputReady", Private).GetValue(host);
+                    if (fixtureSlot < 0 || !inputReady) return;
                     var currentSlot = Get<int>("selectedSaveSlot");
                     if (currentSlot != fixtureSlot)
                     {
@@ -69,7 +73,8 @@ namespace LovePlus.Demo.Editor
                         TryClick(select.GetComponentsInChildren<Button>().Single(button => button.name == direction));
                         return;
                     }
-                    if (TryClick(select.GetComponentsInChildren<Button>().Single(b => b.name == "Confirm Selected Slot")))
+                    if (TryClick(select.GetComponentsInChildren<Button>().Single(b => b.name == "Confirm Selected Slot")) &&
+                        Get<Coroutine>("saveSlotLoadCoroutine") != null)
                         skipReloadRequested = true;
                 }
                 else if (!skipReloadRequested && Get<GameObject>("titleRoot")?.activeInHierarchy == true)
@@ -98,6 +103,7 @@ namespace LovePlus.Demo.Editor
             {
                 var settings = Get<GameObject>("loverInventoryRoot");
                 Require(settings != null && settings.activeInHierarchy && settings.name == "Lover Settings Menu", "Home option icon did not open Lover options.");
+                if (LovePlusMenuSlide.IsPlaying(settings.transform)) return;
                 VerifySkipRoomSettings(false);
                 Capture("skip-settings-" + skipEntryStep);
                 var button = Get<Canvas>("canvas").GetComponentsInChildren<Button>()
@@ -105,8 +111,10 @@ namespace LovePlus.Demo.Editor
                 if (TryClick(button)) skipEntryStep++;
                 return;
             }
-            var dialog = Get<GameObject>("loverInventoryRoot").GetComponent<LovePlusMyroomSaveDialog>();
-            Require(dialog.Stage == LovePlusMyroomSaveDialogStage.Confirmation && Get<LovePlusSkipSession>("skipSession") == null,
+            var settingsRoot = Get<GameObject>("loverInventoryRoot");
+            if (settingsRoot == null || LovePlusMenuSlide.IsPlaying(settingsRoot.transform)) return;
+            var dialog = settingsRoot.GetComponent<LovePlusMyroomSaveDialog>();
+            Require(dialog != null && dialog.Stage == LovePlusMyroomSaveDialogStage.Confirmation && Get<LovePlusSkipSession>("skipSession") == null,
                 "Skip started before its host-owned confirmation.");
             Capture("skip-confirm-" + skipEntryStep);
             var label = skipEntryStep == 2 ? "Myroom Save No Button" : "Myroom Save Yes Button";

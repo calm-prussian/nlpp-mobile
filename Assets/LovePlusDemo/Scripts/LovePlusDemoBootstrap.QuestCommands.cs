@@ -35,7 +35,7 @@ namespace LovePlus.Demo
                 ProgressDayOffset = progression != null && !progression.LoverMode.IsActive &&
                     !progression.IsRetrospectActive ? 1 : 0,
                 SchoolHoliday = calendar != null && progression?.LoverMode.IsActive == true &&
-                    IsScheduledLoverScene ? calendar.IsSchoolHoliday : null,
+                    IsScheduledLoverScene && !IsSkipActionScene ? calendar.IsSchoolHoliday : null,
                 Validate = validate,
                 Report = message => Debug.LogWarning("LOVEPLUS_TODO_REWARD: " + message)
             });

@@ -116,6 +116,9 @@ namespace LovePlus.Demo
                 }
                 if (LovePlusNormalActionResult.HasLoverEstimate(category, skipSession.Plan.Grade(skipSession.Plan.CurrentSlot)))
                     normalResultPresenter.PrepareSdModel(skipSession.Progression.LoverMode.GirlId, clock.Month);
+                var activeSlot = skipSession.Plan.CurrentSlot;
+                scheduledActionGrade = skipSession.Plan.Grade(activeSlot);
+                scheduledActionMap = LovePlusLoverActionLocation.Resolve(skipSession.Plan.Action(activeSlot));
                 var token = skipSession.Token;
                 var loaded = LovePlusScenarioPlayerLoader.LoadRoute(scriptBankScan, scriptBankCatalog, token);
                 var scene = new LovePlusDemoSceneDefinition("lover-skip", "lover-skip", loaded.Entry.sceneId,
@@ -203,11 +206,14 @@ namespace LovePlus.Demo
             }
             //The original manager and B5 are replaced across modes, while the
             //already-loaded TRB's text observations remain application-owned.
-            skipText = CreateLoverHomeTextScope();
-            BindLoverCallingNameText(skipText, skipSession.State, skipSession.Progression.LoverMode, skipSession.Story.Profile);
-            skipText.SetStageClock(LovePlusLoverDateStageRules.Clock.FromDateTime(skipSession.ActionClock));
-            BindSceneCallingNameVoice(ref skipVoiceNames, skipText,
-                skipSession.State, skipSession.Progression.LoverMode, skipSession.Story.Profile);
+            if (skipText == null || skipText.IsDisposed || !ReferenceEquals(sceneScriptText, skipText))
+            {
+                skipText = CreateLoverHomeTextScope();
+                BindLoverCallingNameText(skipText, skipSession.State, skipSession.Progression.LoverMode, skipSession.Story.Profile);
+                skipText.SetStageClock(LovePlusLoverDateStageRules.Clock.FromDateTime(skipSession.ActionClock));
+                BindSceneCallingNameVoice(ref skipVoiceNames, skipText,
+                    skipSession.State, skipSession.Progression.LoverMode, skipSession.Story.Profile);
+            }
             LovePlusLoverFoodTextCommands.Configure(commands, skipText.SetNativeSlot, runtime: scenarioDriver.Runtime);
             scenarioDriver.Runtime.RejectGenericPortableCommands = true;
             commands.CompatibilityFallbackApplied += (_, fallback) => throw new NotSupportedException(
@@ -333,6 +339,8 @@ namespace LovePlus.Demo
             }
             LovePlusProcessPersonEyesCommands.RetireOwner(skipSession);
             RetireAudioGlobalMap(skipSession);
+            if (skipSession != null) fashionPresentation?.ReleaseScriptItemMaskOwner(skipSession);
+            RetireHomeScenePresentation();
             //RTM4b5998 and Skip4bf950 own separate Contexts. Returning
             //from an actual Skip owner creates a fresh RTM byte5, even at night.
             if (skipSession != null)

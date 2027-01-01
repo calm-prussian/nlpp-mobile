@@ -7489,7 +7489,8 @@ namespace LovePlus.Demo
                     lplusPendingScript.FoodInput.CreateAllWaitTicket();
                 if (lplusTicket != null) return lplusTicket;
             }
-            if (!directRegisteredWait && activePlayMode == DemoPlayMode.ScheduledEvent && loverQuizActivity == null && scheduledInteraction?.FoodInput != null)
+            if (!directRegisteredWait && (activePlayMode == DemoPlayMode.ScheduledEvent || IsSkipActionScene) &&
+                loverQuizActivity == null && scheduledInteraction?.FoodInput != null)
             {
                 var scheduledTicket = scheduledInteraction.FoodManager?.PendingTicket ?? scheduledInteraction.FoodInput.CreateAllWaitTicket();
                 if (scheduledTicket != null) return scheduledTicket;
