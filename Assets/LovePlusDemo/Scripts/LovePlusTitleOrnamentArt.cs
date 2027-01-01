@@ -17,17 +17,32 @@ namespace LovePlus.Demo
         private static Dictionary<string, string> sources;
         private static string cachedCatalogJson;
         private static string cachedCatalogRoot;
+        private static int cachedCatalogGeneration = -1;
         private static bool catalogLoadAttempted;
         private static readonly Dictionary<string, Texture2D> Textures = new();
+
+        internal static void ClearCache()
+        {
+            sources = null;
+            cachedCatalogJson = null;
+            cachedCatalogRoot = null;
+            cachedCatalogGeneration = -1;
+            catalogLoadAttempted = false;
+            Textures.Clear();
+        }
 
         public static void EnsureCatalogLoaded()
         {
             var currentRoot = LovePlusResources.MountedRoot;
-            if (catalogLoadAttempted && string.Equals(cachedCatalogRoot, currentRoot, StringComparison.Ordinal))
+            var currentGen = LovePlusResources.MountGeneration;
+            if (catalogLoadAttempted && cachedCatalogGeneration == currentGen &&
+                string.Equals(cachedCatalogRoot, currentRoot, StringComparison.Ordinal))
                 return;
             cachedCatalogRoot = currentRoot;
+            cachedCatalogGeneration = currentGen;
             catalogLoadAttempted = true;
             cachedCatalogJson = null;
+            Textures.Clear();
             sources = new Dictionary<string, string>(StringComparer.Ordinal);
 
             if (LovePlusResources.TryReadDirectBytes(Prefix + "catalog", out var rawBytes) &&
@@ -159,10 +174,11 @@ namespace LovePlus.Demo
         public static void Register(Sprite original, string logicalResource)
         {
             if (original == null) return;
-            if (sources == null || !string.Equals(cachedCatalogRoot, LovePlusResources.MountedRoot, StringComparison.Ordinal))
+            if (sources == null || cachedCatalogGeneration != LovePlusResources.MountGeneration ||
+                !string.Equals(cachedCatalogRoot, LovePlusResources.MountedRoot, StringComparison.Ordinal))
                 EnsureCatalogLoaded();
             if (!sources.TryGetValue(logicalResource, out var drawing)) return;
-            if (!Textures.TryGetValue(drawing, out var texture))
+            if (!Textures.TryGetValue(drawing, out var texture) || texture == null)
             {
                 texture = LovePlusResources.Load<Texture2D>(Prefix + drawing);
                 Textures[drawing] = texture;

@@ -25,6 +25,12 @@ namespace LovePlus.Demo
         private static readonly HashSet<string> ReportedMissing =
             new HashSet<string>(StringComparer.Ordinal);
 
+        internal static void ClearDocumentCache()
+        {
+            DocumentCache.Clear();
+            ReportedMissing.Clear();
+        }
+
         private sealed class PaneState
         {
             public RectTransform Rect;

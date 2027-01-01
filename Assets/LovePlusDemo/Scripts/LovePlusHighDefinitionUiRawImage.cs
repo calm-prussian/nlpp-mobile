@@ -8,13 +8,20 @@ namespace LovePlus.Demo
         // Opt-in for standalone glyphs whose HD content has a different aspect.
         // Geometry stays inside the original logical bounds; atlas panes retain their existing mapping.
         public bool PreserveMappedAspect { get; set; }
-        public override Texture mainTexture =>
-            LovePlusHighDefinitionUi.Resolve(base.mainTexture)?.Texture ?? base.mainTexture;
+        public override Texture mainTexture
+        {
+            get
+            {
+                var resolved = LovePlusHighDefinitionUi.Resolve(base.mainTexture);
+                return resolved != null && resolved.Texture != null ? resolved.Texture : base.mainTexture;
+            }
+        }
 
         protected override void OnPopulateMesh(VertexHelper mesh)
         {
             base.OnPopulateMesh(mesh);
             var entry = LovePlusHighDefinitionUi.Resolve(base.mainTexture);
+            if (entry != null && entry.Texture == null) entry = null;
             LovePlusHighDefinitionUi.Remap(mesh, entry);
             if (!PreserveMappedAspect || entry == null) return;
             var rect = rectTransform.rect;

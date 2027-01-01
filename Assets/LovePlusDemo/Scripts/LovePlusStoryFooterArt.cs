@@ -24,10 +24,21 @@ namespace LovePlus.Demo
         private const string OriginalClockInfoRoot = "LovePlusDemo/UI/ScenarioHud/ClockInfo/";
         private static bool catalogAttempted;
 
+        internal static void ClearCache()
+        {
+            assets = null;
+            catalogAttempted = false;
+            sprites.Clear();
+        }
+
         public static Sprite LoadSprite(string assetName)
         {
             if (string.IsNullOrEmpty(assetName)) return null;
-            if (sprites.TryGetValue(assetName, out var cached)) return cached;
+            if (sprites.TryGetValue(assetName, out var cached))
+            {
+                if (cached != null && cached.texture != null) return cached;
+                sprites.Remove(assetName);
+            }
             if (!catalogAttempted)
             {
                 catalogAttempted = true;

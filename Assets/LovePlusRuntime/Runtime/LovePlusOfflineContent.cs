@@ -1738,6 +1738,7 @@ namespace LovePlus.Content
                     var valCacheRel = outerHasRomSubdir ? "rom/.validation-cache.json" : ".validation-cache.json";
                     var valCachePath = Path.Combine(activeRoot, valCacheRel.Replace('/', Path.DirectorySeparatorChar));
                     if (File.Exists(valCachePath)) File.Delete(valCachePath);
+                    LovePlusRomDirectStore.InvalidateFastMountSnapshots(activeRoot);
 
                     ValidateRoot(activeRoot);
                     if (File.Exists(SafeCombine(activeRoot, LovePlusRomRawTailStore.IndexRelativePath)) ||

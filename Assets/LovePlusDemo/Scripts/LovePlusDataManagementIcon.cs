@@ -26,6 +26,16 @@ namespace LovePlus.Demo
         private static Texture2D importDrawing;
         private static Texture2D localTransferDrawing;
         private static Texture2D resourceUpdateDrawing;
+
+        internal static void ClearCache()
+        {
+            pack = null;
+            drawings.Clear();
+            missingReported = false;
+            importDrawing = null;
+            localTransferDrawing = null;
+            resourceUpdateDrawing = null;
+        }
         private Kind kind;
         private bool disabled, configured;
         private Texture2D[] nativeTextures;
@@ -81,7 +91,7 @@ namespace LovePlus.Demo
             var frames = act.sections.pai1.textures.Select(path =>
             {
                 var name = System.IO.Path.GetFileNameWithoutExtension(path);
-                if (!drawings.TryGetValue(name, out var drawing))
+                if (!drawings.TryGetValue(name, out var drawing) || drawing == null)
                     drawings[name] = drawing = LovePlusResources.Load<Texture2D>("LovePlusDemo/UI/DataManagementRedraw/" + name)
                         ?? LovePlusResources.Load<Texture2D>("LovePlusDemo/UI/DataManagementNative/" + name);
                 return drawing;

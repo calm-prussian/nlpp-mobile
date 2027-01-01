@@ -19,11 +19,13 @@ namespace LovePlus.Demo
         };
         private static readonly Dictionary<string, Texture2D> Textures = new Dictionary<string, Texture2D>();
 
+        internal static void ClearCache() => Textures.Clear();
+
         public static void Register(Sprite original, string logicalResource)
         {
             if (original == null || !Sources.Contains(logicalResource)) return;
             var drawing = logicalResource.Contains("/BG00/") ? "Grid00" : "Grid";
-            if (!Textures.TryGetValue(drawing, out var texture))
+            if (!Textures.TryGetValue(drawing, out var texture) || texture == null)
             {
                 texture = LovePlusResources.Load<Texture2D>("LovePlusDemo/UI/TitleGridRedraw/" + drawing);
                 Textures[drawing] = texture;

@@ -14,6 +14,8 @@ namespace LovePlus.Demo
         public static readonly Color32 TitleColor = new Color32(50, 52, 52, 255);
         public static readonly Vector2 ReferenceSize = new Vector2(240, 28);
         private static Texture2D highDefinitionPlate;
+
+        internal static void ClearCache() => highDefinitionPlate = null;
         private bool showShadow = true;
         private float thinShadowPixels;
         private RectTransform thinShadow;

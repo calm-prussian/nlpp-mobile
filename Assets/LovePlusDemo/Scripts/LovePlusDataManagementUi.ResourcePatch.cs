@@ -15,16 +15,17 @@ namespace LovePlus.Demo
     {
         private enum ResourceUpdateMode
         {
-            OverlayZipOrPatch,
             FullLpkReimport,
+            UpgradeLpk,
+            ExtraZip,
         }
 
-        private const float ResourcePatchPanelHeight = 336f;
+        private const float ResourcePatchPanelHeight = 368f;
         private bool patchPage;
         private bool patchBusy;
         private bool fullReimportCancelRequested;
         private int patchVisit;
-        private ResourceUpdateMode resourceUpdateMode = ResourceUpdateMode.OverlayZipOrPatch;
+        private ResourceUpdateMode resourceUpdateMode = ResourceUpdateMode.UpgradeLpk;
         private string selectedPatchPath;
         private bool selectedPatchIsTempCopy;
         private LovePlusOfflineContent.PatchInspectionSummary patchSummary;
@@ -70,24 +71,12 @@ namespace LovePlus.Demo
             slotList = false;
             localMode = LocalTransferMode.None;
             patchPage = true;
-            resourceUpdateMode = ResourceUpdateMode.OverlayZipOrPatch;
+            resourceUpdateMode = ResourceUpdateMode.UpgradeLpk;
             patchSummary = null;
             fullPackSummary = null;
             patchStatusMessage = null;
             patchStatusLabel = null;
             patchDialogRoot = null;
-            Render();
-        }
-
-        private void SwitchResourceUpdateMode(ResourceUpdateMode nextMode)
-        {
-            if (patchBusy || resourceUpdateMode == nextMode) return;
-            PlaySoundEffect?.Invoke(0x01000319u);
-            ReleaseResourcePatchFile();
-            resourceUpdateMode = nextMode;
-            patchSummary = null;
-            fullPackSummary = null;
-            patchStatusMessage = null;
             Render();
         }
 
@@ -97,7 +86,7 @@ namespace LovePlus.Demo
             patchPage = false;
             patchBusy = false;
             fullReimportCancelRequested = false;
-            resourceUpdateMode = ResourceUpdateMode.OverlayZipOrPatch;
+            resourceUpdateMode = ResourceUpdateMode.UpgradeLpk;
             patchSummary = null;
             fullPackSummary = null;
             patchStatusMessage = null;
@@ -170,104 +159,69 @@ namespace LovePlus.Demo
             var rawBadge = status.HasRawRomArchive ? "已含全量兜底库" : "未含全量兜底库";
             var patchBadge = status.AppliedPatchCount > 0 ? $" · 已叠加 {status.AppliedPatchCount} 次" : "";
 
-            Label(body, "Installed Resource Heading", "当前已装资源", new Vector2(0, 144), new Vector2(198, 16), 11);
-            var installedBox = Card("Installed Resource Summary", body, new Vector2(0, 113), new Vector2(198, 40), true);
+            Label(body, "Installed Resource Heading", "当前已装资源", new Vector2(0, 160), new Vector2(198, 16), 11);
+            var installedBox = Card("Installed Resource Summary", body, new Vector2(0, 129), new Vector2(198, 40), true);
             Label(installedBox, "Version Text", $"{curVerLabel}（{rawBadge}{patchBadge}）",
                 new Vector2(0, 8), new Vector2(188, 18), 10);
             var subText = !string.IsNullOrWhiteSpace(status.LastAppliedPatchName)
                 ? "最近覆盖：" + status.LastAppliedPatchName
-                : "支持覆盖 .zip / 补丁包与重导完整 .lpk";
+                : "支持完整 .lpk、资源升级包 .lpk 与附加资源包 .zip";
             var hintLbl = Label(installedBox, "Hint Text", subText,
                 new Vector2(0, -10), new Vector2(188, 16), 9);
             hintLbl.resizeTextForBestFit = true;
             hintLbl.resizeTextMinSize = 7;
             hintLbl.resizeTextMaxSize = 9;
 
-            // Mode selector row: Overlay (.zip / patch .lpk) vs Re-import Full (.lpk)
-            var isOverlayMode = resourceUpdateMode == ResourceUpdateMode.OverlayZipOrPatch;
-            var overlayTabBtn = LovePlusTexturedButton.Create(body, font, "Switch Overlay Patch Mode",
-                isOverlayMode ? "● 覆盖小包 (.zip)" : "覆盖小包 (.zip)",
-                new Vector2(-50, 72), new Vector2(96, 25),
-                () => SwitchResourceUpdateMode(ResourceUpdateMode.OverlayZipOrPatch), fontSize: 9);
-            overlayTabBtn.interactable = !patchBusy;
+            var fullBtn = LovePlusTexturedButton.Create(body, font, "Choose Full Resource Lpk",
+                "重新导入完整资源lpk",
+                new Vector2(0, 86), new Vector2(198, 27),
+                ChooseFullResourceLpkFile, fontSize: 11);
+            fullBtn.interactable = !patchBusy;
+            fullBtn.Selected = fullPackSummary != null;
 
-            var fullTabBtn = LovePlusTexturedButton.Create(body, font, "Switch Full Lpk Mode",
-                !isOverlayMode ? "● 重导完整 (.lpk)" : "重导完整 (.lpk)",
-                new Vector2(50, 72), new Vector2(96, 25),
-                () => SwitchResourceUpdateMode(ResourceUpdateMode.FullLpkReimport), fontSize: 9);
-            fullTabBtn.interactable = !patchBusy;
+            var upgradeBtn = LovePlusTexturedButton.Create(body, font, "Choose Upgrade Resource Lpk",
+                "导入资源升级包lpk",
+                new Vector2(0, 54), new Vector2(198, 27),
+                ChooseUpgradeResourceLpkFile, fontSize: 11);
+            upgradeBtn.interactable = !patchBusy;
+            upgradeBtn.Selected = patchSummary != null && patchSummary.Group != "zip";
 
-            if (isOverlayMode)
-            {
-                var stagedCandidate = LovePlusOfflineContent.FindStagedPatchPack(ActivePatchPersistentPath);
-                var hasStaged = !string.IsNullOrEmpty(stagedCandidate);
-                if (hasStaged)
-                {
-                    LovePlusTexturedButton.Create(body, font, "Choose Resource Patch", "选择 .zip / 补丁",
-                        new Vector2(-50, 36), new Vector2(96, 27), ChooseResourcePatchFile, fontSize: 9).interactable = !patchBusy;
-                    LovePlusTexturedButton.Create(body, font, "Use Staged Resource Patch", "应用目录内补丁",
-                        new Vector2(50, 36), new Vector2(96, 27), () => SelectStagedResourcePatch(stagedCandidate), fontSize: 9).interactable = !patchBusy;
-                }
-                else
-                {
-                    LovePlusTexturedButton.Create(body, font, "Choose Resource Patch", "选择覆盖包 (.zip / .lpk)",
-                        new Vector2(0, 36), new Vector2(168, 27), ChooseResourcePatchFile, fontSize: 10).interactable = !patchBusy;
-                }
+            var zipBtn = LovePlusTexturedButton.Create(body, font, "Choose Extra Resource Zip",
+                "导入附加资源包zip",
+                new Vector2(0, 22), new Vector2(198, 27),
+                ChooseExtraResourceZipFile, fontSize: 11);
+            zipBtn.interactable = !patchBusy;
+            zipBtn.Selected = patchSummary != null && patchSummary.Group == "zip";
 
-                var detailBox = Card("Patch Inspection Summary", body, new Vector2(0, -41), new Vector2(198, 110), true);
-                var detailText = Label(detailBox, "Patch Details", BuildPatchSummaryDetailText(stagedCandidate),
-                    Vector2.zero, new Vector2(186, 98), 9, TextAnchor.MiddleLeft);
-                detailText.horizontalOverflow = HorizontalWrapMode.Wrap;
-                detailText.verticalOverflow = VerticalWrapMode.Truncate;
-            }
-            else
-            {
-                var stagedFull = LovePlusOfflineContent.FindStagedPack(
-                    ActivePatchPersistentPath,
-                    LovePlusOfflineContent.LoadRequiredResourceVersion());
-                var hasStagedFull = !string.IsNullOrEmpty(stagedFull);
-                if (hasStagedFull)
-                {
-                    LovePlusTexturedButton.Create(body, font, "Choose Full Resource Lpk", "选择完整 .lpk",
-                        new Vector2(-50, 36), new Vector2(96, 27), ChooseFullResourceLpkFile, fontSize: 9).interactable = !patchBusy;
-                    LovePlusTexturedButton.Create(body, font, "Use Staged Full Resource Lpk", "安装目录内完整包",
-                        new Vector2(50, 36), new Vector2(96, 27), () => SelectStagedFullResourceLpk(stagedFull), fontSize: 9).interactable = !patchBusy;
-                }
-                else
-                {
-                    LovePlusTexturedButton.Create(body, font, "Choose Full Resource Lpk", "选择新版完整资源包 (.lpk)",
-                        new Vector2(0, 36), new Vector2(168, 27), ChooseFullResourceLpkFile, fontSize: 10).interactable = !patchBusy;
-                }
-
-                var detailBox = Card("Patch Inspection Summary", body, new Vector2(0, -41), new Vector2(198, 110), true);
-                var detailText = Label(detailBox, "Patch Details", BuildFullPackSummaryDetailText(stagedFull),
-                    Vector2.zero, new Vector2(186, 98), 9, TextAnchor.MiddleLeft);
-                detailText.horizontalOverflow = HorizontalWrapMode.Wrap;
-                detailText.verticalOverflow = VerticalWrapMode.Truncate;
-            }
+            var detailBox = Card("Patch Inspection Summary", body, new Vector2(0, -56), new Vector2(198, 110), true);
+            var detailContent = resourceUpdateMode == ResourceUpdateMode.FullLpkReimport && fullPackSummary != null
+                ? BuildFullPackSummaryDetailText()
+                : BuildPatchSummaryDetailText();
+            var detailText = Label(detailBox, "Patch Details", detailContent,
+                Vector2.zero, new Vector2(186, 98), 9, TextAnchor.MiddleLeft);
+            detailText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            detailText.verticalOverflow = VerticalWrapMode.Truncate;
 
             patchStatusLabel = Label(body, "Resource Patch Status", patchStatusMessage ?? DefaultPatchStatusPrompt(),
-                new Vector2(0, -124), new Vector2(198, 34), 10);
+                new Vector2(0, -140), new Vector2(198, 34), 10);
 
+            var isFullMode = resourceUpdateMode == ResourceUpdateMode.FullLpkReimport;
             var canApply = !patchBusy && !string.IsNullOrEmpty(selectedPatchPath) && File.Exists(selectedPatchPath) &&
-                           (isOverlayMode ? patchSummary != null : fullPackSummary != null);
+                           (isFullMode ? fullPackSummary != null : patchSummary != null);
             var applyBtn = LovePlusTexturedButton.CreateArced(safeArea, font, "Apply Resource Patch", "导入",
                 Vector2.zero, false, AskApplyCurrentResourcePackage);
             Anchor((RectTransform)applyBtn.transform, new Vector2(1, 0));
             applyBtn.interactable = canApply;
         }
 
-        private string BuildPatchSummaryDetailText(string stagedCandidate)
+        private string BuildPatchSummaryDetailText()
         {
             if (patchSummary == null)
             {
-                var extraLine = !string.IsNullOrEmpty(stagedCandidate)
-                    ? "\n・已发现目录内包：" + Path.GetFileName(stagedCandidate)
-                    : "";
-                return "・可导入汉化转换 .zip 或任意 rom/extra\n" +
-                       "  目录结构的覆盖 .zip（同名直接覆盖）\n" +
-                       "・可导入增量升级包与高清包 extra.lpk\n" +
-                       "・所有存档保留，异常自动完整回滚" + extraLine;
+                return "・重新导入完整资源lpk：全量替换并清理旧缓存\n" +
+                       "・导入资源升级包lpk：导入增量补丁与高清 extra.lpk\n" +
+                       "・导入附加资源包zip：导入汉化或 rom/extra 覆盖 .zip\n" +
+                       "・所有存档完整保留，异常自动回滚";
             }
 
             var kindLabel = patchSummary.PatchKind == "chinese-overlay-zip" ? "汉化补丁覆盖包 (.zip)" :
@@ -286,18 +240,10 @@ namespace LovePlus.Demo
                    $"大小：{FormatPatchBytes(patchSummary.TotalBytes)}";
         }
 
-        private string BuildFullPackSummaryDetailText(string stagedFull)
+        private string BuildFullPackSummaryDetailText()
         {
             if (fullPackSummary == null)
-            {
-                var extraLine = !string.IsNullOrEmpty(stagedFull)
-                    ? "\n・已发现目录内完整包：" + Path.GetFileName(stagedFull)
-                    : "";
-                return "・选择构建器生成的完整资源包 (.lpk)\n" +
-                       "  （如 1.0.1.lpk / 1.1.0.lpk / 1.1.1.lpk）\n" +
-                       "・全量校验通过切换后自动清理旧资源目录\n" +
-                       "・建议预留 5~6 GB 空间，全部存档保留" + extraLine;
-            }
+                return BuildPatchSummaryDetailText();
 
             return $"文件：{fullPackSummary.ArchiveName}\n" +
                    $"类型：完整游戏资源包 (.lpk)\n" +
@@ -309,15 +255,11 @@ namespace LovePlus.Demo
 
         private string DefaultPatchStatusPrompt()
         {
-            if (resourceUpdateMode == ResourceUpdateMode.OverlayZipOrPatch)
-            {
-                return patchSummary == null
-                    ? "请选择要覆盖导入的 .zip 或 .lpk 小资源包。"
-                    : "校验通过！点击右下角「导入」即可覆盖生效。";
-            }
-            return fullPackSummary == null
-                ? "请选择要重新导入的完整 .lpk 资源包。"
-                : "完整包核验通过！点击右下角「导入」开始安装。";
+            if (resourceUpdateMode == ResourceUpdateMode.FullLpkReimport && fullPackSummary != null)
+                return "完整包核验通过！点击右下角「导入」开始安装。";
+            if (patchSummary != null)
+                return "校验通过！点击右下角「导入」即可覆盖生效。";
+            return "请点击上方按钮选择要导入的 .lpk 或 .zip 资源包。";
         }
 
         private static string FormatPatchBytes(long bytes)
@@ -334,18 +276,46 @@ namespace LovePlus.Demo
             if (patchStatusLabel != null) patchStatusLabel.text = text;
         }
 
-        private void ChooseResourcePatchFile()
+        private void ChooseUpgradeResourceLpkFile()
         {
             if (patchBusy) return;
             PlaySoundEffect?.Invoke(0x0100031au);
-            resourceUpdateMode = ResourceUpdateMode.OverlayZipOrPatch;
+            resourceUpdateMode = ResourceUpdateMode.UpgradeLpk;
             patchBusy = true;
-            patchStatusMessage = "正在等待选择 .zip 或 .lpk 覆盖包…";
+            patchStatusMessage = "正在等待选择资源升级包 (.lpk)…";
             Render();
             try
             {
 #if UNITY_EDITOR
-                var picked = UnityEditor.EditorUtility.OpenFilePanel("选择覆盖资源包 (.zip / .lpk)", "", "zip,lpk,lpcontent");
+                var picked = UnityEditor.EditorUtility.OpenFilePanel("选择资源升级包 (.lpk)", "", "lpk,lpcontent");
+                InspectSelectedResourcePackage(picked, isTempCopy: false);
+#elif UNITY_ANDROID
+                using (var picker = new AndroidJavaClass("dev.loveplus.content.ContentPicker"))
+                    picker.CallStatic("choosePatch", gameObject.name, ResourcePatchPickerCache);
+#elif UNITY_IOS
+                lp_patch_choose(gameObject.name, ResourcePatchPickerCache);
+#else
+                OnResourcePatchError("当前平台暂不支持系统文件选择器。");
+#endif
+            }
+            catch (Exception ex)
+            {
+                OnResourcePatchError(ex.Message);
+            }
+        }
+
+        private void ChooseExtraResourceZipFile()
+        {
+            if (patchBusy) return;
+            PlaySoundEffect?.Invoke(0x0100031au);
+            resourceUpdateMode = ResourceUpdateMode.ExtraZip;
+            patchBusy = true;
+            patchStatusMessage = "正在等待选择附加资源包 (.zip)…";
+            Render();
+            try
+            {
+#if UNITY_EDITOR
+                var picked = UnityEditor.EditorUtility.OpenFilePanel("选择附加资源包 (.zip)", "", "zip");
                 InspectSelectedResourcePackage(picked, isTempCopy: false);
 #elif UNITY_ANDROID
                 using (var picker = new AndroidJavaClass("dev.loveplus.content.ContentPicker"))
@@ -368,7 +338,7 @@ namespace LovePlus.Demo
             PlaySoundEffect?.Invoke(0x0100031au);
             resourceUpdateMode = ResourceUpdateMode.FullLpkReimport;
             patchBusy = true;
-            patchStatusMessage = "正在等待选择完整 .lpk 资源包…";
+            patchStatusMessage = "正在等待选择完整资源包 (.lpk)…";
             Render();
             try
             {
@@ -388,24 +358,6 @@ namespace LovePlus.Demo
             {
                 OnResourcePatchError(ex.Message);
             }
-        }
-
-        private void SelectStagedResourcePatch(string stagedPath)
-        {
-            if (patchBusy || string.IsNullOrEmpty(stagedPath)) return;
-            PlaySoundEffect?.Invoke(0x0100031au);
-            resourceUpdateMode = ResourceUpdateMode.OverlayZipOrPatch;
-            patchBusy = true;
-            InspectSelectedResourcePackage(stagedPath, isTempCopy: false);
-        }
-
-        private void SelectStagedFullResourceLpk(string stagedPath)
-        {
-            if (patchBusy || string.IsNullOrEmpty(stagedPath)) return;
-            PlaySoundEffect?.Invoke(0x0100031au);
-            resourceUpdateMode = ResourceUpdateMode.FullLpkReimport;
-            patchBusy = true;
-            InspectSelectedResourcePackage(stagedPath, isTempCopy: false);
         }
 
         private void OnResourcePatchSelected(string path) =>
@@ -438,9 +390,13 @@ namespace LovePlus.Demo
             var persistent = ActivePatchPersistentPath;
             try
             {
-                if (mode == ResourceUpdateMode.OverlayZipOrPatch)
+                if (mode != ResourceUpdateMode.FullLpkReimport)
                 {
                     var summary = await Task.Run(() => LovePlusOfflineContent.InspectPatchArchive(path, persistent));
+                    if (mode == ResourceUpdateMode.UpgradeLpk && summary.Group == "zip")
+                        throw new InvalidDataException("所选文件是 .zip 附加资源包，请点击「导入附加资源包zip」进行导入。");
+                    if (mode == ResourceUpdateMode.ExtraZip && summary.Group != "zip")
+                        throw new InvalidDataException("所选文件是 .lpk 资源升级包，请点击「导入资源升级包lpk」进行导入。");
                     if (this == null || visit != patchVisit)
                     {
                         if (isTempCopy && File.Exists(path)) try { File.Delete(path); } catch { }
@@ -481,7 +437,9 @@ namespace LovePlus.Demo
             bool isTempCopy = false)
         {
             ReleaseResourcePatchFile();
-            resourceUpdateMode = ResourceUpdateMode.OverlayZipOrPatch;
+            resourceUpdateMode = summary?.Group == "zip"
+                ? ResourceUpdateMode.ExtraZip
+                : ResourceUpdateMode.UpgradeLpk;
             patchSummary = summary;
             fullPackSummary = null;
             selectedPatchPath = archivePath;
@@ -777,6 +735,7 @@ namespace LovePlus.Demo
             patchBusy = true;
             yield return null;
             LovePlusInventoryPanelUi.InvalidateImageIndexCache();
+            LovePlusHighDefinitionUi.ClearAllUiResourceCaches();
             LovePlusResources.UnmountForReload();
             yield return SceneManager.LoadSceneAsync(gameObject.scene.buildIndex, LoadSceneMode.Single);
         }

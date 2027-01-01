@@ -12,7 +12,7 @@ namespace LovePlus.Demo
         private double lastMotion = double.NegativeInfinity;
 
         internal static ScrollRect Create(RectTransform window, float contentHeight, float topInset, float bottomInset,
-            float scrollbarRightInset)
+            float scrollbarRightInset, float horizontalInset = 17f)
         {
             if (!(contentHeight >= 0) || float.IsInfinity(contentHeight))
                 throw new System.ArgumentOutOfRangeException(nameof(contentHeight));
@@ -20,8 +20,8 @@ namespace LovePlus.Demo
             var viewport = Child(window, "Window Scroll Viewport");
             viewport.anchorMin = Vector2.zero;
             viewport.anchorMax = Vector2.one;
-            viewport.offsetMin = new Vector2(17, bottomInset);
-            viewport.offsetMax = new Vector2(-17, -topInset);
+            viewport.offsetMin = new Vector2(horizontalInset, bottomInset);
+            viewport.offsetMax = new Vector2(-horizontalInset, -topInset);
             viewport.gameObject.AddComponent<Image>().color = Color.clear;
             viewport.gameObject.AddComponent<RectMask2D>();
 

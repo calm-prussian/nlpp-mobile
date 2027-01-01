@@ -18,10 +18,33 @@ namespace LovePlus.Demo
         private static Dictionary<string, Source> sources;
         private static readonly Dictionary<string, Sprite> originals = new();
         private static readonly Dictionary<string, Texture2D> drawings = new();
+        private static int cachedGeneration = -1;
+
+        static LovePlusFileSelectArt()
+        {
+            LovePlusResources.Unmounted += ClearCache;
+        }
+
+        public static void ClearCache()
+        {
+            sources = null;
+            originals.Clear();
+            drawings.Clear();
+            cachedGeneration = -1;
+        }
 
         public static Sprite Load(string name)
         {
-            if (originals.TryGetValue(name, out var existing)) return existing;
+            if (cachedGeneration != LovePlusResources.MountGeneration)
+            {
+                ClearCache();
+                cachedGeneration = LovePlusResources.MountGeneration;
+            }
+            if (originals.TryGetValue(name, out var existing))
+            {
+                if (existing != null && existing.texture != null) return existing;
+                originals.Remove(name);
+            }
             if (sources == null)
             {
                 sources = new Dictionary<string, Source>(StringComparer.Ordinal);
@@ -54,7 +77,7 @@ namespace LovePlus.Demo
             }
             if (sprite != null && source != null && resource != redrawResource)
             {
-                if (!drawings.TryGetValue(name,out var drawing))
+                if (!drawings.TryGetValue(name, out var drawing) || drawing == null)
                     drawings[name] = drawing = LovePlusResources.Load<Texture2D>(redrawResource);
                 if (drawing != null) LovePlusHighDefinitionUi.RegisterEmbeddedReplacement(sprite.texture,drawing);
             }

@@ -786,13 +786,18 @@ namespace LovePlus.Demo.Bee
         internal void DrawPortraitBox(Rect area, Font font)
         {
             var old = GUI.color;
-            GUI.color = Color.white;
+            float guiScale = Mathf.Max(0.5f, GUI.matrix.m11);
+            float border = Mathf.Max(1f, 2f / guiScale);
+            GUI.color = new Color(0.66f, 0.68f, 0.70f, 1f);
             GUI.DrawTexture(area, Texture2D.whiteTexture);
+            var inner = new Rect(area.x + border, area.y + border, Mathf.Max(4f, area.width - border * 2f), Mathf.Max(4f, area.height - border * 2f));
+            GUI.color = Color.white;
+            GUI.DrawTexture(inner, Texture2D.whiteTexture);
             if (picture && actor && Ready)
             {
-                if (portrait && area.height > 1f)
-                    portrait.aspect = Mathf.Clamp(area.width / area.height, 0.75f, 2.0f);
-                GUI.DrawTexture(area, picture, ScaleMode.StretchToFill, false);
+                if (portrait && inner.height > 1f)
+                    portrait.aspect = Mathf.Clamp(inner.width / inner.height, 0.75f, 2.0f);
+                GUI.DrawTexture(inner, picture, ScaleMode.StretchToFill, false);
             }
             else
             {
@@ -801,7 +806,7 @@ namespace LovePlus.Demo.Bee
                     font = font, fontSize = 12, alignment = TextAnchor.MiddleCenter,
                     normal = { textColor = new Color(.32f, .36f, .44f, 1f) }
                 };
-                GUI.Label(area, ActorStatus ?? Name, st);
+                GUI.Label(inner, ActorStatus ?? Name, st);
             }
             if (touchRippleTicks >= 0f && area.Contains(touchRipplePos))
             {
@@ -886,7 +891,7 @@ namespace LovePlus.Demo.Bee
         }
 
         /// <summary>
-        /// Draws a borderless rounded-corner 4:3 (320x240) live PiP window in the top-right corner of landscape gameplay,
+        /// Draws a gray-bordered rounded-corner 4:3 (320x240) live PiP window in the top-right corner of landscape gameplay,
         /// keeping subtitles and choice plates strictly inside [pipRect.yMax .. maxBottomY] above the A/B buttons.
         /// </summary>
         internal bool DrawStreamerPip(Rect pipRect, Font font, bool interactive, string statusTag = null, Action onTouched = null,
@@ -899,13 +904,23 @@ namespace LovePlus.Demo.Bee
             var oldColor = GUI.color;
             float unit = Mathf.Max(0.5f, pipRect.height / 72f);
             float cornerRadius = Mathf.Round(5.5f * unit);
+            float guiScale = Mathf.Max(0.5f, GUI.matrix.m11);
+            float borderWidth = Mathf.Max(2f / guiScale, 0.75f * unit);
+            var innerRect = new Rect(
+                pipRect.x + borderWidth,
+                pipRect.y + borderWidth,
+                Mathf.Max(4f, pipRect.width - borderWidth * 2f),
+                Mathf.Max(4f, pipRect.height - borderWidth * 2f));
+            float innerRadius = Mathf.Max(1f, cornerRadius - borderWidth);
 
             if (portrait) portrait.aspect = 4f / 3f;
 
             if (Event.current.type == EventType.Repaint)
             {
-                GUI.DrawTexture(pipRect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, Color.white, 0f, cornerRadius);
-                GUI.DrawTexture(pipRect, picture, ScaleMode.StretchToFill, true, 0f, Color.white, 0f, cornerRadius);
+                var borderColor = new Color(0.66f, 0.68f, 0.70f, 1f);
+                GUI.DrawTexture(pipRect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, borderColor, 0f, cornerRadius);
+                GUI.DrawTexture(innerRect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, Color.white, 0f, innerRadius);
+                GUI.DrawTexture(innerRect, picture, ScaleMode.StretchToFill, true, 0f, Color.white, 0f, innerRadius);
             }
 
             GUI.BeginGroup(pipRect);

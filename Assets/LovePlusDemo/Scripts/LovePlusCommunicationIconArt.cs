@@ -8,9 +8,16 @@ namespace LovePlus.Demo
     internal static class LovePlusCommunicationIconArt
     {
         private static readonly Dictionary<Texture, LovePlusHighDefinitionUi.Entry> cache = new();
+
+        internal static void ClearCache() => cache.Clear();
+
         internal static LovePlusHighDefinitionUi.Entry Resolve(Texture original)
         {
-            if (cache.TryGetValue(original, out var result)) return result;
+            if (cache.TryGetValue(original, out var result))
+            {
+                if (result == null || result.Texture != null) return result;
+                cache.Remove(original);
+            }
             var name = original.name switch
             {
                 "mail_icon_jyusin_RGBA4" => "mail-inbox",

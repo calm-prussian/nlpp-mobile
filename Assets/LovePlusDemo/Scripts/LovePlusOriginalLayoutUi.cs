@@ -33,6 +33,12 @@ namespace LovePlus.Demo
         private static readonly Dictionary<string, LovePlusBclanDocument> SharedAnimations =
             new Dictionary<string, LovePlusBclanDocument>(StringComparer.Ordinal);
 
+        internal static void ClearSharedCaches()
+        {
+            SharedCatalogs.Clear();
+            SharedAnimations.Clear();
+        }
+
         public string ResourceRoot { get; set; } = "LovePlusDemo/UI/Web/";
         private CachedCatalog cachedCatalog;
         private Catalog catalog => cachedCatalog?.Catalog;
