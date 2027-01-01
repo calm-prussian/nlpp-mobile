@@ -944,6 +944,10 @@ namespace LovePlus.Content
         {
             if (disposed) return;
             disposed = true;
+            foreach (var sprite in spriteCache.Values)
+                DestroyOwned(sprite);
+            foreach (var texture in textureCache.Values)
+                DestroyOwned(texture);
             TrimCaches();
             textCache.Clear();
             foreach (var font in fontCache.Values)

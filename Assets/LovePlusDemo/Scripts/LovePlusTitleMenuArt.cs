@@ -14,14 +14,27 @@ namespace LovePlus.Demo
         [Serializable] private sealed class Catalog { public Source[] sources; }
         private static Dictionary<string, string> sources;
         private static string cachedCatalogRoot;
+        private static int cachedCatalogGeneration = -1;
         private static readonly Dictionary<string, Texture2D> Textures = new();
+
+        internal static void ClearCache()
+        {
+            sources = null;
+            cachedCatalogRoot = null;
+            cachedCatalogGeneration = -1;
+            Textures.Clear();
+        }
 
         public static void EnsureCatalogLoaded()
         {
             var currentRoot = LovePlusResources.MountedRoot;
-            if (sources != null && string.Equals(cachedCatalogRoot, currentRoot, StringComparison.Ordinal))
+            var currentGen = LovePlusResources.MountGeneration;
+            if (sources != null && cachedCatalogGeneration == currentGen &&
+                string.Equals(cachedCatalogRoot, currentRoot, StringComparison.Ordinal))
                 return;
             cachedCatalogRoot = currentRoot;
+            cachedCatalogGeneration = currentGen;
+            Textures.Clear();
             sources = new Dictionary<string, string>(StringComparer.Ordinal);
             string jsonText = null;
             if (LovePlusResources.TryReadDirectBytes(Prefix + "catalog", out var rawBytes) &&
@@ -52,7 +65,7 @@ namespace LovePlus.Demo
             if (original == null) return;
             EnsureCatalogLoaded();
             if (!sources.TryGetValue(resource, out var drawing)) return;
-            if (!Textures.TryGetValue(drawing, out var texture))
+            if (!Textures.TryGetValue(drawing, out var texture) || texture == null)
             {
                 texture = LovePlusResources.Load<Texture2D>(Prefix + drawing);
                 Textures[drawing] = texture;

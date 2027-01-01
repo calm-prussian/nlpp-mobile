@@ -21,8 +21,10 @@ namespace LovePlus.Demo
         }
         private sealed class Pack { public PartData[] parts; }
         private static string cachedPackRoot;
+        private static int cachedPackGeneration = -1;
         private static Pack cachedPack;
         private Pack pack;
+        private int packGeneration = -1;
         private readonly List<LovePlusBclanPanePlayer> arrows = new();
         private readonly Dictionary<string, RectTransform> modePanes = new();
         private LovePlusBclanPanePlayer mode;
@@ -34,18 +36,28 @@ namespace LovePlus.Demo
         public bool Busy => openDelay >= 0 || (modeAct != null && mode != null && !mode.Finished);
         public RectTransform ModeRoot => modeRoot;
 
+        internal static void ClearCache()
+        {
+            cachedPack = null;
+            cachedPackRoot = null;
+            cachedPackGeneration = -1;
+        }
+
         private PartData Data(string name)
         {
             var root = LovePlusResources.MountedRoot ?? string.Empty;
-            if (pack == null || !string.Equals(cachedPackRoot, root, StringComparison.Ordinal))
+            var gen = LovePlusResources.MountGeneration;
+            if (pack == null || packGeneration != gen || !string.Equals(cachedPackRoot, root, StringComparison.Ordinal))
             {
-                if (cachedPack == null || !string.Equals(cachedPackRoot, root, StringComparison.Ordinal))
+                if (cachedPack == null || cachedPackGeneration != gen || !string.Equals(cachedPackRoot, root, StringComparison.Ordinal))
                 {
                     cachedPack = JsonConvert.DeserializeObject<Pack>(LovePlusResources.Load<TextAsset>(
                         "LovePlusDemo/UI/FileSelectNative/presentation").text);
                     cachedPackRoot = root;
+                    cachedPackGeneration = gen;
                 }
                 pack = cachedPack;
+                packGeneration = gen;
             }
             return pack.parts.Single(item => item.name == name);
         }

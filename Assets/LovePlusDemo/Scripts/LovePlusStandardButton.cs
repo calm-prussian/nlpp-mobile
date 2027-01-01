@@ -14,6 +14,12 @@ namespace LovePlus.Demo
         private static Sprite pressedSkin;
         private Vector2 pressOffset;
 
+        internal static void ClearCache()
+        {
+            normalSkin = null;
+            pressedSkin = null;
+        }
+
         public Text Label { get; private set; }
 
         public static LovePlusStandardButton Create(Transform parent, Font font, string name, string label,
@@ -26,7 +32,9 @@ namespace LovePlus.Demo
             rect.sizeDelta = size;
 
             var surface = root.AddComponent<LovePlusStandardButtonImage>();
-            surface.sprite = normalSkin ??= LoadSkin("Normal");
+            if (normalSkin == null) normalSkin = LoadSkin("Normal");
+            else EnsureHighDefinitionSkinRegistered(normalSkin, "Normal");
+            surface.sprite = normalSkin;
             surface.type = Image.Type.Sliced;
 
             var labelObject = new GameObject("Label", typeof(RectTransform));
@@ -51,9 +59,11 @@ namespace LovePlus.Demo
             var button = root.AddComponent<LovePlusStandardButton>();
             button.Label = text;
             button.targetGraphic = surface;
+            if (pressedSkin == null) pressedSkin = LoadSkin("Pressed");
+            else EnsureHighDefinitionSkinRegistered(pressedSkin, "Pressed");
             button.spriteState = new SpriteState
             {
-                pressedSprite = pressedSkin ??= LoadSkin("Pressed")
+                pressedSprite = pressedSkin
             };
             button.transition = Transition.SpriteSwap;
             button.onClick.AddListener(() =>
@@ -66,10 +76,15 @@ namespace LovePlus.Demo
         private static Sprite LoadSkin(string state)
         {
             var sprite = LovePlusResources.Load<Sprite>(ResourceRoot + state);
-            if (sprite != null)
+            EnsureHighDefinitionSkinRegistered(sprite, state);
+            return sprite;
+        }
+
+        private static void EnsureHighDefinitionSkinRegistered(Sprite sprite, string state)
+        {
+            if (sprite != null && sprite.texture != null)
                 LovePlusHighDefinitionUi.RegisterEmbeddedReplacement(sprite.texture,
                     LovePlusResources.Load<Texture2D>(HighDefinitionRoot + state));
-            return sprite;
         }
 
         protected override void OnDisable()

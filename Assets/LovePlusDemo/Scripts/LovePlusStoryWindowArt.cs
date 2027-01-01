@@ -12,6 +12,7 @@ namespace LovePlus.Demo
   [Serializable] private sealed class Asset{public string original,resource;}
   private static Dictionary<string,string> replacements;
   private static bool catalogAttempted;
+  internal static void ClearCache() { replacements = null; catalogAttempted = false; }
   public static Sprite LoadSprite(string original)
   {
    var sprite=LovePlusResources.Load<Sprite>(original);

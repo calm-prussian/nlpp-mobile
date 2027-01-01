@@ -5,8 +5,14 @@ namespace LovePlus.Demo
 {
     public class LovePlusHighDefinitionUiImage : Image
     {
-        public override Texture mainTexture =>
-            LovePlusHighDefinitionUi.Resolve(base.mainTexture)?.Texture ?? base.mainTexture;
+        public override Texture mainTexture
+        {
+            get
+            {
+                var resolved = LovePlusHighDefinitionUi.Resolve(base.mainTexture);
+                return resolved != null && resolved.Texture != null ? resolved.Texture : base.mainTexture;
+            }
+        }
 
         protected override void OnPopulateMesh(VertexHelper mesh)
         {

@@ -140,6 +140,29 @@ namespace LovePlus.Content
             return Path.Combine(baseCache, "loveplus-fast-mount-v1", prefix + "-" + sb + ".bin");
         }
 
+        public static void InvalidateFastMountSnapshots(string targetRoot)
+        {
+            if (string.IsNullOrWhiteSpace(targetRoot)) return;
+            CaptureTemporaryCachePathSafe();
+            string fullRoot;
+            try { fullRoot = Path.GetFullPath(targetRoot); }
+            catch { return; }
+
+            var candidateRoots = new[] { fullRoot, Path.Combine(fullRoot, "rom") };
+            var prefixes = new[] { "rom-scan", "rom-index", "loose-extra" };
+            foreach (var candidate in candidateRoots)
+            {
+                foreach (var prefix in prefixes)
+                {
+                    var cacheFile = ResolveFastMountCacheFilePath(prefix, candidate);
+                    if (!string.IsNullOrEmpty(cacheFile) && File.Exists(cacheFile))
+                    {
+                        try { File.Delete(cacheFile); } catch { }
+                    }
+                }
+            }
+        }
+
         public int EntryCount => entries.Count;
 
         public IEnumerable<string> GltfResources =>

@@ -31,20 +31,34 @@ namespace LovePlus.Demo
         [Serializable] private sealed class Catalog { public Entry[] entries; }
         private static Entry[] entries;
         private static string entriesMountedRoot;
+        private static int entriesMountGeneration = -1;
         private static bool entriesBuilt;
         private static Font fallback;
         private static string interfaceId = DefaultInterface;
         private static string storyId = DefaultStory;
         private static string mountedRoot;
+        private static int mountGeneration = -1;
         public static event Action Changed;
+
+        internal static void ClearMountedCache()
+        {
+            entries = null;
+            entriesMountedRoot = null;
+            entriesMountGeneration = -1;
+            entriesBuilt = false;
+            mountedRoot = null;
+            mountGeneration = -1;
+        }
 
         public static IReadOnlyList<Entry> Entries
         {
             get
             {
-                if (!entriesBuilt || entriesMountedRoot != LovePlusResources.MountedRoot)
+                if (!entriesBuilt || entriesMountedRoot != LovePlusResources.MountedRoot ||
+                    entriesMountGeneration != LovePlusResources.MountGeneration)
                 {
                     entriesMountedRoot = LovePlusResources.MountedRoot;
+                    entriesMountGeneration = LovePlusResources.MountGeneration;
                     entriesBuilt = true;
                     var asset = LovePlusResources.Load<TextAsset>("LovePlusDemo/Fonts/catalog");
                     var raw = asset == null ? Array.Empty<Entry>() : JsonUtility.FromJson<Catalog>(asset.text).entries;
@@ -172,9 +186,11 @@ namespace LovePlus.Demo
 
         public static Font Current(LovePlusFontRole role)
         {
-            if (mountedRoot != LovePlusResources.MountedRoot)
+            if (mountedRoot != LovePlusResources.MountedRoot ||
+                mountGeneration != LovePlusResources.MountGeneration)
             {
                 mountedRoot = LovePlusResources.MountedRoot;
+                mountGeneration = LovePlusResources.MountGeneration;
                 foreach (var item in Entries)
                 {
                     if (item.Font != null) continue;

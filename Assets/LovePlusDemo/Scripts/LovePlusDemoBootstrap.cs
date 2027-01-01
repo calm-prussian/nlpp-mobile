@@ -16714,6 +16714,15 @@ namespace LovePlus.Demo
         private static readonly Dictionary<string, Sprite> topLeftSpriteCache =
             new Dictionary<string, Sprite>(StringComparer.Ordinal);
 
+        internal static void ClearStaticSpriteCaches()
+        {
+            dialogueFrameSprite = null;
+            dialogueNamePlateSprite = null;
+            dialogueNameChevronSprite = null;
+            dialogueSpeakerFallbackGlyphSprite = null;
+            topLeftSpriteCache.Clear();
+        }
+
         /// <summary>
         /// Cuts one region out of a packed original texture. The offset is
         /// measured from the top-left, matching how the 3DS art sheets are laid
@@ -16729,7 +16738,9 @@ namespace LovePlus.Demo
             var cacheKey = $"{resourcePath}:{left},{topOffset},{pixelWidth}x{pixelHeight}";
             if (topLeftSpriteCache.TryGetValue(cacheKey, out var cached))
             {
-                return cached;
+                if (cached != null && cached.texture != null)
+                    return cached;
+                topLeftSpriteCache.Remove(cacheKey);
             }
 
             var source = LovePlus.Content.LovePlusResources.Load<Sprite>(resourcePath);

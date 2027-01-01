@@ -53,17 +53,66 @@ namespace LovePlus.Demo
         private static readonly Dictionary<Texture, Entry> embeddedReplacements = new Dictionary<Texture, Entry>();
         private static readonly Dictionary<Texture, string> externalSources = new();
         private static string contentRoot;
+        private static int contentGeneration = -1;
         private static string preparedCatalogRoot;
+        private static int preparedCatalogGeneration = -1;
         private static Entry[] preparedUiEntries;
         private static Entry[] preparedScheduleEntries;
         public static event Action Changed;
+
+        static LovePlusHighDefinitionUi()
+        {
+            LovePlus.Content.LovePlusResources.Unmounted += ClearAllUiResourceCaches;
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void EnsureUnmountHookRegistered()
+        {
+            LovePlus.Content.LovePlusResources.Unmounted -= ClearAllUiResourceCaches;
+            LovePlus.Content.LovePlusResources.Unmounted += ClearAllUiResourceCaches;
+        }
+
+        public static void ClearAllUiResourceCaches()
+        {
+            entries = null;
+            resourceEntries = null;
+            entriesByName = null;
+            embeddedReplacements.Clear();
+            externalSources.Clear();
+            contentRoot = null;
+            contentGeneration = -1;
+            preparedCatalogRoot = null;
+            preparedCatalogGeneration = -1;
+            preparedUiEntries = null;
+            preparedScheduleEntries = null;
+
+            LovePlusFileSelectArt.ClearCache();
+            LovePlusFileSelectNativeUi.ClearCache();
+            LovePlusTitleMenuArt.ClearCache();
+            LovePlusTitleOrnamentArt.ClearCache();
+            LovePlusTitleGridArt.ClearCache();
+            LovePlusTitleBar.ClearCache();
+            LovePlusDataManagementIcon.ClearCache();
+            LovePlusCommunicationIconArt.ClearCache();
+            LovePlusStandardButton.ClearCache();
+            LovePlusStoryFooterArt.ClearCache();
+            LovePlusStoryWindowArt.ClearCache();
+            LovePlusFonts.ClearMountedCache();
+            LovePlusOriginalLayoutUi.ClearSharedCaches();
+            LovePlusBclanPanePlayer.ClearDocumentCache();
+            LovePlusDokodemoOriginalArt.ClearTextureCache();
+            LovePlusDokodemoOriginalArt.ResetTrbCache();
+            LovePlusDemoBootstrap.ClearStaticSpriteCaches();
+        }
 
         // Pre-read and parse optional HD UI catalogs off the main thread during
         // copyright/startup so the first HD UI sprite lookup never freezes loading.
         public static Task PrepareCatalogsAsync()
         {
             var root = LovePlus.Content.LovePlusResources.MountedRoot;
-            if (preparedCatalogRoot == root && (preparedUiEntries != null || preparedScheduleEntries != null))
+            var generation = LovePlus.Content.LovePlusResources.MountGeneration;
+            if (preparedCatalogRoot == root && preparedCatalogGeneration == generation &&
+                (preparedUiEntries != null || preparedScheduleEntries != null))
                 return Task.CompletedTask;
             return Task.Run(() =>
             {
@@ -72,6 +121,7 @@ namespace LovePlus.Demo
                 preparedUiEntries = ui;
                 preparedScheduleEntries = schedule;
                 preparedCatalogRoot = root;
+                preparedCatalogGeneration = generation;
             });
         }
 
@@ -122,17 +172,26 @@ namespace LovePlus.Demo
         public static Entry Resolve(Texture original)
         {
             if (!Enabled || original == null) return null;
-            if (original.name == "common_icon_new_RGBA4" && !embeddedReplacements.ContainsKey(original))
+            if (embeddedReplacements.TryGetValue(original, out var embedded) && embedded?.Texture == null)
+            {
+                embeddedReplacements.Remove(original);
+                embedded = null;
+            }
+            if (original.name == "common_icon_new_RGBA4" && embedded == null)
+            {
                 RegisterEmbeddedReplacement(original, LovePlus.Content.LovePlusResources.Load<Texture2D>(
                     "LovePlusDemo/UI/RoomIconRedraw/common_icon_new_RGBA4"));
+                embeddedReplacements.TryGetValue(original, out embedded);
+            }
             var communication = LovePlusCommunicationIconArt.Resolve(original);
-            if (communication != null) return communication;
-            embeddedReplacements.TryGetValue(original, out var embedded);
+            if (communication != null && communication.Texture != null) return communication;
             var hasExternalIdentity = externalSources.TryGetValue(original, out var logical);
-            if (embedded != null && !hasExternalIdentity) return embedded;
-            if (contentRoot != LovePlus.Content.LovePlusResources.MountedRoot)
+            if (embedded != null && embedded.Texture != null && !hasExternalIdentity) return embedded;
+            if (contentRoot != LovePlus.Content.LovePlusResources.MountedRoot ||
+                contentGeneration != LovePlus.Content.LovePlusResources.MountGeneration)
             {
                 contentRoot = LovePlus.Content.LovePlusResources.MountedRoot;
+                contentGeneration = LovePlus.Content.LovePlusResources.MountGeneration;
                 entries = null;
             }
             EnsureCatalogsRegistered();
@@ -168,7 +227,7 @@ namespace LovePlus.Demo
                 match.LoadAttempted = true;
                 match.Texture = LovePlus.Content.LovePlusResources.Load<Texture2D>(match.highDefinition);
             }
-            return match.Texture == null ? embedded : match;
+            return match.Texture != null ? match : embedded;
         }
 
         public static Entry ResolveEmbedded(string resource)
@@ -195,9 +254,11 @@ namespace LovePlus.Demo
             Func<long> dynamicBudgetMs = null)
         {
             if (!Enabled || string.IsNullOrEmpty(highDefinitionPrefix)) yield break;
-            if (contentRoot != LovePlus.Content.LovePlusResources.MountedRoot)
+            if (contentRoot != LovePlus.Content.LovePlusResources.MountedRoot ||
+                contentGeneration != LovePlus.Content.LovePlusResources.MountGeneration)
             {
                 contentRoot = LovePlus.Content.LovePlusResources.MountedRoot;
+                contentGeneration = LovePlus.Content.LovePlusResources.MountGeneration;
                 entries = null;
             }
             EnsureCatalogsRegistered();
@@ -234,7 +295,8 @@ namespace LovePlus.Demo
             entries = new Dictionary<Texture, Entry>();
             resourceEntries = new Dictionary<string, Entry>(StringComparer.Ordinal);
             entriesByName = new Dictionary<string, List<Entry>>(StringComparer.Ordinal);
-            if (preparedCatalogRoot == contentRoot && (preparedUiEntries != null || preparedScheduleEntries != null))
+            if (preparedCatalogRoot == contentRoot && preparedCatalogGeneration == contentGeneration &&
+                (preparedUiEntries != null || preparedScheduleEntries != null))
             {
                 RegisterCatalogEntries(preparedUiEntries);
                 RegisterCatalogEntries(preparedScheduleEntries);
@@ -275,9 +337,10 @@ namespace LovePlus.Demo
 
         internal static void RegisterEmbeddedReplacement(Texture original, Texture2D replacement)
         {
-            if (original == null || replacement == null || embeddedReplacements.ContainsKey(original)) return;
+            if (original == null || replacement == null) return;
+            if (embeddedReplacements.TryGetValue(original, out var existing) && existing?.Texture != null) return;
             var full = new UvBounds { width = 1, height = 1 };
-            embeddedReplacements.Add(original, new Entry { Texture = replacement, sourceBounds = full, targetBounds = full });
+            embeddedReplacements[original] = new Entry { Texture = replacement, sourceBounds = full, targetBounds = full };
         }
 
         public static Vector2 MapUv(Vector2 uv, Entry entry)

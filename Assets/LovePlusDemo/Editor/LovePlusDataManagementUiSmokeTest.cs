@@ -108,19 +108,43 @@ namespace LovePlus.Demo.Editor
                     camera.orthographicSize = height / 6f;
                     ((RectTransform)root.transform).sizeDelta = new Vector2(240, height / 3f);
                     ui.ShowHome();
-                    Require(!Button("Gallery Data Delete").IsInteractable(), "gallery deletion disabled while story saves exist");
+                    Require(!root.GetComponentsInChildren<Transform>(true).Any(t => t.name == "Gallery Data Delete"),
+                        "Gallery Data Delete menu item must be removed from Data Management");
                     Require(Button("Local Save Transfer").IsInteractable(), "local save transfer card is available on all platforms");
                     Require(Button("Resource Patch Import").IsInteractable(), "resource patch import card is available on all platforms");
                     Render("home");
 
                     Click("Resource Patch Import");
                     Require(!Button("Apply Resource Patch").IsInteractable(), "apply resource patch disabled until package inspected");
-                    Require(Button("Use Staged Resource Patch").IsInteractable(), "staged patch pack button exposed when .lpk/.zip exists in persistent dir");
+                    var fullBtn = Button("Choose Full Resource Lpk").GetComponent<LovePlusTexturedButton>();
+                    var upgradeBtn = Button("Choose Upgrade Resource Lpk").GetComponent<LovePlusTexturedButton>();
+                    var zipBtn = Button("Choose Extra Resource Zip").GetComponent<LovePlusTexturedButton>();
+                    Require(fullBtn != null && upgradeBtn != null && zipBtn != null &&
+                        fullBtn.IsInteractable() && upgradeBtn.IsInteractable() && zipBtn.IsInteractable(),
+                        "resource update page exposes three full-width single-column action buttons");
+                    Require(fullBtn.Label.text == "重新导入完整资源lpk" &&
+                        upgradeBtn.Label.text == "导入资源升级包lpk" &&
+                        zipBtn.Label.text == "导入附加资源包zip",
+                        "resource update buttons match exact required labels");
+                    var fullRect = (RectTransform)fullBtn.transform;
+                    var upgradeRect = (RectTransform)upgradeBtn.transform;
+                    var zipRect = (RectTransform)zipBtn.transform;
+                    Require(Mathf.Approximately(fullRect.anchoredPosition.x, 0f) &&
+                        Mathf.Approximately(upgradeRect.anchoredPosition.x, 0f) &&
+                        Mathf.Approximately(zipRect.anchoredPosition.x, 0f) &&
+                        fullRect.sizeDelta == upgradeRect.sizeDelta &&
+                        upgradeRect.sizeDelta == zipRect.sizeDelta &&
+                        fullRect.anchoredPosition.y > upgradeRect.anchoredPosition.y &&
+                        upgradeRect.anchoredPosition.y > zipRect.anchoredPosition.y,
+                        "three resource update buttons are single-column full-width in required top-to-bottom order");
                     Render("resource-patch");
+
                     var inspectedPatch = LovePlusOfflineContent.InspectPatchArchive(stagedPatchLpk, patchPersistent);
                     typeof(LovePlusDataManagementUi).GetMethod("UseInspectedResourcePatch", BindingFlags.Instance | BindingFlags.NonPublic)
                         .Invoke(ui, new object[] { inspectedPatch, stagedPatchLpk, false });
-                    Require(Button("Apply Resource Patch").IsInteractable(), "inspected patch package enables Apply button");
+                    Require(Button("Apply Resource Patch").IsInteractable() &&
+                        Button("Choose Upgrade Resource Lpk").GetComponent<LovePlusTexturedButton>().Selected,
+                        "inspected patch package enables Apply button and highlights upgrade lpk button");
                     Render("resource-patch-selected");
                     Click("Apply Resource Patch");
                     Render("resource-patch-confirmation");
@@ -130,18 +154,18 @@ namespace LovePlus.Demo.Editor
                     var inspectedZip = LovePlusOfflineContent.InspectPatchArchive(stagedOverlayZip, patchPersistent);
                     typeof(LovePlusDataManagementUi).GetMethod("UseInspectedResourcePatch", BindingFlags.Instance | BindingFlags.NonPublic)
                         .Invoke(ui, new object[] { inspectedZip, stagedOverlayZip, false });
-                    Require(Button("Apply Resource Patch").IsInteractable(), "inspected standard .zip overlay enables Apply button");
+                    Require(Button("Apply Resource Patch").IsInteractable() &&
+                        Button("Choose Extra Resource Zip").GetComponent<LovePlusTexturedButton>().Selected,
+                        "inspected standard .zip overlay enables Apply button and highlights extra zip button");
                     Render("resource-zip-selected");
 
-                    Click("Switch Full Lpk Mode");
-                    Require(Button("Choose Full Resource Lpk").IsInteractable() && !Button("Apply Resource Patch").IsInteractable(),
-                        "switching to Full Lpk Mode resets selection and disables Apply until full .lpk inspected");
-                    Render("resource-full-reimport");
                     var sampleFullLpk = CreateFullLpkUiFixture(directory, height);
                     var inspectedFull = LovePlusOfflineContent.InspectFullPackArchive(sampleFullLpk, "1.0.0", "1.1.0");
                     typeof(LovePlusDataManagementUi).GetMethod("UseInspectedFullResourcePack", BindingFlags.Instance | BindingFlags.NonPublic)
                         .Invoke(ui, new object[] { inspectedFull, sampleFullLpk, false });
-                    Require(Button("Apply Resource Patch").IsInteractable(), "inspected full .lpk enables Apply button");
+                    Require(Button("Apply Resource Patch").IsInteractable() &&
+                        Button("Choose Full Resource Lpk").GetComponent<LovePlusTexturedButton>().Selected,
+                        "inspected full .lpk enables Apply button and highlights full lpk button");
                     Render("resource-full-reimport-selected");
                     Click("Apply Resource Patch");
                     Render("resource-full-reimport-confirmation");
@@ -243,23 +267,11 @@ namespace LovePlus.Demo.Editor
                     Require(!store.TryLoad("save06", out _), "backup-only slot six deleted");
                     Render("empty");
                     ui.Back();
-                    Require(Button("Gallery Data Delete").IsInteractable(), "gallery deletion unlocked once all six slots are empty");
-                    Click("Gallery Data Delete");
-                    Require(ui.GalleryConfirmationVisible, "gallery deletion opens warning confirmation");
-                    Click("否");
-                    Require(!ui.GalleryConfirmationVisible, "gallery deletion cancel hides dialog");
-                    foreach (var gallery in new[] { "event", "dream", "special" })
-                        Require(File.ReadAllText(Path.Combine(directory, gallery + "-gallery.json")) == "gallery sentinel " + gallery,
-                            "gallery cancel preserves common gallery files");
-                    Click("Gallery Data Delete");
-                    Click("是");
-                    foreach (var gallery in new[] { "event", "dream", "special" })
-                        Require(!File.Exists(Path.Combine(directory, gallery + "-gallery.json")),
-                            "gallery confirmation deletes common gallery file " + gallery);
                     ui.Back(); Require(exits == 1 && !ui.IsVisible, "home Back returns to title");
                     session.StartNewGame(false); session.Save();
                     Require(session.CanSave && session.HasLoadedSave, "explicit new game can reuse slot");
                 }
+                VerifyPostPatchFileSelectReload(directory);
                 Debug.Log("LOVEPLUS_DATA_MANAGEMENT_UI_OK: " + output);
 
                 Button Button(string name) => root.GetComponentsInChildren<Transform>().Single(t => t.name == name).GetComponentInChildren<Button>();
@@ -487,6 +499,129 @@ namespace LovePlus.Demo.Editor
                 s.Write(e.Bytes, 0, e.Bytes.Length);
             }
             return fullLpk;
+        }
+
+        private static void VerifyPostPatchFileSelectReload(string directory)
+        {
+            var previousMount = LovePlusResources.MountedRoot;
+            var reloadPersistent = Path.Combine(directory, "reload-persistent");
+            var patchLpk = CreatePatchUiFixture(reloadPersistent);
+            var activeRoot = Path.Combine(reloadPersistent, "LovePlusContent", "versions", new string('a', 64));
+
+            // Register FileSelectNative PNGs in rom/rom-index.json (exact on-device LovePlusRomDirectStore path)
+            // + loose HD UI replacement in extra/HighDefinition/UI/ (LovePlusLooseExtraStore path).
+            var samplePng = CreateTinyValidPng(new Color32(80, 180, 240, 255));
+            var upgradedPng = CreateTinyValidPng(new Color32(240, 120, 160, 255));
+            var romNativeDir = Path.Combine(activeRoot, "rom", "ui", "file-select-native");
+            var hdDir = Path.Combine(activeRoot, "extra", "HighDefinition", "UI");
+            Directory.CreateDirectory(romNativeDir);
+            Directory.CreateDirectory(hdDir);
+            File.WriteAllBytes(Path.Combine(romNativeDir, "D_Select_mode_Plate.png"), samplePng);
+            File.WriteAllBytes(Path.Combine(romNativeDir, "D_Select_b_btn_r01_a.png"), samplePng);
+            var lparBytes = File.ReadAllBytes(Path.Combine(activeRoot, "rom", "packs", "runtime-000.lpar"));
+            string ShaHex(byte[] b)
+            {
+                using var s = SHA256.Create();
+                return BitConverter.ToString(s.ComputeHash(b)).Replace("-", "").ToLowerInvariant();
+            }
+            File.WriteAllText(Path.Combine(activeRoot, "rom", "rom-index.json"), JsonConvert.SerializeObject(new
+            {
+                schema = LovePlusRomIndex.Schema,
+                packs = new[] { new { path = "rom/packs/runtime-000.lpar", size = lparBytes.Length, sha256 = ShaHex(lparBytes) } },
+                entries = new object[]
+                {
+                    new { resource = "LovePlusDemo/Test", pack = "rom/packs/runtime-000.lpar", offset = 8, length = 2, kind = "text", format = "json" },
+                    new { resource = "LovePlusDemo/UI/FileSelectNative/D_Select_mode_Plate", path = "rom/ui/file-select-native/D_Select_mode_Plate.png", kind = "texture", format = "png" },
+                    new { resource = "LovePlusDemo/UI/FileSelectNative/D_Select_b_btn_r01_a", path = "rom/ui/file-select-native/D_Select_b_btn_r01_a.png", kind = "texture", format = "png" },
+                },
+            }));
+            File.WriteAllBytes(Path.Combine(hdDir, "mode_plate_hd.png"), samplePng);
+            File.WriteAllText(Path.Combine(hdDir, "catalog.json"), JsonConvert.SerializeObject(new
+            {
+                entries = new[]
+                {
+                    new
+                    {
+                        resource = "LovePlusDemo/UI/FileSelectNative/D_Select_mode_Plate",
+                        highDefinition = "LovePlusDemo/HighDefinition/UI/mode_plate_hd",
+                        sourceBounds = new { x = 0f, y = 0f, width = 1f, height = 1f },
+                        targetBounds = new { x = 0f, y = 0f, width = 1f, height = 1f },
+                    }
+                }
+            }));
+
+            LovePlusResources.UnmountForReload();
+            try
+            {
+                var mount1 = LovePlusResources.Mount(activeRoot);
+                while (mount1.MoveNext()) { }
+
+                var beforePlate = LovePlusFileSelectArt.Load("D_Select_mode_Plate");
+                var beforeBtn = LovePlusFileSelectArt.Load("D_Select_b_btn_r01_a");
+                Require(beforePlate != null && beforePlate.texture != null && beforeBtn != null && beforeBtn.texture != null,
+                    "initial FileSelectNative sprites load from mounted content");
+                var beforeHd = LovePlusHighDefinitionUi.Resolve(beforePlate.texture);
+                Require(beforeHd != null && beforeHd.Texture != null,
+                    "initial HD UI replacement resolves from mounted content");
+
+                // Apply patch in-place (preserving exact same MountedRoot path) + overwrite HD PNG via patch
+                LovePlusOfflineContent.ApplyPatch(patchLpk, reloadPersistent);
+                File.WriteAllBytes(Path.Combine(hdDir, "mode_plate_hd.png"), upgradedPng);
+
+                // Simulate ReloadGameAfterResourcePatchCoroutine(): unmount & remount the identical directory path
+                LovePlusHighDefinitionUi.ClearAllUiResourceCaches();
+                LovePlusResources.UnmountForReload();
+                Require(beforePlate == null || beforePlate.texture == null,
+                    "unmounting destroyed old store-backed textures");
+
+                var mount2 = LovePlusResources.Mount(activeRoot);
+                while (mount2.MoveNext()) { }
+
+                var afterPlate = LovePlusFileSelectArt.Load("D_Select_mode_Plate");
+                var afterBtn = LovePlusFileSelectArt.Load("D_Select_b_btn_r01_a");
+                Require(afterPlate != null && afterPlate.texture != null &&
+                    afterBtn != null && afterBtn.texture != null,
+                    "post-patch reload of identical MountedRoot returns fresh live FileSelectNative sprites instead of destroyed references");
+
+                var testHolder = new GameObject("PostPatchHDImageProbe", typeof(RectTransform));
+                try
+                {
+                    var hdImg = testHolder.AddComponent<LovePlusHighDefinitionUiImage>();
+                    hdImg.sprite = afterPlate;
+                    Require(hdImg.mainTexture != null && hdImg.mainTexture != Texture2D.whiteTexture,
+                        "post-patch LovePlusHighDefinitionUiImage resolves live texture instead of falling back to solid white square");
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(testHolder);
+                }
+            }
+            finally
+            {
+                LovePlusHighDefinitionUi.ClearAllUiResourceCaches();
+                LovePlusResources.UnmountForReload();
+                if (!string.IsNullOrEmpty(previousMount) && Directory.Exists(previousMount))
+                {
+                    var remount = LovePlusResources.Mount(previousMount);
+                    while (remount.MoveNext()) { }
+                }
+            }
+        }
+
+        private static byte[] CreateTinyValidPng(Color32 color)
+        {
+            var tex = new Texture2D(4, 4, TextureFormat.RGBA32, false);
+            try
+            {
+                var pixels = Enumerable.Repeat(color, 16).ToArray();
+                tex.SetPixels32(pixels);
+                tex.Apply(false, false);
+                return tex.EncodeToPNG();
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(tex);
+            }
         }
 
         private static void Require(bool condition, string message)

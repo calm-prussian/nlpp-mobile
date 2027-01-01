@@ -229,6 +229,8 @@ namespace LovePlus.Content
         };
         public static string MountedRoot { get; private set; }
         public static string RomRoot { get; private set; }
+        public static int MountGeneration { get; private set; }
+        public static event Action Unmounted;
         public static bool HasRomStore => romStore != null;
         public static bool HasLooseExtraStore => looseExtraStore != null;
 
@@ -421,6 +423,7 @@ namespace LovePlus.Content
                 looseExtraStore = mountedLooseExtra;
                 MountedRoot = root;
                 RomRoot = ResolveRomRoot(root);
+                MountGeneration++;
                 Environment.SetEnvironmentVariable("LOVEPLUS_EXTERNAL_CONTENT_ROOT", RomRoot);
                 success = true;
                 LovePlus.Models.LovePlusModelLoadTiming.Mark(timing, "startup/mount-publish");
@@ -462,7 +465,10 @@ namespace LovePlus.Content
         /// </summary>
         public static void UnmountForReload()
         {
+            var previousRoot = MountedRoot;
             UnmountForTests();
+            LovePlusRomDirectStore.InvalidateFastMountSnapshots(previousRoot);
+            LovePlus.Models.LovePlusEmbeddedNativeMaterials.ClearPreparedTextures();
             LovePlus.Models.LovePlusFashionTextureLibrary.ClearSharedCache();
             LovePlus.Models.LovePlusModelDebugLibrary.ClearSharedCache();
             string fallbackSbinirRoot = null;
@@ -498,6 +504,16 @@ namespace LovePlus.Content
             assets = null;
             MountedRoot = null;
             RomRoot = null;
+            MountGeneration++;
+            var handlers = Unmounted;
+            if (handlers != null)
+            {
+                foreach (var handler in handlers.GetInvocationList())
+                {
+                    try { ((Action)handler)(); }
+                    catch (Exception ex) { Debug.LogWarning("LOVEPLUS_RESOURCE_UNMOUNT_HANDLER: " + ex.Message); }
+                }
+            }
         }
 
         public static T Load<T>(string path) where T : Object

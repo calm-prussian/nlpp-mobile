@@ -433,10 +433,29 @@ namespace LovePlus.Demo.Editor
                 on.anchoredPosition.x == redrawn.anchoredPosition.x && on.anchoredPosition.y < redrawn.anchoredPosition.y,
                 "Background blur must use the same two button columns as background quality.");
             var panel = Rect("Settings Panel");
+            var panelArea = Rect("Sound Panel Area");
+            var body = Rect("Sound Panel Body");
             var help = Rect("Help View Label");
-            var topGap = panel.rect.yMax - help.anchoredPosition.y - help.rect.yMax;
-            Require(topGap >= 6f && topGap <= 16f && on.anchoredPosition.y + on.rect.yMin >= panel.rect.yMin + 10f,
-                "Help and blur controls must fit inside the panel with padding at each edge.");
+            var skinshipLabel = RequireTransform(root, "Skinship Tuning Label").GetComponent<Text>();
+            Require(skinshipLabel != null && skinshipLabel.text == "接吻触摸判定",
+                "Skinship tuning label must read 接吻触摸判定.");
+            var topGap = body.rect.yMax - help.anchoredPosition.y - help.rect.yMax;
+            Require(topGap >= 6f && topGap <= 16f && on.anchoredPosition.y + on.rect.yMin >= body.rect.yMin + 10f,
+                "Help and blur controls must fit inside the panel body with padding at each edge.");
+            var scaledPanelHeight = panel.rect.height * panel.localScale.y;
+            Require(scaledPanelHeight <= panelArea.rect.height + 0.5f && Mathf.Abs(panel.anchoredPosition.y) <= 0.5f,
+                "Settings Panel TelephonePlus frame must fit stationary inside Sound Panel Area so top and bottom borders never clip.");
+            var scroll = panel.GetComponentInChildren<ScrollRect>();
+            if (scroll != null && scroll.vertical)
+            {
+                scroll.verticalNormalizedPosition = 0f;
+                Canvas.ForceUpdateCanvases();
+                Require(Mathf.Abs(panel.anchoredPosition.y) <= 0.5f &&
+                    panel.rect.height * panel.localScale.y <= panelArea.rect.height + 0.5f,
+                    "Scrolling Sound Display to bottom must keep Settings Panel frame and borders stationary.");
+                scroll.verticalNormalizedPosition = 1f;
+                Canvas.ForceUpdateCanvases();
+            }
             Require(!settings.BlurSceneBackgrounds && blurOff.Selected && !blurOn.Selected,
                 "Background blur must default to off.");
             blurOn.onClick.Invoke();
