@@ -14,6 +14,7 @@ namespace LovePlus.Demo
         private LovePlusMyroomSaveDialog loverSaveDialog;
         private Transform loverHomeContent;
         private long loverHomeClockMinute = -1;
+        private long loverHomeIdlePollMinute = -1;
         private float loverHomeActionRefreshAt;
         private Transform loverHomeMenu;
         private LovePlusHomeActionPanel loverHomeActionPanel;
@@ -274,21 +275,53 @@ namespace LovePlus.Demo
                 RefreshLoverHomeCurrentAction(now);
             }
             var minute = now.Ticks / TimeSpan.TicksPerMinute;
-            if (minute == loverHomeClockMinute) return;
-            loverHomeClockMinute = minute;
-            RefreshLoverUiClock(loverHomeHud, now);
+            if (minute != loverHomeClockMinute)
+            {
+                loverHomeClockMinute = minute;
+                RefreshLoverUiClock(loverHomeHud, now);
+            }
+            // Original 0x4da218 -> 0x4cfb24 arms Home timer 7 every minute (with 5s retry
+            // in 0x4daf48 while a popup/dialog is open) and dispatches 0x4b8630 case 7
+            // (0x3b3cc8 refine_condition_rtc_event_interrupt) alongside 0x4b3558 due slots
+            // and 0x4da218 due appointments while idle on Lover Home.
+            if (minute == loverHomeIdlePollMinute || !IsLoverHomeIdleForClockPoll()) return;
+            loverHomeIdlePollMinute = minute;
             var wasAvailable = loverHomeNativeActionsAvailable;
             PollLoverHomeEconomyClock();
-            if (loverHomeNativeActionsAvailable && !applicationPaused && !profilePreviewOnly &&
-                !scenarioSessionActive && startupSequence?.IsLoading != true &&
-                loverSaveDialog?.IsVisible != true && settingsOverlay?.IsVisible != true)
+            if (loverHomeNativeActionsAvailable)
                 RefreshLoverHomeClockDeliveries(now, deliverMail: !wasAvailable);
             RefreshLoverHomeCurrentAction(now);
             RefreshLoverHomeSecondary(now, true);
             RefreshLoverHomeNativeAvailability(now);
             RefreshRoomBackground();
-            if (!wasAvailable && loverHomeNativeActionsAvailable) ContinueLoverHome(null);
+            if (loverHomeNativeActionsAvailable && !loverHomeAutoDispatchSuppressed)
+                ContinueLoverHome(null, includeWakeupSoon: !wasAvailable);
         }
+
+        private bool IsLoverHomeIdleForClockPoll() =>
+            loverHomeRoot != null && loverHomeRoot.activeInHierarchy && loverHomeHud != null &&
+            skipSession == null && !applicationPaused && !profilePreviewOnly &&
+            !IsMyroomDebugTest && dateTravelDebugOriginal == null &&
+            travelDreamDebugOriginal == null && voiceBlowDebugOriginal == null &&
+            storyModeSession?.StoryMode.Phase == LovePlusStoryModePhase.LoverHome &&
+            persistentSession?.Progression?.LoverMode?.IsActive == true &&
+            !persistentSession.HasScheduledEventCheckpoint &&
+            !LovePlusFriendTimeFlags.IsClockFrozen(persistentSession.ScenarioState) &&
+            !scenarioSessionActive && !IsScenarioRuntimeActive() && startupSequence?.IsLoading != true &&
+            !roomMenuTransition.IsPlaying && roomSleepTransition?.IsRunning != true &&
+            !LoverScheduleTransitionActive && cachedCanvasTransition?.IsRunning != true &&
+            loverSaveDialog?.IsVisible != true && endingSaveDialog?.IsVisible != true &&
+            settingsOverlay?.IsVisible != true && !IsHomeGuideVisible &&
+            questRewardOverlay?.activeInHierarchy != true &&
+            loverPasswordNoticeRoot?.activeInHierarchy != true &&
+            storyFailureOverlay?.activeInHierarchy != true &&
+            loverAllowanceNotice?.IsVisible != true &&
+            friendProgressPanel?.IsVisible != true && debugClockDialog?.IsVisible != true &&
+            !IsLoverIncomingTelephoneRinging && loverIncomingTelephoneTransaction == null &&
+            loverTelephoneTransaction == null && loverInvitationTransaction == null &&
+            loverCancellationTransaction == null && loverDateSession == null && callingDateSession == null &&
+            loverTravelSession == null && !loverTravelTransitioning &&
+            lplusHomeSession == null && !lplusEntering;
 
         private void PollLoverHomeEconomyClock()
         {

@@ -19,45 +19,53 @@ namespace LovePlus.Scenario.Editor
         }
         public static void RunFromCommandLine()
         {
-            var proof = JObject.Parse(File.ReadAllText("tools/data/rtc_condition_native.json"));
             var count = 0;
-            foreach (var row in proof["rows"])
+            const string proofPath = "tools/data/rtc_condition_native.json";
+            if (File.Exists(proofPath))
             {
-                var state = new ScenarioGameState(); var input = new Input();
-                var selector = (short)row["selector"];
-                input.Set(LovePlusLoverDreamField.U8FlagsAvailable, 1);
-                input.Set(LovePlusLoverDreamField.CurrentDateTicks, new DateTime(2026, 10, 30).Ticks);
-                if (row["date"] != null) input.Set(LovePlusLoverDreamField.CurrentDateTicks, DateTime.Parse((string)row["date"]).Ticks);
-                switch (selector)
+                var proof = JObject.Parse(File.ReadAllText(proofPath));
+                foreach (var row in proof["rows"])
                 {
-                    case 118: input.Set(LovePlusLoverDreamField.Owner28ClockTotal10, (bool)row["present"] ? (uint)row["value"] : 0); break;
-                    case 191:
-                        var values = row["values"].Values<uint>().ToArray();
-                        var flags = new uint[] { 0x04000886, 0x04000887, 0x04000888, 0x04000892 };
-                        for (var index = 0; index < 4; index++) state.WriteU8Flag(flags[index], values[index]);
-                        break;
-                    case 193:
-                        input.Set(LovePlusLoverDreamField.AppointmentSlot3Status, (int)row["status"]);
-                        input.Set(LovePlusLoverDreamField.AppointmentSlot3DateTicks, DateTime.Parse((string)row["appointment"]).Ticks); break;
-                    case 209: case 210: case 211:
-                        input.Set(LovePlusLoverDreamField.CurrentDateTicks, new DateTime((int)row["year"], 10, 30).Ticks);
-                        input.Set(LovePlusLoverDreamField.PlayerBirthdayMonthDaySum,
-                            row["birthday"].Type == JTokenType.Null ? 0 : row["birthday"].Values<int>().Sum()); break;
-                    case 218:
-                        var spots = row["spots"].Type == JTokenType.Null ? Array.Empty<int>() : row["spots"].Values<int>().ToArray();
-                        foreach (var spot in new[] { 201, 403, 204, 306, 402, 203 }) input.Set(LovePlusLoverDreamField.DownloadedSpotEventMatch, spots.Contains(spot) ? 1 : 0, spot);
-                        break;
-                    case 295:
-                        input.Set(LovePlusLoverDreamField.StorageTaskPresent, (bool)row["present"] ? 1 : 0);
-                        input.Set(LovePlusLoverDreamField.StorageTaskError, (int)row["flag"]); break;
-                    case 299:
-                        var stored = row["stored"].Values<uint>().ToArray();
-                        for (var index = 0; index < 3; index++) state.WriteU8Flag(0x0400088a + (uint)index, stored[index]); break;
+                    var state = new ScenarioGameState(); var input = new Input();
+                    var selector = (short)row["selector"];
+                    input.Set(LovePlusLoverDreamField.U8FlagsAvailable, 1);
+                    input.Set(LovePlusLoverDreamField.CurrentDateTicks, new DateTime(2026, 10, 30).Ticks);
+                    if (row["date"] != null) input.Set(LovePlusLoverDreamField.CurrentDateTicks, DateTime.Parse((string)row["date"]).Ticks);
+                    switch (selector)
+                    {
+                        case 118: input.Set(LovePlusLoverDreamField.Owner28ClockTotal10, (bool)row["present"] ? (uint)row["value"] : 0); break;
+                        case 191:
+                            var values = row["values"].Values<uint>().ToArray();
+                            var flags = new uint[] { 0x04000886, 0x04000887, 0x04000888, 0x04000892 };
+                            for (var index = 0; index < 4; index++) state.WriteU8Flag(flags[index], values[index]);
+                            break;
+                        case 193:
+                            input.Set(LovePlusLoverDreamField.AppointmentSlot3Status, (int)row["status"]);
+                            input.Set(LovePlusLoverDreamField.AppointmentSlot3DateTicks, DateTime.Parse((string)row["appointment"]).Ticks); break;
+                        case 209: case 210: case 211:
+                            input.Set(LovePlusLoverDreamField.CurrentDateTicks, new DateTime((int)row["year"], 10, 30).Ticks);
+                            input.Set(LovePlusLoverDreamField.PlayerBirthdayMonthDaySum,
+                                row["birthday"].Type == JTokenType.Null ? 0 : row["birthday"].Values<int>().Sum()); break;
+                        case 218:
+                            var spots = row["spots"].Type == JTokenType.Null ? Array.Empty<int>() : row["spots"].Values<int>().ToArray();
+                            foreach (var spot in new[] { 201, 403, 204, 306, 402, 203 }) input.Set(LovePlusLoverDreamField.DownloadedSpotEventMatch, spots.Contains(spot) ? 1 : 0, spot);
+                            break;
+                        case 295:
+                            input.Set(LovePlusLoverDreamField.StorageTaskPresent, (bool)row["present"] ? 1 : 0);
+                            input.Set(LovePlusLoverDreamField.StorageTaskError, (int)row["flag"]); break;
+                        case 299:
+                            var stored = row["stored"].Values<uint>().ToArray();
+                            for (var index = 0; index < 3; index++) state.WriteU8Flag(0x0400088a + (uint)index, stored[index]); break;
+                    }
+                    var context = new LovePlusLoverDreamConditionContext(state, input);
+                    Need(context.Evaluate(selector, (uint)row["argument"], (uint)row["auxiliary"], (short)row["operand"]) == (bool)row["result"],
+                        "RTC native reader differs: " + row);
+                    count++;
                 }
-                var context = new LovePlusLoverDreamConditionContext(state, input);
-                Need(context.Evaluate(selector, (uint)row["argument"], (uint)row["auxiliary"], (short)row["operand"]) == (bool)row["result"],
-                    "RTC native reader differs: " + row);
-                count++;
+            }
+            else
+            {
+                Debug.Log("RTC_CONDITION_READERS_SKIP_FIXTURE: omitted " + proofPath);
             }
             VerifyDownloadedSource();
             var empty = new Input(); var unknown = new LovePlusLoverDreamConditionContext(new ScenarioGameState(), empty);

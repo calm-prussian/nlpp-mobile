@@ -15,6 +15,7 @@ namespace LovePlus.Demo
         private bool loverSleepDispatching;
         private LovePlusScreenTransition roomSleepTransition;
         private bool loverAppointmentAutoDispatching, loverAppointmentAutoAttempted, loverAppointmentAutoSuppressed;
+        private bool loverHomeAutoDispatchSuppressed;
 
         private void HideLoverHome()
         {
@@ -55,12 +56,15 @@ namespace LovePlus.Demo
             try { ObserveLoverHomeClock(); }
             catch (Exception exception) { clockFailure = exception.Message; }
             loverHomeNativeActionsAvailable = clockFailure == null;
+            loverHomeAutoDispatchSuppressed = suppressAutoDispatch;
+            var homeClock = storyModeSession.LoverCurrentDay?.ObservedAt ?? LoverLocalNow;
+            loverHomeClockMinute = loverHomeIdlePollMinute = homeClock.Ticks / TimeSpan.TicksPerMinute;
             if (storyModeSession.LoverCurrentDay?.ObservedAt is DateTime observedAt)
             {
                 audioPresentation?.PlayHomeMusic(LovePlusLoverHomeBgmResolver.ResolveSelector(observedAt));
                 if (loverHomeNativeActionsAvailable) RefreshLoverHomeClockDeliveries(observedAt, deliverMail: true);
             }
-            RefreshLoverHomeCurrentAction(storyModeSession.LoverCurrentDay?.ObservedAt ?? DateTime.Now);
+            RefreshLoverHomeCurrentAction(homeClock);
             RefreshLoverHomePresentation();
             itemSpritePresenter?.SetSurfaceVisible(true);
             loverSleepButton.interactable = loverHomeNativeActionsAvailable;
@@ -125,7 +129,7 @@ namespace LovePlus.Demo
             return context.Evaluate;
         }
 
-        private void ContinueLoverHome(string clockFailure)
+        private void ContinueLoverHome(string clockFailure, bool includeWakeupSoon = true)
         {
             if (profilePreviewOnly) return;
             var sleep = persistentSession.Progression.LoverMode.CurrentSleep;
@@ -137,7 +141,9 @@ namespace LovePlus.Demo
                     StartLoverHomeSleep();
                 else if (clockFailure == null)
                 {
-                    if (!TryDispatchLoverAutomaticAppointment() && !TryDispatchLoverHomeInterrupt()) DispatchLoverDueAction();
+                    if (!TryDispatchLoverAutomaticAppointment() &&
+                        !TryDispatchLoverHomeInterrupt(includeWakeupSoon))
+                        DispatchLoverDueAction();
                 }
             }
             if (!ShowQuestRewardNotice(loverHomeRoot, ContinueHome)) ContinueHome();
