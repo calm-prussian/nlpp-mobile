@@ -56,19 +56,65 @@ namespace LovePlus.Models
                     wrapModeV = samplingSource.wrapModeV,
                     anisoLevel = samplingSource.anisoLevel
                 };
-                for (var index = 0; index < decoded.Count; index++) result.SetPixels32(decoded[index].GetPixels32(), index);
+                for (var index = 0; index < decoded.Count; index++)
+                {
+                    var pixels = decoded[index].GetPixels32();
+                    if (TryHealLegacyLa8FaceColPixels(name, pixels))
+                        Debug.LogWarning($"LOVEPLUS_LEGACY_LA8_FACE_COL_HEALED: texture={name}, mip={index}");
+                    result.SetPixels32(pixels, index);
+                }
                 result.Apply(false, false);
                 return result;
             }
             catch
             {
-                if (result != null) UnityEngine.Object.Destroy(result);
+                if (result != null) DestroyOwned(result);
                 throw;
             }
             finally
             {
-                foreach (var level in decoded) UnityEngine.Object.Destroy(level);
+                foreach (var level in decoded) DestroyOwned(level);
             }
+        }
+
+        private static void DestroyOwned(UnityEngine.Object value)
+        {
+            if (value == null) return;
+            if (Application.isPlaying) UnityEngine.Object.Destroy(value);
+            else UnityEngine.Object.DestroyImmediate(value);
+        }
+
+        internal static bool IsLegacyLa8FaceColTextureName(string name)
+        {
+            var normalized = LovePlusFashionTextureLibrary.NormalizeName(name);
+            return string.Equals(normalized, "m_face_col", StringComparison.Ordinal) ||
+                string.Equals(normalized, "r_face_col", StringComparison.Ordinal) ||
+                string.Equals(normalized, "n_face_col_2", StringComparison.Ordinal);
+        }
+
+        // Legacy pre-1.0.0 BCLIM LA8 extraction swapped L and A bytes on face_col masks
+        // ([A=254, L=31] -> RGBA [254, 254, 254, 31], saturating TEV stage 0 to 1.0).
+        // Clean 1.0.0/1.1.0 textures have minA=0, maxA=255 and maxR=31/44, so they pass untouched.
+        public static bool TryHealLegacyLa8FaceColPixels(string textureName, Color32[] pixels)
+        {
+            if (pixels == null || pixels.Length == 0 || !IsLegacyLa8FaceColTextureName(textureName))
+                return false;
+            byte minA = 255, maxA = 0, maxR = 0;
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                var p = pixels[i];
+                if (p.a < minA) minA = p.a;
+                if (p.a > maxA) maxA = p.a;
+                if (p.r > maxR) maxR = p.r;
+            }
+            if (minA != maxA || (minA != 31 && minA != 44) || maxR < 250)
+                return false;
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                var p = pixels[i];
+                pixels[i] = new Color32(p.a, p.a, p.a, p.r);
+            }
+            return true;
         }
     }
 }

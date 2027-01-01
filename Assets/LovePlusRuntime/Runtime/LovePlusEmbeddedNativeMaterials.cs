@@ -116,7 +116,13 @@ namespace LovePlus.Models
                     }
                     texture = new Texture2D(levels[0].width, levels[0].height, TextureFormat.RGBA32, levels.Count, false)
                     { name=name, filterMode=FilterMode.Point, wrapMode=TextureWrapMode.Repeat };
-                    for (var i = 0; i < levels.Count; i++) texture.SetPixels32(levels[i].GetPixels32(), i);
+                    for (var i = 0; i < levels.Count; i++)
+                    {
+                        var pixels = levels[i].GetPixels32();
+                        if (LovePlusOriginalTexture.TryHealLegacyLa8FaceColPixels(name, pixels))
+                            Debug.LogWarning($"LOVEPLUS_LEGACY_LA8_FACE_COL_HEALED: texture={name}, mip={i}");
+                        texture.SetPixels32(pixels, i);
+                    }
                     texture.Apply(false, false);
                     return texture;
                 }

@@ -1,6 +1,7 @@
 #if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
 using LovePlus.Content;
@@ -243,14 +244,26 @@ namespace LovePlus.Demo
         private void ApplyPreviewTint()
         {
             // The isolated prefab has black placeholder constants until a fashion state is applied.
-            // Only touch the preview's owned hair materials, never the active gameplay character.
+            // Apply hair constant 1 and suntan 0 skin constant 0 across all preview materials
+            // (including face::material_3 face overlay), never touching the active gameplay character.
             Color tint = previewTint == 0
                 ? LovePlusDemoBootstrap.DefaultOriginalHairColor("mrn"[labGirl])
                 : (Color)TintColors[previewTint];
-            foreach (var material in previewHair)
+            ApplyLabPreviewMaterialState(labDraws.SelectMany(draw => draw.originals), tint);
+        }
+
+        public static void ApplyLabPreviewMaterialState(IEnumerable<Material> materials, Color tint)
+        {
+            if (materials == null) return;
+            var seen = new HashSet<Material>();
+            foreach (var material in materials)
             {
-                LovePlusNativeMaterialState.ApplyConstant1(material, tint);
-                if (material.HasProperty("_HairColor")) material.SetColor("_HairColor", tint);
+                if (material == null || !seen.Add(material)) continue;
+                LovePlusDemoBootstrap.ApplyFashionMaterialStateToMaterial(
+                    material,
+                    tint,
+                    0u,
+                    null);
             }
         }
 

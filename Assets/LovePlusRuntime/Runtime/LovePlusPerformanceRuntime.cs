@@ -710,7 +710,9 @@ namespace LovePlus.Models
                 var isEye = includeFaceLayers && texture != null &&
                     texture.name.EndsWith("_eye", StringComparison.Ordinal);
                 var isOverlay = includeFaceLayers &&
-                    source.name.StartsWith("face::material_3", StringComparison.Ordinal);
+                    (source.name.StartsWith("face::material_3", StringComparison.Ordinal) ||
+                     (texture != null &&
+                      LovePlusDemoBootstrap.IsOriginalFaceOverlayTextureName(texture.name)));
                 var isHair = texture != null &&
                     LovePlusDemoBootstrap.IsOriginalHairBaseTextureName(
                         texture.name);
@@ -775,7 +777,7 @@ namespace LovePlus.Models
 
         private static Texture FindTexture(Material material)
         {
-            foreach (var name in new[] { "_BaseColorTexture", "_BaseMap", "_MainTex" })
+            foreach (var name in new[] { "_BaseColorTexture", "baseColorTexture", "_BaseMap", "_MainTex" })
             {
                 if (material.HasProperty(name) && material.GetTexture(name) != null)
                 {

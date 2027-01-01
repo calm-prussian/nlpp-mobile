@@ -10469,19 +10469,20 @@ namespace LovePlus.Demo
 
         public static bool IsOriginalFaceOverlayTextureName(string textureName)
         {
-            if (string.IsNullOrEmpty(textureName))
+            var normalized = LovePlusFashionTextureLibrary.NormalizeName(textureName);
+            if (string.IsNullOrEmpty(normalized))
             {
                 return false;
             }
             foreach (var prefix in new[] { 'm', 'n', 'r' })
             {
                 if (string.Equals(
-                        textureName,
-                        $"Textures__{prefix}_face_col",
+                        normalized,
+                        $"{prefix}_face_col",
                         StringComparison.Ordinal) ||
                     string.Equals(
-                        textureName,
-                        $"Textures__{prefix}_face_col_2",
+                        normalized,
+                        $"{prefix}_face_col_2",
                         StringComparison.Ordinal))
                 {
                     return true;
@@ -10494,7 +10495,8 @@ namespace LovePlus.Demo
             Material material,
             Texture maskTexture,
             Texture detailTexture,
-            char characterPrefix)
+            char characterPrefix,
+            bool requireOriginalTextureArchive = false)
         {
             if (material == null)
             {
@@ -10504,7 +10506,7 @@ namespace LovePlus.Demo
             {
                 throw new ArgumentNullException(nameof(maskTexture));
             }
-            if (detailTexture == null)
+            if (detailTexture == null && !requireOriginalTextureArchive)
             {
                 throw new ArgumentNullException(nameof(detailTexture));
             }
@@ -10520,7 +10522,14 @@ namespace LovePlus.Demo
 
             material.mainTexture = maskTexture;
             material.color = Color.white;
-            material.SetTexture("_FaceDetailTex", detailTexture);
+            if (detailTexture != null)
+            {
+                material.SetTexture("_FaceDetailTex", detailTexture);
+            }
+            if (requireOriginalTextureArchive)
+            {
+                LovePlusNativeMaterialState.RequireOriginalTextureArchive(material);
+            }
             LovePlusNativeMaterialState.ConfigureTextureProgram(material, maskTexture);
             material.SetColor("_FaceConstant1", Color.black);
             material.SetColor(
@@ -10790,23 +10799,12 @@ namespace LovePlus.Demo
             {
                 foreach (var material in renderer.sharedMaterials)
                 {
-                    if (material == null)
-                    {
-                        continue;
-                    }
-                    var texture = FindOriginalTexture(material);
-                    if (material.HasProperty("_HairColor") &&
-                        IsOriginalHairTexture(texture))
-                    {
-                        material.SetColor("_HairColor", hairColor);
-                    }
-                    // 0x5ba1cc writes constant 1 to every model material,
-                    // including the face mask branch, not only the hair mesh.
-                    if (material.HasProperty("_FaceConstant1"))
-                        material.SetColor("_FaceConstant1", hairColor);
-                    LovePlusNativeMaterialState.ApplyConstant1(material, hairColor);
-                    LovePlusNativeMaterialState.ApplyConstant5(material, colorKind);
-                    LovePlusNativeMaterialState.Apply(material, suntanMode, suntanStrength);
+                    ApplyFashionMaterialStateToMaterial(
+                        material,
+                        hairColor,
+                        suntanMode,
+                        suntanStrength,
+                        colorKind);
                 }
             }
             Debug.Log(
@@ -10814,6 +10812,34 @@ namespace LovePlus.Demo
                 $"hair=[{string.Join(",", hairState)}], " +
                 $"suntan={suntanMode}, " +
                 $"level={suntanLevel}");
+        }
+
+        internal static void ApplyFashionMaterialStateToMaterial(
+            Material material,
+            Color hairColor,
+            uint suntanMode,
+            uint? suntanStrength,
+            byte colorKind = 0)
+        {
+            if (material == null)
+            {
+                return;
+            }
+            var texture = FindOriginalTexture(material);
+            if (material.HasProperty("_HairColor") &&
+                (IsOriginalHairTexture(texture) ||
+                 (material.HasProperty("_LovePlusFastTev") &&
+                  material.GetFloat("_LovePlusFastTev") == 5)))
+            {
+                material.SetColor("_HairColor", hairColor);
+            }
+            // 0x5ba1cc writes constant 1 to every model material,
+            // including the face mask branch, not only the hair mesh.
+            if (material.HasProperty("_FaceConstant1"))
+                material.SetColor("_FaceConstant1", hairColor);
+            LovePlusNativeMaterialState.ApplyConstant1(material, hairColor);
+            LovePlusNativeMaterialState.ApplyConstant5(material, colorKind);
+            LovePlusNativeMaterialState.Apply(material, suntanMode, suntanStrength);
         }
 
         private static readonly Unity.Profiling.ProfilerMarker FashionMaterialStateMarker =
@@ -10830,7 +10856,7 @@ namespace LovePlus.Demo
 
         private static Texture FindOriginalTexture(Material material)
         {
-            var textureProperties = new[] { "_BaseColorTexture", "_BaseMap", "_MainTex" };
+            var textureProperties = new[] { "_BaseColorTexture", "baseColorTexture", "_BaseMap", "_MainTex" };
             foreach (var property in textureProperties)
             {
                 if (!material.HasProperty(property))
