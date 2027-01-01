@@ -40,6 +40,7 @@ namespace LovePlus.Demo
         public bool ConfirmationVisible { get; private set; }
         public string LastError { get; private set; }
         public bool IsVisible => gameObject.activeSelf;
+        public bool IsResourceRestartPending => patchRestartPending;
 
         public void Initialize(Font uiFont, Func<int, LovePlusSaveDocument> readSlot, Action<int> deleteSlot, Action onClose,
             LovePlusJsonSaveStore importStore = null, Func<int, string> slotName = null, Action<int> onImported = null)
@@ -74,7 +75,7 @@ namespace LovePlus.Demo
 
         private void OpenSlotsFromButton()
         {
-            if (slotsBusy || importBusy || localBusy || patchBusy) return;
+            if (slotsBusy || importBusy || localBusy || patchBusy || patchRestartPending) return;
             PlaySoundEffect?.Invoke(0x0100031au);
             if (!Application.isPlaying || importStore == null)
             {
@@ -396,7 +397,7 @@ namespace LovePlus.Demo
             var back = LovePlusTexturedButton.CreateArced(safeArea, font, "返回", "返回",
                 Vector2.zero, true, Back);
             Anchor((RectTransform)back.transform, Vector2.zero);
-            back.interactable = !importBusy && !slotsBusy && !localBusy && !patchBusy;
+            back.interactable = !importBusy && !slotsBusy && !localBusy && !patchBusy && !patchRestartPending;
             if (slotList)
             {
                 confirm = LovePlusTexturedButton.CreateArced(safeArea, font, "确定", "确定",
@@ -426,7 +427,7 @@ namespace LovePlus.Demo
             gameButton.onClick.AddListener(OpenSlotsFromButton);
             LovePlusButtonPressSound.Bind(gameButton, () =>
             {
-                if (!slotsBusy && !importBusy && !localBusy && !patchBusy) PlaySoundEffect?.Invoke(0x01000319u);
+                if (!slotsBusy && !importBusy && !localBusy && !patchBusy && !patchRestartPending) PlaySoundEffect?.Invoke(0x01000319u);
             });
 
             var import = Card("3DS Save Import", layout, new Vector2(0, firstY - rowStep), new Vector2(218, cardHeight), importStore != null);
@@ -436,13 +437,13 @@ namespace LovePlus.Demo
             button.interactable = importStore != null;
             button.onClick.AddListener(() =>
             {
-                if (slotsBusy || importBusy || localBusy || patchBusy) return;
+                if (slotsBusy || importBusy || localBusy || patchBusy || patchRestartPending) return;
                 PlaySoundEffect?.Invoke(0x0100031au);
                 ShowImport();
             });
             LovePlusButtonPressSound.Bind(button, () =>
             {
-                if (!slotsBusy && !importBusy && !localBusy && !patchBusy) PlaySoundEffect?.Invoke(0x01000319u);
+                if (!slotsBusy && !importBusy && !localBusy && !patchBusy && !patchRestartPending) PlaySoundEffect?.Invoke(0x01000319u);
             });
 
             var local = Card("Local Save Transfer", layout, new Vector2(0, firstY - rowStep * 2f), new Vector2(218, cardHeight), importStore != null);
@@ -452,13 +453,13 @@ namespace LovePlus.Demo
             localButton.interactable = importStore != null;
             localButton.onClick.AddListener(() =>
             {
-                if (slotsBusy || importBusy || localBusy || patchBusy) return;
+                if (slotsBusy || importBusy || localBusy || patchBusy || patchRestartPending) return;
                 PlaySoundEffect?.Invoke(0x0100031au);
                 ShowLocalTransferMenu();
             });
             LovePlusButtonPressSound.Bind(localButton, () =>
             {
-                if (!slotsBusy && !importBusy && !localBusy && !patchBusy) PlaySoundEffect?.Invoke(0x01000319u);
+                if (!slotsBusy && !importBusy && !localBusy && !patchBusy && !patchRestartPending) PlaySoundEffect?.Invoke(0x01000319u);
             });
 
             var resPatch = Card("Resource Patch Import", layout, new Vector2(0, firstY - rowStep * 3f), new Vector2(218, cardHeight), true);
@@ -467,13 +468,13 @@ namespace LovePlus.Demo
             var resPatchButton = resPatch.gameObject.AddComponent<Button>();
             resPatchButton.onClick.AddListener(() =>
             {
-                if (slotsBusy || importBusy || localBusy || patchBusy) return;
+                if (slotsBusy || importBusy || localBusy || patchBusy || patchRestartPending) return;
                 PlaySoundEffect?.Invoke(0x0100031au);
                 ShowResourcePatch();
             });
             LovePlusButtonPressSound.Bind(resPatchButton, () =>
             {
-                if (!slotsBusy && !importBusy && !localBusy && !patchBusy) PlaySoundEffect?.Invoke(0x01000319u);
+                if (!slotsBusy && !importBusy && !localBusy && !patchBusy && !patchRestartPending) PlaySoundEffect?.Invoke(0x01000319u);
             });
         }
 

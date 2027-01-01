@@ -1,7 +1,10 @@
 package dev.loveplus.content;
 
+import android.content.ComponentName;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Looper;
@@ -285,5 +288,47 @@ public final class GraphicsActivity extends UnityPlayerActivity {
         if (prefs.getInt("choice", 0) == 0) return false;
         int savedFps = prefs.getInt("target_fps", 60);
         return prefs.edit().clear().putInt("target_fps", savedFps).commit();
+    }
+
+    public void restartApplication() {
+        if (prefs == null) prefs = getSharedPreferences("graphics_backend", MODE_PRIVATE);
+        if (prefs != null && prefs.getBoolean("starting", false)) {
+            prefs.edit().remove("starting").commit();
+        }
+        final Runnable relaunch = () -> {
+            PackageManager pm = getPackageManager();
+            String pkg = getPackageName();
+            Intent launchIntent = pm != null ? pm.getLaunchIntentForPackage(pkg) : null;
+            ComponentName component = (launchIntent != null && launchIntent.getComponent() != null)
+                ? launchIntent.getComponent()
+                : getComponentName();
+            Intent restartIntent = Intent.makeRestartActivityTask(component);
+            restartIntent.setPackage(pkg);
+            startActivity(restartIntent);
+            Runtime.getRuntime().exit(0);
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            relaunch.run();
+            return;
+        }
+        final Throwable[] failure = new Throwable[1];
+        final CountDownLatch latch = new CountDownLatch(1);
+        runOnUiThread(() -> {
+            try {
+                relaunch.run();
+            } catch (Throwable error) {
+                failure[0] = error;
+            } finally {
+                latch.countDown();
+            }
+        });
+        try {
+            latch.await(2000L, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
+        if (failure[0] != null) {
+            throw new RuntimeException("Failed to restart GraphicsActivity", failure[0]);
+        }
     }
 }
