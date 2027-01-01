@@ -21,11 +21,11 @@ namespace LovePlus.Scenario.Editor
         public static void RunFidelityRegressionFromCommandLine()
         {
             FriendConditionHistorySmokeTest.RunFromCommandLine();
-            LovePlus.Demo.Editor.LovePlusDeviceAcceptanceSavesSmokeTest.RunFromCommandLine();
+            LovePlusDemoEditorBridge.Invoke("LovePlus.Demo.Editor.LovePlusDeviceAcceptanceSavesSmokeTest", "RunFromCommandLine");
             RunFromCommandLine();
             ProcessRandomStreamSmokeTest.RunFromCommandLine();
             HomeDirectoryReloadSmokeTest.RunFromCommandLine();
-            LovePlus.Demo.Editor.LovePlusFriendGradeSmokeTest.RunFromCommandLine();
+            LovePlusDemoEditorBridge.Invoke("LovePlus.Demo.Editor.LovePlusFriendGradeSmokeTest", "RunFromCommandLine");
             FriendScheduleBoundaryAuditSmokeTest.RunFromCommandLine();
             NaturalDreamSmokeTest.RunFromCommandLine();
             LoverSleepHostSmokeTest.RunFromCommandLine();

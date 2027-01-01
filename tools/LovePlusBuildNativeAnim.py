@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import os
 from pathlib import Path
+import platform as platform_mod
 import shutil
 import subprocess
 import sys
@@ -39,11 +40,13 @@ def build_platform(
     cmake_bin: str,
     ndk_path: Path | None,
     run_tests: bool = True,
+    host_arch_only: bool = False,
 ) -> Path:
     build_dir = ROOT / "Builds" / "anim-native" / platform_name
     build_dir.mkdir(parents=True, exist_ok=True)
     source_dir = ROOT / "runtime" / "native"
 
+    launcher = shutil.which("ccache") or shutil.which("sccache")
     cfg_cmd = [
         cmake_bin,
         "-S",
@@ -52,6 +55,11 @@ def build_platform(
         str(build_dir),
         "-DCMAKE_BUILD_TYPE=Release",
     ]
+    if launcher:
+        cfg_cmd += [
+            f"-DCMAKE_C_COMPILER_LAUNCHER={launcher}",
+            f"-DCMAKE_CXX_COMPILER_LAUNCHER={launcher}",
+        ]
 
     if platform_name == "android":
         if ndk_path is None:
@@ -77,8 +85,9 @@ def build_platform(
         cfg_cmd += ["-A", "x64"]
         target = ROOT / "Assets/Plugins/x86_64/loveplus_anim.dll"
     else:
+        osx_arch = platform_mod.machine() if host_arch_only else "arm64;x86_64"
         cfg_cmd += [
-            "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64",
+            f"-DCMAKE_OSX_ARCHITECTURES={osx_arch}",
             "-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0",
             f"-DLOVEPLUS_BUILD_TESTS={'ON' if run_tests else 'OFF'}",
         ]
@@ -89,7 +98,8 @@ def build_platform(
     if platform_name == "macos" and run_tests:
         targets.append("loveplus_animation_c_api_test")
 
-    build_cmd = [cmake_bin, "--build", str(build_dir), "--target", *targets, "-j", "8"]
+    jobs = str(max(1, os.cpu_count() or 8))
+    build_cmd = [cmake_bin, "--build", str(build_dir), "--target", *targets, "-j", jobs]
     if platform_name == "windows":
         build_cmd += ["--config", "Release"]
     subprocess.run(build_cmd, check=True)
@@ -120,6 +130,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ndk", type=Path, default=None, help="Explicit Android NDK directory.")
     parser.add_argument("--cmake", default=shutil.which("cmake") or "cmake", help="Path to cmake executable.")
     parser.add_argument("--skip-tests", action="store_true", help="Skip host C ABI self-test during macOS build.")
+    parser.add_argument("--host-arch-only", action="store_true", help="For macOS local dev, build only the host architecture.")
     args = parser.parse_args(argv)
 
     ndk = resolve_ndk(args.ndk)
@@ -137,6 +148,7 @@ def main(argv: list[str] | None = None) -> int:
             cmake_bin=args.cmake,
             ndk_path=ndk,
             run_tests=not args.skip_tests,
+            host_arch_only=args.host_arch_only,
         )
         built_paths.append(f"{plat}:{out.relative_to(ROOT)}")
 

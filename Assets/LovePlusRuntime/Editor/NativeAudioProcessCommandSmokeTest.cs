@@ -28,12 +28,12 @@ namespace LovePlus.Scenario.Editor
             NativeVoiceQueueSmokeTest.RunSinkFromCommandLine();
             NativeSoundEffectPoolSmokeTest.RunFromCommandLine();
             NativeSoundEffectPoolSmokeTest.RunSinkFromCommandLine();
-            LovePlus.Demo.Editor.LovePlusRegisteredAllWaitSmokeTest.RunFromCommandLine();
+            LovePlusDemoEditorBridge.Invoke("LovePlus.Demo.Editor.LovePlusRegisteredAllWaitSmokeTest", "RunFromCommandLine");
             NativeSoundEnvelopeSmokeTest.RunFromCommandLine();
             SoundArchivePlayerSmokeTest.RunFromCommandLine();
-            LovePlus.Demo.Editor.LovePlusFashionDisplayReplayHostSmokeTest.RunFromCommandLine();
-            LovePlus.Demo.Editor.LovePlusReplaySelectSkipHostSmokeTest.RunFromCommandLine();
-            LovePlus.Demo.Editor.LovePlusExamCorrectHostSmokeTest.RunFromCommandLine();
+            LovePlusDemoEditorBridge.Invoke("LovePlus.Demo.Editor.LovePlusFashionDisplayReplayHostSmokeTest", "RunFromCommandLine");
+            LovePlusDemoEditorBridge.Invoke("LovePlus.Demo.Editor.LovePlusReplaySelectSkipHostSmokeTest", "RunFromCommandLine");
+            LovePlusDemoEditorBridge.Invoke("LovePlus.Demo.Editor.LovePlusExamCorrectHostSmokeTest", "RunFromCommandLine");
             LoverDateMediaSmokeTest.RunFromCommandLine();
             Debug.Log("LOVEPLUS_NATIVE_AUDIO_PROCESS_REGRESSIONS_OK");
         }

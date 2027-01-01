@@ -5,18 +5,20 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from tests._runtime_assemblies import primary_runtime_assembly, runtime_assemblies
 from tests.test_lover_skinship_compatibility import ROOT, MONO, UNITY, NEWTONSOFT
 
-ASSEMBLY = Path(os.environ.get('LOVEPLUS_TEST_RUNTIME_ASSEMBLY', ROOT/'Library/ScriptAssemblies/Assembly-CSharp.dll'))
+RUNTIME_ASSEMBLIES = runtime_assemblies(ROOT)
+ASSEMBLY = primary_runtime_assembly(ROOT)
 
-@unittest.skipUnless(all(p.is_file() for p in (ASSEMBLY, NEWTONSOFT, MONO/'bin/mono')), 'Requires full current Runtime and Unity Mono DLLs')
+@unittest.skipUnless(all(p.is_file() for p in (*RUNTIME_ASSEMBLIES, NEWTONSOFT, MONO/'bin/mono')), 'Requires full current Runtime and Unity Mono DLLs')
 class LoverClockRecoveryPartialRecordsTests(unittest.TestCase):
     def test_partial_records_atomicity_and_complete_original_rules(self):
         with tempfile.TemporaryDirectory(prefix='lover-clock-records-') as folder:
             out=Path(folder)
-            for p in (ASSEMBLY,NEWTONSOFT):shutil.copy2(p,out/p.name)
+            for p in (*RUNTIME_ASSEMBLIES, NEWTONSOFT):shutil.copy2(p,out/p.name)
             modules=UNITY/'Managed/UnityEngine';exe=out/'clock.exe'
-            refs=(out/ASSEMBLY.name,out/NEWTONSOFT.name,modules/'UnityEngine.CoreModule.dll',MONO/'lib/mono/4.5/Facades/netstandard.dll')
+            refs=(*(out/item.name for item in RUNTIME_ASSEMBLIES),out/NEWTONSOFT.name,modules/'UnityEngine.CoreModule.dll',MONO/'lib/mono/4.5/Facades/netstandard.dll')
             sources=('tests/fixtures/LoverClockRecoveryPartialHarness.cs','Assets/LovePlusRuntime/Editor/LoverClockRollbackSmokeTest.cs')
             result=subprocess.run([str(MONO/'bin/mono'),str(MONO/'lib/mono/4.5/csc.exe'),'-nologo','-out:'+str(exe),*('-r:'+str(p) for p in refs),*(str(ROOT/p) for p in sources)],capture_output=True,text=True)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)

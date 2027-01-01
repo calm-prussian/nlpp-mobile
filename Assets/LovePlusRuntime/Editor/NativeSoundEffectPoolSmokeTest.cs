@@ -15,7 +15,7 @@ namespace LovePlus.Scenario.Editor
         {
             RunFromCommandLine();
             RunSinkFromCommandLine();
-            LovePlus.Demo.Editor.LovePlusRegisteredAllWaitSmokeTest.RunRegressionsFromCommandLine();
+            LovePlusDemoEditorBridge.Invoke("LovePlus.Demo.Editor.LovePlusRegisteredAllWaitSmokeTest", "RunRegressionsFromCommandLine");
             Debug.Log("LOVEPLUS_NATIVE_SE_REGRESSIONS_OK");
         }
 

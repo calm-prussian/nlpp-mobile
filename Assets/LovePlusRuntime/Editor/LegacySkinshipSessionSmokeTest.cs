@@ -85,7 +85,8 @@ namespace LovePlus.Scenario.Editor
                 var runtime = new ScenarioRuntime(game, commands);
                 var missing = new ScenarioRuntime(game, commands);
                 var inputWords = new uint[] { 17, 32 };
-                var bare = LovePlus.Demo.Editor.LovePlusNativeWeatherSmokeTest.Execute(commands, missing, 865, inputWords);
+                var bare = LovePlusDemoEditorBridge.Invoke<ScenarioCommandResult>(
+                    "LovePlus.Demo.Editor.LovePlusNativeWeatherSmokeTest", "Execute", commands, missing, 865u, inputWords);
                 if (bare.ReturnValue != inputWords.Length) throw new Exception("865 lost its missing manager arity.");
                 var process = new LovePlusLoverScriptProcessState(interaction: control);
                 runtime.LoverScriptProcess = process;
@@ -94,7 +95,8 @@ namespace LovePlus.Scenario.Editor
                 for (byte mode = 0; mode < 4; mode++)
                 {
                     reaction.Mode = mode;
-                    var result = LovePlus.Demo.Editor.LovePlusNativeWeatherSmokeTest.Execute(commands, runtime, 865, inputWords);
+                    var result = LovePlusDemoEditorBridge.Invoke<ScenarioCommandResult>(
+                        "LovePlus.Demo.Editor.LovePlusNativeWeatherSmokeTest", "Execute", commands, runtime, 865u, inputWords);
                     var expected = mode == 1 ? 25u : mode == 2 ? 36u : 0u;
                     if (result.ReturnValue != expected) throw new Exception("865 sampled the wrong old controller field.");
                 }
@@ -108,7 +110,8 @@ namespace LovePlus.Scenario.Editor
                 {
                     var args = id == 53 ? new[] { unchecked((uint)strength), 0u, 9u } :
                         new[] { unchecked((uint)strength), 9u };
-                    var result = LovePlus.Demo.Editor.LovePlusNativeWeatherSmokeTest.Execute(commands, runtime, id, args);
+                    var result = LovePlusDemoEditorBridge.Invoke<ScenarioCommandResult>(
+                        "LovePlus.Demo.Editor.LovePlusNativeWeatherSmokeTest", "Execute", commands, runtime, id, args);
                     if (result.ReturnValue != args.Length || observed.StrengthPercent != expected)
                         throw new Exception($"{id} input {strength}: expected {expected}, got {observed.StrengthPercent}.");
                 }

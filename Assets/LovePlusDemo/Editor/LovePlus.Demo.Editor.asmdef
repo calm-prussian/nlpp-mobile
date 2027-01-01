@@ -1,0 +1,35 @@
+{
+  "name": "LovePlus.Demo.Editor",
+  "rootNamespace": "LovePlus.Demo.Editor",
+  "references": [
+    "LovePlus.GeneratedData",
+    "LovePlus.Runtime",
+    "LovePlus.Demo",
+    "LovePlus.Debug",
+    "LovePlus.Runtime.Editor",
+    "glTFast",
+    "glTFast.Editor",
+    "UnityEngine.UI",
+    "UnityEditor.UI",
+    "Unity.InputSystem",
+    "Unity.TextMeshPro",
+    "Unity.TextMeshPro.Editor",
+    "Unity.RenderPipelines.Universal.Runtime",
+    "Unity.RenderPipelines.Core.Runtime",
+    "Unity.RenderPipelines.Universal.Editor",
+    "Unity.RenderPipelines.Core.Editor",
+    "YarnSpinner.Unity",
+    "YarnSpinner.Unity.Editor"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

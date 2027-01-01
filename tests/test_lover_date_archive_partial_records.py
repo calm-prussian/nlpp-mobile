@@ -6,22 +6,24 @@ import subprocess
 import tempfile
 import unittest
 
+from tests._runtime_assemblies import primary_runtime_assembly, runtime_assemblies
 from tests.test_lover_skinship_compatibility import ROOT, MONO, UNITY, NEWTONSOFT
 
-ASSEMBLY = Path(os.environ.get('LOVEPLUS_TEST_RUNTIME_ASSEMBLY', ROOT / 'Library/ScriptAssemblies/Assembly-CSharp.dll'))
+RUNTIME_ASSEMBLIES = runtime_assemblies(ROOT)
+ASSEMBLY = primary_runtime_assembly(ROOT)
 
 
-@unittest.skipUnless(all(path.is_file() for path in (ASSEMBLY, NEWTONSOFT, MONO / 'bin/mono')),
+@unittest.skipUnless(all(path.is_file() for path in (*RUNTIME_ASSEMBLIES, NEWTONSOFT, MONO / 'bin/mono')),
                      'Requires freshly compiled runtime and Unity Mono dependencies')
 class LoverDateArchivePartialRecordsTests(unittest.TestCase):
     def test_missing_words_orphan_initialization_and_formal_save_restore(self):
         with tempfile.TemporaryDirectory(prefix='lover-date-archive-partial-') as directory:
             output = Path(directory)
-            for source in (ASSEMBLY, NEWTONSOFT):
+            for source in (*RUNTIME_ASSEMBLIES, NEWTONSOFT):
                 shutil.copy2(source, output / source.name)
             modules = UNITY / 'Managed/UnityEngine'
             executable = output / 'archive.exe'
-            references = (output / ASSEMBLY.name, output / NEWTONSOFT.name,
+            references = (*(output / item.name for item in RUNTIME_ASSEMBLIES), output / NEWTONSOFT.name,
                           modules / 'UnityEngine.CoreModule.dll', MONO / 'lib/mono/4.5/Facades/netstandard.dll')
             sources = ('tests/fixtures/LoverDateArchivePartialHarness.cs',
                        'Assets/LovePlusRuntime/Editor/LoverDateArchivePartialRecordsSmokeTest.cs')

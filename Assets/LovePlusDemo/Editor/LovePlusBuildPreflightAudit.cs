@@ -51,9 +51,8 @@ namespace LovePlus.Demo.Editor
 
         public static void RunAllPreprocessorsFromCommandLine()
         {
-            var preprocessors = typeof(LovePlusBuildPreflightAudit).Assembly
-                .GetTypes()
-                .Where(t => !t.IsAbstract && typeof(IPreprocessBuildWithReport).IsAssignableFrom(t))
+            var preprocessors = TypeCache.GetTypesDerivedFrom<IPreprocessBuildWithReport>()
+                .Where(t => !t.IsAbstract && !t.IsInterface && t.Namespace != null && t.Namespace.StartsWith("LovePlus.", StringComparison.Ordinal))
                 .Select(t => (IPreprocessBuildWithReport)Activator.CreateInstance(t))
                 .OrderBy(p => p.callbackOrder)
                 .ThenBy(p => p.GetType().Name, StringComparer.Ordinal)

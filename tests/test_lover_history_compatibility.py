@@ -8,15 +8,16 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests._runtime_assemblies import editor_assemblies, primary_runtime_assembly, runtime_assemblies
 from tests.test_lover_skinship_compatibility import ROOT, MONO, UNITY, NEWTONSOFT
 
-ASSEMBLY = Path(os.environ.get("LOVEPLUS_TEST_RUNTIME_ASSEMBLY",
-    ROOT / "Library/ScriptAssemblies/Assembly-CSharp.dll"))
-EDITOR_ASSEMBLY = Path(os.environ.get("LOVEPLUS_TEST_EDITOR_ASSEMBLY",
-    ROOT / "Library/ScriptAssemblies/Assembly-CSharp-Editor.dll"))
+RUNTIME_ASSEMBLIES = runtime_assemblies(ROOT)
+EDITOR_ASSEMBLIES = editor_assemblies(ROOT)
+ASSEMBLY = primary_runtime_assembly(ROOT)
+EDITOR_ASSEMBLY = EDITOR_ASSEMBLIES[0]
 
 
-@unittest.skipUnless(all(path.is_file() for path in (ASSEMBLY, EDITOR_ASSEMBLY, NEWTONSOFT, MONO / "bin/mono")),
+@unittest.skipUnless(all(path.is_file() for path in (*RUNTIME_ASSEMBLIES, *EDITOR_ASSEMBLIES, NEWTONSOFT, MONO / "bin/mono")),
                      "Requires matching freshly compiled runtime/Editor and Unity Mono dependency DLLs")
 class LoverHistoryCompatibilityTests(unittest.TestCase):
     def test_partial_records_and_new_receipts(self):
@@ -96,10 +97,12 @@ class LoverHistoryCompatibilityTests(unittest.TestCase):
                     source = ROOT / "extracted/partition0/romfs/Image/Package_00092" / (name + ".mlp")
                     self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(), expected)
                     shutil.copy2(source, output / source.name)
-            for source in (ASSEMBLY, EDITOR_ASSEMBLY, NEWTONSOFT):
+            for source in (*RUNTIME_ASSEMBLIES, *EDITOR_ASSEMBLIES, NEWTONSOFT):
                 shutil.copy2(source, output / source.name)
             modules = UNITY / "Managed/UnityEngine"
-            references = (output / ASSEMBLY.name, output / EDITOR_ASSEMBLY.name, output / NEWTONSOFT.name,
+            references = (*(output / item.name for item in RUNTIME_ASSEMBLIES),
+                          *(output / item.name for item in EDITOR_ASSEMBLIES),
+                          output / NEWTONSOFT.name,
                           modules / "UnityEngine.CoreModule.dll", modules / "UnityEditor.CoreModule.dll",
                           MONO / "lib/mono/4.5/Facades/netstandard.dll")
             executable = output / "history.exe"

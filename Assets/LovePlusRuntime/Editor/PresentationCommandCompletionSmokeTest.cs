@@ -13,7 +13,7 @@ namespace LovePlus.Scenario.Editor
             var failures = new List<Exception>();
             void Run(Action test) { try { test(); } catch (Exception error) { failures.Add(error); Debug.LogException(error); } }
             Run(CameraPresentationCommandSmokeTest.RunFromCommandLine);
-            Run(LovePlus.Demo.Editor.CameraPresentationHostSmokeTest.RunFromCommandLine);
+            Run(() => LovePlusDemoEditorBridge.Invoke("LovePlus.Demo.Editor.CameraPresentationHostSmokeTest", "RunFromCommandLine"));
             Run(PresentationCommandScriptFlowSmokeTest.RunFromCommandLine);
             if (failures.Count != 0) throw new AggregateException("Presentation remaining verification failed.", failures);
             Debug.Log("LOVEPLUS_PRESENTATION_REMAINING_PASS camera/formal; unchanged-passed-groups=unity-core-3.log,unity-remaining.log graphics=separate device=0");
@@ -30,8 +30,8 @@ namespace LovePlus.Scenario.Editor
             Run(PresentationControlCommandSmokeTest.RunFromCommandLine);
             Run(ScriptRandomAndFoodOffsetCommandSmokeTest.RunFromCommandLine);
             Run(VerifyRecognitionExclusions);
-            Run(LovePlus.Demo.Editor.CameraPresentationHostSmokeTest.RunFromCommandLine);
-            Run(LovePlus.Demo.Editor.LovePlusFoodOffsetHostSmokeTest.RunFromCommandLine);
+            Run(() => LovePlusDemoEditorBridge.Invoke("LovePlus.Demo.Editor.CameraPresentationHostSmokeTest", "RunFromCommandLine"));
+            Run(() => LovePlusDemoEditorBridge.Invoke("LovePlus.Demo.Editor.LovePlusFoodOffsetHostSmokeTest", "RunFromCommandLine"));
             Run(PresentationCommandScriptFlowSmokeTest.RunFromCommandLine);
             Run(FoodTableOffsetFormalFlowSmokeTest.RunFromCommandLine);
             Run(PhotographyInputSmokeTest.RunFromCommandLine);

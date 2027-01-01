@@ -2935,59 +2935,101 @@ namespace LovePlus.Demo.Editor
             }
         }
 
-        internal static void ApplyPlayerSettings()
+        internal static bool ApplyPlayerSettings()
         {
-            PlayerSettings.productName = "NLPP";
-            PlayerSettings.companyName = "LovePlus Fan Port Prototype";
-            PlayerSettings.bundleVersion = "1.0.7";
-            PlayerSettings.Android.bundleVersionCode = 1070;
-            PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
-            PlayerSettings.SplashScreen.show = false;
-            PlayerSettings.SplashScreen.showUnityLogo = false;
-            PlayerSettings.SplashScreen.backgroundColor = Color.white;
-            PlayerSettings.SplashScreen.unityLogoStyle =
-                PlayerSettings.SplashScreen.UnityLogoStyle.DarkOnLight;
-            PlayerSettings.allowedAutorotateToPortrait = true;
-            PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
-            PlayerSettings.allowedAutorotateToLandscapeLeft = false;
-            PlayerSettings.allowedAutorotateToLandscapeRight = false;
-            PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "dev.yseternal.loveplus");
-            PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.iOS, "dev.yseternal.loveplus");
+            var dirty = false;
+            void Set<T>(T current, T target, System.Action<T> apply)
+            {
+                if (!EqualityComparer<T>.Default.Equals(current, target))
+                {
+                    apply(target);
+                    dirty = true;
+                }
+            }
+
+            Set(PlayerSettings.productName, "NLPP", v => PlayerSettings.productName = v);
+            Set(PlayerSettings.companyName, "LovePlus Fan Port Prototype", v => PlayerSettings.companyName = v);
+            Set(PlayerSettings.defaultInterfaceOrientation, UIOrientation.Portrait, v => PlayerSettings.defaultInterfaceOrientation = v);
+            Set(PlayerSettings.SplashScreen.show, false, v => PlayerSettings.SplashScreen.show = v);
+            Set(PlayerSettings.SplashScreen.showUnityLogo, false, v => PlayerSettings.SplashScreen.showUnityLogo = v);
+            Set(PlayerSettings.SplashScreen.backgroundColor, Color.white, v => PlayerSettings.SplashScreen.backgroundColor = v);
+            Set(PlayerSettings.SplashScreen.unityLogoStyle, PlayerSettings.SplashScreen.UnityLogoStyle.DarkOnLight,
+                v => PlayerSettings.SplashScreen.unityLogoStyle = v);
+            Set(PlayerSettings.allowedAutorotateToPortrait, true, v => PlayerSettings.allowedAutorotateToPortrait = v);
+            Set(PlayerSettings.allowedAutorotateToPortraitUpsideDown, false, v => PlayerSettings.allowedAutorotateToPortraitUpsideDown = v);
+            Set(PlayerSettings.allowedAutorotateToLandscapeLeft, false, v => PlayerSettings.allowedAutorotateToLandscapeLeft = v);
+            Set(PlayerSettings.allowedAutorotateToLandscapeRight, false, v => PlayerSettings.allowedAutorotateToLandscapeRight = v);
+            Set(PlayerSettings.GetApplicationIdentifier(BuildTargetGroup.Android), "dev.yseternal.loveplus",
+                v => PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, v));
+            Set(PlayerSettings.GetApplicationIdentifier(BuildTargetGroup.iOS), "dev.yseternal.loveplus",
+                v => PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.iOS, v));
             var appIcon = AssetDatabase.LoadAssetAtPath<Texture2D>(AppIconPath);
             if (appIcon == null)
             {
                 throw new FileNotFoundException(
                     $"Required application icon is missing: {AppIconPath}");
             }
-            PlayerSettings.SetIconsForTargetGroup(
-                BuildTargetGroup.Android,
-                new[] { appIcon });
-            PlayerSettings.SetIconsForTargetGroup(
-                BuildTargetGroup.iOS,
-                new[] { appIcon });
-            PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel26;
-            PlayerSettings.iOS.targetOSVersionString = "13.0";
-
-            PlayerSettings.defaultScreenWidth = 360;
-            PlayerSettings.defaultScreenHeight = 640;
-            PlayerSettings.resizableWindow = false;
-            PlayerSettings.runInBackground = false;
-            PlayerSettings.gpuSkinning = true;
+            var androidIcons = PlayerSettings.GetIconsForTargetGroup(BuildTargetGroup.Android);
+            if (androidIcons == null || androidIcons.Length != 1 || androidIcons[0] != appIcon)
+            {
+                PlayerSettings.SetIconsForTargetGroup(BuildTargetGroup.Android, new[] { appIcon });
+                dirty = true;
+            }
+            var iosIcons = PlayerSettings.GetIconsForTargetGroup(BuildTargetGroup.iOS);
+            if (iosIcons == null || iosIcons.Length != 1 || iosIcons[0] != appIcon)
+            {
+                PlayerSettings.SetIconsForTargetGroup(BuildTargetGroup.iOS, new[] { appIcon });
+                dirty = true;
+            }
+            Set(PlayerSettings.Android.minSdkVersion, AndroidSdkVersions.AndroidApiLevel26, v => PlayerSettings.Android.minSdkVersion = v);
+            Set(PlayerSettings.iOS.targetOSVersionString, "13.0", v => PlayerSettings.iOS.targetOSVersionString = v);
+            Set(PlayerSettings.defaultScreenWidth, 360, v => PlayerSettings.defaultScreenWidth = v);
+            Set(PlayerSettings.defaultScreenHeight, 640, v => PlayerSettings.defaultScreenHeight = v);
+            Set(PlayerSettings.resizableWindow, false, v => PlayerSettings.resizableWindow = v);
+            Set(PlayerSettings.runInBackground, false, v => PlayerSettings.runInBackground = v);
+            Set(PlayerSettings.gpuSkinning, true, v => PlayerSettings.gpuSkinning = v);
+            return dirty;
         }
 
         internal static void ApplyAndroidDevelopmentSettings()
         {
-            PlayerSettings.SetScriptingBackend(
-                BuildTargetGroup.Android,
-                ScriptingImplementation.IL2CPP);
-            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
-            PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel26;
-            PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
-            PlayerSettings.Android.optimizedFramePacing = false;
-            PlayerSettings.stripEngineCode = true;
+            var dirty = false;
+            if (PlayerSettings.GetScriptingBackend(BuildTargetGroup.Android) != ScriptingImplementation.IL2CPP)
+            {
+                PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
+                dirty = true;
+            }
+            if (PlayerSettings.Android.targetArchitectures != AndroidArchitecture.ARM64)
+            {
+                PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+                dirty = true;
+            }
+            if (PlayerSettings.Android.minSdkVersion != AndroidSdkVersions.AndroidApiLevel26)
+            {
+                PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel26;
+                dirty = true;
+            }
+            if (PlayerSettings.Android.targetSdkVersion != AndroidSdkVersions.AndroidApiLevelAuto)
+            {
+                PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
+                dirty = true;
+            }
+            if (PlayerSettings.Android.optimizedFramePacing)
+            {
+                PlayerSettings.Android.optimizedFramePacing = false;
+                dirty = true;
+            }
+            if (!PlayerSettings.stripEngineCode)
+            {
+                PlayerSettings.stripEngineCode = true;
+                dirty = true;
+            }
             EditorUserBuildSettings.buildAppBundle = false;
             EditorUserBuildSettings.androidBuildSubtarget = MobileTextureSubtarget.ASTC;
-            AssetDatabase.SaveAssets();
+            if (dirty)
+            {
+                AssetDatabase.SaveAssets();
+            }
         }
 
         internal static void ApplyIosDevelopmentSettings()

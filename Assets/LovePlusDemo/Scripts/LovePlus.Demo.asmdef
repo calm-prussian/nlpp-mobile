@@ -1,0 +1,24 @@
+{
+  "name": "LovePlus.Demo",
+  "rootNamespace": "LovePlus.Demo",
+  "references": [
+    "LovePlus.GeneratedData",
+    "LovePlus.Runtime",
+    "glTFast",
+    "Unity.InputSystem",
+    "Unity.TextMeshPro",
+    "UnityEngine.UI",
+    "Unity.RenderPipelines.Universal.Runtime",
+    "Unity.RenderPipelines.Core.Runtime",
+    "YarnSpinner.Unity"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

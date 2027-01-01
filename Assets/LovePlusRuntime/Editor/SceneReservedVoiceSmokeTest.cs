@@ -40,7 +40,7 @@ namespace LovePlus.Scenario.Editor
             CheckProfileReaders();
             CheckNative104();
             CheckEffectiveKind();
-            LovePlus.Demo.Editor.LovePlusFriendNameVoiceSmokeTest.RunFromCommandLine();
+            LovePlusDemoEditorBridge.Invoke("LovePlus.Demo.Editor.LovePlusFriendNameVoiceSmokeTest", "RunFromCommandLine");
             NativeNameVoiceSmokeTest.RunFromCommandLine();
             Debug.Log("LOVEPLUS_SCENE_RESERVED_VOICE_OK original=38 native104=156");
         }

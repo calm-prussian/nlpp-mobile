@@ -172,6 +172,20 @@ def patch_whisper_encoder_reuse(extracted: Path) -> None:
     whisper_cpp.write_text(source, encoding='utf-8')
 
 
+def default_jobs() -> str:
+    return str(max(1, os.cpu_count() or 8))
+
+
+def ccache_cmake_args() -> list[str]:
+    launcher = shutil.which('ccache') or shutil.which('sccache')
+    if not launcher:
+        return []
+    return [
+        f'-DCMAKE_C_COMPILER_LAUNCHER={launcher}',
+        f'-DCMAKE_CXX_COMPILER_LAUNCHER={launcher}',
+    ]
+
+
 def prepare_sources(sources_dir: Path) -> Path:
     archive = download_verified(
         WHISPER_URL,
@@ -180,6 +194,10 @@ def prepare_sources(sources_dir: Path) -> Path:
         WHISPER_NAME,
     )
     extracted = sources_dir / WHISPER_NAME
+    stamp = extracted / '.loveplus-whisper-stamp'
+    expected_stamp = f'{WHISPER_VERSION}:{WHISPER_SHA256}:encoder-reuse-v1'
+    if extracted.is_dir() and stamp.is_file() and stamp.read_text(encoding='utf-8').strip() == expected_stamp:
+        return extracted
     if extracted.exists():
         shutil.rmtree(extracted)
     with tarfile.open(archive) as stream:
@@ -188,12 +206,15 @@ def prepare_sources(sources_dir: Path) -> Path:
                 raise ValueError('Unsafe upstream archive path')
         stream.extractall(sources_dir)
     patch_whisper_encoder_reuse(extracted)
+    stamp.write_text(expected_stamp + '\n', encoding='utf-8')
     return extracted
 
 
-def build_macos(cmake: str, sources_dir: Path, build_root: Path, target: Path) -> None:
+def build_macos(cmake: str, sources_dir: Path, build_root: Path, target: Path, host_arch_only: bool = False) -> None:
+    import platform as _platform
+    arches = (_platform.machine(),) if host_arch_only else ('arm64', 'x86_64')
     slices = []
-    for arch in ('arm64', 'x86_64'):
+    for arch in arches:
         build = build_root / f'macos-{arch}'
         command = [
             cmake, '-S', str(ROOT / 'runtime/asr'), '-B', str(build),
@@ -201,6 +222,7 @@ def build_macos(cmake: str, sources_dir: Path, build_root: Path, target: Path) -
             '-DCMAKE_BUILD_TYPE=Release',
             f'-DCMAKE_OSX_ARCHITECTURES={arch}',
             '-DCMAKE_OSX_DEPLOYMENT_TARGET=10.15',
+            *ccache_cmake_args(),
         ]
         if arch == 'arm64':
             command += ['-DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16']
@@ -215,15 +237,18 @@ def build_macos(cmake: str, sources_dir: Path, build_root: Path, target: Path) -
                 '-DGGML_F16C=OFF',
             ]
         subprocess.run(command, check=True)
-        subprocess.run([cmake, '--build', str(build), '--target', 'loveplus_asr', '-j', '8'], check=True)
+        subprocess.run([cmake, '--build', str(build), '--target', 'loveplus_asr', '-j', default_jobs()], check=True)
         slices.append(str(build / 'libloveplus_asr.dylib'))
     target.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(['lipo', '-create', '-output', str(target), *slices], check=True)
+    if len(slices) == 1:
+        shutil.copy2(slices[0], target)
+    else:
+        subprocess.run(['lipo', '-create', '-output', str(target), *slices], check=True)
 
 
-def build_platform(platform: str, cmake: str, ndk: Path, sources_dir: Path, build_root: Path) -> None:
+def build_platform(platform: str, cmake: str, ndk: Path, sources_dir: Path, build_root: Path, host_arch_only: bool = False) -> None:
     if platform == 'macos':
-        build_macos(cmake, sources_dir, build_root, ROOT / 'Assets/Plugins/macOS/libloveplus_asr.dylib')
+        build_macos(cmake, sources_dir, build_root, ROOT / 'Assets/Plugins/macOS/libloveplus_asr.dylib', host_arch_only=host_arch_only)
         return
 
     build = build_root / platform
@@ -231,6 +256,7 @@ def build_platform(platform: str, cmake: str, ndk: Path, sources_dir: Path, buil
         cmake, '-S', str(ROOT / 'runtime/asr'), '-B', str(build),
         f'-DASR_SOURCES={sources_dir}',
         '-DCMAKE_BUILD_TYPE=Release',
+        *ccache_cmake_args(),
     ]
     if platform == 'android':
         toolchain = ndk / 'build/cmake/android.toolchain.cmake'
@@ -259,7 +285,7 @@ def build_platform(platform: str, cmake: str, ndk: Path, sources_dir: Path, buil
         raise ValueError(f'Unsupported platform: {platform}')
 
     subprocess.run(command, check=True)
-    build_cmd = [cmake, '--build', str(build), '--target', 'loveplus_asr', '-j', '8']
+    build_cmd = [cmake, '--build', str(build), '--target', 'loveplus_asr', '-j', default_jobs()]
     if platform == 'windows':
         build_cmd += ['--config', 'Release']
     subprocess.run(build_cmd, check=True)
@@ -311,6 +337,9 @@ def main() -> None:
     parser.add_argument(
         '--skip-build', action='store_true',
         help='Skip compiling native plugins (useful when only running --download-model)')
+    parser.add_argument(
+        '--host-arch-only', action='store_true',
+        help='For macOS local dev, build only the current host CPU architecture instead of a Universal binary')
     args = parser.parse_args()
 
     build_root = ROOT / 'Builds/asr-native'
@@ -320,7 +349,7 @@ def main() -> None:
         extracted = prepare_sources(sources_dir)
         platforms = tuple(dict.fromkeys(args.platform or ('macos', 'android')))
         for platform in platforms:
-            build_platform(platform, args.cmake, args.ndk, sources_dir, build_root)
+            build_platform(platform, args.cmake, args.ndk, sources_dir, build_root, host_arch_only=args.host_arch_only)
         license_text = f'{WHISPER_NAME}\n' + (extracted / 'LICENSE').read_text(encoding='utf-8')
         (ROOT / 'runtime/asr/THIRD_PARTY_NOTICES.txt').write_text(license_text, encoding='utf-8')
         print('Built ASR plugins: ' + ', '.join(platforms))

@@ -45,7 +45,7 @@ namespace LovePlus.Scenario.Editor
             Run(RewardItemCommandSmokeTest.RunFromCommandLine);
             Run(LoverEventReplaySmokeTest.RunRewardQueriesFromCommandLine);
             Run(StartItemSpriteCommandSmokeTest.RunFromCommandLine);
-            Run(LovePlus.Demo.Editor.LovePlusStartItemSpriteHostSmokeTest.RunFromCommandLine);
+            Run(() => LovePlusDemoEditorBridge.Invoke("LovePlus.Demo.Editor.LovePlusStartItemSpriteHostSmokeTest", "RunFromCommandLine"));
             Run(LoverPrimaryInventorySmokeTest.RunFromCommandLine);
             Run(SharedStockSmokeTest.RunFromCommandLine);
             Run(TelephoneSpecialDayCommandSmokeTest.RunFromCommandLine);

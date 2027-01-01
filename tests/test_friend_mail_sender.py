@@ -7,17 +7,19 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests._runtime_assemblies import runtime_assemblies
 from tools.LovePlusNativePhysics import PhysicsOracle
 
 ROOT = Path(__file__).resolve().parents[1]
 MONO = Path('/Applications/Unity/Hub/Editor/2022.3.62f3c1/Unity.app/Contents/MonoBleedingEdge')
 CONDITION = ROOT / 'extracted/partition0/romfs/Image/Package_00092/condition.mlp'
 ASSEMBLIES = ROOT / 'Library/ScriptAssemblies'
+RUNTIME_ASSEMBLIES = runtime_assemblies(ROOT)
 
 
 @unittest.skipUnless(importlib.util.find_spec('unicorn') and CONDITION.exists() and
                      (ROOT / 'extracted/partition0/exefs/code.bin').exists() and
-                     (ASSEMBLIES / 'Assembly-CSharp.dll').exists() and (MONO / 'bin/mono').exists(),
+                     all(p.is_file() for p in RUNTIME_ASSEMBLIES) and (MONO / 'bin/mono').exists(),
                      'Requires original dump, Unicorn and compiled Unity assemblies')
 class FriendMailSenderTests(unittest.TestCase):
     def test_every_condition_sender_against_original_arm(self):
@@ -50,7 +52,7 @@ class FriendMailSenderTests(unittest.TestCase):
             executable = Path(temp) / 'sender.exe'
             subprocess.run([str(MONO / 'bin/mono'), str(MONO / 'lib/mono/4.5/csc.exe'),
                 '-nologo', '-nowarn:0436', '-out:' + str(executable),
-                '-r:' + str(ASSEMBLIES / 'Assembly-CSharp.dll'), '-r:' + str(dll),
+                *('-r:' + str(item) for item in RUNTIME_ASSEMBLIES), '-r:' + str(dll),
                 '-r:' + str(unity / 'UnityEngine.CoreModule.dll'),
                 '-r:' + str(MONO / 'lib/mono/4.5/Facades/netstandard.dll'),
                 str(ROOT / 'tests/fixtures/FriendMailSenderHarness.cs'),

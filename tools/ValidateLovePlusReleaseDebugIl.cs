@@ -25,10 +25,16 @@ internal static class ValidateLovePlusReleaseDebugIl
     {
         try
         {
-            Require(args.Length == 1, "Pass the compiled Android Assembly-CSharp.dll");
-            using (var assembly = AssemblyDefinition.ReadAssembly(args[0]))
+            Require(args.Length == 1 || args.Length == 2,
+                "Pass the compiled Android LovePlus.Demo.dll (and optional LovePlus.Runtime.dll) or legacy Assembly-CSharp.dll");
+            var demoPath = args[0];
+            var runtimePath = args.Length == 2 ? args[1] : Path.Combine(Path.GetDirectoryName(demoPath) ?? ".", "LovePlus.Runtime.dll");
+            using (var demoAssembly = AssemblyDefinition.ReadAssembly(demoPath))
+            using (var runtimeAssembly = File.Exists(runtimePath) && !string.Equals(Path.GetFullPath(runtimePath), Path.GetFullPath(demoPath), StringComparison.Ordinal)
+                ? AssemblyDefinition.ReadAssembly(runtimePath)
+                : null)
             {
-                var bootstrap = assembly.MainModule.Types.Single(type => type.FullName == "LovePlus.Demo.LovePlusDemoBootstrap");
+                var bootstrap = demoAssembly.MainModule.Types.Single(type => type.FullName == "LovePlus.Demo.LovePlusDemoBootstrap");
                 var method = bootstrap.Methods.Single(item => item.Name == "ShowInstructionDebug");
                 var il = method.Body.Instructions.Where(item => item.OpCode != OpCodes.Nop).ToArray();
                 Require(Calls(il[0], "UnityEngine.Application", "get_isEditor") &&
@@ -41,16 +47,22 @@ internal static class ValidateLovePlusReleaseDebugIl
                 var title = bootstrap.Methods.Single(item => item.Name == "DispatchTitleSelection");
                 Require(title.Body.Instructions.Any(item => Calls(item, bootstrap.FullName, "ShouldOpenTitleInstructionDebug")),
                     "Title dispatch omitted developer gate");
-                var registry = assembly.MainModule.Types.Single(type => type.FullName == "LovePlus.Scenario.NativeCommandRegistry");
+                var registryOwner = runtimeAssembly ?? demoAssembly;
+                var registry = registryOwner.MainModule.Types.Single(type => type.FullName == "LovePlus.Scenario.NativeCommandRegistry");
                 var constructor = registry.Methods.Single(item => item.IsConstructor && !item.IsStatic);
                 Require(constructor.Body.Instructions.Any(item => item.OpCode == OpCodes.Ldstr &&
                     (string)item.Operand == "Native command compatibility fallbacks are forbidden in non-development players."),
                     "Assembly lacks the non-Editor/non-Development preprocessor branch");
-                Require(!assembly.MainModule.AssemblyReferences.Any(item => item.Name.StartsWith("UnityEditor", StringComparison.Ordinal)),
-                    "Player assembly unexpectedly references UnityEditor");
+                Require(!demoAssembly.MainModule.AssemblyReferences.Any(item => item.Name.StartsWith("UnityEditor", StringComparison.Ordinal)),
+                    "Player demo assembly unexpectedly references UnityEditor");
+                if (runtimeAssembly != null)
+                {
+                    Require(!runtimeAssembly.MainModule.AssemblyReferences.Any(item => item.Name.StartsWith("UnityEditor", StringComparison.Ordinal)),
+                        "Player runtime assembly unexpectedly references UnityEditor");
+                }
                 using (var sha = SHA256.Create())
                     Console.WriteLine("LOVEPLUS_RELEASE_DEBUG_IL_OK sha256=" +
-                        BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(args[0]))).Replace("-", "").ToLowerInvariant());
+                        BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(demoPath))).Replace("-", "").ToLowerInvariant());
                 Console.WriteLine("Verified: non-Development branch, denied-entry return, title gate, no UnityEditor reference.");
                 Console.WriteLine("Scope: player assembly only; APK/IL2CPP/device UI not executed.");
             }

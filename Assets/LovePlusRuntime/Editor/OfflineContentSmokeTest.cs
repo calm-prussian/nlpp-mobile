@@ -615,8 +615,10 @@ namespace LovePlus.Content.Editor
             File.WriteAllText(plist,
                 "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
                 "<plist version=\"1.0\"><dict><key>CFBundleDisplayName</key><string>NLPP</string></dict></plist>");
-            LovePlus.Demo.Editor.LovePlusIosPhotoLibraryPostprocessor.EnsurePhotoLibraryKeys(plist);
-            LovePlus.Demo.Editor.LovePlusIosPhotoLibraryPostprocessor.EnsurePhotoLibraryKeys(plist);
+            LovePlus.Scenario.Editor.LovePlusDemoEditorBridge.Invoke(
+                "LovePlus.Demo.Editor.LovePlusIosPhotoLibraryPostprocessor", "EnsurePhotoLibraryKeys", plist);
+            LovePlus.Scenario.Editor.LovePlusDemoEditorBridge.Invoke(
+                "LovePlus.Demo.Editor.LovePlusIosPhotoLibraryPostprocessor", "EnsurePhotoLibraryKeys", plist);
             var xml = File.ReadAllText(plist);
             Require(xml.Contains("<key>UIFileSharingEnabled</key>") && xml.Contains("<true />"), "UIFileSharingEnabled enabled");
             Require(xml.Contains("<key>LSSupportsOpeningDocumentsInPlace</key>"), "LSSupportsOpeningDocumentsInPlace set");

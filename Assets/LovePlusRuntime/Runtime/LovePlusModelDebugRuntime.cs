@@ -8,7 +8,6 @@ using GLTFast;
 using GLTFast.Materials;
 using GLTFast.Schema;
 using LovePlus.Content;
-using LovePlus.Demo;
 using UnityEngine;
 using Animation = UnityEngine.Animation;
 using Material = UnityEngine.Material;
@@ -720,7 +719,7 @@ namespace LovePlus.Models
                 var isOverlay = FaceOverlayTexture != null &&
                     source.name.StartsWith("face::material_3", StringComparison.Ordinal);
                 var isHair = texture != null &&
-                    LovePlusDemoBootstrap.IsOriginalHairBaseTextureName(
+                    LovePlusOriginalMaterialConfiguration.IsOriginalHairBaseTextureName(
                         texture.name);
                 Material material;
                 if (isEye)
@@ -741,11 +740,11 @@ namespace LovePlus.Models
                         name = source.name + " [original face overlay]",
                         color = Color.white
                     };
-                    LovePlusDemoBootstrap.ConfigureOriginalFaceOverlayMaterial(
+                    LovePlusOriginalMaterialConfiguration.ConfigureOriginalFaceOverlayMaterial(
                         material,
                         texture,
                         FaceOverlayTexture,
-                        LovePlusDemoBootstrap.OriginalCharacterPrefix(
+                        LovePlusOriginalMaterialConfiguration.OriginalCharacterPrefix(
                             Asset.Entry.character));
                 }
                 else if (isHair)
@@ -754,7 +753,7 @@ namespace LovePlus.Models
                     {
                         name = source.name + " [original hair]"
                     };
-                    LovePlusDemoBootstrap.ConfigureOriginalHairMaterial(
+                    LovePlusOriginalMaterialConfiguration.ConfigureOriginalHairMaterial(
                         material,
                         texture,
                         requireOriginalTextureArchive: true);
@@ -765,7 +764,7 @@ namespace LovePlus.Models
                     {
                         name = source.name + " [original unlit]"
                     };
-                    LovePlusDemoBootstrap.ConfigureOriginalBaseMaterial(
+                    LovePlusOriginalMaterialConfiguration.ConfigureOriginalBaseMaterial(
                         material,
                         source.name,
                         texture);
