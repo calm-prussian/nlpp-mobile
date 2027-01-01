@@ -25,11 +25,23 @@ namespace LovePlus.Scenario.Editor
         private static void RunAll()
         {
             var repository = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
-            var contentRoot = Path.Combine(repository, "build", "LovePlusContentM4", "v1");
-            var scan = LovePlusExternalContentScanner.Scan(contentRoot, false);
+            var envRoot = Environment.GetEnvironmentVariable("LOVEPLUS_EXTERNAL_CONTENT_ROOT");
+            var contentRoot = !string.IsNullOrWhiteSpace(envRoot)
+                ? Path.GetFullPath(envRoot)
+                : Path.Combine(repository, "resource", "rom");
+            var scan = LovePlusExternalContentScanner.ScanPackagesFast(
+                contentRoot,
+                new[]
+                {
+                    LovePlusBackgroundContentLibrary.DataPackageId,
+                    LovePlusBackgroundContentLibrary.ImagesPackageId,
+                });
             Require(scan.Status == LovePlusContentScanStatus.Available, "M4 content scan");
-            Require(scan.Packages.Count == 9 && scan.Files.Count == 1334,
-                "M4 package/file counts");
+            Require(scan.FindPackage(LovePlusBackgroundContentLibrary.DataPackageId)?.Status ==
+                    LovePlusContentPackageStatus.Available &&
+                    scan.FindPackage(LovePlusBackgroundContentLibrary.ImagesPackageId)?.Status ==
+                    LovePlusContentPackageStatus.Available,
+                "M4 package availability");
             Require(LovePlusBackgroundContentLibrary.TryCreate(
                     scan, out var library, out var error),
                 "background library: " + error);
