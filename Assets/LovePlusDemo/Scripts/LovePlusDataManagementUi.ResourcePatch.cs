@@ -1,12 +1,11 @@
 using System;
-using System.Collections;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using LovePlus.Content;
+using LovePlus.Scenario;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 namespace LovePlus.Demo
@@ -23,6 +22,7 @@ namespace LovePlus.Demo
         private const float ResourcePatchPanelHeight = 368f;
         private bool patchPage;
         private bool patchBusy;
+        private bool patchRestartPending;
         private bool fullReimportCancelRequested;
         private int patchVisit;
         private ResourceUpdateMode resourceUpdateMode = ResourceUpdateMode.UpgradeLpk;
@@ -48,11 +48,14 @@ namespace LovePlus.Demo
         private static string ResourcePatchPickerCache =>
             Path.Combine(Application.temporaryCachePath, "loveplus-patch-import");
 
-        /// <summary>Optional test/host override invoked right after a resource patch completes instead of reloading Scene 0.</summary>
+        /// <summary>Optional test/host override invoked when the user confirms restarting after a resource patch completes.</summary>
         internal Action<LovePlusOfflineContent.PatchApplyResult> OnResourcePatchApplied { get; set; }
 
-        /// <summary>Optional test/host override invoked right after a full .lpk re-import completes instead of reloading Scene 0.</summary>
+        /// <summary>Optional test/host override invoked when the user confirms restarting after a full .lpk re-import completes.</summary>
         internal Action<string> OnFullResourceReimported { get; set; }
+
+        /// <summary>Optional test/host override invoked when the user confirms restarting the application after resource import.</summary>
+        internal Action OnApplicationRestartRequested { get; set; }
 
         /// <summary>Optional persistent path override for isolated Editor smoke tests.</summary>
         internal string ResourcePatchPersistentOverride { get; set; }
@@ -64,13 +67,14 @@ namespace LovePlus.Demo
 
         public void ShowResourcePatch()
         {
-            if (slotsBusy || importBusy || localBusy || patchBusy || patchPage) return;
+            if (slotsBusy || importBusy || localBusy || patchBusy || patchRestartPending || patchPage) return;
             if (TryTitlePageTransition?.Invoke(ShowResourcePatch) == true) return;
             ReleaseResourcePatchFile();
             importPage = false;
             slotList = false;
             localMode = LocalTransferMode.None;
             patchPage = true;
+            patchRestartPending = false;
             resourceUpdateMode = ResourceUpdateMode.UpgradeLpk;
             patchSummary = null;
             fullPackSummary = null;
@@ -85,6 +89,7 @@ namespace LovePlus.Demo
             patchVisit++;
             patchPage = false;
             patchBusy = false;
+            patchRestartPending = false;
             fullReimportCancelRequested = false;
             resourceUpdateMode = ResourceUpdateMode.UpgradeLpk;
             patchSummary = null;
@@ -119,7 +124,7 @@ namespace LovePlus.Demo
 
         private void BackFromResourcePatch()
         {
-            if (patchBusy) return;
+            if (patchBusy || patchRestartPending) return;
             if (patchDialogRoot != null)
             {
                 DismissResourcePatchDialog();
@@ -176,21 +181,21 @@ namespace LovePlus.Demo
                 "重新导入完整资源lpk",
                 new Vector2(0, 86), new Vector2(198, 27),
                 ChooseFullResourceLpkFile, fontSize: 11);
-            fullBtn.interactable = !patchBusy;
+            fullBtn.interactable = !patchBusy && !patchRestartPending;
             fullBtn.Selected = fullPackSummary != null;
 
             var upgradeBtn = LovePlusTexturedButton.Create(body, font, "Choose Upgrade Resource Lpk",
                 "导入资源升级包lpk",
                 new Vector2(0, 54), new Vector2(198, 27),
                 ChooseUpgradeResourceLpkFile, fontSize: 11);
-            upgradeBtn.interactable = !patchBusy;
+            upgradeBtn.interactable = !patchBusy && !patchRestartPending;
             upgradeBtn.Selected = patchSummary != null && patchSummary.Group != "zip";
 
             var zipBtn = LovePlusTexturedButton.Create(body, font, "Choose Extra Resource Zip",
                 "导入附加资源包zip",
                 new Vector2(0, 22), new Vector2(198, 27),
                 ChooseExtraResourceZipFile, fontSize: 11);
-            zipBtn.interactable = !patchBusy;
+            zipBtn.interactable = !patchBusy && !patchRestartPending;
             zipBtn.Selected = patchSummary != null && patchSummary.Group == "zip";
 
             var detailBox = Card("Patch Inspection Summary", body, new Vector2(0, -56), new Vector2(198, 110), true);
@@ -206,7 +211,7 @@ namespace LovePlus.Demo
                 new Vector2(0, -140), new Vector2(198, 34), 10);
 
             var isFullMode = resourceUpdateMode == ResourceUpdateMode.FullLpkReimport;
-            var canApply = !patchBusy && !string.IsNullOrEmpty(selectedPatchPath) && File.Exists(selectedPatchPath) &&
+            var canApply = !patchBusy && !patchRestartPending && !string.IsNullOrEmpty(selectedPatchPath) && File.Exists(selectedPatchPath) &&
                            (isFullMode ? fullPackSummary != null : patchSummary != null);
             var applyBtn = LovePlusTexturedButton.CreateArced(safeArea, font, "Apply Resource Patch", "导入",
                 Vector2.zero, false, AskApplyCurrentResourcePackage);
@@ -278,7 +283,7 @@ namespace LovePlus.Demo
 
         private void ChooseUpgradeResourceLpkFile()
         {
-            if (patchBusy) return;
+            if (patchBusy || patchRestartPending) return;
             PlaySoundEffect?.Invoke(0x0100031au);
             resourceUpdateMode = ResourceUpdateMode.UpgradeLpk;
             patchBusy = true;
@@ -306,7 +311,7 @@ namespace LovePlus.Demo
 
         private void ChooseExtraResourceZipFile()
         {
-            if (patchBusy) return;
+            if (patchBusy || patchRestartPending) return;
             PlaySoundEffect?.Invoke(0x0100031au);
             resourceUpdateMode = ResourceUpdateMode.ExtraZip;
             patchBusy = true;
@@ -334,7 +339,7 @@ namespace LovePlus.Demo
 
         private void ChooseFullResourceLpkFile()
         {
-            if (patchBusy) return;
+            if (patchBusy || patchRestartPending) return;
             PlaySoundEffect?.Invoke(0x0100031au);
             resourceUpdateMode = ResourceUpdateMode.FullLpkReimport;
             patchBusy = true;
@@ -481,7 +486,7 @@ namespace LovePlus.Demo
 
         private void AskApplyCurrentResourcePackage()
         {
-            if (patchBusy || patchDialogRoot != null ||
+            if (patchBusy || patchRestartPending || patchDialogRoot != null ||
                 string.IsNullOrEmpty(selectedPatchPath) || !File.Exists(selectedPatchPath))
                 return;
 
@@ -534,24 +539,56 @@ namespace LovePlus.Demo
             return available;
         }
 
-        private async void ConfirmApplyResourcePatch()
+        private void ConfirmApplyResourcePatch()
         {
-            if (patchBusy || patchSummary == null || string.IsNullOrEmpty(selectedPatchPath)) return;
+            if (patchBusy || patchRestartPending || patchSummary == null || string.IsNullOrEmpty(selectedPatchPath))
+                return;
             PlaySoundEffect?.Invoke(0x0100031au);
             DismissResourcePatchDialog();
 
             var visit = patchVisit;
             var archivePath = selectedPatchPath;
             var persistent = ActivePatchPersistentPath;
+            var totalBytes = Math.Max(1L, patchSummary.TotalBytes);
+            var available = QueryAvailableStorageBytes(persistent);
+
+            if (!Application.isPlaying)
+            {
+                try
+                {
+                    var syncResult = LovePlusOfflineContent.ApplyPatch(
+                        archivePath,
+                        persistent,
+                        progress: null,
+                        cancelled: null,
+                        availableBytes: available);
+                    CompleteResourcePatchImport(syncResult, archivePath, persistent, visit);
+                }
+                catch (Exception ex)
+                {
+                    HandleResourcePatchApplyFailure(ex, visit);
+                }
+                return;
+            }
+
+            ConfirmApplyResourcePatchAsync(archivePath, persistent, totalBytes, available, visit);
+        }
+
+        private async void ConfirmApplyResourcePatchAsync(
+            string archivePath,
+            string persistent,
+            long totalBytes,
+            long available,
+            int visit)
+        {
             patchBusy = true;
             patchStatusMessage = "正在校验并写入覆盖资源，请勿关闭游戏…";
             Render();
             var loadingDialog = CreateResourcePatchDialog("Resource Patch Progress", "正在导入资源");
             loadingDialog.ShowLoading("正在计算 SHA-256 并合并资源…");
 
-            var available = QueryAvailableStorageBytes(persistent);
             long progressDone = 0;
-            long progressTotal = Math.Max(1L, patchSummary.TotalBytes);
+            long progressTotal = totalBytes;
             LovePlusOfflineContent.PatchApplyResult result;
             try
             {
@@ -577,43 +614,54 @@ namespace LovePlus.Demo
             }
             catch (Exception ex)
             {
-                if (this == null || visit != patchVisit) return;
-                patchBusy = false;
-                patchStatusMessage = "导入未完成：" + ex.Message;
-                Render();
-                CreateResourcePatchDialog("Resource Patch Failed", "导入失败")
-                    .ShowAcknowledgement("已自动回滚，原资源未受影响：\n" + ex.Message, DismissResourcePatchDialog, "确定");
+                HandleResourcePatchApplyFailure(ex, visit);
                 return;
             }
 
-            CleanupConsumedInboxOrTempFile(archivePath, persistent);
+            CompleteResourcePatchImport(result, archivePath, persistent, visit);
+        }
+
+        private void HandleResourcePatchApplyFailure(Exception ex, int visit)
+        {
             if (this == null || visit != patchVisit) return;
             patchBusy = false;
+            patchStatusMessage = "导入未完成：" + ex.Message;
+            Render();
+            CreateResourcePatchDialog("Resource Patch Failed", "导入失败")
+                .ShowAcknowledgement("已自动回滚，原资源未受影响：\n" + ex.Message, DismissResourcePatchDialog, "确定");
+        }
+
+        private void CompleteResourcePatchImport(
+            LovePlusOfflineContent.PatchApplyResult result,
+            string archivePath,
+            string persistent,
+            int visit)
+        {
+            CleanupConsumedInboxOrTempFile(archivePath, persistent);
+            if (this == null || visit != patchVisit) return;
+            FlushStateBeforeResourceRestart();
+            patchBusy = false;
+            patchRestartPending = true;
             patchSummary = null;
             var verNote = !string.IsNullOrEmpty(result.EffectiveVersion) ? $"\n当前资源版本：v{result.EffectiveVersion}" : "";
-            patchStatusMessage = $"导入完成（新增 {result.AddedFiles} / 覆盖 {result.OverwrittenFiles}）";
+            patchStatusMessage = $"导入完成（新增 {result.AddedFiles} / 覆盖 {result.OverwrittenFiles}），请重启应用生效。";
             Render();
 
+            var patchAppliedHook = OnResourcePatchApplied;
+            Action completionOverride = patchAppliedHook != null
+                ? () => patchAppliedHook(result)
+                : null;
             CreateResourcePatchDialog("Resource Patch Complete", "导入完成")
                 .ShowAcknowledgement(
-                    $"资源覆盖与校验成功！\n新增 {result.AddedFiles} 项，覆盖 {result.OverwrittenFiles} 项。{verNote}\n点击「确定」后将重新加载资源以生效。",
-                    () =>
-                    {
-                        DismissResourcePatchDialog();
-                        if (OnResourcePatchApplied != null)
-                        {
-                            OnResourcePatchApplied(result);
-                            return;
-                        }
-                        if (Application.isPlaying)
-                            StartCoroutine(ReloadGameAfterResourcePatchCoroutine());
-                    },
+                    $"资源覆盖与校验成功！\n新增 {result.AddedFiles} 项，覆盖 {result.OverwrittenFiles} 项。{verNote}\n{BuildPostImportRestartPrompt()}",
+                    () => ConfirmRestartAfterResourceUpdate(completionOverride),
                     "确定");
         }
 
-        private async void ConfirmReimportFullResourcePack()
+        private void ConfirmReimportFullResourcePack()
         {
-            if (patchBusy || fullPackSummary == null || string.IsNullOrEmpty(selectedPatchPath)) return;
+            if (patchBusy || patchRestartPending || fullPackSummary == null || string.IsNullOrEmpty(selectedPatchPath))
+                return;
             PlaySoundEffect?.Invoke(0x0100031au);
             DismissResourcePatchDialog();
 
@@ -623,7 +671,46 @@ namespace LovePlus.Demo
             var minVer = LovePlusOfflineContent.LoadMinimumResourceVersion();
             var maxVer = LovePlusOfflineContent.LoadRequiredResourceVersion();
             var targetVer = fullPackSummary.ContentVersion;
+            var totalBytes = Math.Max(1L, fullPackSummary.TotalBytes);
+            var available = QueryAvailableStorageBytes(persistent);
 
+            if (!Application.isPlaying)
+            {
+                try
+                {
+                    var syncDest = LovePlusOfflineContent.Import(
+                        archivePath,
+                        persistent,
+                        progress: null,
+                        cancelled: null,
+                        availableBytes: available,
+                        requireComplete: true,
+                        minimumContentVersion: minVer,
+                        maximumContentVersion: maxVer,
+                        allowReinstallActive: true,
+                        cleanupPreviousVersions: true);
+                    CompleteFullResourcePackReimport(syncDest, targetVer, archivePath, persistent, visit);
+                }
+                catch (Exception ex)
+                {
+                    HandleFullResourcePackReimportFailure(ex, visit);
+                }
+                return;
+            }
+
+            ConfirmReimportFullResourcePackAsync(archivePath, persistent, minVer, maxVer, targetVer, totalBytes, available, visit);
+        }
+
+        private async void ConfirmReimportFullResourcePackAsync(
+            string archivePath,
+            string persistent,
+            string minVer,
+            string maxVer,
+            string targetVer,
+            long totalBytes,
+            long available,
+            int visit)
+        {
             patchBusy = true;
             fullReimportCancelRequested = false;
             patchStatusMessage = "正在解压并校验完整资源包，请勿关闭游戏…";
@@ -639,9 +726,8 @@ namespace LovePlus.Demo
                 },
                 "取消");
 
-            var available = QueryAvailableStorageBytes(persistent);
             long progressDone = 0;
-            long progressTotal = Math.Max(1L, fullPackSummary.TotalBytes);
+            long progressTotal = totalBytes;
             string installedDest;
             try
             {
@@ -682,37 +768,48 @@ namespace LovePlus.Demo
             }
             catch (Exception ex)
             {
-                if (this == null || visit != patchVisit) return;
-                patchBusy = false;
-                fullReimportCancelRequested = false;
-                patchStatusMessage = "安装未完成：" + ex.Message;
-                Render();
-                CreateResourcePatchDialog("Full Pack Reimport Failed", "安装失败")
-                    .ShowAcknowledgement("原有资源与存档未受影响：\n" + ex.Message, DismissResourcePatchDialog, "确定");
+                HandleFullResourcePackReimportFailure(ex, visit);
                 return;
             }
 
-            CleanupConsumedInboxOrTempFile(archivePath, persistent);
+            CompleteFullResourcePackReimport(installedDest, targetVer, archivePath, persistent, visit);
+        }
+
+        private void HandleFullResourcePackReimportFailure(Exception ex, int visit)
+        {
             if (this == null || visit != patchVisit) return;
             patchBusy = false;
+            fullReimportCancelRequested = false;
+            patchStatusMessage = "安装未完成：" + ex.Message;
+            Render();
+            CreateResourcePatchDialog("Full Pack Reimport Failed", "安装失败")
+                .ShowAcknowledgement("原有资源与存档未受影响：\n" + ex.Message, DismissResourcePatchDialog, "确定");
+        }
+
+        private void CompleteFullResourcePackReimport(
+            string installedDest,
+            string targetVer,
+            string archivePath,
+            string persistent,
+            int visit)
+        {
+            CleanupConsumedInboxOrTempFile(archivePath, persistent);
+            if (this == null || visit != patchVisit) return;
+            FlushStateBeforeResourceRestart();
+            patchBusy = false;
+            patchRestartPending = true;
             fullPackSummary = null;
-            patchStatusMessage = $"完整资源包 v{targetVer} 安装完成！";
+            patchStatusMessage = $"完整资源包 v{targetVer} 安装完成，请重启应用生效。";
             Render();
 
+            var fullReimportedHook = OnFullResourceReimported;
+            Action completionOverride = fullReimportedHook != null
+                ? () => fullReimportedHook(installedDest)
+                : null;
             CreateResourcePatchDialog("Full Pack Reimport Complete", "安装完成")
                 .ShowAcknowledgement(
-                    $"完整资源包 v{targetVer} 已激活并清理旧版缓存！\n所有游戏存档均已完整保留。\n点击「确定」重新加载游戏。",
-                    () =>
-                    {
-                        DismissResourcePatchDialog();
-                        if (OnFullResourceReimported != null)
-                        {
-                            OnFullResourceReimported(installedDest);
-                            return;
-                        }
-                        if (Application.isPlaying)
-                            StartCoroutine(ReloadGameAfterResourcePatchCoroutine());
-                    },
+                    $"完整资源包 v{targetVer} 已激活并清理旧版缓存！\n所有游戏存档均已完整保留。\n{BuildPostImportRestartPrompt()}",
+                    () => ConfirmRestartAfterResourceUpdate(completionOverride),
                     "确定");
         }
 
@@ -730,14 +827,107 @@ namespace LovePlus.Demo
             }
         }
 
-        private IEnumerator ReloadGameAfterResourcePatchCoroutine()
+        private static string BuildPostImportRestartPrompt()
         {
-            patchBusy = true;
-            yield return null;
-            LovePlusInventoryPanelUi.InvalidateImageIndexCache();
-            LovePlusHighDefinitionUi.ClearAllUiResourceCaches();
-            LovePlusResources.UnmountForReload();
-            yield return SceneManager.LoadSceneAsync(gameObject.scene.buildIndex, LoadSceneMode.Single);
+            if (!Application.isEditor && Application.platform == RuntimePlatform.IPhonePlayer)
+                return "请完全退出并重新打开游戏以加载新资源。";
+            return "点击「确定」后将重启应用以加载新资源。";
+        }
+
+        private static void FlushStateBeforeResourceRestart()
+        {
+            try { LovePlusPhotoAlbum.WaitPendingSaves(); }
+            catch (Exception ex) { Debug.LogWarning("LOVEPLUS_PHOTO_FLUSH_BEFORE_RESTART: " + ex.Message); }
+            try { PlayerPrefs.Save(); }
+            catch (Exception ex) { Debug.LogWarning("LOVEPLUS_PREFS_SAVE_BEFORE_RESTART: " + ex.Message); }
+        }
+
+        private void ConfirmRestartAfterResourceUpdate(Action completionOverride)
+        {
+            FlushStateBeforeResourceRestart();
+
+            var restartOverride = OnApplicationRestartRequested;
+            if (completionOverride != null || restartOverride != null)
+            {
+                patchRestartPending = false;
+                DismissResourcePatchDialog();
+                completionOverride?.Invoke();
+                restartOverride?.Invoke();
+                Render();
+                return;
+            }
+
+            if (!Application.isEditor && Application.platform == RuntimePlatform.Android)
+            {
+                CreateResourcePatchDialog("Resource Patch Restarting", "正在重启")
+                    .ShowLoading("正在重新启动应用…");
+                TryRestartAndroidApplication();
+                return;
+            }
+
+            if (!Application.isEditor && Application.platform == RuntimePlatform.IPhonePlayer)
+            {
+                CreateResourcePatchDialog("Resource Patch Manual Restart Required", "请重启游戏")
+                    .ShowMessage("资源更新已生效。\n请从系统后台上滑关闭游戏，\n再重新打开以加载新资源。");
+                return;
+            }
+
+#if UNITY_EDITOR
+            patchRestartPending = false;
+            DismissResourcePatchDialog();
+            Render();
+            Debug.Log("LOVEPLUS_RESOURCE_UPDATE_RESTART_REQUESTED");
+            if (Application.isPlaying && !Application.isBatchMode)
+                UnityEditor.EditorApplication.isPlaying = false;
+#else
+            DismissResourcePatchDialog();
+            Application.Quit(0);
+#endif
+        }
+
+        private static void TryRestartAndroidApplication()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try
+            {
+                using var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+                using var activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity");
+                if (activity != null)
+                {
+                    try
+                    {
+                        activity.Call("restartApplication");
+                        return;
+                    }
+                    catch (Exception bridgeEx)
+                    {
+                        Debug.LogWarning("LOVEPLUS_ANDROID_RESTART_BRIDGE_FALLBACK: " + bridgeEx.Message);
+                    }
+
+                    var packageName = activity.Call<string>("getPackageName");
+                    using var pm = activity.Call<AndroidJavaObject>("getPackageManager");
+                    using var launchIntent = pm?.Call<AndroidJavaObject>("getLaunchIntentForPackage", packageName);
+                    using var component = launchIntent?.Call<AndroidJavaObject>("getComponent")
+                                          ?? activity.Call<AndroidJavaObject>("getComponentName");
+                    if (component != null)
+                    {
+                        using var intentClass = new AndroidJavaClass("android.content.Intent");
+                        using var restartIntent = intentClass.CallStatic<AndroidJavaObject>("makeRestartActivityTask", component);
+                        restartIntent.Call<AndroidJavaObject>("setPackage", packageName);
+                        activity.Call("startActivity", restartIntent);
+                        using var runtimeClass = new AndroidJavaClass("java.lang.Runtime");
+                        using var runtime = runtimeClass.CallStatic<AndroidJavaObject>("getRuntime");
+                        runtime.Call("exit", 0);
+                        return;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("LOVEPLUS_ANDROID_RESTART_FAILED: " + ex);
+            }
+            Application.Quit(0);
+#endif
         }
     }
 }

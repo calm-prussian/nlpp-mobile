@@ -139,6 +139,16 @@ namespace LovePlus.Demo.Editor
                         "three resource update buttons are single-column full-width in required top-to-bottom order");
                     Render("resource-patch");
 
+                    var restartCount = 0;
+                    LovePlusOfflineContent.PatchApplyResult lastPatchResult = null;
+                    string lastFullReimportedRoot = null;
+                    var restartHookProp = typeof(LovePlusDataManagementUi).GetProperty("OnApplicationRestartRequested", BindingFlags.Instance | BindingFlags.NonPublic);
+                    var patchAppliedProp = typeof(LovePlusDataManagementUi).GetProperty("OnResourcePatchApplied", BindingFlags.Instance | BindingFlags.NonPublic);
+                    var fullReimportedProp = typeof(LovePlusDataManagementUi).GetProperty("OnFullResourceReimported", BindingFlags.Instance | BindingFlags.NonPublic);
+                    restartHookProp.SetValue(ui, (Action)(() => restartCount++));
+                    patchAppliedProp.SetValue(ui, (Action<LovePlusOfflineContent.PatchApplyResult>)(res => lastPatchResult = res));
+                    fullReimportedProp.SetValue(ui, (Action<string>)(dest => lastFullReimportedRoot = dest));
+
                     var inspectedPatch = LovePlusOfflineContent.InspectPatchArchive(stagedPatchLpk, patchPersistent);
                     typeof(LovePlusDataManagementUi).GetMethod("UseInspectedResourcePatch", BindingFlags.Instance | BindingFlags.NonPublic)
                         .Invoke(ui, new object[] { inspectedPatch, stagedPatchLpk, false });
@@ -150,6 +160,32 @@ namespace LovePlus.Demo.Editor
                     Render("resource-patch-confirmation");
                     ui.Back();
 
+                    Click("Apply Resource Patch");
+                    Click("Information Confirm");
+                    Require(ui.IsResourceRestartPending && restartCount == 0,
+                        "applying resource patch enters mandatory restart-pending dialog before invoking restart");
+                    var patchCompleteModal = root.GetComponentsInChildren<Transform>().SingleOrDefault(t => t.name == "Resource Patch Complete");
+                    Require(patchCompleteModal != null, "Resource Patch Complete modal dialog is displayed after patch import");
+                    var patchRestartDialog = patchCompleteModal.GetComponentInChildren<LovePlusInformationDialog>();
+                    Require(patchRestartDialog != null &&
+                        patchRestartDialog.TitleLabel.text == "导入完成" &&
+                        patchRestartDialog.MessageLabel.text.Contains("重启") &&
+                        patchRestartDialog.ConfirmButton.Label.text == "确定" &&
+                        !patchRestartDialog.CancelButton.gameObject.activeSelf,
+                        "resource patch completion uses single-button LovePlusInformationDialog prompting restart");
+                    Require(!Button("返回").IsInteractable() && !Button("Apply Resource Patch").IsInteractable(),
+                        "navigation and apply buttons are locked while restart confirmation is pending");
+                    ui.Back();
+                    Require(ui.IsResourceRestartPending &&
+                        root.GetComponentsInChildren<Transform>().Any(t => t.name == "Resource Patch Complete"),
+                        "Back/Escape cannot dismiss mandatory restart dialog without restarting");
+                    Render("resource-patch-restart-prompt");
+                    Click("Information Confirm");
+                    Require(!ui.IsResourceRestartPending && restartCount == 1 &&
+                        lastPatchResult != null && lastPatchResult.EffectiveVersion == "1.1.0" &&
+                        Button("返回").IsInteractable(),
+                        "confirming restart dialog triggers application restart hook cleanly");
+
                     var stagedOverlayZip = CreateOverlayZipFixture(directory, height);
                     var inspectedZip = LovePlusOfflineContent.InspectPatchArchive(stagedOverlayZip, patchPersistent);
                     typeof(LovePlusDataManagementUi).GetMethod("UseInspectedResourcePatch", BindingFlags.Instance | BindingFlags.NonPublic)
@@ -158,6 +194,13 @@ namespace LovePlus.Demo.Editor
                         Button("Choose Extra Resource Zip").GetComponent<LovePlusTexturedButton>().Selected,
                         "inspected standard .zip overlay enables Apply button and highlights extra zip button");
                     Render("resource-zip-selected");
+                    Click("Apply Resource Patch");
+                    Click("Information Confirm");
+                    Require(ui.IsResourceRestartPending && restartCount == 1,
+                        "applying extra .zip overlay also requires restart confirmation");
+                    Click("Information Confirm");
+                    Require(!ui.IsResourceRestartPending && restartCount == 2,
+                        "confirming extra .zip restart dialog invokes application restart hook");
 
                     var sampleFullLpk = CreateFullLpkUiFixture(directory, height);
                     var inspectedFull = LovePlusOfflineContent.InspectFullPackArchive(sampleFullLpk, "1.0.0", "1.1.0");
@@ -170,6 +213,25 @@ namespace LovePlus.Demo.Editor
                     Click("Apply Resource Patch");
                     Render("resource-full-reimport-confirmation");
                     ui.Back();
+                    Click("Apply Resource Patch");
+                    Click("Information Confirm");
+                    var fullCompleteModal = root.GetComponentsInChildren<Transform>().SingleOrDefault(t => t.name == "Full Pack Reimport Complete");
+                    Require(ui.IsResourceRestartPending && fullCompleteModal != null,
+                        "full .lpk reimport displays mandatory restart dialog");
+                    var fullRestartDialog = fullCompleteModal.GetComponentInChildren<LovePlusInformationDialog>();
+                    Require(fullRestartDialog != null &&
+                        fullRestartDialog.TitleLabel.text == "安装完成" &&
+                        fullRestartDialog.MessageLabel.text.Contains("重启") &&
+                        fullRestartDialog.ConfirmButton.Label.text == "确定",
+                        "full .lpk reimport dialog prompts user to restart app");
+                    Render("resource-full-reimport-restart-prompt");
+                    Click("Information Confirm");
+                    Require(!ui.IsResourceRestartPending && restartCount == 3 &&
+                        !string.IsNullOrEmpty(lastFullReimportedRoot) && Directory.Exists(lastFullReimportedRoot),
+                        "confirming full .lpk reimport restart dialog invokes restart hook after activating new pack");
+                    restartHookProp.SetValue(ui, null);
+                    patchAppliedProp.SetValue(ui, null);
+                    fullReimportedProp.SetValue(ui, null);
                     ui.Back();
 
                     Click("Local Save Transfer");
