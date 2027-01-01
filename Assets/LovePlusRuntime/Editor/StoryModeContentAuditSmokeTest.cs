@@ -1,7 +1,6 @@
 using System;
 using System.Linq;
 using LovePlus.Demo;
-using LovePlus.Demo.Editor;
 using UnityEditor;
 using UnityEngine;
 
@@ -68,12 +67,16 @@ namespace LovePlus.Scenario.Editor
                         value.Code == "EVENT_ROUTE_MISSING") == 10,
                 "missing route fails the development structural audit");
 
-            var builderAudit = LovePlusDemoBuilder.ValidateStoryModeContentForBuild(
-                allowProvisional: true);
+            var builderAudit = LovePlusDemoEditorBridge.Invoke<LovePlusStoryModeContentAuditResult>(
+                "LovePlus.Demo.Editor.LovePlusDemoBuilder", "ValidateStoryModeContentForBuild", true);
             Require(builderAudit.DevelopmentReady && !builderAudit.ReleaseReady,
                 "development builds retain explicit native parity blockers");
             var rejected = false;
-            try { LovePlusDemoBuilder.ValidateStoryModeContentForBuild(allowProvisional: false); }
+            try
+            {
+                LovePlusDemoEditorBridge.Invoke<LovePlusStoryModeContentAuditResult>(
+                    "LovePlus.Demo.Editor.LovePlusDemoBuilder", "ValidateStoryModeContentForBuild", false);
+            }
             catch (InvalidOperationException) { rejected = true; }
             Require(rejected, "release packaging must reject unresolved native parity");
         }

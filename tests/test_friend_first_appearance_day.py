@@ -9,15 +9,18 @@ import subprocess
 import tempfile
 import unittest
 
+from tests._runtime_assemblies import runtime_assemblies
+
 ROOT = Path(__file__).resolve().parents[1]
 MONO = Path('/Applications/Unity/Hub/Editor/2022.3.62f3c1/Unity.app/Contents/MonoBleedingEdge')
 ASSEMBLIES = ROOT / 'Library/ScriptAssemblies'
+RUNTIME_ASSEMBLIES = runtime_assemblies(ROOT)
 STAT = ROOT / 'unity-assets/content/LovePlusDemo/Runtime/FriendMode/condition_database.bytes'
 JSON_DLL = ROOT / 'Library/PackageCache/com.unity.nuget.newtonsoft-json@3.2.1/Runtime/Newtonsoft.Json.dll'
 
 
 @unittest.skipUnless((MONO / 'bin/mono').exists() and
-                     (ASSEMBLIES / 'Assembly-CSharp.dll').exists() and
+                     all(p.is_file() for p in RUNTIME_ASSEMBLIES) and
                      JSON_DLL.exists() and STAT.exists(),
                      'Requires compiled Unity runtime, Mono, Newtonsoft and original STAT')
 class FriendFirstAppearanceDayTests(unittest.TestCase):
@@ -28,7 +31,7 @@ class FriendFirstAppearanceDayTests(unittest.TestCase):
             compiled = subprocess.run([
                 str(MONO / 'bin/mono'), str(MONO / 'lib/mono/4.5/csc.exe'),
                 '-nologo', '-nowarn:0436', '-out:' + str(executable),
-                '-r:' + str(ASSEMBLIES / 'Assembly-CSharp.dll'),
+                *('-r:' + str(item) for item in RUNTIME_ASSEMBLIES),
                 '-r:' + str(JSON_DLL), '-r:' + str(unity / 'UnityEngine.CoreModule.dll'),
                 '-r:' + str(MONO / 'lib/mono/4.5/Facades/netstandard.dll'),
                 str(ROOT / 'tests/fixtures/FriendFirstAppearanceDayHarness.cs'),

@@ -1,8 +1,6 @@
 <linker>
-  <assembly fullname="Assembly-CSharp">
+  <assembly fullname="LovePlus.Runtime">
     <type fullname="LovePlus.Scenario.LovePlusGuideSnapshot" preserve="all" />
-    <type fullname="LovePlus.Demo.LovePlusTutorialPopupPanel/Catalog" preserve="all" />
-    <type fullname="LovePlus.Demo.LovePlusTutorialPopupPanel/ImageEntry" preserve="all" />
     <type fullname="LovePlus.Scenario.LovePlusRelationshipSnapshot" preserve="all" />
     <!-- Nullable normal/Retrospect Profile+34 must preserve missing versus -1. -->
     <type fullname="LovePlus.Scenario.LovePlusProgressionSnapshot" preserve="all" />
@@ -18,7 +16,6 @@
     <type fullname="LovePlus.Content.LovePlusUnityIndex" preserve="all" />
     <type fullname="LovePlus.Content.LovePlusUnityBundle" preserve="all" />
     <type fullname="LovePlus.Content.LovePlusUnityAsset" preserve="all" />
-    <type fullname="LovePlus.Demo.LovePlusContentSetup" preserve="all" />
     <!-- JSON presence and its restore callback must survive IL2CPP stripping. -->
     <type fullname="LovePlus.Scenario.LovePlusLoverItemInventory" preserve="all" />
     <!-- Daily archive summaries and nullable original owner fields use JSON. -->
@@ -46,5 +43,10 @@
     <type fullname="LovePlus.Scenario.LovePlusGeneratedMail/Girl" preserve="all" />
     <type fullname="LovePlus.Scenario.LovePlusGeneratedMail/Row" preserve="all" />
     <type fullname="LovePlus.Scenario.LovePlusGeneratedMail/Write" preserve="all" />
+  </assembly>
+  <assembly fullname="LovePlus.Demo">
+    <type fullname="LovePlus.Demo.LovePlusTutorialPopupPanel/Catalog" preserve="all" />
+    <type fullname="LovePlus.Demo.LovePlusTutorialPopupPanel/ImageEntry" preserve="all" />
+    <type fullname="LovePlus.Demo.LovePlusContentSetup" preserve="all" />
   </assembly>
 </linker>

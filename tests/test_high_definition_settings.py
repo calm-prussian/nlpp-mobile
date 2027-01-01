@@ -6,20 +6,20 @@ import subprocess
 import tempfile
 import unittest
 
-from tests.test_scheduled_interaction_lifecycle import ASSEMBLY
+from tests.test_scheduled_interaction_lifecycle import ASSEMBLY, RUNTIME_ASSEMBLIES
 from tests.test_lover_skinship_compatibility import ROOT, MONO, UNITY, NEWTONSOFT
 
 
 class HighDefinitionSettingsTests(unittest.TestCase):
-    @unittest.skipUnless(ASSEMBLY.is_file() and NEWTONSOFT.is_file(), 'Requires current complete runtime assembly')
+    @unittest.skipUnless(all(p.is_file() for p in RUNTIME_ASSEMBLIES) and NEWTONSOFT.is_file(), 'Requires current complete runtime assembly')
     def test_legacy_migration_and_independent_picture_quality(self):
         with tempfile.TemporaryDirectory(prefix='hd-pictures-') as directory:
             output = Path(directory)
-            for source in (ASSEMBLY, NEWTONSOFT):
+            for source in (*RUNTIME_ASSEMBLIES, NEWTONSOFT):
                 shutil.copy2(source, output / source.name)
             executable = output / 'query.exe'
             modules = UNITY / 'Managed/UnityEngine'
-            references = (output / ASSEMBLY.name, output / NEWTONSOFT.name,
+            references = (*(output / item.name for item in RUNTIME_ASSEMBLIES), output / NEWTONSOFT.name,
                           modules / 'UnityEngine.CoreModule.dll', MONO / 'lib/mono/4.5/Facades/netstandard.dll')
             compiled = subprocess.run([str(MONO / 'bin/mono'), str(MONO / 'lib/mono/4.5/csc.exe'),
                 '-nologo', '-out:' + str(executable), *('-r:' + str(path) for path in references),

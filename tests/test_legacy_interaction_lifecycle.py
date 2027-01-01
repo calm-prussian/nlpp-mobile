@@ -8,11 +8,11 @@ import subprocess
 import tempfile
 import unittest
 
-from tests.test_scheduled_interaction_lifecycle import ASSEMBLY, RESOURCES
+from tests.test_scheduled_interaction_lifecycle import ASSEMBLY, RESOURCES, RUNTIME_ASSEMBLIES
 from tests.test_lover_skinship_compatibility import ROOT, MONO, UNITY, NEWTONSOFT
 
 CONTENT = Path(os.environ.get('LOVEPLUS_TEST_ORIGINAL_CONTENT', ROOT / 'build/LovePlusContentFull/v1'))
-REQUIRED = (ASSEMBLY, NEWTONSOFT, MONO / 'bin/mono', RESOURCES / 'TitleNative.json', RESOURCES / 'NativeMotionTiming.json', RESOURCES / 'LoverCalendarNative.json',
+REQUIRED = (*RUNTIME_ASSEMBLIES, NEWTONSOFT, MONO / 'bin/mono', RESOURCES / 'TitleNative.json', RESOURCES / 'NativeMotionTiming.json', RESOURCES / 'LoverCalendarNative.json',
             CONTENT / 'catalog.json', ROOT / 'extracted/partition0/romfs/Image/Package_04072/kmr_tkn.ssb')
 
 
@@ -33,11 +33,11 @@ class LegacyInteractionLifecycleTests(unittest.TestCase):
                 self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(), file['sha256'], file['path'])
         with tempfile.TemporaryDirectory(prefix='legacy-lifecycle-') as directory:
             output = Path(directory)
-            for source in (ASSEMBLY, NEWTONSOFT, RESOURCES / 'TitleNative.json', RESOURCES / 'NativeMotionTiming.json', RESOURCES / 'LoverCalendarNative.json'):
+            for source in (*RUNTIME_ASSEMBLIES, NEWTONSOFT, RESOURCES / 'TitleNative.json', RESOURCES / 'NativeMotionTiming.json', RESOURCES / 'LoverCalendarNative.json'):
                 shutil.copy2(source, output / source.name)
             executable = output / 'legacy.exe'
             modules = UNITY / 'Managed/UnityEngine'
-            references = (output / ASSEMBLY.name, output / NEWTONSOFT.name,
+            references = (*(output / item.name for item in RUNTIME_ASSEMBLIES), output / NEWTONSOFT.name,
                           modules / 'UnityEngine.CoreModule.dll', MONO / 'lib/mono/4.5/Facades/netstandard.dll')
             compiled = subprocess.run([str(MONO / 'bin/mono'), str(MONO / 'lib/mono/4.5/csc.exe'),
                 '-nologo', '-nowarn:0436', '-out:' + str(executable), *('-r:' + str(p) for p in references),

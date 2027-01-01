@@ -10,7 +10,7 @@ namespace LovePlus.Scenario.Editor
             FriendModeHomeLifecycleSmokeTest.RunAll();
             FriendMailCallbackOwnerSmokeTest.RunFromCommandLine();
             FriendConditionDatabaseSmokeTest.RunFromCommandLine();
-            LovePlus.Demo.Editor.LovePlusCommunicationsUiSmokeTest.RunFromCommandLine();
+            LovePlusDemoEditorBridge.Invoke("LovePlus.Demo.Editor.LovePlusCommunicationsUiSmokeTest", "RunFromCommandLine");
             Debug.Log("LOVEPLUS_FRIEND_FOUR_SYSTEMS_SMOKE_OK");
         }
     }

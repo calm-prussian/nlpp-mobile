@@ -20,7 +20,7 @@ namespace LovePlus.Scenario.Editor
             FriendMailCallbackOwnerSmokeTest.RunFromCommandLine();
             FriendModeDebugSnapshotSmokeTest.RunAll();
             StoryModeContentAuditSmokeTest.RunAll();
-            LovePlus.Demo.Editor.LovePlusCommunicationsUiSmokeTest.RunFromCommandLine();
+            LovePlusDemoEditorBridge.Invoke("LovePlus.Demo.Editor.LovePlusCommunicationsUiSmokeTest", "RunFromCommandLine");
             Debug.Log("LOVEPLUS_FRIEND_CONTACT_REGRESSION_OK");
         }
 

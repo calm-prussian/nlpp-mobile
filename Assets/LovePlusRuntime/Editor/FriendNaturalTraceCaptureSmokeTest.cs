@@ -28,7 +28,7 @@ namespace LovePlus.Scenario.Editor
             {
                 NaturalDreamSmokeTest.RunFromCommandLine();
                 FriendOpeningProfileReplaySmokeTest.RunFromCommandLine();
-                LovePlus.Demo.Editor.LovePlusBackgroundOwnerSmokeTest.RunFromCommandLine();
+                LovePlusDemoEditorBridge.Invoke("LovePlus.Demo.Editor.LovePlusBackgroundOwnerSmokeTest", "RunFromCommandLine");
                 RunAll();
                 Debug.Log("LOVEPLUS_FRIEND_NATURAL_TRACE_CAPTURE_OK");
                 EditorApplication.Exit(0);

@@ -8,7 +8,6 @@ using GLTFast;
 using GLTFast.Materials;
 using GLTFast.Schema;
 using LovePlus.Content;
-using LovePlus.Demo;
 using UnityEngine;
 using Animation = UnityEngine.Animation;
 using Material = UnityEngine.Material;
@@ -725,7 +724,7 @@ namespace LovePlus.Models
                     FaceOverlayTexture,
                     out var requireOverlayArchive);
                 var isHair = texture != null &&
-                    LovePlusDemoBootstrap.IsOriginalHairBaseTextureName(
+                    LovePlusOriginalMaterialConfiguration.IsOriginalHairBaseTextureName(
                         texture.name);
                 Material material;
                 if (isEye)
@@ -746,11 +745,11 @@ namespace LovePlus.Models
                         name = source.name + " [original face overlay]",
                         color = Color.white
                     };
-                    LovePlusDemoBootstrap.ConfigureOriginalFaceOverlayMaterial(
+                    LovePlusOriginalMaterialConfiguration.ConfigureOriginalFaceOverlayMaterial(
                         material,
                         texture,
                         FaceOverlayTexture,
-                        LovePlusDemoBootstrap.OriginalCharacterPrefix(
+                        LovePlusOriginalMaterialConfiguration.OriginalCharacterPrefix(
                             Asset.Entry.character),
                         requireOverlayArchive);
                 }
@@ -760,7 +759,7 @@ namespace LovePlus.Models
                     {
                         name = source.name + " [original hair]"
                     };
-                    LovePlusDemoBootstrap.ConfigureOriginalHairMaterial(
+                    LovePlusOriginalMaterialConfiguration.ConfigureOriginalHairMaterial(
                         material,
                         texture,
                         requireOriginalTextureArchive: true);
@@ -771,7 +770,7 @@ namespace LovePlus.Models
                     {
                         name = source.name + " [original unlit]"
                     };
-                    LovePlusDemoBootstrap.ConfigureOriginalBaseMaterial(
+                    LovePlusOriginalMaterialConfiguration.ConfigureOriginalBaseMaterial(
                         material,
                         source.name,
                         texture);
@@ -989,7 +988,7 @@ namespace LovePlus.Models
             out bool requireOverlayArchive)
         {
             var isOverlayTexture = texture != null &&
-                LovePlusDemoBootstrap.IsOriginalFaceOverlayTextureName(texture.name);
+                LovePlusOriginalMaterialConfiguration.IsOriginalFaceOverlayTextureName(texture.name);
             var isFaceSlot3 = !string.IsNullOrEmpty(materialName) &&
                 materialName.StartsWith("face::material_3", StringComparison.Ordinal);
             if (faceOverlayTexture != null)

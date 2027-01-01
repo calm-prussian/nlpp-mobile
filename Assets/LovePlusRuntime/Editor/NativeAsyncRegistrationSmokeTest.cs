@@ -25,7 +25,7 @@ namespace LovePlus.Scenario.Editor
             CheckNested();
             CheckDebugPause();
             CheckFaultAndRejectedResume();
-            LovePlus.Demo.Editor.LovePlusOrdinaryDialogueWaitSmokeTest.RunFromCommandLine();
+            LovePlusDemoEditorBridge.Invoke("LovePlus.Demo.Editor.LovePlusOrdinaryDialogueWaitSmokeTest", "RunFromCommandLine");
             ScenarioRuntimeSmokeTest.RunExternalFailureFromCommandLine();
             ScenarioRuntimeSmokeTest.RunAllPresentationBarrierFromCommandLine();
             OrdinaryDialogueByteCacheSmokeTest.RunFromCommandLine();

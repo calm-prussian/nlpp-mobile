@@ -1,0 +1,22 @@
+{
+  "name": "LovePlus.Debug.Editor",
+  "rootNamespace": "LovePlus.Debugging.Editor",
+  "references": [
+    "LovePlus.Runtime",
+    "LovePlus.Demo",
+    "LovePlus.Debug",
+    "LovePlus.Runtime.Editor",
+    "LovePlus.Demo.Editor"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

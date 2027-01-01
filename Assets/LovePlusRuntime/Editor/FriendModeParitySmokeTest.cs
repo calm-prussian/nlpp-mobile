@@ -42,10 +42,10 @@ namespace LovePlus.Scenario.Editor
                 ("TutorialGuideSaveSmokeTest", TutorialGuideSaveSmokeTest.RunFromCommandLine),
                 ("RelationshipByte40SmokeTest", RelationshipByte40SmokeTest.RunFromCommandLine),
                 ("PresentationCommandCompletionSmokeTest", PresentationCommandCompletionSmokeTest.RunRemainingFromCommandLine),
-                ("LovePlusStoryRecoverySmokeTest", LovePlus.Demo.Editor.LovePlusStoryRecoverySmokeTest.RunFromCommandLine),
-                ("LovePlusTodoUiSmokeTest", LovePlus.Demo.Editor.LovePlusTodoUiSmokeTest.RunFromMenu),
-                ("LovePlusGameSettingsSmokeTest", LovePlus.Demo.Editor.LovePlusGameSettingsSmokeTest.RunFromMenu),
-                ("LovePlusDataManagementUiSmokeTest", LovePlus.Demo.Editor.LovePlusDataManagementUiSmokeTest.RunFromCommandLine)
+                ("LovePlusStoryRecoverySmokeTest", () => LovePlusDemoEditorBridge.Invoke("LovePlus.Demo.Editor.LovePlusStoryRecoverySmokeTest", "RunFromCommandLine")),
+                ("LovePlusTodoUiSmokeTest", () => LovePlusDemoEditorBridge.Invoke("LovePlus.Demo.Editor.LovePlusTodoUiSmokeTest", "RunFromMenu")),
+                ("LovePlusGameSettingsSmokeTest", () => LovePlusDemoEditorBridge.Invoke("LovePlus.Demo.Editor.LovePlusGameSettingsSmokeTest", "RunFromMenu")),
+                ("LovePlusDataManagementUiSmokeTest", () => LovePlusDemoEditorBridge.Invoke("LovePlus.Demo.Editor.LovePlusDataManagementUiSmokeTest", "RunFromCommandLine"))
             };
             var failures = new System.Collections.Generic.List<string>();
             foreach (var (name, run) in tests)

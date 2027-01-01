@@ -6,7 +6,9 @@ Generated plugins are ignored, while their Unity import metadata is versioned.
 """
 import argparse
 import hashlib
+import os
 from pathlib import Path
+import platform as platform_mod
 import shutil
 import subprocess
 import tarfile
@@ -26,7 +28,12 @@ def main():
     parser.add_argument('--ndk', type=Path, default=Path('/Applications/Unity/Hub/Editor/2022.3.62f3c1/PlaybackEngines/AndroidPlayer/NDK'))
     parser.add_argument('--cmake', default=shutil.which('cmake') or 'cmake',
                         help='Path to cmake executable')
+    parser.add_argument('--host-arch-only', action='store_true',
+                        help='For macOS local dev, build only the current host architecture instead of Universal')
     args = parser.parse_args()
+    jobs = str(max(1, os.cpu_count() or 8))
+    launcher = shutil.which('ccache') or shutil.which('sccache')
+    ccache_args = [f'-DCMAKE_C_COMPILER_LAUNCHER={launcher}', f'-DCMAKE_CXX_COMPILER_LAUNCHER={launcher}'] if launcher else []
     sources = ROOT/'Builds/audio-native/sources'
     sources.mkdir(parents=True, exist_ok=True)
     for name, category, digest in SOURCES:
@@ -39,18 +46,24 @@ def main():
             temporary.replace(archive)
         if hashlib.sha256(archive.read_bytes()).hexdigest() != digest:
             raise ValueError(f'Cached source checksum mismatch: {name}')
-        # Extract pinned archives on every build so stale source edits cannot leak.
+        extracted = sources / name
+        stamp = extracted / '.loveplus-source-stamp'
+        if extracted.is_dir() and stamp.is_file() and stamp.read_text(encoding='utf-8').strip() == digest:
+            continue
+        if extracted.exists():
+            shutil.rmtree(extracted)
         with tarfile.open(archive) as stream:
             for member in stream.getmembers():
                 if member.name.startswith('/') or '..' in Path(member.name).parts or member.issym() or member.islnk():
                     raise ValueError('Unsafe upstream archive path')
             stream.extractall(sources)
+        stamp.write_text(digest + '\n', encoding='utf-8')
     platforms = args.platform or ('macos', 'android')
     for platform in dict.fromkeys(platforms):
         build = ROOT/'Builds/audio-native'/platform
         command = [args.cmake, '-S', str(ROOT/'runtime/audio'), '-B', str(build),
                    '-DCODEC_SOURCES='+str(sources), '-DCMAKE_BUILD_TYPE=Release',
-                   '-DCMAKE_POLICY_VERSION_MINIMUM=3.5']
+                   '-DCMAKE_POLICY_VERSION_MINIMUM=3.5', *ccache_args]
         if platform == 'android':
             command += ['-DCMAKE_TOOLCHAIN_FILE='+str(args.ndk/'build/cmake/android.toolchain.cmake'),
                         '-DANDROID_ABI=arm64-v8a', '-DANDROID_PLATFORM=android-26']
@@ -63,10 +76,11 @@ def main():
             command += ['-A', 'x64']
             target = ROOT/'Assets/Plugins/x86_64/loveplus_vorbis.dll'
         else:
-            command += ['-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64', '-DCMAKE_OSX_DEPLOYMENT_TARGET=10.15']
+            osx_arch = platform_mod.machine() if args.host_arch_only else 'arm64;x86_64'
+            command += [f'-DCMAKE_OSX_ARCHITECTURES={osx_arch}', '-DCMAKE_OSX_DEPLOYMENT_TARGET=10.15']
             target = ROOT/'Assets/Plugins/macOS/libloveplus_vorbis.dylib'
         subprocess.run(command, check=True)
-        build_cmd = [args.cmake, '--build', str(build), '--target', 'loveplus_vorbis', '-j', '8']
+        build_cmd = [args.cmake, '--build', str(build), '--target', 'loveplus_vorbis', '-j', jobs]
         if platform == 'windows':
             build_cmd += ['--config', 'Release']
         subprocess.run(build_cmd, check=True)

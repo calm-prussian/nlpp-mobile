@@ -29,7 +29,7 @@ public static class HighDefinitionSettingsHarness
         CheckBits(defaults, 3);
         Need(defaults.ResolutionPercent == 100, "Existing users must retain native resolution.");
         var hair = new Preferences();
-        Need(hair.Load().HairQuality == 1, "Missing preference should use optimized hair.");
+        Need(hair.Load().HairQuality == 0, "Missing preference should use original hair.");
         foreach (var quality in new[] { 1, 2, 0 })
         {
             var choice = hair.Load();
@@ -37,7 +37,7 @@ public static class HighDefinitionSettingsHarness
             hair.Save(choice);
             Need(hair.Load().HairQuality == quality, "Hair mode did not persist.");
             choice.ResetToDefaults();
-            Need(choice.HairQuality == 1, "Hair mode did not reset.");
+            Need(choice.HairQuality == 0, "Hair mode did not reset.");
         }
         hair.Ints[Prefix + "HairQuality"] = 5;
         Need(hair.Load().HairQuality == 0, "Bad hair mode must use original.");

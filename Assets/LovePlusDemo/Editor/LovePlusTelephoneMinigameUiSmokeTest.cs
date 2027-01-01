@@ -25,8 +25,7 @@ namespace LovePlus.Demo.Editor
             GameObject holder = null, canvasRoot = null, cameraRoot = null;
             try
             {
-                typeof(LovePlusTelephoneMinigameUiSmokeTest).Assembly.GetType("LovePlus.Scenario.Editor.LoverTelephoneMenuOwnersSmokeTest")
-                    .GetMethod("RunFromCommandLine").Invoke(null, null);
+                LovePlus.Scenario.Editor.LoverTelephoneMenuOwnersSmokeTest.RunFromCommandLine();
                 var output = Path.GetFullPath("build/telephone-minigame-ui");
                 Directory.CreateDirectory(output);
                 holder = new GameObject("Isolated menu host"); holder.SetActive(false);

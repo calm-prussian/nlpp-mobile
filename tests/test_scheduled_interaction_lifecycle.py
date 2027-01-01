@@ -11,14 +11,15 @@ import subprocess
 import tempfile
 import unittest
 
+from tests._runtime_assemblies import primary_runtime_assembly, runtime_assemblies
 from tests.test_lover_skinship_compatibility import ROOT, MONO, UNITY, NEWTONSOFT
 
 
-ASSEMBLY = Path(os.environ.get("LOVEPLUS_TEST_RUNTIME_ASSEMBLY",
-    ROOT / "Library/ScriptAssemblies/Assembly-CSharp.dll"))
+RUNTIME_ASSEMBLIES = runtime_assemblies(ROOT)
+ASSEMBLY = primary_runtime_assembly(ROOT)
 RESOURCES = Path(os.environ.get("LOVEPLUS_TEST_SCHEDULED_RESOURCES",
     ROOT / "unity-assets/content/LovePlusDemo"))
-REQUIRED = (ASSEMBLY, NEWTONSOFT, MONO / "bin/mono",
+REQUIRED = (*RUNTIME_ASSEMBLIES, NEWTONSOFT, MONO / "bin/mono",
             RESOURCES / "TitleNative.json", RESOURCES / "LoverCalendarNative.json")
 
 
@@ -34,7 +35,7 @@ class ScheduledInteractionLifecycleTests(unittest.TestCase):
                 shutil.copy2(source, output / source.name)
             executable = output / "lifecycle.exe"
             modules = UNITY / "Managed/UnityEngine"
-            references = (output / ASSEMBLY.name, output / NEWTONSOFT.name,
+            references = (*(output / item.name for item in RUNTIME_ASSEMBLIES), output / NEWTONSOFT.name,
                           modules / "UnityEngine.CoreModule.dll",
                           MONO / "lib/mono/4.5/Facades/netstandard.dll")
             compiled = subprocess.run([

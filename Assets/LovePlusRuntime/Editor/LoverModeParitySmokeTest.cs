@@ -24,7 +24,7 @@ namespace LovePlus.Scenario.Editor
         public static void RunSectionARegressionSuiteFromCommandLine()
         {
             RunLoverSectionAFromCommandLine();
-            LovePlus.Demo.Editor.LovePlusLoverFoodMenuPanelSmokeTest.RunFromCommandLine();
+            LovePlusDemoEditorBridge.Invoke("LovePlus.Demo.Editor.LovePlusLoverFoodMenuPanelSmokeTest", "RunFromCommandLine");
             NativeBackgroundMusicSmokeTest.RunFromCommandLine();
             Debug.Log("LOVEPLUS_LOVER_SECTION_A_SUITE_PASS");
         }

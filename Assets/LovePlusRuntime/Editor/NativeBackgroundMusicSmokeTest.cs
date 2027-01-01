@@ -16,7 +16,7 @@ namespace LovePlus.Scenario.Editor
             RunModeDispatchFromCommandLine();
             RunFromCommandLine(); RunSinkFromCommandLine();
             NativeAudioVolumeSmokeTest.RunRegressionsFromCommandLine();
-            LovePlus.Demo.Editor.LovePlusMyroomAudioSmokeTest.RunFromCommandLine();
+            LovePlusDemoEditorBridge.Invoke("LovePlus.Demo.Editor.LovePlusMyroomAudioSmokeTest", "RunFromCommandLine");
             Debug.Log("LOVEPLUS_NATIVE_BGM_REGRESSIONS_OK");
         }
 
