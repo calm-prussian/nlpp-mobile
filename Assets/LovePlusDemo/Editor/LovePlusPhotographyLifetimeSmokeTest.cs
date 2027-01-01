@@ -81,6 +81,24 @@ namespace LovePlus.Demo.Editor
                 Need(driver.Runtime.Status == ScenarioRuntimeStatus.Faulted && driver.Runtime.PendingTicket == null &&
                     driver.Runtime.Error is InvalidOperationException && driver.Runtime.Error.Message == "Photography camera is unavailable." &&
                     before == JsonConvert.SerializeObject(state.CaptureSnapshot()), "Shutter rendering failure did not retire the VM without writes.");
+
+                // Issue #49 regression: during an active scenario session, an external photography fault
+                // must also tear down loverPhotographyRoot / loverPhotography instead of stranding the HUD frozen.
+                driver.Initialize(state, commands);
+                Need(driver.Runtime.Start(waiting) == ScenarioRuntimeStatus.Suspended, "Active-session fault fixture did not wait.");
+                var overlay = new GameObject("Photography Overlay Active Fault Fixture");
+                overlay.transform.SetParent(root.transform, false);
+                Set(host, "loverPhotography", owner);
+                Set(host, "loverPhotographyRoot", overlay);
+                Set(host, "scenarioSessionActive", true);
+                Set(host, "scenarioRuntimeCompleted", true);
+                Set(host, "scenarioRunSucceeded", false);
+                var activeFail = (Action)Invoke(host, "GuardLoverPhotographyAction", (Action)(() => throw expected));
+                activeFail();
+                Need(driver.Runtime.Status == ScenarioRuntimeStatus.Faulted && driver.Runtime.PendingTicket == null &&
+                    ReferenceEquals(driver.Runtime.Error, expected) &&
+                    Get(host, "loverPhotography") == null && Get(host, "loverPhotographyRoot") == null,
+                    "Active-session photography fault left loverPhotographyRoot stranded.");
             }
             finally { UnityEngine.Object.DestroyImmediate(root); }
         }
@@ -128,6 +146,7 @@ namespace LovePlus.Demo.Editor
             throw new InvalidOperationException("Inactive photography native executed: " + id);
         }
 
+        private static object Get(object host, string name) => typeof(LovePlusDemoBootstrap).GetField(name, Private).GetValue(host);
         private static void Set(object host, string name, object value) => typeof(LovePlusDemoBootstrap).GetField(name, Private).SetValue(host, value);
         private static object Invoke(object host, string name, params object[] values) => typeof(LovePlusDemoBootstrap).GetMethod(name, Private).Invoke(host, values);
         private static void Need(bool value, string message) { if (!value) throw new InvalidOperationException(message); }

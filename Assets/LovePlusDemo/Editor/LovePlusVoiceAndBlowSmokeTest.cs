@@ -333,6 +333,65 @@ namespace LovePlus.Demo.Editor
 
             micInput.Update(true, true, 14, blowWindow, 0.05f); // zeroBasedId 14 = "ワ"/"哇" -> RecognizedEvent 15
             Need(micInput.EventFifteenWithAmplitude, "Word 14 ('ワ'/'哇') + amplitude did not set EventFifteenWithAmplitude.");
+
+            // Issue #49 regression: feed live SustainedAmplitude (1380->1381->1382) and
+            // EventFifteenWithAmplitude (1330->1331) end-to-end through LovePlusPhotographyFeedback.Step
+            // in New Year / Hatsumode 903 pose = 8 across all 3 heroines without throwing NotSupportedException.
+            for (var girl = 0; girl < 3; girl++)
+            {
+                var fb = new LovePlusPhotographyFeedback(girl, 0, 2, 8, 180);
+                fb.Decision.Flags[0] = 2;
+                var sawBlow = false;
+                var returnedAfterBlow = false;
+                for (var frame = 0; frame < 240; frame++)
+                {
+                    fb.Step(new LovePlusPhotographyFeedback.Input
+                    {
+                        Seconds = 1f / 60f,
+                        HeadMatrix = new float[] { 1, 0, 0, 0, 0, 1, 0, 150, 0, 0, 1, 0, 0, 0, 0, 1 },
+                        HipPosition = new float[] { 0, 150, 0 },
+                        CameraPosition = new float[] { 0, 150, 200 },
+                        CameraTarget = new float[] { 0, 150, 0 },
+                        SustainedAmplitude = frame == 0,
+                        Model = new LovePlusPhotographyActionWait.ModelStatus(true, true, true),
+                    });
+                    if (fb.Action.CurrentAction == 380) sawBlow = true;
+                    if (sawBlow && (fb.ActionNumber == 20 || fb.ActionNumber == 40 || fb.ActionNumber == 110 || fb.ActionNumber == 120))
+                    {
+                        returnedAfterBlow = true;
+                        break;
+                    }
+                }
+                Need(sawBlow && returnedAfterBlow, $"Heroine {girl} pose 8 failed to execute 1380->1381->1382 blow feedback.");
+
+                // Reset cooldown and verify word #15 ('ワ'/'哇') + amplitude -> 1330 -> 1331 -> Idle
+                fb.Action.SpeechCooldown = 0f;
+                fb.Clock.SpeechCooldown = 0f;
+                fb.Recognize(14);
+                var sawStartle = false;
+                var returnedAfterStartle = false;
+                for (var frame = 0; frame < 300; frame++)
+                {
+                    fb.Step(new LovePlusPhotographyFeedback.Input
+                    {
+                        Seconds = 1f / 60f,
+                        HeadMatrix = new float[] { 1, 0, 0, 0, 0, 1, 0, 150, 0, 0, 1, 0, 0, 0, 0, 1 },
+                        HipPosition = new float[] { 0, 150, 0 },
+                        CameraPosition = new float[] { 0, 150, 200 },
+                        CameraTarget = new float[] { 0, 150, 0 },
+                        EventFifteenWithAmplitude = frame == 0,
+                        Model = new LovePlusPhotographyActionWait.ModelStatus(true, true, true),
+                    });
+                    if (fb.Action.CurrentAction == 330) sawStartle = true;
+                    if (sawStartle && (fb.ActionNumber == 20 || fb.ActionNumber == 40 || fb.ActionNumber == 110 || fb.ActionNumber == 120))
+                    {
+                        returnedAfterStartle = true;
+                        break;
+                    }
+                }
+                Need(sawStartle && returnedAfterStartle && fb.LastRecognitionAction == 330,
+                    $"Heroine {girl} pose 8 failed to execute 1330->1331 startle feedback.");
+            }
         }
 
         private static void VerifyLplusConversationVoiceSelection()

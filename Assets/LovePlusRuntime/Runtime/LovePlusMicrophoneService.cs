@@ -504,6 +504,7 @@ namespace LovePlus.Content
         public static void InvalidateSystemMicrophoneCache() => nextSystemMicrophoneCheckAt = -1.0;
 
         public bool IsHardwareCapturing => hardwareCapturing;
+        public bool IsHardwareLoudspeakerEchoActive => hardwareCapturing && IsLoudspeakerVoiceEchoActive();
 
         public bool HasAnySpeechLease
         {
