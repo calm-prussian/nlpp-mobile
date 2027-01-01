@@ -187,7 +187,16 @@ namespace LovePlus.Scenario
             else if (action == 31 || action == 151)
                 response = LovePlusPhotographyActionLoop.Advance(Action,girl,personality,reaction,pose,awareness,
                     Dot(observation.CameraDirection,observation.RightTarget) < Dot(observation.CameraDirection,observation.LeftTarget),input.Model.Completed);
-            else response = LovePlusPhotographyActionWait.Advance(Action,girl,reaction,pose,awareness,Flag(0x4a),Action.TurnSide,input.AudioBusy,input.Model);
+            else
+            {
+                response = LovePlusPhotographyActionWait.Advance(Action,girl,reaction,pose,awareness,Flag(0x4a),Action.TurnSide,input.AudioBusy,input.Model,Flag(0x4e));
+                if (action == 330 && response.Voice >= 0)
+                {
+                    RecognitionSequence = unchecked(RecognitionSequence + 1);
+                    LastRecognitionAction = action;
+                    LastRecognitionVoice = response.Voice;
+                }
+            }
             output.BeforeMotions.AddRange(response.BeforeVoiceMotions); output.AfterMotions.AddRange(response.Motions);
             output.Face = response.Face; output.FaceSecondary = response.FaceSecondary;
             output.ReleaseMotion = response.ReleaseMotion; output.PollReleaseMotion = response.PollReleaseMotion;

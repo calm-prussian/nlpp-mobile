@@ -110,7 +110,8 @@ namespace LovePlus.Demo
                         }
                         microphoneService.Asr.RecordMatchResult(transcript.UtteranceSequence, matched: false);
                     }
-                    var amp10 = gameSettings != null && gameSettings.EnableMicrophoneBlow
+                    var amp10 = gameSettings != null && gameSettings.EnableMicrophoneBlow &&
+                                !microphoneService.IsHardwareLoudspeakerEchoActive
                         ? microphoneService.Processor.CopyAmplitudeHistory10()
                         : new int[10];
                     loverPhotographyMicInput.Update(
@@ -158,7 +159,7 @@ namespace LovePlus.Demo
                 }
                 catch (Exception error) { frameError = error; }
                 if (frameError != null)
-                { if (current()) runtime.ReportExternalFailure(frameError); yield break; }
+                { if (current()) ReportLoverPhotographyFailure(runtime, frameError); yield break; }
                 if (!current()) yield break;
                 if (loverPhotographyLifecycle.IsCompleted) { FinishLoverPhotography(); yield break; }
                 yield return null;
@@ -235,6 +236,9 @@ namespace LovePlus.Demo
         }
         private void ReleaseLoverPhotographyFeedback()
         {
+            loverPhotographyMicLease?.Dispose();
+            loverPhotographyMicLease = null;
+            loverPhotographyMicInput = null;
             if(loverPhotographyFeedback==null)return;
             if (loverPhotographyWhiteFadeCoroutine != null)
             {
@@ -243,13 +247,11 @@ namespace LovePlus.Demo
             }
             if (loverPhotographyWhiteFadeOverlay != null)
             {
-                Destroy(loverPhotographyWhiteFadeOverlay.gameObject);
+                if (Application.isPlaying) Destroy(loverPhotographyWhiteFadeOverlay.gameObject);
+                else DestroyImmediate(loverPhotographyWhiteFadeOverlay.gameObject);
                 loverPhotographyWhiteFadeOverlay = null;
             }
             ReleaseLoverPhotographySpeechPanel();
-            loverPhotographyMicLease?.Dispose();
-            loverPhotographyMicLease = null;
-            loverPhotographyMicInput = null;
             if(loverPhotographyGaze!=null)
             {
                 loverPhotographyGaze.HeadTargetWorld=loverPhotographyPreviousHeadTarget;
@@ -340,7 +342,11 @@ namespace LovePlus.Demo
         {
             loverPhotographyRecognizedText = null;
             if (loverPhotographySpeechPanel != null) loverPhotographySpeechPanel.SetActive(false);
-            if (loverPhotographySpeechPanel != null) Destroy(loverPhotographySpeechPanel);
+            if (loverPhotographySpeechPanel != null)
+            {
+                if (Application.isPlaying) Destroy(loverPhotographySpeechPanel);
+                else DestroyImmediate(loverPhotographySpeechPanel);
+            }
             loverPhotographySpeechPanel = null;
             loverPhotographySpeechInput = null;
             loverPhotographySpeechStatus = null;

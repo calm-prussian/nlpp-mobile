@@ -8724,6 +8724,8 @@ namespace LovePlus.Demo
             scenarioDriver?.Runtime?.ReportExternalFailure(new InvalidOperationException(detail));
             RetireScenarioStaffRoll();
             RetireTutorialPopup();
+            RetireStoryPhotography();
+            StopLoverPhotography();
             if (AbortLoverDeferred(detail)) return;
             if (AbortLoverArchiveReplay(detail)) return;
             if (AbortCallingDate(detail)) return;

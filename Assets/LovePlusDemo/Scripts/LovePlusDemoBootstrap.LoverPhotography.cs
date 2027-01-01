@@ -104,7 +104,17 @@ namespace LovePlus.Demo
         {
             if (!current()) return;
             try { action(); }
-            catch (Exception error) { if (current()) runtime.ReportExternalFailure(error); }
+            catch (Exception error) { if (current()) ReportLoverPhotographyFailure(runtime, error); }
+        }
+
+        private void ReportLoverPhotographyFailure(ScenarioRuntime runtime, Exception error)
+        {
+            runtime?.ReportExternalFailure(error);
+            if (scenarioSessionActive && runtime != null && ReferenceEquals(scenarioDriver?.Runtime, runtime))
+            {
+                StopLoverPhotography();
+                OnScenarioFaulted(error);
+            }
         }
 
         private void PrepareLoverPhotography(LovePlusPhotographySession owner)
@@ -181,7 +191,7 @@ namespace LovePlus.Demo
                 catch (Exception error) { failure = error; }
                 if (failure != null)
                 {
-                    if (current()) runtime.ReportExternalFailure(failure);
+                    if (current()) ReportLoverPhotographyFailure(runtime, failure);
                     yield break;
                 }
                 if (!current()) yield break;
@@ -250,7 +260,7 @@ namespace LovePlus.Demo
                 {
                     if (!current()) return;
                     if (owner.IsStoryView) FailStoryPhotography(error);
-                    else runtime.ReportExternalFailure(error);
+                    else ReportLoverPhotographyFailure(runtime, error);
                 }, useViewportOutline: true,
                 maxViewportOutlineLongEdge: LovePlusPhotographyPreview.DefaultLiveViewportOutlineMaxLongEdge,
                 enableOutline: gameSettings?.EnableCharacterOutline == true);
@@ -366,7 +376,7 @@ namespace LovePlus.Demo
             catch (Exception error)
             {
                 if (thumbnailTexture != null) Destroy(thumbnailTexture);
-                if (current()) runtime.ReportExternalFailure(error);
+                if (current()) ReportLoverPhotographyFailure(runtime, error);
                 return;
             }
             //Rendering invokes callbacks. A retired frame cannot publish a
@@ -506,7 +516,12 @@ namespace LovePlus.Demo
             loverPhotographyActor=null;loverPhotographyPoseApplied=false;
             if (loverPhotographyLoading != null) { StopCoroutine(loverPhotographyLoading); loverPhotographyLoading = null; }
             if (loverPhotographyTimer != null) { StopCoroutine(loverPhotographyTimer); loverPhotographyTimer = null; }
-            if (loverPhotographyRoot != null) { Destroy(loverPhotographyRoot); loverPhotographyRoot = null; }
+            if (loverPhotographyRoot != null)
+            {
+                if (Application.isPlaying) Destroy(loverPhotographyRoot);
+                else DestroyImmediate(loverPhotographyRoot);
+                loverPhotographyRoot = null;
+            }
             scenarioFashionSession?.SetSpecialPhotographyPropsVisible(false);
             ClearStoryPhotographyThumbnail();
             ClearStoryPhotographyHud();
