@@ -161,7 +161,7 @@ namespace LovePlus.Demo
 
         // Original condition295 reads the optional 3DS storage task,
         // which the Unity save store does not create.
-        private bool TryDispatchLoverHomeInterrupt()
+        private bool TryDispatchLoverHomeInterrupt(bool includeWakeupSoon = true)
         {
             try
             {
@@ -174,7 +174,8 @@ namespace LovePlus.Demo
                 }
 
                 LovePlusEventState selected = null;
-                if (!loverWakeupSoonEvaluated || storyModeSession.StoryMode.PendingFollowupEvent?.Type == 4)
+                if ((includeWakeupSoon && !loverWakeupSoonEvaluated) ||
+                    storyModeSession.StoryMode.PendingFollowupEvent?.Type == 4)
                 {
                     // 4b38c8/4b1d24 -> state 0xb (4b7d4c -> 3b38bc wakeup_soon) runs once per
                     // Home entry/wakeup before transitioning to state 0xc (4b8630 rtc_event_interrupt).
