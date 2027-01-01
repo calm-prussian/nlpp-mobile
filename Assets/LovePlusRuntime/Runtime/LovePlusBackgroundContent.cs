@@ -79,6 +79,9 @@ namespace LovePlus.Scenario
     public sealed class LovePlusBackgroundAllAssetDocument
     {
         public const string Schema = "loveplus-background-all-assets-v1";
+        public const int VerifiedRuntimeMappedCount = 1310;
+        public const int VerifiedV10ExtraCandidateCount = 129;
+        public const int VerifiedV11ExtraCandidateCount = 136;
 
         public string schema;
         public int asset_count;
@@ -103,9 +106,10 @@ namespace LovePlus.Scenario
                     "LovePlus complete background asset JSON is malformed.", exception);
             }
             if (document == null || document.schema != Schema ||
-                document.asset_count != 1439 ||
-                document.runtime_mapped_count != 1310 ||
-                document.extra_candidate_count != 129 ||
+                document.runtime_mapped_count != VerifiedRuntimeMappedCount ||
+                (document.extra_candidate_count != VerifiedV10ExtraCandidateCount &&
+                 document.extra_candidate_count != VerifiedV11ExtraCandidateCount) ||
+                document.asset_count != document.runtime_mapped_count + document.extra_candidate_count ||
                 document.assets == null || document.assets.Length != document.asset_count ||
                 (document.orientation != "rotate_90_degrees_clockwise_at_runtime" &&
                  document.orientation != "upright"))
@@ -116,6 +120,7 @@ namespace LovePlus.Scenario
 
             var ids = new HashSet<string>(StringComparer.Ordinal);
             var contentPaths = new HashSet<string>(StringComparer.Ordinal);
+            var runtimeResourceIds = new HashSet<uint>();
             long bytes = 0;
             var runtimeMapped = 0;
             foreach (var asset in document.assets)
@@ -125,7 +130,9 @@ namespace LovePlus.Scenario
                         asset.content_package_id == LovePlusBackgroundContentLibrary.ImagesPackageId &&
                         asset.content_path.StartsWith(
                             LovePlusBackgroundContentLibrary.ContentPathPrefix,
-                            StringComparison.Ordinal) && asset.resource_id != 0 ||
+                            StringComparison.Ordinal) &&
+                        asset.resource_id != 0 &&
+                        runtimeResourceIds.Add(asset.resource_id) ||
                      !asset.runtime_mapped &&
                         asset.content_package_id ==
                             LovePlusBackgroundContentLibrary.ExtraImagesPackageId &&
@@ -145,8 +152,10 @@ namespace LovePlus.Scenario
                 runtimeMapped += asset.runtime_mapped ? 1 : 0;
                 bytes = checked(bytes + asset.bytes);
             }
+            var extraCandidates = document.assets.Length - runtimeMapped;
             if (bytes != document.total_bytes ||
-                runtimeMapped != document.runtime_mapped_count)
+                runtimeMapped != document.runtime_mapped_count ||
+                extraCandidates != document.extra_candidate_count)
             {
                 throw new FormatException(
                     "LovePlus complete background asset totals do not match the rows.");
@@ -275,7 +284,7 @@ namespace LovePlus.Scenario
 
         public LovePlusBackgroundDocument Document { get; }
         public LovePlusBackgroundAssetDocument AssetDocument { get; }
-        public LovePlusBackgroundAllAssetDocument AllAssetDocument { get; }
+        public LovePlusBackgroundAllAssetDocument AllAssetDocument { get; private set; }
 
         public static bool TryCreate(
             LovePlusContentScanResult scan,
@@ -319,8 +328,21 @@ namespace LovePlus.Scenario
                 if (resolver.TryResolve(
                         DataPackageId, AllAssetsFileId, out var allAssetsPath, out _))
                 {
-                    allAssets = LovePlusBackgroundAllAssetDocument.FromJson(
-                        File.ReadAllText(allAssetsPath));
+                    try
+                    {
+                        allAssets = LovePlusBackgroundAllAssetDocument.FromJson(
+                            File.ReadAllText(allAssetsPath));
+                    }
+                    catch (Exception allAssetsException) when (
+                        allAssetsException is IOException ||
+                        allAssetsException is UnauthorizedAccessException ||
+                        allAssetsException is FormatException ||
+                        allAssetsException is InvalidOperationException)
+                    {
+                        UnityEngine.Debug.LogWarning(
+                            "LOVEPLUS_BACKGROUND_ALL_ASSETS_SKIPPED: " + allAssetsException.Message);
+                        allAssets = null;
+                    }
                 }
                 library = new LovePlusBackgroundContentLibrary(
                     LovePlusBackgroundDocument.FromJson(contractJson),
@@ -506,6 +528,23 @@ namespace LovePlus.Scenario
             {
                 return;
             }
+            try
+            {
+                ValidateAllAssetBindings();
+            }
+            catch (Exception allAssetsException) when (
+                allAssetsException is FormatException ||
+                allAssetsException is ArgumentException ||
+                allAssetsException is InvalidOperationException)
+            {
+                UnityEngine.Debug.LogWarning(
+                    "LOVEPLUS_BACKGROUND_ALL_ASSETS_SKIPPED: " + allAssetsException.Message);
+                AllAssetDocument = null;
+            }
+        }
+
+        private void ValidateAllAssetBindings()
+        {
             foreach (var asset in AllAssetDocument.assets)
             {
                 if (!filesByRelativePath.TryGetValue(asset.content_path, out var file) ||
