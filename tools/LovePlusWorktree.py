@@ -6,6 +6,7 @@ when spinning out a new worktree for a feature/fix branch.
 
 Examples:
   python3 -m tools.LovePlusWorktree create ../nlpp-wt-myfix -b fix/my-topic origin/develop
+  python3 -m tools.LovePlusWorktree prepare
   python3 -m tools.LovePlusWorktree seed-library --target ../nlpp-wt-myfix
   python3 -m tools.LovePlusWorktree remove ../nlpp-wt-myfix
 """
@@ -42,6 +43,26 @@ ASSET_IMPORT_LINKS = (
 STREAMING_OPTIONAL_DIRS = (
     "Assets/StreamingAssets/asr",
 )
+
+
+def discover_primary_worktree(repo: Path) -> Path:
+    """Resolve the primary Git worktree (holding Library/, extracted/, resource/) via git worktree list."""
+    try:
+        out = subprocess.check_output(
+            ["git", "-C", str(repo), "worktree", "list", "--porcelain"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        )
+        for line in out.splitlines():
+            if line.startswith("worktree "):
+                primary = Path(line[len("worktree ") :].strip()).resolve()
+                if primary != repo.resolve() and ((primary / "Library").is_dir() or (primary / "extracted").exists()):
+                    return primary
+                if (primary / "Library").is_dir():
+                    return primary
+    except Exception:
+        pass
+    return repo.resolve()
 
 
 def is_unity_locked(repo: Path) -> bool:
@@ -193,6 +214,35 @@ def cmd_create(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_prepare(args: argparse.Namespace) -> int:
+    """Bootstrap an already-created Git worktree (such as a subagent/swarm 'share' worktree)."""
+    t_total = time.perf_counter()
+    target = args.target.resolve()
+    source = args.source.resolve() if args.source else discover_primary_worktree(target)
+    if source == target:
+        print(f"LOVEPLUS_WORKTREE_PREPARE_NOOP: target is already primary worktree ({target})")
+        return 0
+
+    t_links = time.perf_counter()
+    linked = link_shared_inputs(source, target)
+    links_sec = time.perf_counter() - t_links
+
+    lib_sec = 0.0
+    if not args.skip_library and (source / "Library").is_dir():
+        if not (target / "Library").is_dir() or args.force_library:
+            if is_unity_locked(source):
+                print("WARNING: source Unity lock active; linked shared inputs only (skipped Library/ CoW seed).")
+            else:
+                lib_sec = seed_library(source, target, force=args.force_library)
+
+    total_sec = time.perf_counter() - t_total
+    print(
+        f"LOVEPLUS_WORKTREE_PREPARED: target={target} source={source} "
+        f"inputs={links_sec:.2f}s library_cow={lib_sec:.2f}s total={total_sec:.2f}s linked_items={len(linked)}"
+    )
+    return 0
+
+
 def cmd_seed_library(args: argparse.Namespace) -> int:
     sec = seed_library(args.source.resolve(), args.target.resolve(), force=args.force)
     print(f"LOVEPLUS_WORKTREE_LIBRARY_SEEDED: target={args.target.resolve()} elapsed={sec:.2f}s")
@@ -215,7 +265,7 @@ def cmd_remove(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", type=Path, default=ROOT, help="Seed repository checkout (defaults to current repo)")
+    parser.add_argument("--source", type=Path, default=None, help="Seed repository checkout (auto-detects primary worktree)")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_create = sub.add_parser("create", help="Create a new Git worktree with APFS CoW Library/ and plugin binaries")
@@ -224,6 +274,11 @@ def main(argv: list[str] | None = None) -> int:
     p_create.add_argument("--detach", action="store_true", help="Create a detached HEAD worktree")
     p_create.add_argument("start_point", nargs="?", default="origin/develop", help="Base ref/commit (default: origin/develop)")
     p_create.add_argument("--skip-library", action="store_true", help="Skip cloning Library/")
+
+    p_prep = sub.add_parser("prepare", help="Bootstrap an existing bare worktree with shared symlinks, plugins, and APFS CoW Library/")
+    p_prep.add_argument("--target", type=Path, default=Path("."), help="Existing worktree directory (defaults to current directory)")
+    p_prep.add_argument("--skip-library", action="store_true", help="Only link shared inputs & plugins (0.1s, for LovePlusFastCheck)")
+    p_prep.add_argument("--force-library", action="store_true", help="Replace existing Library/ in target worktree")
 
     p_seed = sub.add_parser("seed-library", help="Clone warm Library/ into an existing worktree via APFS CoW")
     p_seed.add_argument("--target", type=Path, required=True, help="Existing target worktree")
@@ -234,8 +289,12 @@ def main(argv: list[str] | None = None) -> int:
     p_remove.add_argument("--force", action="store_true", help="Force removal even if untracked/local files exist")
 
     args = parser.parse_args(argv)
+    if args.source is None and args.command != "prepare":
+        args.source = discover_primary_worktree(ROOT)
     if args.command == "create":
         return cmd_create(args)
+    if args.command == "prepare":
+        return cmd_prepare(args)
     if args.command == "seed-library":
         return cmd_seed_library(args)
     if args.command == "remove":

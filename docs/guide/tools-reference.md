@@ -48,6 +48,9 @@
 | `tools/LovePlusOfflineRelease.py` | 组织 Unity 导入符号链接（`organize`）、编排 Android/iOS 构建、打包归档及调用真机增量同步 |
 | `tools/LovePlusResourceSync.py` | 基于 SHA-256 的 Android 真机资源增量同步（设备侧克隆不变文件 + 仅推差异 + 全量校验 + 原子切换），保留旧版本与玩家存档 |
 | `tools/LovePlusDevPipeline.py` | 面向多 Git worktree 的串行 Android 构建、版本码分配、正式签名与带锁真机交付流水线 |
+| `tools/LovePlusWorktree.py` | 基于 APFS 写时复制（CoW，跳过 `Library/Bee`）秒级创建（`create`）或就地热挂载（`prepare`）隔离 Git worktree，自动软链本地素材并复用 `Library/` 缓存 |
+| `tools/LovePlusFastCheck.py` | 直接调用 Unity 内置 Roslyn `csc` 按 `.asmdef` 拓扑依赖在 1～2 秒内完成零 Unity 启动开销的 C# 编译快检（支持无 `Library/` 的裸 worktree 自动借用主工作树引用） |
+| `tools/LovePlusOriginalQuery.py` | 基于 `Builds/tmp/original-index.sqlite` 毫秒级检索本地 `code.bin` 预反编译 C 函数、调用图/交叉引用、`sleep_refine`/`condition_database` 条件树、64 位剧本 Token、`.sbin2` 对象及 C# 双向地址映射 |
 | `tools/LovePlusAssetPaths.py` | 规范化开发源目录 `unity-assets/` 与交付目录 `resource/` 之间的路径映射 |
 | `tools/LovePlusResourcePaths.py` | 在历史证据与新目录布局之间解析搬迁后的源文件路径 |
 | `tools/LovePlusResourceStage.py` | 基于指纹缓存的资源暂存复制工具（避免硬链接与漏同步） |

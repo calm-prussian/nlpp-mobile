@@ -261,10 +261,12 @@ namespace LovePlus.Demo.Editor
             LovePlusDemoBuilder.ApplyPlayerSettings();
             LovePlusDemoBuilder.ApplyAndroidDevelopmentSettings();
             var development = Environment.GetEnvironmentVariable("LOVEPLUS_RELEASE_DEVELOPMENT") == "1";
+            var apkProfile = (Environment.GetEnvironmentVariable("LOVEPLUS_APK_PROFILE") ?? "release").Trim().ToLowerInvariant();
+            var fastProfile = apkProfile == "fast";
             PlayerSettings.SetIl2CppCompilerConfiguration(BuildTargetGroup.Android,
-                development ? Il2CppCompilerConfiguration.Debug : Il2CppCompilerConfiguration.Release);
+                (development || fastProfile) ? Il2CppCompilerConfiguration.Debug : Il2CppCompilerConfiguration.Release);
             PlayerSettings.SetIl2CppCodeGeneration(UnityEditor.Build.NamedBuildTarget.Android,
-                UnityEditor.Build.Il2CppCodeGeneration.OptimizeSpeed);
+                fastProfile ? UnityEditor.Build.Il2CppCodeGeneration.OptimizeSize : UnityEditor.Build.Il2CppCodeGeneration.OptimizeSpeed);
             PlayerSettings.bundleVersion = Environment.GetEnvironmentVariable("LOVEPLUS_RELEASE_VERSION") ?? "1.0.7";
             PlayerSettings.Android.bundleVersionCode = int.Parse(
                 Environment.GetEnvironmentVariable("LOVEPLUS_RELEASE_VERSION_CODE") ?? "1070");
@@ -286,10 +288,10 @@ namespace LovePlus.Demo.Editor
             var apk = Path.Combine(output, "LovePlus.apk");
             File.WriteAllText(Path.Combine(output, "apk-build.json"), JsonConvert.SerializeObject(new {
                 version = PlayerSettings.bundleVersion, versionCode = PlayerSettings.Android.bundleVersionCode,
-                development, fpsOverlay = true, customKeystore = PlayerSettings.Android.useCustomKeystore,
+                development, apkProfile, fpsOverlay = true, customKeystore = PlayerSettings.Android.useCustomKeystore,
                 size = new FileInfo(apk).Length, sha256 = Hash(apk), unityVersion = Application.unityVersion
             }, Formatting.Indented));
-            Debug.Log($"LOVEPLUS_OFFLINE_APK_OK: bytes={new FileInfo(apk).Length}, development={development}");
+            Debug.Log($"LOVEPLUS_OFFLINE_APK_OK: bytes={new FileInfo(apk).Length}, development={development}, profile={apkProfile}");
         }
 
         [MenuItem("LovePlus/Release/Build Offline Windows Player")]

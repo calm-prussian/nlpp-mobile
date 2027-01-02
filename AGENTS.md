@@ -87,6 +87,13 @@ python3 -m tools.LovePlusBuildNativeAnim
 
 # 只读检查原版 .bclyt 布局（本地存在素材时）
 python3 -m tools.LovePlusBclytPreview --open
+
+# 秒级检索本地 3DS 原版反编译函数 / 条件表 / .sbin2 剧本及 C# 映射（缓存于 Builds/tmp/）
+python3 -m tools.LovePlusOriginalQuery status
+
+# 零 Unity 启动开销的 Roslyn C# 增量编译快检（1~2 秒）与 APFS CoW 隔离工作树初始化
+python3 -m tools.LovePlusFastCheck
+python3 -m tools.LovePlusWorktree prepare --help
 ```
 
 ---
