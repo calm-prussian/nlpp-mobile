@@ -61,6 +61,7 @@ namespace LovePlus.Scenario.Editor
             VerifyRealtimeScriptAndCalendarNotices(catalog);
             VerifyRealtimeMissedBandHolidayNotices(catalog);
             VerifyPhotoMailStagingAndDelivery(catalog);
+            VerifyMailAuditP1Fixes(catalog);
             Debug.Log("LoverResultMailSmokeTest passed: " + cases + " ARM selection/receipt cases, poll/reload/day-reset gates.");
         }
 
@@ -103,7 +104,27 @@ namespace LovePlus.Scenario.Editor
             VerifyRealtimeScriptAndCalendarNotices(catalog);
             VerifyRealtimeMissedBandHolidayNotices(catalog);
             VerifyPhotoMailStagingAndDelivery(catalog);
+            VerifyMailAuditP1Fixes(catalog);
             Debug.Log("LOVEPLUS_REALTIME_CATCHUP_HOLIDAY_MAIL_PASS: all RTM mail & 27e04c holiday catch-up checks passed.");
+        }
+
+        public static void RunMailAuditP1FixesFromCommandLine()
+        {
+            var root = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
+            var conditionPath = Path.Combine(root, "unity-assets/content/LovePlusDemo/Runtime/Mail/condition.bytes");
+            var sendInfoPath = Path.Combine(root, "unity-assets/content/LovePlusDemo/Runtime/Mail/sendinfo.bytes");
+            var externalRoot = Environment.GetEnvironmentVariable("LOVEPLUS_EXTERNAL_CONTENT_ROOT");
+            if (!File.Exists(conditionPath) && !string.IsNullOrEmpty(externalRoot) &&
+                LovePlus.Content.LovePlusResources.HasContentIndex(externalRoot))
+            {
+                var mount = LovePlus.Content.LovePlusResources.Mount(externalRoot);
+                while (mount.MoveNext()) { }
+            }
+            var catalog = File.Exists(conditionPath) && File.Exists(sendInfoPath)
+                ? LovePlusFriendMailNativeCatalog.Parse(File.ReadAllBytes(conditionPath), File.ReadAllBytes(sendInfoPath))
+                : LovePlusFriendMailNativeCatalog.LoadFromResources();
+            VerifyMailAuditP1Fixes(catalog);
+            Debug.Log("LOVEPLUS_MAIL_AUDIT_P1_PASS: midnight rollover, 0x5c5 White Day Eve, UnlockedSlot/ClearDateReplyState, Photo Mail attachment lifecycle, and 3DS Retrospect/staged mail import verified.");
         }
 
         private static void VerifyPhotoMailStagingAndDelivery(LovePlusFriendMailNativeCatalog catalog)
@@ -900,6 +921,217 @@ namespace LovePlus.Scenario.Editor
                 new LovePlusLoverDateMailRequests.Request{girl=0,kind=5},now,true,true);
             Require(result.SelectedId==362 && result.Received==null && blocked.LoverMode.Feeling==240,
                 "Calendar rejection changed live relationship or forgot selected ID");
+        }
+
+        public static void VerifyMailAuditP1Fixes(LovePlusFriendMailNativeCatalog catalog)
+        {
+            // 1. [Mail-P1-1] 23:59 -> 00:00 midnight rollover before missed-appointment settlement:
+            // Polling 00:00 first retires yesterday's request day without wiping the newly settled
+            // missed-appointment request, and the follow-up Poll(00:00) processes it cleanly.
+            {
+                var progression = Create(0, 3, 240);
+                var game = Seed(999);
+                LovePlusLoverDateMailRequests.InitializeNewSave(game);
+                LovePlusLoverResultMailDelivery.InitializeNewSave(game);
+                var receiver = new LovePlusLoverResultMailDelivery(game, progression, catalog);
+                var lateNight = new DateTime(2026, 4, 11, 23, 59, 0);
+                receiver.Poll(lateNight, false, false);
+
+                var appointments = progression.LoverMode.Appointments;
+                appointments.BeginDraft(0);
+                appointments.SelectDate(new DateTime(2026, 4, 11, 23, 30, 0));
+                appointments.SelectSpot(201);
+                appointments.CommitDraft(false);
+
+                var midnight = new DateTime(2026, 4, 12, 0, 0, 0);
+                // Step 1: RefreshLoverHomeClockDeliveries(deliverMail: true) rolls over mail clock to 00:00 first.
+                receiver.Poll(midnight, true, false);
+                // Step 2: SettleLoverHomeExpiredAppointment submits kind = 15 into today's clean bank.
+                Require(LovePlusLoverHomeSecondaryRules.SettleExpiredAppointment(
+                    progression, game, LovePlusLoverDayState.CreateFresh(midnight), midnight, (_, __) => 30),
+                    "Midnight missed appointment was not settled.");
+                Require(LovePlusLoverDateMailRequests.FromGameState(game).Count == 1,
+                    "Midnight missed-appointment request was lost.");
+                // Step 3: Follow-up DeliverLoverResultMail(midnight) sees countChanged and delivers immediately.
+                var midnightDelivered = receiver.Poll(midnight, true, false);
+                Require(midnightDelivered.Count == 1 &&
+                    catalog.Condition(midnightDelivered[0].NativeMailId).TriggerCategory == 15 &&
+                    LovePlusLoverDateMailRequests.FromGameState(game).Count == 0,
+                    "Midnight missed-appointment mail was wiped out or not delivered on follow-up poll.");
+                var snapshotAfter = JsonConvert.SerializeObject(game.CaptureSnapshot());
+                Require(receiver.Poll(midnight, true, false).Count == 0 &&
+                    JsonConvert.SerializeObject(game.CaptureSnapshot()) == snapshotAfter,
+                    "Idempotent follow-up Poll(midnight) mutated state or drew extra RNG.");
+            }
+
+            // 2. [Mail-P1-2] White Day Eve 0x5c5 delivers on March 13 (Tomorrow(13)), not March 14;
+            //    [Mail-P2-1] UnlockedSlot returns true when realtimeSchedule == null (FUN_00287e6c);
+            //    [Mail-P2-2] kind == 15 submitted via private flag 0x3a clears DateReplyState (FUN_0027fe90).
+            {
+                var (game14, prog14) = CreateRealtimeQuestMailFixture();
+                game14.WriteBitFlag(0x01000012u, 1);
+                var cal14 = new LovePlusLoverCalendar(null, new DateTime(2025, 4, 10), 0);
+                var rx14 = new LovePlusLoverResultMailDelivery(game14, prog14, catalog);
+                var march14 = new DateTime(2026, 3, 14, 21, 0, 0);
+                var onMarch14 = rx14.Poll(march14, false, false, cal14, schedule: null);
+                Require(!onMarch14.Any(m => m.NativeMailId == 0x5c5),
+                    "0x5c5 ('明天你记得吗？') must NOT deliver on White Day March 14 itself.");
+
+                var (game13, prog13) = CreateRealtimeQuestMailFixture();
+                game13.WriteBitFlag(0x01000012u, 1);
+                var cal13 = new LovePlusLoverCalendar(null, new DateTime(2025, 4, 10), 0);
+                var rx13 = new LovePlusLoverResultMailDelivery(game13, prog13, catalog);
+                var march13 = new DateTime(2026, 3, 13, 21, 0, 0);
+                var onMarch13 = rx13.Poll(march13, false, false, cal13, schedule: null);
+                Require(onMarch13.Any(m => m.NativeMailId == 0x5c5),
+                    "0x5c5 ('明天你记得吗？') did not deliver on March 13 night (White Day Eve).");
+
+                // [Mail-P2-1]: 0x5b6 on Christmas Eve morning (query 40 = Dec 24, band 2 = 09:00) checks Today(40) && UnlockedSlot(3).
+                // With schedule: null, FUN_00287e6c returns 0 (unlocked), so 0x5b6 must deliver!
+                var (gameDec24, progDec24) = CreateRealtimeQuestMailFixture();
+                var calDec24 = new LovePlusLoverCalendar(null, new DateTime(2025, 4, 10), 0);
+                var rxDec24 = new LovePlusLoverResultMailDelivery(gameDec24, progDec24, catalog);
+                var dec24 = new DateTime(2026, 12, 24, 9, 0, 0);
+                var onDec24 = rxDec24.Poll(dec24, false, false, calDec24, schedule: null);
+                Require(onDec24.Any(m => m.NativeMailId == 0x5b6),
+                    "FUN_00287e6c: UnlockedSlot must treat null realtimeSchedule as unlocked (0x5b6 on Dec 24).");
+
+                // [Mail-P2-2]: Private flag 0x3a submitting kind == 15 in RTM must call ClearDateReplyState.
+                var (gameP22, progP22) = CreateRealtimeQuestMailFixture();
+                var rxP22 = new LovePlusLoverResultMailDelivery(gameP22, progP22, catalog);
+                var morning = new DateTime(2026, 5, 10, 9, 0, 0);
+                rxP22.Poll(morning, true, false);
+                // Seed an incoming date invitation mail (0x478 = 1144, within FUN_00278610's 0x478..0x49f range) with DateReplyEnabled = true.
+                var invMail = progP22.FriendMode.Communications.ReceiveNative(0, 0x478, 1, 0);
+                var dateEffects = new LovePlusLoverMailDateEffects(gameP22);
+                dateEffects.ObserveDateReplyEnabled(invMail, true);
+                Require(dateEffects.TryReadDateReplyEnabled(invMail, out var beforeClear) && beforeClear,
+                    "Fixture failed to seed DateReplyEnabled before kind == 15 submission.");
+                new LovePlusLoverMailNotificationState(gameP22).ObservePrivateFlag(0x3a, true);
+                rxP22.Poll(morning.AddHours(4), true, false); // Band change triggers ProduceRealtimeBandNotices -> submitRequest(15, Girl).
+                Require(dateEffects.TryReadDateReplyEnabled(invMail, out var afterClear) && !afterClear,
+                    "FUN_0027fe90: RTM kind == 15 submission did not ClearDateReplyState on existing date mail.");
+            }
+
+            // 3. [Mail-P1-3] Photo Mail attachment state round-trip (pending -> captured photoId -> cleared on album delete).
+            {
+                var progRoundTrip = Create(0, 3, 240);
+                var stateRoundTrip = Seed(42);
+                var box = progRoundTrip.FriendMode.Communications;
+                var m1 = box.ReceiveNative(0, 0x58B, 1, 0);
+                m1.StageNativeAttachmentCapture();
+                Require(m1.NativeHasAttachment && m1.NativeAttachmentPendingCapture && !m1.NativeAttachmentCaptured,
+                    "StageNativeAttachmentCapture state mismatch.");
+                var photoGuid1 = Guid.NewGuid().ToString("N");
+                m1.ObserveCapturedAttachment(photoGuid1);
+                Require(m1.NativeHasAttachment && !m1.NativeAttachmentPendingCapture &&
+                    m1.NativeAttachmentCaptured && m1.NativeAttachmentPhotoId == photoGuid1,
+                    "ObserveCapturedAttachment state mismatch.");
+
+                var restored = LovePlusSaveCodec.Restore(LovePlusSaveCodec.Deserialize(LovePlusSaveCodec.Serialize(
+                    LovePlusSaveCodec.Capture(progRoundTrip, stateRoundTrip, 1))));
+                var r1 = restored.Progression.FriendMode.Communications.Mail.Single();
+                Require(r1.NativeAttachmentCaptured && r1.NativeAttachmentPhotoId == photoGuid1 && !r1.NativeAttachmentPendingCapture,
+                    "Photo Mail captured attachment fields did not survive JSON save round-trip.");
+
+                r1.ClearMissingCapturedAttachment();
+                Require(!r1.NativeHasAttachment && r1.NativeAttachmentCaptured && r1.NativeAttachmentPhotoId == null,
+                    "ClearMissingCapturedAttachment must clear NativeHasAttachment while retaining NativeAttachmentCaptured.");
+            }
+
+            // 4. [Mail-P1-4] 3DS Section 15 ImportRetrospectMail isolation + staged Photo Mail (0x2f2f) + 0x3f04..0x3f05.
+            {
+                var sec15 = new byte[0x3f07];
+                void W16(int o, ushort v) { sec15[o] = (byte)v; sec15[o + 1] = (byte)(v >> 8); }
+                void W32(int o, uint v)
+                {
+                    sec15[o] = (byte)v; sec15[o + 1] = (byte)(v >> 8);
+                    sec15[o + 2] = (byte)(v >> 16); sec15[o + 3] = (byte)(v >> 24);
+                }
+                // Clocks at +0x00, +0x06, +0x2f30
+                W16(0, 2026); sec15[2] = 8; sec15[3] = 23; sec15[4] = 10; sec15[5] = 0;
+                W16(6, 2026); sec15[8] = 8; sec15[9] = 23; sec15[10] = 10; sec15[11] = 0;
+                W16(0x2f30, 2026); sec15[0x2f32] = 5; sec15[0x2f33] = 10;
+
+                // Normal Lover Mode contacts: all 3 girls unlocked (0x3f) + all 446/448 received.
+                W32(0x2e34, 0x3fu);
+                for (var g = 0; g < 3; g++) W32(0x2d0c + (g * 6 + 5) * 4, 0x14u);
+
+                // Staged Photo Mail in physical slot 7 (0x2f2f = 7): 0x597 with extra try-on bit 33.
+                sec15[0x2f2f] = 7;
+                var stagedOff = 0x0c + 7 * 0x47;
+                W16(stagedOff + 8, 0x597);
+                sec15[stagedOff + 0x14] = 0;
+                sec15[stagedOff + 0x15] = 0x20; // staged (bit 3 == 0, bit 5 == 1)
+                sec15[stagedOff + 0x17] = 33;
+
+                // Town questionnaire group/choice at 0x3f04..0x3f05 (+0x426f/+0x4270).
+                sec15[0x3f04] = 4;
+                sec15[0x3f05] = 6;
+
+                // Retrospect Mode own contacts: ONLY girl 1 qualified+menu (bits 1 & 4 -> 0x12) + bit 15 (0x8000 sent in slot),
+                // and ONLY girl 1 received 446 (bit 2 -> 0x04) in 0x3e36 + (1 * 6 + 5) * 4!
+                W32(0x3e7e, 0x8012u);
+                W32(0x3e36 + (1 * 6 + 5) * 4, 0x04u);
+
+                var importerType = typeof(LovePlusJsonSaveStore).Assembly.GetType(
+                    "LovePlus.Scenario.LovePlusOriginal3dsSaveImporter", throwOnError: true);
+                var importMail = importerType.GetMethod(
+                    "ImportMail", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+                var importRetroMail = importerType.GetMethod(
+                    "ImportRetrospectMail", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+                Require(importMail != null && importRetroMail != null, "Could not reflect ImportMail/ImportRetrospectMail.");
+
+                var normalSnap = new LovePlusFriendModeSnapshot();
+                var normalState = new ScenarioGameState();
+                var warnings = new System.Collections.Generic.List<string>();
+
+                // ReadOnlySpan<byte> cannot be boxed directly via MethodInfo.Invoke; call through a typed delegate.
+                InvokeImportMail(importMail, sec15, normalSnap, normalState, new DateTime(2026, 8, 23, 10, 0, 0), 0, warnings);
+
+                Require(normalSnap.contact_mail_flags == 0x3fu && normalSnap.contact_mail_receipt_history == 0x3fu,
+                    "Normal Lover contact flags/history mismatch.");
+                Require(LovePlusPhotoMailRules.TryReadStaged(normalState, out var stagedId, out var stagedExtra) &&
+                    stagedId == 0x597 && stagedExtra == 33,
+                    "ImportMail did not restore staged Photo Mail from bytes[0x2f2f].");
+                Require(normalState.ReadNativeValue(0x4c4d0e1bu) == 4u && normalState.ReadNativeValue(0x4c4d0e1cu) == 6u,
+                    "ImportMail did not restore town questionnaire group/choice (0x4c4d0e1b/0x4c4d0e1c) from bytes[0x3f04..0x3f05].");
+                Require(normalState.ReadNativeValue(0xa5f40003u) == 1u,
+                    "ImportMail did not record RetrospectSentInOwnerSlotKey (0xa5f40003) from bytes[0x3e7e] bit 15.");
+
+                var retroSnap = new LovePlusFriendModeSnapshot();
+                var retroState = new ScenarioGameState();
+                InvokeImportRetrospectMail(importRetroMail, sec15, retroSnap, normalSnap, 0, warnings, retroState);
+                Require(retroSnap.contact_mail_flags == 0x12u && retroSnap.contact_mail_receipt_history == (1u << 1),
+                    $"ImportRetrospectMail leaked Lover contacts instead of reading 0x3e36/0x3e7e: flags=0x{retroSnap.contact_mail_flags:X}, receipts=0x{retroSnap.contact_mail_receipt_history:X}");
+                Require(retroState.ReadNativeValue(0xa5f40003u) == 1u,
+                    "ImportRetrospectMail did not write RetrospectSentInOwnerSlotKey (0xa5f40003) to retroState.");
+            }
+        }
+
+        private delegate void ImportMailDelegate(
+            ReadOnlySpan<byte> bytes, LovePlusFriendModeSnapshot target, ScenarioGameState state,
+            DateTime? observedFallback, int fallbackGirl, System.Collections.Generic.List<string> warnings);
+
+        private delegate void ImportRetrospectMailDelegate(
+            ReadOnlySpan<byte> bytes, LovePlusFriendModeSnapshot target, LovePlusFriendModeSnapshot sharedNormalMail,
+            int fallbackGirl, System.Collections.Generic.List<string> warnings, ScenarioGameState retroState);
+
+        private static void InvokeImportMail(
+            System.Reflection.MethodInfo method, byte[] bytes, LovePlusFriendModeSnapshot target,
+            ScenarioGameState state, DateTime? observed, int girl, System.Collections.Generic.List<string> warnings)
+        {
+            var fn = (ImportMailDelegate)Delegate.CreateDelegate(typeof(ImportMailDelegate), method);
+            fn(bytes, target, state, observed, girl, warnings);
+        }
+
+        private static void InvokeImportRetrospectMail(
+            System.Reflection.MethodInfo method, byte[] bytes, LovePlusFriendModeSnapshot target,
+            LovePlusFriendModeSnapshot sharedNormalMail, int girl, System.Collections.Generic.List<string> warnings,
+            ScenarioGameState retroState)
+        {
+            var fn = (ImportRetrospectMailDelegate)Delegate.CreateDelegate(typeof(ImportRetrospectMailDelegate), method);
+            fn(bytes, target, sharedNormalMail, girl, warnings, retroState);
         }
 
         private static LovePlusProgressionState Create(int girl,int character,int feeling)

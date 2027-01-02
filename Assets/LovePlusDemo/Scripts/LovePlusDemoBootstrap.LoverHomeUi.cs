@@ -289,10 +289,14 @@ namespace LovePlus.Demo
             var wasAvailable = loverHomeNativeActionsAvailable;
             PollLoverHomeEconomyClock();
             if (loverHomeNativeActionsAvailable)
-                RefreshLoverHomeClockDeliveries(now, deliverMail: !wasAvailable);
+            {
+                RefreshLoverHomeClockDeliveries(now, deliverMail: true);
+                DeliverLoverResultMail(now);
+            }
             RefreshLoverHomeCurrentAction(now);
             RefreshLoverHomeSecondary(now, true);
             RefreshLoverHomeNativeAvailability(now);
+            RefreshLoverHomeNewMarkers();
             RefreshRoomBackground();
             if (loverHomeNativeActionsAvailable && !loverHomeAutoDispatchSuppressed)
                 ContinueLoverHome(null, includeWakeupSoon: !wasAvailable);

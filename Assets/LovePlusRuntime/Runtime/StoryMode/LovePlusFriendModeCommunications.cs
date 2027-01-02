@@ -47,6 +47,12 @@ namespace LovePlus.Scenario
         public byte? native_minute;
         public bool? native_lover_at_receipt;
         public bool native_has_attachment;
+        [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+        public string native_attachment_photo_id;
+        [Newtonsoft.Json.JsonProperty(DefaultValueHandling = Newtonsoft.Json.DefaultValueHandling.Ignore)]
+        public bool native_attachment_captured;
+        [Newtonsoft.Json.JsonProperty(DefaultValueHandling = Newtonsoft.Json.DefaultValueHandling.Ignore)]
+        public bool native_attachment_pending_capture;
         public int? native_emoji_index;
     }
 
@@ -82,7 +88,9 @@ namespace LovePlus.Scenario
             int nativePlayerNameType = 0, int nativePlayerNameCode = 0, bool? nativeRealtimeReceipt = null,
             byte? nativeDownloadedGroup = null,
             byte? nativeMonth = null, byte? nativeDay = null, byte? nativeHour = null, byte? nativeMinute = null,
-            bool? nativeLoverAtReceipt = null, bool nativeHasAttachment = false, int? nativeEmojiIndex = null)
+            bool? nativeLoverAtReceipt = null, bool nativeHasAttachment = false, int? nativeEmojiIndex = null,
+            string nativeAttachmentPhotoId = null, bool nativeAttachmentCaptured = false,
+            bool nativeAttachmentPendingCapture = false)
         {
             if (string.IsNullOrWhiteSpace(id) ||
                 girlSelector < 0 || girlSelector >= LovePlusProgressionState.GirlCount ||
@@ -123,6 +131,9 @@ namespace LovePlus.Scenario
             NativeMinute = nativeMinute;
             NativeLoverAtReceipt = nativeLoverAtReceipt;
             NativeHasAttachment = nativeHasAttachment;
+            NativeAttachmentPhotoId = string.IsNullOrWhiteSpace(nativeAttachmentPhotoId) ? null : nativeAttachmentPhotoId;
+            NativeAttachmentCaptured = nativeAttachmentCaptured;
+            NativeAttachmentPendingCapture = nativeAttachmentPendingCapture;
             NativeEmojiIndex = nativeEmojiIndex;
         }
 
@@ -165,6 +176,9 @@ namespace LovePlus.Scenario
         public byte? NativeMinute { get; internal set; }
         public bool? NativeLoverAtReceipt { get; internal set; }
         public bool NativeHasAttachment { get; internal set; }
+        public string NativeAttachmentPhotoId { get; internal set; }
+        public bool NativeAttachmentCaptured { get; internal set; }
+        public bool NativeAttachmentPendingCapture { get; internal set; }
         public int? NativeEmojiIndex { get; internal set; }
         public bool HasNativeTimestamp =>
             NativeMonth is >= 1 and <= 12 && NativeDay is >= 1 and <= 31 &&
@@ -183,6 +197,27 @@ namespace LovePlus.Scenario
         }
         public void ObserveLoverAtReceipt(bool loverAtReceipt) => NativeLoverAtReceipt = loverAtReceipt;
         public void ObserveNativeAttachment(bool hasAttachment) => NativeHasAttachment = hasAttachment;
+        public void StageNativeAttachmentCapture()
+        {
+            NativeHasAttachment = true;
+            NativeAttachmentPendingCapture = true;
+            NativeAttachmentCaptured = false;
+            NativeAttachmentPhotoId = null;
+        }
+        public void ObserveCapturedAttachment(string photoId)
+        {
+            NativeAttachmentPhotoId = string.IsNullOrWhiteSpace(photoId) ? null : photoId;
+            NativeAttachmentCaptured = true;
+            NativeAttachmentPendingCapture = false;
+            NativeHasAttachment = true;
+        }
+        public void ClearMissingCapturedAttachment()
+        {
+            NativeAttachmentPhotoId = null;
+            NativeAttachmentCaptured = true;
+            NativeAttachmentPendingCapture = false;
+            NativeHasAttachment = false;
+        }
         public void ObserveNativeDownloadedGroup(byte group) => NativeDownloadedGroup = group;
         public void ObserveNativeEmoji(int emojiIndex) =>
             NativeEmojiIndex = emojiIndex >= 0 && emojiIndex < LovePlusFriendMailCallbackState.EmojiCount
@@ -251,6 +286,9 @@ namespace LovePlus.Scenario
                 native_minute = NativeMinute,
                 native_lover_at_receipt = NativeLoverAtReceipt,
                 native_has_attachment = NativeHasAttachment,
+                native_attachment_photo_id = NativeAttachmentPhotoId,
+                native_attachment_captured = NativeAttachmentCaptured,
+                native_attachment_pending_capture = NativeAttachmentPendingCapture,
                 native_emoji_index = NativeEmojiIndex
             };
 
@@ -284,7 +322,9 @@ namespace LovePlus.Scenario
                     snapshot.native_player_name_type, snapshot.native_player_name_code, snapshot.native_realtime_receipt,
                     snapshot.native_downloaded_group,
                     snapshot.native_month, snapshot.native_day, snapshot.native_hour, snapshot.native_minute,
-                    snapshot.native_lover_at_receipt, snapshot.native_has_attachment, snapshot.native_emoji_index);
+                    snapshot.native_lover_at_receipt, snapshot.native_has_attachment, snapshot.native_emoji_index,
+                    snapshot.native_attachment_photo_id, snapshot.native_attachment_captured,
+                    snapshot.native_attachment_pending_capture);
             }
             catch (ArgumentException exception)
             {
