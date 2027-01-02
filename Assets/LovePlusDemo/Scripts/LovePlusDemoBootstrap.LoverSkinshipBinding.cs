@@ -222,7 +222,7 @@ namespace LovePlus.Demo
             });
             host.KissCompletionHistoryRequested += () =>
                 LovePlusRenewalKissCompletion.Record(state, session.Progression.PlayerActive,
-                    host.CapturedKissBackground, control.KissEventKind, clock, false);
+                    host.CapturedKissBackground, control.KissEventKind, clock, replay: false, hasPlayerOwner: true);
             // Binding disposes the previous interaction owner before attaching the new one.
             BindLoverRenewalSkinship(runtime, host);
             session.Process.SetInteractionOwner(control);

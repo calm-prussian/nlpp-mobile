@@ -2501,7 +2501,7 @@ namespace LovePlus.Demo
                             throw new InvalidOperationException("Complete Home common save requires its actual idle Home boundary.");
                         return persistentSession.SaveHomeCommon(EnsureLoverCapsuleHomeGallery());
                     }
-                    return persistentSession.Save();
+                    return persistentSession.Save(returnToTitle: returnToTitle);
                 }
                 var document = returnToTitle ? persistentSession.SaveAndEndStorySession(SaveBoundary) : SaveBoundary();
                 loverHomeSaveNeedsRetry = false;
@@ -6619,16 +6619,20 @@ namespace LovePlus.Demo
                 SwitchCharacterVisual(BaselineCharacterResource);
             }
             if (selectedScene.Key != "t028" &&
-                playMode == DemoPlayMode.ScheduledEvent &&
-                persistentSession?.Progression?.LoverMode?.IsActive == true &&
-                !persistentSession.Progression.IsRetrospectActive &&
+                (playMode == DemoPlayMode.ScheduledEvent || playMode == DemoPlayMode.Skip) &&
+                (playMode == DemoPlayMode.Skip
+                    ? skipSession?.Progression?.LoverMode?.IsActive == true
+                    : persistentSession?.Progression?.LoverMode?.IsActive == true &&
+                      !persistentSession.Progression.IsRetrospectActive) &&
                 backgroundPresentation?.IsInitialized == true)
             {
-                // Original 3DS Lover Home already has the shared background renderer set to
-                // player room selector 489 before launching Home scripts (p070 allowance,
-                // p060 lottery mail, ticket expiry, p001 sleep). Scripts that omit setBackGround
-                // inherit this room backdrop instead of leaking the previous date's background.
-                var roomOptionMask = CurrentLoverScriptTime is DateTime roomClock &&
+                // Original 3DS Lover Home and Skip Home (0x004c0bf4 -> 0x00364178(0x1e9, clock, 0))
+                // pre-seed player room selector 489 before launching scripts (p070 allowance,
+                // p079 Skip mail-limit notice, p060 lottery mail, ticket expiry, p001 sleep).
+                // Scripts that omit setBackGround inherit this room backdrop instead of leaking
+                // a previous classroom, date, or outdoor background.
+                var roomOptionMask = playMode == DemoPlayMode.ScheduledEvent &&
+                    CurrentLoverScriptTime is DateTime roomClock &&
                     new LovePlusLoverClockRecoveryState(persistentSession.ScenarioState).RoomLightsOff(roomClock)
                     ? 0x200u : 0u;
                 backgroundPresentation.SetBackground(489u, roomOptionMask);

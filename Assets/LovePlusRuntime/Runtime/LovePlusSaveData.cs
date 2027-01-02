@@ -1096,7 +1096,7 @@ namespace LovePlus.Scenario
         private bool saveDeleted;
         private bool legacyAppointmentHelpSeen;
         private LovePlusSaveDocument scheduledEventCheckpoint;
-        private Func<LovePlusSaveDocument> skipHomeSave;
+        private Func<bool, LovePlusSaveDocument> skipHomeSave;
         public LovePlusSkipSession SkipHome { get; private set; }
         private LovePlusProgressionState skipBoundProgression;
         private ScenarioGameState skipBoundState;
@@ -1110,6 +1110,12 @@ namespace LovePlus.Scenario
         }
 
         public LovePlusPersistentSession CreateSkipHomeView(LovePlusSkipSession skip, Func<LovePlusSaveDocument> save)
+        {
+            if (save == null) throw new ArgumentNullException(nameof(save));
+            return CreateSkipHomeView(skip, _ => save());
+        }
+
+        public LovePlusPersistentSession CreateSkipHomeView(LovePlusSkipSession skip, Func<bool, LovePlusSaveDocument> save)
         {
             var view = new LovePlusPersistentSession(this);
             view.Revision = Revision; view.SavedAtUtc = SavedAtUtc; view.HasLoadedSave = HasLoadedSave;
@@ -1134,15 +1140,20 @@ namespace LovePlus.Scenario
         }
 
         public LovePlusSaveDocument SaveSkipBoundary(LovePlusSkipSession skip, LovePlusSaveDocument baseline,
-            LovePlusCapsuleHomeGallery gallery = null)
+            LovePlusCapsuleHomeGallery gallery = null, bool returnToTitle = false)
         {
+            if (skip == null) throw new ArgumentNullException(nameof(skip));
             if (!skip.IsAtHomeBoundary || Progression.ActiveEventId != "lover-skip")
                 throw new InvalidOperationException("Skip saving requires an idle original Home boundary.");
-            try
+            LovePlusSaveDocument PublishAndSave()
             {
                 PublishIsolatedLoverResult("lover-skip", skip.Progression, skip.State, baseline, skip.Story);
                 ScenarioState.WriteNativeValue(0x534b4950, skip.OriginalMode);
                 return gallery == null ? Save() : SaveHomeCommon(gallery);
+            }
+            try
+            {
+                return returnToTitle ? skip.ExecuteExitSettlement(PublishAndSave) : PublishAndSave();
             }
             catch
             {
@@ -1356,7 +1367,8 @@ namespace LovePlus.Scenario
             StoryMode.SetProfile(profile);
         }
 
-        public LovePlusSaveDocument Save(DateTimeOffset? savedAt = null) => SaveCore(savedAt, null);
+        public LovePlusSaveDocument Save(DateTimeOffset? savedAt = null, bool returnToTitle = false) =>
+            SaveCore(savedAt, null, returnToTitle: returnToTitle);
 
         public LovePlusSaveDocument SaveTitleState() => SaveCore(null, null, updateTitleSelection: false);
 
@@ -1416,12 +1428,13 @@ namespace LovePlus.Scenario
             return SaveCore(savedAt, gallery);
         }
 
-        private LovePlusSaveDocument SaveCore(DateTimeOffset? savedAt, LovePlusCapsuleHomeGallery gallery, bool updateTitleSelection = true)
+        private LovePlusSaveDocument SaveCore(DateTimeOffset? savedAt, LovePlusCapsuleHomeGallery gallery,
+            bool updateTitleSelection = true, bool returnToTitle = false)
         {
             if (skipHomeSave != null)
             {
                 if (!CanSave) throw new InvalidOperationException("Finish the Skip activity before saving.");
-                var result = skipHomeSave();
+                var result = skipHomeSave(returnToTitle);
                 RecordCommittedSave(result);
                 return result;
             }

@@ -34,9 +34,10 @@ namespace LovePlus.Scenario
             if (progression == null) throw new ArgumentNullException(nameof(progression));
             lover = progression.LoverMode;
             friends = progression.Relationship;
-            //Native100 and completion share the script Active transaction. The
-            //outer boundary publishes it after this original script completes.
-            playerActive = scriptActive;
+            //Native100 and RTM completion share the script Active transaction.
+            //Skip 0x004c150c leaves ScriptContext+0x54 NULL (no script AP charges)
+            //while StageContext+0x6c still binds Player (+0x0c PlayerActive, +0x30 Statistics).
+            playerActive = scriptActive ?? progression.PlayerActive;
             this.background = background ?? throw new ArgumentNullException(nameof(background));
             this.calendar = calendar;
             this.legacyReady = legacyReady;
@@ -206,7 +207,7 @@ namespace LovePlus.Scenario
         {
             //3f1700 checks scene replay/player owner, not DatePlay presence.
             LovePlusRenewalKissCompletion.Record(state, playerActive,
-                Host.CapturedKissBackground, Control.KissEventKind, Clock, false);
+                Host.CapturedKissBackground, Control.KissEventKind, Clock, replay: false, hasPlayerOwner: true);
         }
         private void OnStart(ScenarioObjectIr value, int selector, IReadOnlyList<uint> args) => RefreshInterrupt();
         private void OnCall(ScenarioOperation operation, ScenarioObjectIr target) => RefreshInterrupt();

@@ -19,6 +19,7 @@ namespace LovePlus.Demo
         {
             if (mode == DemoPlayMode.LoverDate && loverDateSession != null) return;
             if (mode == DemoPlayMode.ScheduledEvent && persistentSession.Progression.LoverMode.IsActive) return;
+            if (mode == DemoPlayMode.Skip && skipSession != null) return;
             if (mode == DemoPlayMode.LoverDeferredEvent && loverDeferred != null) return;
             if (mode == DemoPlayMode.LoverArchiveReplay && loverArchiveEvent != null) return;
             //Other scene parents have not yet been proved to borrow the same

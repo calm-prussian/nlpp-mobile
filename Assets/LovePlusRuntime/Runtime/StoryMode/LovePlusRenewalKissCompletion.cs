@@ -7,13 +7,17 @@ namespace LovePlus.Scenario
     public static class LovePlusRenewalKissCompletion
     {
         public static void Record(ScenarioGameState state, LovePlusPlayerActiveState playerActive,
-            int capturedBackground, byte kind, DateTime clock, bool replay)
+            int capturedBackground, byte kind, DateTime clock, bool replay) =>
+            Record(state, playerActive, capturedBackground, kind, clock, replay, hasPlayerOwner: playerActive != null);
+
+        public static void Record(ScenarioGameState state, LovePlusPlayerActiveState playerActive,
+            int capturedBackground, byte kind, DateTime clock, bool replay, bool hasPlayerOwner)
         {
             if (state == null) throw new ArgumentNullException(nameof(state));
-            if (playerActive != null)
+            if (hasPlayerOwner)
             {
                 LovePlusLegacyKissPlayerState.RecordAttempt(state);
-                playerActive.RecordDailyEvent(0);
+                playerActive?.RecordDailyEvent(0);
                 LovePlusCallingNameKissCounters.Record(state, capturedBackground, kind);
                 var spot = unchecked((int)LovePlusMapBackgroundRules.MainMap(unchecked((uint)capturedBackground)));
                 new LovePlusLoverStatisticsState(state).TryRecordContactAtSpot(spot);

@@ -347,6 +347,7 @@ namespace LovePlus.Demo
             {
                 ResetLoverHomeScriptContext(preserveScriptText: true);
                 ResetLoverWakeupSoonGate();
+                ForgetLoverHomeRecipeMenu();
             }
             if (loverInvitationTransaction?.IsSkip == true) loverInvitationTransaction = null;
             if (skipReturnSession != null)
