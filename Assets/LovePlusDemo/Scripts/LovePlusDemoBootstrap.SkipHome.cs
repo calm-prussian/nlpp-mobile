@@ -145,14 +145,23 @@ namespace LovePlus.Demo
             }
         }
 
-        private LovePlusSaveDocument SaveSkipHomeBoundary()
+        private LovePlusSaveDocument SaveSkipHomeBoundary(bool returnToTitle)
         {
             skipSession.AdoptHomeState(persistentSession.Progression, persistentSession.ScenarioState, persistentSession.StoryMode);
+            persistentSession.BindSkipHome(skipSession);
             var gallery = ReferenceEquals(loverCapsuleOwner, skipReturnSession) ? loverCapsuleGallery : null;
-            var saved = skipReturnSession.SaveSkipBoundary(skipSession, skipBaseline, gallery);
-            skipBaseline = saved;
-            skipReturnSession.BeginEvent("lover-skip");
-            return saved;
+            try
+            {
+                var saved = skipReturnSession.SaveSkipBoundary(skipSession, skipBaseline, gallery, returnToTitle);
+                skipBaseline = saved;
+                if (!returnToTitle) skipReturnSession.BeginEvent("lover-skip");
+                return saved;
+            }
+            finally
+            {
+                persistentSession.BindSkipHome(skipSession);
+                RefreshAudioGlobalMapSource(skipSession, skipSession?.State);
+            }
         }
 
         private void RenderSkipRoom(string message)

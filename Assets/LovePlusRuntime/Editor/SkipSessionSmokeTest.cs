@@ -26,9 +26,16 @@ namespace LovePlus.Scenario.Editor
             VerifyWinterHolidayClassBreakAndInteraction(root);
             Debug.Log("LOVEPLUS_SKIP_CLASS_BREAK_INTERACTION_OK heroines=3 slots=6");
         }
+        public static void RunSkipAuditP1RegressionsFromCommandLine()
+        {
+            var root = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
+            VerifySkipAuditP1Regressions(root);
+            Debug.Log("LOVEPLUS_SKIP_AUDIT_P1_REGRESSIONS_OK save-return-settlement/kiss-statistics");
+        }
         public static void RunAll(string root)
         {
             VerifyOwners(root);
+            VerifySkipAuditP1Regressions(root);
             VerifyWinterHolidayClassBreakAndInteraction(root);
             VerifyDay(root, new DateTime(2026,10,25,8,0,0), true, 9);
             for (var offset = 0; offset < 7; offset++)
@@ -554,6 +561,227 @@ namespace LovePlus.Scenario.Editor
                         " fell back to non-heroine script: " + normalNoonScript);
                 }
                 finally { if (Directory.Exists(path)) Directory.Delete(path, true); }
+            }
+        }
+
+        private static void VerifySkipAuditP1Regressions(string root)
+        {
+            var condPath = Path.Combine(root, "unity-assets/content/LovePlusDemo/Runtime/FriendMode/condition_database.bytes");
+            var database = File.Exists(condPath)
+                ? LovePlusFriendConditionDatabase.Parse(File.ReadAllBytes(condPath))
+                : LovePlusFriendConditionDatabase.LoadFromResources();
+            var sleepPath = Path.Combine(root, "unity-assets/content/LovePlusDemo/Runtime/LoverMode/sleep_refine.bytes");
+            var resolver = new LovePlusLoverScheduleEventResolver(File.Exists(sleepPath)
+                ? new LovePlusLoverSleepEventResolver(database, File.ReadAllBytes(sleepPath))
+                : LovePlusLoverSleepEventResolver.LoadFromResources());
+
+            // 1. [Skip-P1-1] 0x004cab24 / 0x004ca318 SkipMode Save daily settlement on exit (returnToTitle == true)
+            var savePath = Path.Combine(Path.GetTempPath(), "loveplus-skip-save-exit-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var now = new DateTime(2026, 10, 26, 8, 15, 0);
+                var store = new LovePlusJsonSaveStore(savePath);
+                var parent = new LovePlusPersistentSession(store, "save01", localNowProvider: () => now);
+                parent.StartNewGame();
+                parent.StoryMode.BeginOpening();
+                parent.StoryMode.CompleteOpening();
+                parent.Progression.FriendMode.Complete(0);
+                parent.Progression.LoverMode.CompleteConfession(0, parent.Progression.Relationship(0),
+                    new LovePlusOriginalCalendarDate(now.Year, now.Month, now.Day, LovePlusOriginalCalendarDateSeed.Id));
+                parent.StoryMode.CompleteFriendMode();
+                var host = new LovePlusStoryModeSession(parent.Progression, parent.ScenarioState, parent.StoryMode,
+                    LovePlusStoryModeDemoContent.Create(), new LovePlusFriendScheduleEventResolver(database));
+                host.InitializeLoverHome(observedTime: now);
+                var baseline = parent.Save();
+                baseline.progression.profile_confession_date = now.ToString("O");
+                store.Save(parent.SlotName, baseline);
+                Need(parent.TryLoad(), "Skip exit-save fixture failed to reload.");
+                parent.ContinueStorySession(parent.ReviewStorySession(DateTimeOffset.UtcNow, friend: false));
+                Need(store.Load(parent.SlotName).story_session_recovery?.Unfinished == true,
+                    "Expected active story session recovery to start unfinished.");
+                baseline = store.Load(parent.SlotName);
+                var elapsed0 = parent.StoryMode.LoverCurrentDay.ElapsedDays;
+
+                // Case A: CurrentSlot == 0 (no actions completed today) + returnToTitle: true -> 0x004cab24 skips 0x004d28bc.
+                var skipZero = new LovePlusSkipSession(baseline, now, resolver, () => now);
+                parent.BeginEvent("lover-skip");
+                LovePlusPersistentSession zeroView = null;
+                zeroView = parent.CreateSkipHomeView(skipZero, exit =>
+                {
+                    skipZero.AdoptHomeState(zeroView.Progression, zeroView.ScenarioState, zeroView.StoryMode);
+                    zeroView.BindSkipHome(skipZero);
+                    try
+                    {
+                        var saved = parent.SaveSkipBoundary(skipZero, baseline, returnToTitle: exit);
+                        baseline = saved;
+                        if (!exit) parent.BeginEvent("lover-skip");
+                        return saved;
+                    }
+                    finally { zeroView.BindSkipHome(skipZero); }
+                });
+                zeroView.ScenarioState.WriteGlobal(44, 77);
+                var zeroSaved = zeroView.SaveAndEndStorySession(() => zeroView.Save(returnToTitle: true));
+                Need(skipZero.ReturnCompleted && zeroSaved.story_session_recovery?.Unfinished == false,
+                    "Zero-slot Skip save-and-return did not mark the session exited.");
+                var zeroReloaded = new LovePlusPersistentSession(store, "save01", localNowProvider: () => now);
+                Need(zeroReloaded.TryLoad(), "Zero-slot Skip save-and-return could not reload.");
+                Need(zeroReloaded.StoryMode.LoverCurrentDay.ElapsedDays == elapsed0 &&
+                    zeroReloaded.ScenarioState.ReadGlobal(44) == 77 &&
+                    zeroReloaded.ScenarioState.ReadNativeValue(0x534b4950) == 0,
+                    "Zero-slot Skip save-and-return unexpectedly ran 0x004d28bc daily settlement.");
+
+                // Case B: CurrentSlot >= 1 -> in-place save keeps day open; returnToTitle: true settles 0x004d28bc atomically.
+                Need(parent.TryLoad(), "Parent failed to reload zero-slot baseline.");
+                parent.ContinueStorySession(parent.ReviewStorySession(DateTimeOffset.UtcNow, friend: false));
+                Need(store.Load(parent.SlotName).story_session_recovery?.Unfinished == true,
+                    "Expected reopened story session recovery to start unfinished.");
+                baseline = store.Load(parent.SlotName);
+                var skipPartial = new LovePlusSkipSession(baseline, now, resolver, () => now);
+                // Force Bad grade (roll 0) on an action without a Bad-grade script or run VM if selected.
+                var scan = LovePlusExternalContentScanner.Scan(ResolveExternalContentRoot(root));
+                var catalog = LovePlusScenarioPlayerLoader.LoadCatalog(scan);
+                var bgPath = Path.Combine(root, "resource/animations/runtime/unity_backgrounds_v1.json");
+                var backgrounds = LovePlusBackgroundDocument.FromJson(File.Exists(bgPath)
+                    ? File.ReadAllText(bgPath)
+                    : LovePlusResources.Load<TextAsset>("LovePlusDemo/Runtime/unity_backgrounds_v1").text);
+                skipPartial.BeginAction();
+                if (skipPartial.HasPendingScript)
+                {
+                    var route = LovePlusScenarioPlayerLoader.LoadRoute(scan, catalog, skipPartial.Token);
+                    var sink = new Presentation();
+                    var background = new ResolvedBackground(backgrounds,
+                        (byte)skipPartial.ActionClock.Month, (byte)skipPartial.ActionClock.Hour);
+                    var commands = LovePlusNativeCommands.CreateDefault(sink, background: background,
+                        sceneDataCatalog: route.Presentations);
+                    var vm = new ScenarioRuntime(skipPartial.State, commands,
+                        new SceneDataPresentationDispatchHandler(route.Presentations, sink), route.Scripts);
+                    skipPartial.BindRuntime(commands, vm, _ => { }, _ => { });
+                    Run(vm, vm.Start(route.ScenarioObject, checked((int)(skipPartial.Token & 0xffff))), false, sink);
+                    skipPartial.CompleteOriginalScript();
+                }
+                Need(skipPartial.Plan.CurrentSlot == 1 && !skipPartial.ReturnCompleted,
+                    "Expected one completed Skip slot before boundary save test.");
+                Need(new LovePlusLoverStatisticsState(skipPartial.State).TryReadClockTotal(0x10, out var clockDaysBefore),
+                    "Skip fixture lacked Lover clock total 0x10.");
+
+                parent.BeginEvent("lover-skip");
+                LovePlusPersistentSession partialView = null;
+                partialView = parent.CreateSkipHomeView(skipPartial, exit =>
+                {
+                    skipPartial.AdoptHomeState(partialView.Progression, partialView.ScenarioState, partialView.StoryMode);
+                    partialView.BindSkipHome(skipPartial);
+                    try
+                    {
+                        var saved = parent.SaveSkipBoundary(skipPartial, baseline, returnToTitle: exit);
+                        baseline = saved;
+                        if (!exit) parent.BeginEvent("lover-skip");
+                        return saved;
+                    }
+                    finally { partialView.BindSkipHome(skipPartial); }
+                });
+
+                // B1: In-place save (returnToTitle: false) does NOT settle day or retire Skip.
+                partialView.Save(returnToTitle: false);
+                Need(!skipPartial.ReturnCompleted && skipPartial.Plan.CurrentSlot == 1 &&
+                    skipPartial.Story.LoverCurrentDay.ElapsedDays == elapsed0 &&
+                    skipPartial.State.ReadNativeValue(0x534b4950) == 1,
+                    "In-place Skip save settled the day or retired Skip prematurely.");
+                var inPlaceReloaded = new LovePlusPersistentSession(store, "save01", localNowProvider: () => now);
+                Need(inPlaceReloaded.TryLoad() &&
+                    inPlaceReloaded.StoryMode.LoverCurrentDay.ElapsedDays == elapsed0 &&
+                    inPlaceReloaded.ScenarioState.ReadNativeValue(0x534b4950) == 0,
+                    "In-place Skip save wrote settled day or leaked 0x534b4950.");
+
+                // B2: Simulated disk write failure during returnToTitle: true rolls back Skip atomically.
+                var slotFile = Path.Combine(savePath, "save01.json");
+                var diskBeforeFailure = File.ReadAllText(slotFile);
+                var blockerTmp = Path.Combine(savePath, "save01.tmp");
+                Directory.CreateDirectory(blockerTmp);
+                var blocked = false;
+                try
+                {
+                    partialView.SaveAndEndStorySession(() => partialView.Save(returnToTitle: true));
+                }
+                catch (IOException) { blocked = true; }
+                finally { if (Directory.Exists(blockerTmp)) Directory.Delete(blockerTmp, true); }
+                Need(blocked && !skipPartial.ReturnCompleted && skipPartial.Plan.CurrentSlot == 1 &&
+                    skipPartial.Story.LoverCurrentDay.ElapsedDays == elapsed0 &&
+                    skipPartial.State.ReadNativeValue(0x534b4950) == 1 &&
+                    File.ReadAllText(slotFile) == diskBeforeFailure,
+                    "Failed Skip save-and-return left partial daily settlement or retired Skip.");
+
+                // B3: Successful returnToTitle: true executes 0x004d28bc before serializing the save slot.
+                var exitSaved = partialView.SaveAndEndStorySession(() => partialView.Save(returnToTitle: true));
+                Need(skipPartial.ReturnCompleted &&
+                    skipPartial.Story.LoverCurrentDay.ElapsedDays == elapsed0 + 1 &&
+                    exitSaved.story_session_recovery?.Unfinished == false,
+                    "Skip save-and-return did not complete 0x004d28bc daily settlement or clear unfinished session recovery.");
+                var exitReloaded = new LovePlusPersistentSession(store, "save01", localNowProvider: () => now);
+                Need(exitReloaded.TryLoad(), "Settled Skip save-and-return failed to reload.");
+                Need(exitReloaded.StoryMode.LoverCurrentDay.ElapsedDays == elapsed0 + 1 &&
+                    exitReloaded.ScenarioState.ReadNativeValue(0x534b4950) == 0 &&
+                    new LovePlusLoverStatisticsState(exitReloaded.ScenarioState).TryReadClockTotal(0x10, out var clockDaysAfter) &&
+                    clockDaysAfter == clockDaysBefore + 1,
+                    "Reloaded Skip save-and-return lost 0x004d28bc ElapsedDays or attendance settlement.");
+
+                // 2. [Skip-P1-2] 0x003f1700 / 0x004c150c Skip ordinary-interrupt kiss PlayerStatistics & daily kiss bonus
+                var kissBaseline = exitReloaded.Save();
+                var skipKiss = new LovePlusSkipSession(kissBaseline, now, resolver, () => now);
+                var activeCurrentBefore = skipKiss.Progression.PlayerActive.Current;
+                var activeBonusBefore = skipKiss.Progression.PlayerActive.DailyBonus;
+                var kissBg = Enumerable.Range(0, 20000).First(id => LovePlusMapBackgroundRules.MainMap((uint)id) == 201);
+                const uint spot201Index = 6u; // ContactSpots[6] == 201
+                var spotCountBefore = skipKiss.State.ReadNativeValue(LovePlusLoverStatisticsState.ContactKey + spot201Index);
+                Need(LovePlusCallingNameKissCounters.TryRead(skipKiss.State, out var areaBefore, out var kindBefore),
+                    "Expected CallingNameKissCounters owner in Skip kiss fixture.");
+                var archiveBefore = new LovePlusLoverDateArchiveHistory(skipKiss.State).CountRecent(1, skipKiss.ActionClock, 1);
+
+                var calendar = new LovePlusLoverCalendar(skipKiss.Story.Profile,
+                    skipKiss.Progression.ProfileConfessionDate, skipKiss.Progression.LoverMode.GirlId);
+                using (var interaction = new LovePlusLoverScheduledSkinshipSession(skipKiss.State, skipKiss.Progression,
+                    scriptActive: null, skipKiss.ActionClock, calendar, () => kissBg, () => 0u, legacyReady: null))
+                {
+                    var commands = LovePlusNativeCommands.CreateDefault(new Presentation());
+                    var vm = new ScenarioRuntime(skipKiss.State, commands);
+                    interaction.Bind(commands, vm);
+                    interaction.Host.ConfigureRenewalPresentation(_ => { });
+                    var touchId = interaction.Host.RequestStage(LovePlusRenewalSkinshipStage.Touch);
+                    interaction.Host.EnterProgress(touchId);
+                    interaction.Host.Prepare();
+                    interaction.Control.SetKissEventKind(4);
+                    var kissId = interaction.Host.RequestStage(LovePlusRenewalSkinshipStage.Kiss);
+                    interaction.Host.EnterProgress(kissId);
+                    interaction.Host.RecordKissStarted(kissId);
+                    interaction.Host.RecordKissAttempts(kissId, 1);
+                    interaction.Host.RecordKissChainResult(kissId, 1, 1, 1);
+                }
+
+                Need(skipKiss.State.ReadNativeValue(LovePlusLoverStatisticsState.ContactOccurredKey) == 1 &&
+                    LovePlusLegacyKissPlayerState.TryRead(skipKiss.State, 1, out var legacyOccurred) && legacyOccurred == 1,
+                    "Skip ordinary-interrupt kiss did not record LegacyKissPlayerState / ContactOccurredKey.");
+                Need(skipKiss.State.ReadNativeValue(LovePlusLoverStatisticsState.ContactKey + spot201Index) == spotCountBefore + 1,
+                    "Skip ordinary-interrupt kiss did not record TryRecordContactAtSpot.");
+                Need(LovePlusCallingNameKissCounters.TryRead(skipKiss.State, out var areaAfter, out var kindAfter) &&
+                    (areaAfter > areaBefore || kindAfter == kindBefore + 1),
+                    "Skip ordinary-interrupt kiss did not increment CallingNameKissCounters.");
+                Need(skipKiss.Progression.PlayerActive.Current == activeCurrentBefore &&
+                    skipKiss.Progression.PlayerActive.DailyBonus == Math.Min(20, activeBonusBefore + 5) &&
+                    (skipKiss.Progression.PlayerActive.DailyFlags & 1u) != 0,
+                    "Skip ordinary-interrupt kiss failed to record PlayerActive daily kiss event or charged Current AP.");
+                Need(new LovePlusLoverDateArchiveHistory(skipKiss.State).CountRecent(1, skipKiss.ActionClock, 1) == archiveBefore + 1,
+                    "Skip ordinary-interrupt kiss did not append DateArchiveHistory.");
+
+                // Gallery / Archive Replay (hasPlayerOwner: false, replay: true) must NOT mutate ScenarioState / PlayerStatistics.
+                var replayState = ScenarioGameState.FromSnapshot(skipKiss.State.CaptureSnapshot());
+                var replayBefore = JsonConvert.SerializeObject(replayState.CaptureSnapshot());
+                LovePlusRenewalKissCompletion.Record(replayState, playerActive: null,
+                    capturedBackground: kissBg, kind: 4, clock: skipKiss.ActionClock, replay: true, hasPlayerOwner: false);
+                Need(JsonConvert.SerializeObject(replayState.CaptureSnapshot()) == replayBefore,
+                    "Gallery/Replay kiss completion mutated ScenarioState or PlayerStatistics.");
+            }
+            finally
+            {
+                if (Directory.Exists(savePath)) Directory.Delete(savePath, true);
             }
         }
 

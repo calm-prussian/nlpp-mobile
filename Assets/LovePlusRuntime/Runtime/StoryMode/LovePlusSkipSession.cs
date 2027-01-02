@@ -369,6 +369,36 @@ namespace LovePlus.Scenario
             ReturnCompleted = true;
         }
 
+        public T ExecuteExitSettlement<T>(Func<T> action)
+        {
+            if (action == null) throw new ArgumentNullException(nameof(action));
+            if (!IsAtHomeBoundary)
+                throw new InvalidOperationException("Skip can exit only at an idle Home boundary.");
+            // 0x004cab24 / 0x004ca318 runs 0x004d28bc daily settlement before writing
+            // the slot when exiting Skip (Title 5 / RTM Home 0x38) with completed slots.
+            // Roll back all Skip owners atomically if slot serialization or I/O fails.
+            var backup = LovePlusSaveCodec.Capture(Progression, State, 0, storyMode: Story);
+            var planBackup = Plan.Capture();
+            var appointmentBackup = Appointments.CaptureSnapshot();
+            try
+            {
+                ReturnToRealTime();
+                return action();
+            }
+            catch
+            {
+                var restored = LovePlusSaveCodec.Restore(backup);
+                LovePlusLoverTelephoneManagerSession.RebindAfterRollback(State, restored.ScenarioState);
+                Progression = restored.Progression;
+                State = restored.ScenarioState;
+                Story = restored.StoryMode;
+                Plan.RestoreFrom(planBackup);
+                Appointments = LovePlusLoverAppointmentState.Restore(appointmentBackup, usesSkipDraft: true);
+                ReturnCompleted = false;
+                throw;
+            }
+        }
+
         public void AdvanceDay()
         {
             if (ReturnCompleted || current != null || runtime != null || activeDate != null || Plan.CurrentSlot == 0)
