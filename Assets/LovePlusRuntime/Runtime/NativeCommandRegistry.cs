@@ -666,6 +666,28 @@ namespace LovePlus.Scenario
             }
             return false;
         }
+
+        internal string DescribeDiagnosticState(ScenarioAsyncTicket ticket)
+        {
+            var parts = new List<string>(4);
+            for (var i = 0; i < sources.Length; i++)
+            {
+                var src = sources[i];
+                if (src == null) continue;
+                if (src is ScenarioAllPresentationBarrier barrier &&
+                    ticket?.Kind == ScenarioTicketKind.AllPresentation)
+                {
+                    var busy = barrier.DescribeBusyPredicates();
+                    if (!string.IsNullOrEmpty(busy))
+                        parts.Add("BarrierBusy=[" + busy + "]");
+                }
+                else
+                {
+                    parts.Add(src.GetType().Name);
+                }
+            }
+            return parts.Count == 0 ? "no-sources" : string.Join(", ", parts);
+        }
     }
 
     public static class LovePlusNativeCommands

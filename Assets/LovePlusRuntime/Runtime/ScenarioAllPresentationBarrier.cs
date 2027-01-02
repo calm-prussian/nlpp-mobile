@@ -151,5 +151,45 @@ namespace LovePlus.Scenario
             }
             return false;
         }
+
+        internal string DescribeBusyPredicates()
+        {
+            var active = new List<string>(4);
+            if (scopedBusy != null)
+            {
+                try
+                {
+                    if (scopedBusy())
+                        active.Add("scoped:" + DescribeDelegate(scopedBusy));
+                }
+                catch { active.Add("scoped:<error>"); }
+            }
+            for (var i = 0; i < requiredBusySources.Length; i++)
+            {
+                try
+                {
+                    if (requiredBusySources[i]())
+                        active.Add("req:" + DescribeDelegate(requiredBusySources[i]));
+                }
+                catch { active.Add("req:<error>"); }
+            }
+            for (var i = 0; i < deferrableBusySources.Length; i++)
+            {
+                try
+                {
+                    if (deferrableBusySources[i]())
+                        active.Add("def:" + DescribeDelegate(deferrableBusySources[i]));
+                }
+                catch { active.Add("def:<error>"); }
+            }
+            return string.Join("|", active);
+        }
+
+        private static string DescribeDelegate(Func<bool> predicate)
+        {
+            if (predicate?.Method == null) return "unknown";
+            var owner = predicate.Target?.GetType().Name ?? predicate.Method.DeclaringType?.Name ?? "?";
+            return owner + "." + predicate.Method.Name;
+        }
     }
 }

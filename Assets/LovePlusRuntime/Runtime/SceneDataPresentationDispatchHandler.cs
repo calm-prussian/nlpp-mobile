@@ -1,4 +1,5 @@
 using System;
+using LovePlus.Diagnostics;
 
 namespace LovePlus.Scenario
 {
@@ -71,6 +72,13 @@ namespace LovePlus.Scenario
                     (screen as IScenarioAutoFadeScreenSink)?.AutoFadeInOnSceneDispatch();
                 (presentation as IScenarioVoiceSequenceSink)?.StopVoiceSequence();
                 activePresentation.PresentChoiceRecords(resolution.Records, presentation);
+                LovePlusDiagnosticLogger.RuntimeService?.LogVmSceneRecord(
+                    DiagnosticSceneRecordKind.ChoiceGroup,
+                    activePresentation.SceneObjectId,
+                    resolution.Records.Count > 0 ? resolution.Records[0].index : -1,
+                    0u,
+                    0,
+                    checked((uint)resolution.Records.Count));
                 return ScenarioCommandResult.Suspended(
                     new ScenarioAsyncTicket(
                         ScenarioTicketKind.Choice,
@@ -91,6 +99,13 @@ namespace LovePlus.Scenario
                     (presentation as IScenarioVoiceSequenceSink)?.PlayVoiceSequence(
                         line.VoiceCues);
                 }
+                LovePlusDiagnosticLogger.RuntimeService?.LogVmSceneRecord(
+                    DiagnosticSceneRecordKind.Dialogue,
+                    activePresentation.SceneObjectId,
+                    record.index,
+                    line.VoiceCues.Count > 0 ? line.VoiceCues[0].VoiceId : 0u,
+                    line.VoiceCues.Count,
+                    0u);
                 return ScenarioCommandResult.Suspended(
                     new ScenarioAsyncTicket(
                         ScenarioTicketKind.Dialogue,

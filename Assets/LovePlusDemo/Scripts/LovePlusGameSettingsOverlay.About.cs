@@ -2,8 +2,10 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using LovePlus.Content;
+using LovePlus.Diagnostics;
 using UnityEngine;
 using UnityEngine.Networking;
 using UnityEngine.UI;
@@ -40,6 +42,11 @@ namespace LovePlus.Demo
         private static readonly Color32 AboutAccentInk = new Color32(28, 138, 134, 255);
         private static readonly Color32 AboutDividerColor = new Color32(200, 218, 219, 255);
 
+#if UNITY_IOS && !UNITY_EDITOR
+        [DllImport("__Internal")]
+        private static extern void lp_save_export(string receiver, string sourcePath);
+#endif
+
         private GameObject aboutPageRoot;
         private RectTransform aboutPanelArea;
         private RectTransform aboutPanel;
@@ -49,6 +56,7 @@ namespace LovePlus.Demo
         private LovePlusRoundedRectGraphic aboutDebugPillBg;
         private Text aboutDebugPillLabel;
         private Text aboutExperimentalHintLabel;
+        private Text aboutExportLogsHintLabel;
         private Text aboutFeedbackNoticeLabel;
 
         // Shared TelephonePlus modal dialogs
@@ -74,6 +82,19 @@ namespace LovePlus.Demo
         private LovePlusOptionMenuItem aboutExperimentalVrCameraItem;
         private LovePlusRoundedRectGraphic aboutExperimentalVrCameraPillBg;
         private Text aboutExperimentalVrCameraPillLabel;
+        private GameObject aboutExportLogsDialogRoot;
+        private Text aboutExportLogsStatsLabel;
+        private LovePlusOptionMenuItem aboutExportIncludeSaveItem;
+        private LovePlusRoundedRectGraphic aboutExportIncludeSavePillBg;
+        private Text aboutExportIncludeSavePillLabel;
+        private LovePlusStandardButton aboutExportLogsCancelButton;
+        private LovePlusStandardButton aboutExportLogsConfirmButton;
+        private LovePlusInformationDialog aboutExportProgressDialog;
+        private bool exportLogsIncludeSaveData = true;
+        private bool isExportingDiagnosticArchive;
+        private string pendingDiagnosticExportTempDir;
+        private string pendingDiagnosticExportFileName;
+        private DiagnosticExportFileReceiver diagnosticExportReceiver;
 
         private bool aboutFromHost;
 
@@ -83,6 +104,11 @@ namespace LovePlus.Demo
         public Action<string> ClipboardWriteHandler { get; set; }
         public Func<bool> DefaultDebugEnvironmentProvider { get; set; }
         public Action OpenResourceManagementHandler { get; set; }
+        public Func<string> SaveDirectoryProvider { get; set; }
+        public Func<string> ActiveSaveSlotProvider { get; set; }
+        public Action PrepareSaveStoreForExportHandler { get; set; }
+        public Func<LovePlusDiagnosticLogService> DiagnosticLogServiceProvider { get; set; }
+        public Action<string, string, Action<string>, Action<string>> DiagnosticArchiveSaveHandler { get; set; }
 
         public bool IsAboutVisible => aboutPageRoot != null && aboutPageRoot.activeInHierarchy;
         public bool IsAboutModalVisible => aboutDialogModal != null && aboutDialogModal.gameObject.activeInHierarchy;
@@ -92,6 +118,9 @@ namespace LovePlus.Demo
         public bool IsDisclaimerDialogVisible => IsAboutModalVisible && aboutDisclaimerDialogRoot != null && aboutDisclaimerDialogRoot.activeSelf;
         public bool IsDebugNoticeDialogVisible => IsAboutModalVisible && aboutDebugNoticeDialogRoot != null && aboutDebugNoticeDialogRoot.activeSelf;
         public bool IsExperimentalDialogVisible => IsAboutModalVisible && aboutExperimentalDialogRoot != null && aboutExperimentalDialogRoot.activeSelf;
+        public bool IsExportLogsDialogVisible => IsAboutModalVisible && aboutExportLogsDialogRoot != null && aboutExportLogsDialogRoot.activeSelf;
+        public bool IsExportLogsProgressVisible => IsAboutModalVisible && aboutExportProgressDialog != null && aboutExportProgressDialog.gameObject.activeSelf;
+        public bool ExportLogsIncludeSaveData => exportLogsIncludeSaveData;
 
         public void SetDirectAboutEntryVisible(bool visible)
         {
@@ -166,11 +195,11 @@ namespace LovePlus.Demo
             AddSolidImage("About Header Divider", aboutPanel, AboutDividerColor,
                 new Vector2(0f, 171f), new Vector2(198f, 1f));
 
-            // 9 DataPlate items stacked cleanly inside the panel
-            const float firstRowY = 146f;
-            const float rowStep = 38f;
+            // 10 DataPlate items stacked cleanly inside the panel
+            const float firstRowY = 148f;
+            const float rowStep = 34.4f;
             const float rowWidth = 200f;
-            const float rowHeight = 34f;
+            const float rowHeight = 31f;
 
             // 1. 版本号
             var versionItem = CreateAboutDataPlateItem(
@@ -218,26 +247,34 @@ namespace LovePlus.Demo
             AddDataPlateRightText(bugItem, "About Bug Hint",
                 "问题上报 ›", 10, FontStyle.Normal, AboutSubtleInk);
 
-            // 7. 致谢
+            // 7. 导出日志（打包持久化日志与可选存档状态保存至手机）
+            var exportLogsItem = CreateAboutDataPlateItem(
+                aboutPanel, "About Export Logs Item", "导出日志",
+                new Vector2(0f, firstRowY - rowStep * 6f), rowWidth, rowHeight,
+                OpenExportLogsDialog, interactive: true);
+            aboutExportLogsHintLabel = AddDataPlateRightText(exportLogsItem, "About Export Logs Hint",
+                "保存至手机 ›", 10, FontStyle.Normal, AboutSubtleInk);
+
+            // 8. 致谢
             var creditsItem = CreateAboutDataPlateItem(
                 aboutPanel, "About Credits Item", "致谢",
-                new Vector2(0f, firstRowY - rowStep * 6f), rowWidth, rowHeight,
+                new Vector2(0f, firstRowY - rowStep * 7f), rowWidth, rowHeight,
                 OpenCreditsDialog, interactive: true);
             AddDataPlateRightText(creditsItem, "About Credits Hint",
                 "致谢名单 ›", 10, FontStyle.Normal, AboutSubtleInk);
 
-            // 8. 已知问题
+            // 9. 已知问题
             var knownIssuesItem = CreateAboutDataPlateItem(
                 aboutPanel, "About Known Issues Item", "已知问题",
-                new Vector2(0f, firstRowY - rowStep * 7f), rowWidth, rowHeight,
+                new Vector2(0f, firstRowY - rowStep * 8f), rowWidth, rowHeight,
                 OpenKnownIssuesDialog, interactive: true);
             AddDataPlateRightText(knownIssuesItem, "About Known Issues Hint",
                 "查看详情 ›", 10, FontStyle.Normal, AboutSubtleInk);
 
-            // 9. 免责声明
+            // 10. 免责声明
             var disclaimerItem = CreateAboutDataPlateItem(
                 aboutPanel, "About Disclaimer Item", "免责声明",
-                new Vector2(0f, firstRowY - rowStep * 8f), rowWidth, rowHeight,
+                new Vector2(0f, firstRowY - rowStep * 9f), rowWidth, rowHeight,
                 OpenDisclaimerDialog, interactive: true);
             AddDataPlateRightText(disclaimerItem, "About Disclaimer Hint",
                 "查看详情 ›", 10, FontStyle.Normal, AboutSubtleInk);
@@ -373,6 +410,8 @@ namespace LovePlus.Demo
             BuildDisclaimerTelephoneDialog(aboutDialogArea);
             BuildDebugNoticeTelephoneDialog(aboutDialogArea);
             BuildExperimentalFeaturesTelephoneDialog(aboutDialogArea);
+            BuildExportLogsTelephoneDialog(aboutDialogArea);
+            BuildExportLogsProgressDialog(aboutDialogArea);
 
             aboutDialogModal.gameObject.SetActive(false);
         }
@@ -914,6 +953,73 @@ namespace LovePlus.Demo
             aboutExperimentalDialogRoot.SetActive(false);
         }
 
+        private void BuildExportLogsTelephoneDialog(Transform parent)
+        {
+            var frame = LovePlusWindowFrame.Create(parent, "About Export Logs Dialog",
+                LovePlusWindowStyle.TelephonePlus, Vector2.zero, new Vector2(226f, 272f));
+            frame.raycastTarget = true;
+            aboutExportLogsDialogRoot = frame.gameObject;
+
+            CreateAboutLabel(frame.transform, "Export Logs Dialog Title", "导出诊断日志",
+                14, FontStyle.Bold, TextAnchor.MiddleCenter, AboutTitleInk,
+                new Vector2(0f, 110f), new Vector2(196f, 22f));
+            AddSolidImage("Export Logs Dialog Divider", frame.transform, AboutDividerColor,
+                new Vector2(0f, 92f), new Vector2(196f, 1f));
+
+            aboutExportLogsStatsLabel = CreateAboutLabel(frame.transform, "Export Logs Stats Label",
+                string.Empty,
+                10, FontStyle.Normal, TextAnchor.MiddleCenter, AboutAccentInk,
+                new Vector2(0f, 68f), new Vector2(196f, 34f));
+            aboutExportLogsStatsLabel.lineSpacing = 1.2f;
+            aboutExportLogsStatsLabel.horizontalOverflow = HorizontalWrapMode.Wrap;
+            aboutExportLogsStatsLabel.verticalOverflow = VerticalWrapMode.Overflow;
+
+            aboutExportIncludeSaveItem = CreateAboutDataPlateItem(
+                frame.transform, "About Export Include Save Toggle", "附带存档数据",
+                new Vector2(0f, 26f), 196f, 33f,
+                ToggleExportIncludeSaveData, interactive: true);
+            CreateToggleStatusPill(
+                aboutExportIncludeSaveItem,
+                "About Export Save Status Pill",
+                "About Export Save Status Text",
+                out aboutExportIncludeSavePillBg,
+                out aboutExportIncludeSavePillLabel);
+
+            var desc = CreateAboutLabel(frame.transform, "Export Logs Description",
+                "将持久化运行日志与设备诊断摘要压缩为 .zip 保存到手机。\n勾选附带存档时仅打包 JSON 状态文件（不含相册照片），便于排查流程与原版不符问题。",
+                9, FontStyle.Normal, TextAnchor.UpperLeft, SettingLabelInk,
+                new Vector2(0f, -26f), new Vector2(194f, 58f));
+            desc.lineSpacing = 1.25f;
+            desc.horizontalOverflow = HorizontalWrapMode.Wrap;
+            desc.verticalOverflow = VerticalWrapMode.Overflow;
+
+            AddSolidImage("Export Logs Footer Divider", frame.transform, AboutDividerColor,
+                new Vector2(0f, -68f), new Vector2(196f, 1f));
+
+            aboutExportLogsCancelButton = LovePlusStandardButton.Create(frame.transform, font,
+                "About Export Logs Cancel", "取消", new Vector2(-51f, -99f), new Vector2(90f, 34f),
+                CancelAboutDialog);
+            ConfigureDialogButton(aboutExportLogsCancelButton);
+
+            aboutExportLogsConfirmButton = LovePlusStandardButton.Create(frame.transform, font,
+                "About Export Logs Confirm", "导出保存", new Vector2(51f, -99f), new Vector2(90f, 34f),
+                StartExportDiagnosticLogs);
+            ConfigureDialogButton(aboutExportLogsConfirmButton);
+
+            aboutExportLogsDialogRoot.SetActive(false);
+        }
+
+        private void BuildExportLogsProgressDialog(Transform parent)
+        {
+            aboutExportProgressDialog = LovePlusInformationDialog.Create(
+                parent,
+                font,
+                "About Log Export Progress Dialog",
+                Vector2.zero,
+                title: "I N F O R M A T I O N");
+            aboutExportProgressDialog.gameObject.SetActive(false);
+        }
+
         private void CreateToggleStatusPill(
             LovePlusOptionMenuItem item,
             string pillName,
@@ -1146,6 +1252,13 @@ namespace LovePlus.Demo
                 aboutExperimentalVrCameraItem.Selected = vrCameraEnabled;
             }
             ApplyToggleStatusPillStyle(aboutExperimentalVrCameraPillBg, aboutExperimentalVrCameraPillLabel, vrCameraEnabled);
+
+            if (aboutExportIncludeSaveItem != null)
+            {
+                aboutExportIncludeSaveItem.Selected = exportLogsIncludeSaveData;
+            }
+            ApplyToggleStatusPillStyle(aboutExportIncludeSavePillBg, aboutExportIncludeSavePillLabel, exportLogsIncludeSaveData);
+            RefreshExportLogsSummaryLabels();
         }
 
         private void OnAboutResourcePackClicked()
@@ -1176,6 +1289,8 @@ namespace LovePlus.Demo
             if (aboutDisclaimerDialogRoot != null) aboutDisclaimerDialogRoot.SetActive(targetDialog == aboutDisclaimerDialogRoot);
             if (aboutDebugNoticeDialogRoot != null) aboutDebugNoticeDialogRoot.SetActive(targetDialog == aboutDebugNoticeDialogRoot);
             if (aboutExperimentalDialogRoot != null) aboutExperimentalDialogRoot.SetActive(targetDialog == aboutExperimentalDialogRoot);
+            if (aboutExportLogsDialogRoot != null) aboutExportLogsDialogRoot.SetActive(targetDialog == aboutExportLogsDialogRoot);
+            if (aboutExportProgressDialog != null) aboutExportProgressDialog.gameObject.SetActive(targetDialog == aboutExportProgressDialog.gameObject);
             aboutDialogModal.gameObject.SetActive(true);
             aboutDialogModal.SetAsLastSibling();
         }
@@ -1337,18 +1452,22 @@ namespace LovePlus.Demo
 
         private void CancelAboutDialog()
         {
+            if (isExportingDiagnosticArchive) return;
             Play(cancelSound);
             DismissAboutDialogImmediately();
         }
 
         private void DismissAboutDialogImmediately()
         {
+            if (isExportingDiagnosticArchive) return;
             if (aboutBugDialogRoot != null) aboutBugDialogRoot.SetActive(false);
             if (aboutCreditsDialogRoot != null) aboutCreditsDialogRoot.SetActive(false);
             if (aboutKnownIssuesDialogRoot != null) aboutKnownIssuesDialogRoot.SetActive(false);
             if (aboutDisclaimerDialogRoot != null) aboutDisclaimerDialogRoot.SetActive(false);
             if (aboutDebugNoticeDialogRoot != null) aboutDebugNoticeDialogRoot.SetActive(false);
             if (aboutExperimentalDialogRoot != null) aboutExperimentalDialogRoot.SetActive(false);
+            if (aboutExportLogsDialogRoot != null) aboutExportLogsDialogRoot.SetActive(false);
+            if (aboutExportProgressDialog != null) aboutExportProgressDialog.gameObject.SetActive(false);
             if (aboutDialogModal != null) aboutDialogModal.gameObject.SetActive(false);
         }
 
@@ -1392,6 +1511,8 @@ namespace LovePlus.Demo
 
         private void BackFromAboutPage()
         {
+            if (isExportingDiagnosticArchive)
+                return;
             if (IsAboutModalVisible)
             {
                 CancelAboutDialog();
@@ -1406,6 +1527,357 @@ namespace LovePlus.Demo
                 CloseSubpage();
                 Play(cancelSound);
             }
+        }
+
+        private LovePlusDiagnosticLogService ResolveDiagnosticLogService() =>
+            DiagnosticLogServiceProvider != null
+                ? DiagnosticLogServiceProvider()
+                : LovePlusDiagnosticLogger.ActiveService;
+
+        private static string ResolveDefaultDiagnosticSaveDirectory()
+        {
+            var persistent = Application.persistentDataPath;
+            var mobileSaves = Path.Combine(persistent, "LovePlusSaves");
+            if (Directory.Exists(mobileSaves)) return mobileSaves;
+            var legacySaves = Path.Combine(persistent, "saves");
+            return Directory.Exists(legacySaves) ? legacySaves : mobileSaves;
+        }
+
+        private void RefreshExportLogsSummaryLabels()
+        {
+            var svc = DiagnosticLogServiceProvider != null
+                ? DiagnosticLogServiceProvider()
+                : LovePlusDiagnosticLogger.RuntimeService;
+            if (svc == null)
+            {
+                if (aboutExportLogsHintLabel != null)
+                {
+                    aboutExportLogsHintLabel.text = "保存至手机 ›";
+                    aboutExportLogsHintLabel.color = AboutSubtleInk;
+                }
+                if (aboutExportLogsStatsLabel != null)
+                    aboutExportLogsStatsLabel.text = "诊断日志服务准备就绪（上限 20 MB）";
+                return;
+            }
+
+            var stats = svc.GetStorageStats();
+            var hasAbnormal = stats.RecoveredPreviousAbnormalExit || stats.AbnormalFileCount > 0;
+            if (aboutExportLogsHintLabel != null)
+            {
+                aboutExportLogsHintLabel.text = hasAbnormal ? "含异常记录 ›" : "保存至手机 ›";
+                aboutExportLogsHintLabel.color = hasAbnormal ? new Color32(177, 103, 33, 255) : AboutSubtleInk;
+            }
+            if (aboutExportLogsStatsLabel != null)
+            {
+                var line1 = $"已记录 {stats.TotalFileCount} 个日志文件（{LovePlusDiagnosticArchiveExporter.FormatBytes(stats.TotalBytes)} / {LovePlusDiagnosticArchiveExporter.FormatBytes(stats.MaxTotalBytes)}）";
+                aboutExportLogsStatsLabel.text = hasAbnormal
+                    ? line1 + $"\n含 {Math.Max(1, stats.AbnormalFileCount)} 份异常/崩溃保留记录"
+                    : line1;
+                aboutExportLogsStatsLabel.color = hasAbnormal ? new Color32(177, 103, 33, 255) : AboutAccentInk;
+            }
+        }
+
+        private void OpenExportLogsDialog()
+        {
+            if (isExportingDiagnosticArchive) return;
+            Play(confirmSound);
+            RefreshAboutControls();
+            ShowAboutModal(aboutExportLogsDialogRoot);
+        }
+
+        private void ToggleExportIncludeSaveData()
+        {
+            if (isExportingDiagnosticArchive) return;
+            exportLogsIncludeSaveData = !exportLogsIncludeSaveData;
+            Play(confirmSound);
+            RefreshAboutControls();
+        }
+
+        private void StartExportDiagnosticLogs()
+        {
+            if (isExportingDiagnosticArchive) return;
+            Play(confirmSound);
+            if (Application.isPlaying && isActiveAndEnabled)
+            {
+                StartCoroutine(ExportDiagnosticLogsCoroutine());
+            }
+            else
+            {
+                var routine = ExportDiagnosticLogsCoroutine();
+                while (routine.MoveNext())
+                {
+                    // Drain async Task wait in headless EditMode tests without hanging.
+                }
+            }
+        }
+
+        internal IEnumerator CreateExportDiagnosticLogsCoroutineForTests() => ExportDiagnosticLogsCoroutine();
+
+        private IEnumerator ExportDiagnosticLogsCoroutine()
+        {
+            if (isExportingDiagnosticArchive) yield break;
+            isExportingDiagnosticArchive = true;
+            CleanupPendingDiagnosticExportTemp();
+
+            if (aboutExportProgressDialog != null)
+            {
+                aboutExportProgressDialog.ShowLoading("正在准备诊断数据…\n已完成 0%");
+                ShowAboutModal(aboutExportProgressDialog.gameObject);
+            }
+
+            // Yield one frame so the progress modal & spinner render before any preparation starts.
+            yield return null;
+
+            string summaryReport;
+            string saveRoot;
+            string activeSlot;
+            LovePlusDiagnosticLogService logService;
+            try
+            {
+                PrepareSaveStoreForExportHandler?.Invoke();
+                summaryReport = BuildEffectiveBugReport();
+                saveRoot = SaveDirectoryProvider != null
+                    ? SaveDirectoryProvider()
+                    : ResolveDefaultDiagnosticSaveDirectory();
+                activeSlot = ActiveSaveSlotProvider?.Invoke();
+                logService = ResolveDiagnosticLogService();
+            }
+            catch (Exception prepError)
+            {
+                FinishDiagnosticExportWithFailure("准备诊断数据时出错：" + prepError.Message);
+                yield break;
+            }
+
+            var appVer = string.IsNullOrWhiteSpace(Application.version) ? "1.0.0" : Application.version;
+            var safeVer = appVer.Replace('/', '-').Replace('\\', '-').Replace(' ', '_');
+            var exportFileName = $"NLPP-Diag-{safeVer}-{DateTime.Now:yyyyMMdd-HHmmss}.zip";
+            var tempBase = Application.temporaryCachePath;
+            if (string.IsNullOrWhiteSpace(tempBase))
+                tempBase = Path.GetTempPath();
+            var tempDir = Path.Combine(tempBase, "nlpp-diag-export-" + Guid.NewGuid().ToString("N"));
+            var tempZipPath = Path.Combine(tempDir, exportFileName);
+            pendingDiagnosticExportTempDir = tempDir;
+            pendingDiagnosticExportFileName = exportFileName;
+
+            var includeSaves = exportLogsIncludeSaveData;
+            volatileStageText = "正在压缩运行日志…";
+            volatilePercent = 2;
+            var displayedPercent = -1;
+            string displayedStage = null;
+
+            var packTask = LovePlusDiagnosticArchiveExporter.CreateArchiveAsync(
+                logService,
+                tempZipPath,
+                summaryReport,
+                includeSaves,
+                saveRoot,
+                activeSlot,
+                progress =>
+                {
+                    volatileStageText = progress.Stage;
+                    volatilePercent = progress.Percent;
+                });
+
+            while (!packTask.IsCompleted)
+            {
+                var curPct = volatilePercent;
+                var curStage = volatileStageText;
+                if (aboutExportProgressDialog != null &&
+                    aboutExportProgressDialog.MessageLabel != null &&
+                    (curPct != displayedPercent || !string.Equals(curStage, displayedStage, StringComparison.Ordinal)))
+                {
+                    displayedPercent = curPct;
+                    displayedStage = curStage;
+                    aboutExportProgressDialog.MessageLabel.text = $"{curStage}\n已完成 {curPct}%";
+                }
+                yield return null;
+            }
+
+            if (packTask.IsFaulted || packTask.IsCanceled)
+            {
+                var baseErr = packTask.Exception?.GetBaseException();
+                LovePlusDiagnosticLogger.Error("DIAG", "打包诊断日志 ZIP 失败: " + baseErr?.Message, baseErr?.StackTrace);
+                FinishDiagnosticExportWithFailure("压缩日志文件失败，请检查手机剩余空间后重试。");
+                yield break;
+            }
+
+            var result = packTask.Result;
+            if (aboutExportProgressDialog != null && aboutExportProgressDialog.MessageLabel != null)
+            {
+                aboutExportProgressDialog.MessageLabel.text =
+                    $"压缩完成（{LovePlusDiagnosticArchiveExporter.FormatBytes(result.ArchiveBytes)}）\n请在系统界面选择保存位置…";
+            }
+            yield return null;
+
+            if (DiagnosticArchiveSaveHandler != null)
+            {
+                try
+                {
+                    DiagnosticArchiveSaveHandler(
+                        result.ArchivePath,
+                        result.ArchiveFileName,
+                        OnDiagnosticArchiveExported,
+                        OnDiagnosticArchiveExportError);
+                }
+                catch (Exception handlerError)
+                {
+                    FinishDiagnosticExportWithFailure("导出保存失败：" + handlerError.Message);
+                }
+                yield break;
+            }
+
+            SaveDiagnosticArchiveToPlatformStorage(result.ArchivePath, result.ArchiveFileName);
+        }
+
+        private volatile string volatileStageText;
+        private volatile int volatilePercent;
+
+        private void SaveDiagnosticArchiveToPlatformStorage(string tempZipPath, string exportFileName)
+        {
+            try
+            {
+                LovePlusDiagnosticLogger.NotifySystemModalOpen(true, "ExportDiagnosticZip");
+#if UNITY_EDITOR
+                var savePath = UnityEditor.EditorUtility.SaveFilePanel("导出诊断日志包 (.zip)", "", exportFileName, "zip");
+                LovePlusDiagnosticLogger.NotifySystemModalOpen(false, "ExportDiagnosticZip");
+                if (string.IsNullOrWhiteSpace(savePath))
+                {
+                    OnDiagnosticArchiveExported(string.Empty);
+                }
+                else
+                {
+                    File.Copy(tempZipPath, savePath, overwrite: true);
+                    OnDiagnosticArchiveExported("ok");
+                }
+#elif UNITY_ANDROID
+                var receiver = EnsureDiagnosticExportReceiver();
+                using (var picker = new AndroidJavaClass("dev.loveplus.content.LocalSavePicker"))
+                {
+                    picker.CallStatic("exportZip", receiver.gameObject.name, tempZipPath, exportFileName);
+                }
+#elif UNITY_IOS
+                var receiver = EnsureDiagnosticExportReceiver();
+                lp_save_export(receiver.gameObject.name, tempZipPath);
+#else
+                var fallbackDir = Path.Combine(Application.persistentDataPath, "exports");
+                Directory.CreateDirectory(fallbackDir);
+                var destPath = Path.Combine(fallbackDir, exportFileName);
+                File.Copy(tempZipPath, destPath, overwrite: true);
+                LovePlusDiagnosticLogger.NotifySystemModalOpen(false, "ExportDiagnosticZip");
+                OnDiagnosticArchiveExported("ok");
+#endif
+            }
+            catch (Exception error)
+            {
+                LovePlusDiagnosticLogger.NotifySystemModalOpen(false, "ExportDiagnosticZip");
+                FinishDiagnosticExportWithFailure("无法打开系统文件保存器：" + error.Message);
+            }
+        }
+
+        private DiagnosticExportFileReceiver EnsureDiagnosticExportReceiver()
+        {
+            if (diagnosticExportReceiver != null) return diagnosticExportReceiver;
+            var go = new GameObject("LovePlusDiagExportReceiver_" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            go.transform.SetParent(transform, false);
+            diagnosticExportReceiver = go.AddComponent<DiagnosticExportFileReceiver>();
+            diagnosticExportReceiver.ExportCompleted = OnDiagnosticArchiveExported;
+            diagnosticExportReceiver.ExportError = OnDiagnosticArchiveExportError;
+            return diagnosticExportReceiver;
+        }
+
+        private void OnDiagnosticArchiveExported(string status)
+        {
+            LovePlusDiagnosticLogger.NotifySystemModalOpen(false, "ExportDiagnosticZip");
+            var exportedName = pendingDiagnosticExportFileName;
+            CleanupPendingDiagnosticExportTemp();
+            isExportingDiagnosticArchive = false;
+
+            if (string.IsNullOrWhiteSpace(status))
+            {
+                DismissAboutDialogImmediately();
+                ShowAboutInlineNotice("已取消导出诊断日志");
+                return;
+            }
+
+            LovePlusDiagnosticLogger.Info("DIAG", $"用户成功导出诊断日志包: {exportedName} (includeSave={exportLogsIncludeSaveData})");
+            if (aboutExportProgressDialog != null)
+            {
+                ShowAboutModal(aboutExportProgressDialog.gameObject);
+                aboutExportProgressDialog.ShowAcknowledgement(
+                    $"诊断日志包已保存至手机：\n{exportedName}",
+                    () =>
+                    {
+                        Play(confirmSound);
+                        DismissAboutDialogImmediately();
+                        ShowAboutInlineNotice("已导出诊断日志：" + exportedName);
+                    },
+                    label: "O K");
+            }
+            else
+            {
+                DismissAboutDialogImmediately();
+                ShowAboutInlineNotice("已导出诊断日志：" + exportedName);
+            }
+        }
+
+        private void OnDiagnosticArchiveExportError(string errorMessage)
+        {
+            LovePlusDiagnosticLogger.NotifySystemModalOpen(false, "ExportDiagnosticZip");
+            FinishDiagnosticExportWithFailure(string.IsNullOrWhiteSpace(errorMessage)
+                ? "保存诊断日志失败，请检查剩余空间与存储权限。"
+                : errorMessage);
+        }
+
+        private void FinishDiagnosticExportWithFailure(string message)
+        {
+            CleanupPendingDiagnosticExportTemp();
+            isExportingDiagnosticArchive = false;
+            if (aboutExportProgressDialog != null)
+            {
+                ShowAboutModal(aboutExportProgressDialog.gameObject);
+                aboutExportProgressDialog.ShowAcknowledgement(
+                    message ?? "导出诊断日志失败。",
+                    () =>
+                    {
+                        Play(cancelSound);
+                        DismissAboutDialogImmediately();
+                        ShowAboutInlineNotice(message ?? "导出诊断日志失败", isWarning: true);
+                    },
+                    label: "O K");
+            }
+            else
+            {
+                DismissAboutDialogImmediately();
+                ShowAboutInlineNotice(message ?? "导出诊断日志失败", isWarning: true);
+            }
+        }
+
+        private void CleanupPendingDiagnosticExportTemp()
+        {
+            var dir = pendingDiagnosticExportTempDir;
+            pendingDiagnosticExportTempDir = null;
+            if (string.IsNullOrWhiteSpace(dir)) return;
+            try
+            {
+                if (Directory.Exists(dir))
+                    Directory.Delete(dir, recursive: true);
+            }
+            catch
+            {
+                // Best-effort cleanup of temp export staging folder.
+            }
+        }
+
+        private sealed class DiagnosticExportFileReceiver : MonoBehaviour
+        {
+            public Action<string> ExportCompleted;
+            public Action<string> ExportError;
+
+            [UnityEngine.Scripting.Preserve]
+            public void OnSaveExported(string status) => ExportCompleted?.Invoke(status ?? string.Empty);
+
+            [UnityEngine.Scripting.Preserve]
+            public void OnSaveExportError(string error) => ExportError?.Invoke(error ?? "保存诊断日志失败。");
         }
     }
 }

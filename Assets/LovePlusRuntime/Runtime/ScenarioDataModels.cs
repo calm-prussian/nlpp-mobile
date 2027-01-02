@@ -56,6 +56,10 @@ namespace LovePlus.Scenario
         public ScenarioDispatchRoute route;
         public ScenarioEntryPoint[] entry_points = Array.Empty<ScenarioEntryPoint>();
         public ScenarioBasicBlock[] blocks = Array.Empty<ScenarioBasicBlock>();
+        [NonSerialized] private string cachedDiagnosticLabel;
+
+        public string DiagnosticLabel => cachedDiagnosticLabel ??=
+            route != null ? "0x" + route.Key.ToString("x16", System.Globalization.CultureInfo.InvariantCulture) : "obj";
 
         public ScenarioEntryPoint RequireEntryBySelector(int selector)
         {

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using System.Text.RegularExpressions;
+using LovePlus.Diagnostics;
 using UnityEngine;
 
 namespace LovePlus.Demo
@@ -38,6 +39,9 @@ namespace LovePlus.Demo
 
             try { cachedPersistentDataPath = Application.persistentDataPath; } catch { cachedPersistentDataPath = null; }
             try { cachedDataPath = Application.dataPath; } catch { cachedDataPath = null; }
+
+            if (Application.isPlaying)
+                LovePlusDiagnosticLogger.EnsureInitialized();
 
             Application.logMessageReceivedThreaded -= OnLogMessageReceived;
             Application.logMessageReceivedThreaded += OnLogMessageReceived;
@@ -119,8 +123,18 @@ namespace LovePlus.Demo
                 result = result.Replace(cachedPersistentDataPath, "<persistentDataPath>");
             if (!string.IsNullOrEmpty(cachedDataPath))
                 result = result.Replace(cachedDataPath, "<dataPath>");
-            result = UnixUserHomePattern.Replace(result, "/" + "Users/<redacted>/");
-            result = WindowsUserHomePattern.Replace(result, "C:\\" + "Users\\<redacted>\\");
+            if (result.IndexOf("/" + "Users/", StringComparison.Ordinal) >= 0 ||
+                result.IndexOf("/" + "home/", StringComparison.Ordinal) >= 0)
+            {
+                result = UnixUserHomePattern.Replace(result, "/" + "Users/<redacted>/");
+            }
+            if (result.IndexOf(":\\Users\\", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                result = WindowsUserHomePattern.Replace(result, "C:\\" + "Users\\<redacted>\\");
+            }
+            var runtimeSvc = LovePlusDiagnosticLogger.RuntimeService;
+            if (runtimeSvc != null)
+                result = runtimeSvc.SanitizeText(result);
             return result;
         }
 

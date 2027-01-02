@@ -443,9 +443,13 @@ rm -rf "$STAGE_DIR"
 | **UI 组件预览（UI Components）** | 集中预览项目公共按钮、弹窗、菜单行与窗口样式（与 [`ui-components.md`](ui-components.md) 对应） |
 | **恋人实时时钟 / 玩家数据调试** | 仅在读取恋人存档后的**实时房间**中生效，用于修改当前游戏时钟、好感/状态与调试数值 |
 
-### 6.3 剧情界面的隐藏调试快捷操作与诊断日志
+### 6.3 剧情界面的隐藏调试快捷操作与持久化诊断日志
 - **顶栏徽章点击**：开启调试模式后，在剧情/房间界面点击顶栏左侧**季节/日期徽章**或**进度徽章**，可直接查看/调整当前进度，或在实时剧情中查看正在执行的脚本对象、块标签与状态。
-- **「关于」页诊断与 Bug 报告**：在 **「设置 → 关于」** 中可查阅应用内置的「已知问题」（读取 [`docs/known-issues.txt`](../known-issues.txt)），或点击「反馈 Bug」一键复制包含应用版本、Unity 版本、构建类型、当前模式及 `LovePlusDiagnosticLogBuffer` 最近运行日志的文本报告。
+- **常驻持久化飞行记录仪日志（`<persistentDataPath>/logs/`）**：
+  - 应用默认常驻启用零主线程磁盘 I/O 的 `LovePlusDiagnosticLogger`，在独立后台低优先级线程异步记录会话环境、模式与界面流转、`ScenarioRuntime` 指令/条件分支/选项与挂起恢复流水（仅记录逻辑 ID 与语音编号，绝不打印原版台词正文并自动脱敏本机路径与玩家自定义姓名）、主线程卡死 Watchdog（前台无响应 `> 3s` 自动刷盘）、剧情异步软锁告警、单帧 `>= 100ms` 卡顿尖峰及 60 秒内存/帧率心跳。
+  - **20 MB 双池限额滚动**：日志目录总硬上限为 **20 MB**（常规会话池 **15 MB** + 异常/崩溃保护池 **5 MB**；单段文件上限 **2.5 MB**）。若会话发生未捕获异常、主线程卡死或前台异常闪退，下次启动会自动识别（在 Android 11+ 同步读取系统 `ApplicationExitInfo` 历史退出原因）并将其提升至 `abnormal-*.log` 保护池，避免后续多次重启冲掉事故现场。
+  - **手机直接提取路径**：Android 位于 `/Android/data/dev.yseternal.loveplus/files/logs/`（可通过电脑 USB、`adb pull` 或文件管理器拷出）；iOS 因已开启 `UIFileSharingEnabled`，可直接在系统 **「文件」App → 我的 iPhone → NLPP → logs** 或 macOS Finder / Windows Apple Devices 中提取。
+- **「关于」页问题反馈与导出日志**：在 **「设置 → 关于」** 中可查阅「已知问题」（读取 [`docs/known-issues.txt`](../known-issues.txt)）、点击「反馈」复制最近诊断摘要并跳转 GitHub Issue，或点击 **「导出日志」** 通过后台异步压缩进度弹窗将全部持久化日志与诊断摘要（默认勾选附带仅含 JSON 状态的存档数据，自动排除 `photographs/` 与 `*.3ds/` 个人媒体目录）打包为 `NLPP-Diag-*.zip` 直接保存到手机存储。
 
 ---
 
