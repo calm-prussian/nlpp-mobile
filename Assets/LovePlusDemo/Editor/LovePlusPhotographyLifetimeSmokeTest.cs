@@ -446,6 +446,17 @@ namespace LovePlus.Demo.Editor
 
                 // 2. Skip Mode must stamp photographs with skipSession.ActionClock instead of wall clock.
                 var skipEntryClock = new DateTime(2026, 12, 24, 9, 15, 0);
+                var storyHost = new LovePlusStoryModeSession(
+                    persistent.Progression,
+                    persistent.ScenarioState,
+                    persistent.StoryMode,
+                    LovePlusStoryModeDemoContent.Create(),
+                    new LovePlusFriendScheduleEventResolver(LovePlusFriendConditionDatabase.LoadFromResources()));
+                storyHost.InitializeLoverHome(observedTime: skipEntryClock);
+                var fixture = persistent.Save();
+                fixture.progression.profile_confession_date = skipEntryClock.ToString("O");
+                store.Save(persistent.SlotName, fixture);
+                Need(persistent.TryLoad(), "P1-4: Failed to reload Skip baseline fixture.");
                 var baseline = persistent.Save();
                 var skipResolver = new LovePlusLoverScheduleEventResolver(LovePlusLoverSleepEventResolver.LoadFromResources());
                 var skip = new LovePlusSkipSession(baseline, skipEntryClock, skipResolver, () => skipEntryClock);
