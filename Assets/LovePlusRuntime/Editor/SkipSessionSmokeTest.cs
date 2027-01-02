@@ -745,9 +745,11 @@ namespace LovePlus.Scenario.Editor
                     var vm = new ScenarioRuntime(skipKiss.State, commands);
                     interaction.Bind(commands, vm);
                     interaction.Host.ConfigureRenewalPresentation(_ => { });
+                    interaction.Host.Prepare();
                     var touchId = interaction.Host.RequestStage(LovePlusRenewalSkinshipStage.Touch);
                     interaction.Host.EnterProgress(touchId);
-                    interaction.Host.Prepare();
+                    interaction.Host.RecordAcceptedInput(touchId);
+                    interaction.Host.CompleteProgress(touchId, 2);
                     interaction.Control.SetKissEventKind(4);
                     var kissId = interaction.Host.RequestStage(LovePlusRenewalSkinshipStage.Kiss);
                     interaction.Host.EnterProgress(kissId);
