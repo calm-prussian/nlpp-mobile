@@ -225,6 +225,7 @@ namespace LovePlus.Content
         private const int PreRollFrames = 15;       // 240 ms pre-roll so initial plosives are kept
         private const int OnsetConfirmFrames = 3;   // 48 ms above threshold to enter speech
         private const int MinSpeechFrames = 14;             // 224 ms minimum voiced duration
+        private const int MinProminentExclamationFrames = 8; // 128 ms crisp startle exclamation ('ワ!' / '哇!')
         private const int ShortCommandSilenceFrames = 14;   // 224 ms adaptive tail silence for <= 1.04 s commands
         private const int TrailingSilenceFrames = 22;       // 352 ms silence closes longer utterances
         private const int MaxShortCommandVoicedFrames = 65; // ~1.04 s voiced command ceiling
@@ -248,6 +249,7 @@ namespace LovePlus.Content
         public event Action<float[], int> UtteranceCompleted;
 
         public bool IsInSpeech => inSpeech;
+        public int LastCompletedPeakTick { get; private set; }
 
         public LovePlusSpeechVadSegmenter()
         {
@@ -265,6 +267,7 @@ namespace LovePlus.Content
             voicedFramesInUtterance = 0;
             totalFramesInUtterance = 0;
             peakTickInUtterance = 0;
+            LastCompletedPeakTick = 0;
             cooldownFramesRemaining = 0;
             activeUtterance.Clear();
             adaptiveNoiseFloor = 3.5f;
@@ -329,8 +332,11 @@ namespace LovePlus.Content
                 consecutiveQuiet++;
             }
 
+            var minRequiredFrames = peakTickInUtterance >= Math.Max(22f, adaptiveNoiseFloor * 3.6f)
+                ? MinProminentExclamationFrames
+                : MinSpeechFrames;
             var requiredSilence =
-                voicedFramesInUtterance >= MinSpeechFrames &&
+                voicedFramesInUtterance >= minRequiredFrames &&
                 voicedFramesInUtterance <= MaxShortCommandVoicedFrames &&
                 rawTickVolume <= adaptiveNoiseFloor * 1.4f
                     ? ShortCommandSilenceFrames
@@ -370,12 +376,16 @@ namespace LovePlus.Content
         private void FinishUtterance()
         {
             var minProminence = Math.Max(13f, adaptiveNoiseFloor * 2.6f);
-            var valid = voicedFramesInUtterance >= MinSpeechFrames &&
-                        activeUtterance.Count >= FrameSize * MinSpeechFrames &&
+            var minRequiredFrames = peakTickInUtterance >= Math.Max(22f, adaptiveNoiseFloor * 3.6f)
+                ? MinProminentExclamationFrames
+                : MinSpeechFrames;
+            var valid = voicedFramesInUtterance >= minRequiredFrames &&
+                        activeUtterance.Count >= FrameSize * minRequiredFrames &&
                         peakTickInUtterance >= minProminence;
             float[] payload = null;
             if (valid)
             {
+                LastCompletedPeakTick = peakTickInUtterance;
                 // Pre-roll (240 ms) and trailing silence (224-352 ms) are already inside activeUtterance;
                 // add a compact 100 ms digital-zero guard without diluting utterance RMS energy.
                 const int frontPad = 1600;
@@ -600,6 +610,43 @@ namespace LovePlus.Content
             if (syntheticBlowOverride.HasValue)
                 return Mathf.Clamp(syntheticBlowOverride.Value, 0, LovePlus3dsMicProcessor.MaxNativeVolume);
             return Processor.ReadVolume3();
+        }
+
+        /// <summary>
+        /// Resolves the native 0..341 speech segment amplitude carried by a completed ASR transcript,
+        /// preserving non-zero utterance energy even after VAD trailing silence and background inference.
+        /// </summary>
+        public int ResolveTranscriptSpeechAmplitude(in LovePlusBilingualTranscript transcript)
+        {
+            if (transcript.NativePeakVolume > 0)
+            {
+                var scale = Sensitivity switch
+                {
+                    0 => 0.65f,
+                    1 => 0.82f,
+                    2 => 1.00f,
+                    3 => 1.28f,
+                    _ => 1.65f,
+                };
+                return Math.Clamp(
+                    Mathf.RoundToInt(transcript.NativePeakVolume * scale),
+                    1,
+                    LovePlus3dsMicProcessor.MaxNativeVolume);
+            }
+            if (transcript.PeakAmplitude > 0.001f)
+            {
+                return Math.Clamp(
+                    Mathf.RoundToInt(transcript.PeakAmplitude * LovePlus3dsMicProcessor.MaxNativeVolume),
+                    1,
+                    LovePlus3dsMicProcessor.MaxNativeVolume);
+            }
+            if (!transcript.HasMeasuredLoudness)
+            {
+                return Vad.LastCompletedPeakTick > 0
+                    ? Math.Clamp(Vad.LastCompletedPeakTick, 1, LovePlus3dsMicProcessor.MaxNativeVolume)
+                    : 12;
+            }
+            return 0;
         }
 
         public bool HasMicrophonePermission()

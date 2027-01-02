@@ -28,6 +28,7 @@ namespace LovePlus.Scenario
         public bool date_unknown;
         public byte[] original_3ds_metadata;
         public int? mail_slot_index;
+        public string original_source;
     }
 
     public sealed class LovePlusPhotoAlbumEntry
@@ -56,6 +57,7 @@ namespace LovePlus.Scenario
     {
         public const int MaxCameraPhotographs = 200;
         public const int MaxPhotoMailEntries = 120;
+        private const string DeletedImportedPhotosFileName = ".deleted-3ds-photos.json";
 
         public static bool IsPhotoMailSource(string source) =>
             source == "3ds-photo-mail" || source == "photo-mail";
@@ -293,17 +295,54 @@ namespace LovePlus.Scenario
         /// <summary>Marks a local album photograph as a Photo Mail entry (reversible, capped at original 120 photo-mail capacity).</summary>
         public void SetPhotoMail(string id, bool enabled)
         {
-            if (enabled && CountPhotoMailEntries() >= MaxPhotoMailEntries)
+            if (!Guid.TryParseExact(id, "N", out _))
+                throw new ArgumentException("Invalid photograph identifier.", nameof(id));
+            var existing = Read().FirstOrDefault(e => e.Record?.id == id);
+            if (existing?.Record?.source == "3ds-photo-mail")
+                return;
+            if (enabled)
             {
-                var existing = Read().FirstOrDefault(e => e.Record?.id == id);
-                if (existing == null || !IsPhotoMailSource(existing.Record?.source))
+                if ((existing == null || !IsPhotoMailSource(existing.Record?.source)) &&
+                    CountPhotoMailEntries() >= MaxPhotoMailEntries)
+                {
                     throw new InvalidOperationException($"照片邮件已达 {MaxPhotoMailEntries} 张上限。");
+                }
             }
+            else if (existing != null && existing.Record?.source == "photo-mail" &&
+                     CountCameraPhotographs() >= MaxCameraPhotographs)
+            {
+                throw new InvalidOperationException($"普通相册已达 {MaxCameraPhotographs} 张上限。");
+            }
+
             PatchMetadata(id, document =>
             {
                 var current = (string)document["source"];
                 if (current == "3ds-photo-mail") return;
-                document["source"] = enabled ? "photo-mail" : "camera";
+                if (enabled)
+                {
+                    if (current != "photo-mail")
+                    {
+                        if (!string.IsNullOrWhiteSpace(current) &&
+                            string.IsNullOrWhiteSpace((string)document["original_source"]))
+                        {
+                            document["original_source"] = current;
+                        }
+                        document["source"] = "photo-mail";
+                    }
+                }
+                else
+                {
+                    var restored = (string)document["original_source"];
+                    if (string.IsNullOrWhiteSpace(restored) || IsPhotoMailSource(restored))
+                    {
+                        var isMigrated3ds = (string)document["image_extension"] == ".jpg" ||
+                            (document["original_3ds_metadata"] != null &&
+                             document["original_3ds_metadata"].Type != Newtonsoft.Json.Linq.JTokenType.Null);
+                        restored = isMigrated3ds ? "3ds-album" : "camera";
+                    }
+                    document["source"] = restored;
+                    document.Remove("original_source");
+                }
             });
             lock (CacheSync)
             {
@@ -313,8 +352,58 @@ namespace LovePlus.Scenario
 
         private void PatchMetadata(string id, Action<Newtonsoft.Json.Linq.JObject> change)
         {
+            if (!Guid.TryParseExact(id, "N", out _))
+                throw new ArgumentException("Invalid photograph identifier.", nameof(id));
             WaitPendingSaves();
-            var directory = EntryDirectory(id);
+            var primaryDir = Path.Combine(root, id);
+            if (!Directory.Exists(primaryDir) && TryFindImportedDirectory(id, out var importedDir))
+            {
+                if (ReadDeletedImportedIds().Contains(id))
+                    throw new FileNotFoundException("照片已删除。", Path.Combine(primaryDir, "photo.json"));
+                var importedJsonPath = Path.Combine(importedDir, "photo.json");
+                Newtonsoft.Json.Linq.JObject importedDoc;
+                using (var reader = new JsonTextReader(new StringReader(File.ReadAllText(importedJsonPath))) { DateParseHandling = DateParseHandling.None })
+                    importedDoc = Newtonsoft.Json.Linq.JObject.Load(reader);
+                if ((string)importedDoc["id"] != id || (string)importedDoc["schema"] != "loveplus-photo-v1")
+                    throw new FormatException("照片索引无法读取。");
+                change(importedDoc);
+
+                // Copy-on-write into writable primary root so <slot>.3ds stays strictly read-only.
+                Directory.CreateDirectory(root);
+                var pendingCow = Path.Combine(root, ".pending-cow-" + id + "-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(pendingCow);
+                try
+                {
+                    foreach (var sourceFile in Directory.GetFiles(importedDir))
+                    {
+                        var fileName = Path.GetFileName(sourceFile);
+                        if (string.IsNullOrEmpty(fileName) ||
+                            fileName.StartsWith(".", StringComparison.Ordinal) ||
+                            string.Equals(fileName, "photo.json", StringComparison.Ordinal))
+                        {
+                            continue;
+                        }
+                        WriteFlushed(Path.Combine(pendingCow, fileName), File.ReadAllBytes(sourceFile));
+                    }
+                    WriteFlushed(
+                        Path.Combine(pendingCow, "photo.json"),
+                        Encoding.UTF8.GetBytes(importedDoc.ToString(Formatting.None)));
+                    Directory.Move(pendingCow, primaryDir);
+                    lock (CacheSync)
+                    {
+                        MetadataCache.Remove(primaryDir);
+                        CountCache.Clear();
+                    }
+                }
+                catch
+                {
+                    if (Directory.Exists(pendingCow)) Directory.Delete(pendingCow, true);
+                    throw;
+                }
+                return;
+            }
+
+            var directory = WritableEntryDirectory(id);
             var path = Path.Combine(directory, "photo.json");
             // Preserve every independent and future metadata field.
             Newtonsoft.Json.Linq.JObject document;
@@ -331,6 +420,7 @@ namespace LovePlus.Scenario
                 lock (CacheSync)
                 {
                     MetadataCache.Remove(directory);
+                    CountCache.Clear();
                 }
             }
             finally { if (File.Exists(pending)) File.Delete(pending); }
@@ -338,10 +428,45 @@ namespace LovePlus.Scenario
 
         public bool Delete(string id)
         {
+            if (!Guid.TryParseExact(id, "N", out _))
+                throw new ArgumentException("Invalid photograph identifier.", nameof(id));
             WaitPendingSaves();
-            var directory = EntryDirectory(id);
-            if (!Directory.Exists(directory)) return false;
+            var deletedAny = false;
+            var primaryDir = Path.Combine(root, id);
+            if (Directory.Exists(primaryDir))
+            {
+                DeleteDirectoryAtomically(primaryDir);
+                deletedAny = true;
+            }
+            if (TryFindImportedDirectory(id, out _))
+            {
+                // Preserve read-only <slot>.3ds isolation by recording a tombstone in primary root.
+                if (RecordDeletedImportedId(id))
+                    deletedAny = true;
+            }
+            else if (!deletedAny && legacySharedRoot != null)
+            {
+                var legacyDir = Path.Combine(legacySharedRoot, id);
+                if (Directory.Exists(legacyDir))
+                {
+                    DeleteDirectoryAtomically(legacyDir);
+                    deletedAny = true;
+                }
+            }
+            if (deletedAny)
+            {
+                lock (CacheSync)
+                {
+                    CountCache.Clear();
+                }
+            }
+            return deletedAny;
+        }
+
+        private static void DeleteDirectoryAtomically(string directory)
+        {
             // Unpublish the complete record before removing its files.
+            var id = Path.GetFileName(directory);
             var deleted = Path.Combine(Path.GetDirectoryName(directory), ".deleted-" + id + "-" + Guid.NewGuid().ToString("N"));
             Directory.Move(directory, deleted);
             lock (CacheSync)
@@ -350,7 +475,6 @@ namespace LovePlus.Scenario
                 CountCache.Clear();
             }
             Directory.Delete(deleted, true);
-            return true;
         }
 
         /// <summary>Bulk deletion protects favorites and records whose favorite state is unknown.</summary>
@@ -365,14 +489,76 @@ namespace LovePlus.Scenario
             return count;
         }
 
-        private string EntryDirectory(string id)
+        private string WritableEntryDirectory(string id)
         {
-            if (!Guid.TryParseExact(id, "N", out _)) throw new ArgumentException("Invalid photograph identifier.", nameof(id));
-            foreach (var candidate in roots)
-                if (Directory.Exists(Path.Combine(candidate, id))) return Path.Combine(candidate, id);
+            var primaryDir = Path.Combine(root, id);
+            if (Directory.Exists(primaryDir)) return primaryDir;
             if (legacySharedRoot != null && Directory.Exists(Path.Combine(legacySharedRoot, id)))
                 return Path.Combine(legacySharedRoot, id);
-            return Path.Combine(root, id);
+            return primaryDir;
+        }
+
+        private bool TryFindImportedDirectory(string id, out string directory)
+        {
+            for (var i = 1; i < roots.Length; i++)
+            {
+                var candidate = Path.Combine(roots[i], id);
+                if (Directory.Exists(candidate))
+                {
+                    directory = candidate;
+                    return true;
+                }
+            }
+            directory = null;
+            return false;
+        }
+
+        private HashSet<string> ReadDeletedImportedIds()
+        {
+            var result = new HashSet<string>(StringComparer.Ordinal);
+            var tombstonePath = Path.Combine(root, DeletedImportedPhotosFileName);
+            if (!File.Exists(tombstonePath))
+                return result;
+            try
+            {
+                var raw = JsonConvert.DeserializeObject<string[]>(File.ReadAllText(tombstonePath));
+                if (raw != null)
+                {
+                    for (var i = 0; i < raw.Length; i++)
+                    {
+                        if (!string.IsNullOrWhiteSpace(raw[i]) && Guid.TryParseExact(raw[i], "N", out _))
+                            result.Add(raw[i]);
+                    }
+                }
+            }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException || error is JsonException)
+            {
+            }
+            return result;
+        }
+
+        private bool RecordDeletedImportedId(string id)
+        {
+            var deleted = ReadDeletedImportedIds();
+            if (!deleted.Add(id))
+                return false;
+            Directory.CreateDirectory(root);
+            var tombstonePath = Path.Combine(root, DeletedImportedPhotosFileName);
+            var pending = Path.Combine(root, ".deleted-3ds-photos-" + Guid.NewGuid().ToString("N") + ".tmp");
+            try
+            {
+                var ordered = deleted.OrderBy(v => v, StringComparer.Ordinal).ToArray();
+                WriteFlushed(pending, Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(ordered)));
+                if (File.Exists(tombstonePath))
+                    File.Replace(pending, tombstonePath, null);
+                else
+                    File.Move(pending, tombstonePath);
+                return true;
+            }
+            finally
+            {
+                if (File.Exists(pending)) File.Delete(pending);
+            }
         }
 
         public static IReadOnlyList<LovePlusPhotoAlbumEntry> Filter(IEnumerable<LovePlusPhotoAlbumEntry> entries,
@@ -429,6 +615,8 @@ namespace LovePlus.Scenario
                     var exists = Directory.Exists(legacySharedRoot);
                     stamp = stamp * 31 + (exists ? Directory.GetLastWriteTimeUtc(legacySharedRoot).Ticks : -1L);
                 }
+                var tombstonePath = Path.Combine(root, DeletedImportedPhotosFileName);
+                stamp = stamp * 31 + (File.Exists(tombstonePath) ? File.GetLastWriteTimeUtc(tombstonePath).Ticks : -1L);
             }
             return stamp;
         }
@@ -470,13 +658,25 @@ namespace LovePlus.Scenario
             WaitPendingSaves();
             var entries = new List<LovePlusPhotoAlbumEntry>();
             var seenIds = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var directory in roots.Where(Directory.Exists).SelectMany(Directory.EnumerateDirectories)
-                .OrderBy(value => value, StringComparer.Ordinal))
+            var deletedImportedIds = roots.Length > 1 ? ReadDeletedImportedIds() : null;
+            for (var rootIndex = 0; rootIndex < roots.Length; rootIndex++)
             {
-                var entry = ReadDirectory(directory);
-                if (entry == null) continue;
-                var id = entry.Record?.id ?? Path.GetFileName(directory);
-                if (seenIds.Add(id)) entries.Add(entry);
+                var candidateRoot = roots[rootIndex];
+                if (!Directory.Exists(candidateRoot)) continue;
+                var isImportedRoot = rootIndex > 0;
+                foreach (var directory in Directory.EnumerateDirectories(candidateRoot)
+                    .OrderBy(value => value, StringComparer.Ordinal))
+                {
+                    var dirId = Path.GetFileName(directory);
+                    if (isImportedRoot && deletedImportedIds != null && deletedImportedIds.Contains(dirId))
+                        continue;
+                    var entry = ReadDirectory(directory);
+                    if (entry == null) continue;
+                    var id = entry.Record?.id ?? dirId;
+                    if (isImportedRoot && deletedImportedIds != null && deletedImportedIds.Contains(id))
+                        continue;
+                    if (seenIds.Add(id)) entries.Add(entry);
+                }
             }
             if (legacySharedRoot != null && Directory.Exists(legacySharedRoot))
             {
@@ -531,7 +731,7 @@ namespace LovePlus.Scenario
                 if (record == null || record.schema != "loveplus-photo-v1" || record.id != id ||
                     record.girl < -1 || record.girl > 2 || record.width < 1 || record.height < 1 || record.camera_filter_item < -1 || record.camera_filter_item > 17 ||
                     record.image_extension != null && record.image_extension != ".jpg" && record.image_extension != ".png" ||
-                    (record.girl == -1 || record.date_unknown) && record.source != "3ds-photo-mail" && record.source != "3ds-album" ||
+                    (record.girl == -1 || record.date_unknown) && !AllowsUnknown3dsMetadata(record) ||
                     !record.date_unknown && !DateTime.TryParse(record.taken_at, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out _))
                     throw new FormatException("照片索引无法读取。");
                 entry.ImagePath = Path.Combine(directory, "photo" + (record.image_extension ?? ".png"));
@@ -552,5 +752,13 @@ namespace LovePlus.Scenario
             { entry.Error = error.Message; }
             return entry;
         }
+
+        private static bool AllowsUnknown3dsMetadata(LovePlusPhotoRecord record) =>
+            record.source == "3ds-photo-mail" ||
+            record.source == "3ds-album" ||
+            ((record.source == "photo-mail" || record.source == "camera") &&
+             (record.original_source == "3ds-album" ||
+              record.original_3ds_metadata != null ||
+              record.image_extension == ".jpg"));
     }
 }

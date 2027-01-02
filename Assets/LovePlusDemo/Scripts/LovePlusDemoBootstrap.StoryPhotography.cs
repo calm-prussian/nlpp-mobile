@@ -484,7 +484,7 @@ namespace LovePlus.Demo
                 {
                     owner.BufferEventPhotographPreview(encodeTask.Result);
                     var eventAlbum = PhotoAlbum;
-                    var eventClock = LoverLocalNow;
+                    var eventClock = ResolvePhotographyCaptureClock();
                     var eventGirl = owner.Girl;
                     var eventFilter = owner.CapturedFilterItem;
                     var eventSave = eventAlbum.EnqueueSave(
@@ -514,7 +514,7 @@ namespace LovePlus.Demo
             // Start PNG encoding and atomic album write off-thread immediately while the flash plays.
             var flashStarted = Time.realtimeSinceStartupAsDouble;
             var album = PhotoAlbum;
-            var clock = LoverLocalNow;
+            var clock = ResolvePhotographyCaptureClock();
             var girl = owner.Girl;
             var filter = owner.CapturedFilterItem;
             var save = album.EnqueueSave(

@@ -21,6 +21,7 @@ namespace LovePlus.Demo
         private Dictionary<int,Transform> loverPhotographyBones;
         private bool loverPhotographyShutterObserved, loverPhotographyHeadHit, loverPhotographyChestHit, loverPhotographyHipHit;
         private double loverPhotographyCloseStarted = -1;
+        private int? loverPhotographyPendingTextRecognitionId;
         private Image loverPhotographyWhiteFadeOverlay;
         private Coroutine loverPhotographyWhiteFadeCoroutine;
 
@@ -54,10 +55,18 @@ namespace LovePlus.Demo
             loverPhotographyPreviousEyeTarget = loverPhotographyGaze.EyeTargetWorld;
             loverPhotographyGaze.HeadTargetWorld = () => loverPhotographyHeadTarget?.Invoke();
             loverPhotographyGaze.EyeTargetWorld = () => loverPhotographyEyeTarget?.Invoke();
+            loverPhotographyPendingTextRecognitionId = null;
             scenarioFashionSession.SetAutomaticMotionReturn(false);
             ApplyLoverPhotographyFeedbackMotion(new LovePlusPhotographySpeechPlan.Motion(loverPhotographyFeedback.Action.PreviousMotion,1000,0));
-            CreateLoverPhotographySpeechPanel(loverPhotographyFeedback.Recognize);
+            CreateLoverPhotographySpeechPanel(OnLoverPhotographyTextRecognized);
             return true;
+        }
+
+        private void OnLoverPhotographyTextRecognized(int recognitionId)
+        {
+            if (loverPhotographyFeedback == null || loverPhotographyFeedback.Suspended) return;
+            loverPhotographyPendingTextRecognitionId = recognitionId;
+            loverPhotographyFeedback.Recognize(recognitionId);
         }
         private IEnumerator RunLoverPhotographyFeedback(LovePlusPhotographySession owner, ScenarioRuntime runtime, Func<bool> current)
         {
@@ -93,27 +102,44 @@ namespace LovePlus.Demo
                     scenarioFashionSession.IsMotionResourceReady(1169),
                     scenarioFashionSession.IsMotionResourceReady(1170));
                 var settings = owner.FeedbackSettings;
+                var audioBusy = scenarioPresentation.IsVoiceSequencePlaying;
                 var hasLiveRec = false;
                 var liveRecId = -1;
+                var liveRecSpeechAmp = 0;
                 var sustainedBlow = false;
                 var event15WithAmp = false;
-                if (loverPhotographyMicInput != null && microphoneService != null && !loverPhotographyFeedback.Suspended)
+                if (loverPhotographyMicInput != null && !loverPhotographyFeedback.Suspended)
                 {
-                    while (microphoneService.Asr.TryDequeueTranscript(out var transcript))
+                    if (microphoneService != null && !audioBusy)
                     {
-                        if (LovePlusPhotographyTextInput.TryMatchTranscript(transcript, out var matchedId))
+                        while (microphoneService.Asr.TryDequeueTranscript(out var transcript))
                         {
-                            microphoneService.Asr.RecordMatchResult(transcript.UtteranceSequence, matched: true);
-                            hasLiveRec = true;
-                            liveRecId = matchedId;
-                            break;
+                            if (LovePlusPhotographyTextInput.TryMatchTranscript(transcript, out var matchedId))
+                            {
+                                microphoneService.Asr.RecordMatchResult(transcript.UtteranceSequence, matched: true);
+                                hasLiveRec = true;
+                                liveRecId = matchedId;
+                                liveRecSpeechAmp = microphoneService.ResolveTranscriptSpeechAmplitude(in transcript);
+                                break;
+                            }
+                            microphoneService.Asr.RecordMatchResult(transcript.UtteranceSequence, matched: false);
                         }
-                        microphoneService.Asr.RecordMatchResult(transcript.UtteranceSequence, matched: false);
                     }
-                    var amp10 = gameSettings != null && gameSettings.EnableMicrophoneBlow &&
+                    if (!hasLiveRec && !audioBusy && loverPhotographyPendingTextRecognitionId.HasValue)
+                    {
+                        hasLiveRec = true;
+                        liveRecId = loverPhotographyPendingTextRecognitionId.Value;
+                        liveRecSpeechAmp = LovePlusPhotographyInput.SyntheticSpeechAmplitude;
+                        loverPhotographyPendingTextRecognitionId = null;
+                    }
+                    var amp10 = microphoneService != null &&
+                                gameSettings != null &&
+                                gameSettings.EnableMicrophoneBlow &&
                                 !microphoneService.IsHardwareLoudspeakerEchoActive
                         ? microphoneService.Processor.CopyAmplitudeHistory10()
                         : new int[10];
+                    amp10 = LovePlusPhotographyInput.ResolveRecognitionAmplitudeWindow(
+                        amp10, hasLiveRec, liveRecSpeechAmp);
                     loverPhotographyMicInput.Update(
                         recognizerPresent: true,
                         hasRecognitionResult: hasLiveRec,
@@ -130,7 +156,7 @@ namespace LovePlus.Demo
                     Seconds=seconds, HeadMatrix=Values(Bone(0x21)), HipPosition=Point(Bone(0x0c).GetColumn(3)),
                     CameraPosition=Point(camera),CameraTarget=Point(target),
                     ActorYawRadians=Mathf.Atan2(actorMatrix[0,2],actorMatrix[2,2]),
-                    AudioBusy=scenarioPresentation.IsVoiceSequencePlaying,Model=model,
+                    AudioBusy=audioBusy,Model=model,
                     HeadHit=loverPhotographyHeadHit,ChestHit=loverPhotographyChestHit,HipHit=loverPhotographyHipHit,
                     LoadedDateRecordCount=owner.Pose<6?(byte?)owner.FeedbackDateRecordCount:null,
                     ZoomChanging=cameraPresentation.PhotographyZoomChanged,DetectionLevel=cameraPresentation.PhotographyNoticeLevel,
@@ -239,6 +265,7 @@ namespace LovePlus.Demo
             loverPhotographyMicLease?.Dispose();
             loverPhotographyMicLease = null;
             loverPhotographyMicInput = null;
+            loverPhotographyPendingTextRecognitionId = null;
             if(loverPhotographyFeedback==null)return;
             if (loverPhotographyWhiteFadeCoroutine != null)
             {

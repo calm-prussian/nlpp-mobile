@@ -969,6 +969,7 @@ namespace LovePlus.Demo
             }
             else if (HasVisibleSceneObject &&
                      sprite != solidColorSprite &&
+                     !ReferenceEquals(sprite, dokodemoCustomSprite) &&
                      storyPhotographyViewRotation.Equals(Quaternion.identity) &&
                      seatedTableViewportShift != null)
             {

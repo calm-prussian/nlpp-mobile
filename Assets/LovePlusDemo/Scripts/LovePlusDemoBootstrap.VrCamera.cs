@@ -1258,7 +1258,7 @@ namespace LovePlus.Demo
                 }
 
                 vrCameraUi?.SetLastCapturedPhoto(previewTexture, "正在保存照片…");
-                var takenAt = DateTime.Now;
+                var takenAt = LoverLocalNow;
                 var girl = vrCameraGirlId;
                 var album = PhotoAlbum;
 
