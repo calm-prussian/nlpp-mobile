@@ -426,5 +426,132 @@ namespace LovePlus.Demo.Editor
             }
         }
         private static void Require(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
+
+        public static void RunCalendarUiAuditFixesFromCommandLine()
+        {
+            var tempRoot = Path.Combine(Path.GetTempPath(), "loveplus-cal-audit-" + Guid.NewGuid().ToString("N"));
+            var holder = new GameObject("Inactive calendar audit host");
+            holder.SetActive(false);
+            var canvasRoot = new GameObject("Calendar audit canvas", typeof(RectTransform), typeof(Canvas));
+            var canvas = canvasRoot.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            ((RectTransform)canvasRoot.transform).sizeDelta = new Vector2(270, 600);
+            var safe = LovePlusOriginalLayoutUi.Rect("Safe area", canvasRoot.transform, Vector2.zero, new Vector2(270, 600));
+            var host = holder.AddComponent<LovePlusDemoBootstrap>();
+            var clock = new DateTime(2026, 4, 7, 23, 58, 0);
+            var persistent = new LovePlusPersistentSession(new LovePlusJsonSaveStore(Path.Combine(tempRoot, "saves")),
+                localNowProvider: () => clock);
+            persistent.StartNewGame();
+            persistent.Progression.OpeningProfile.SetRoomStyle(1);
+            persistent.StoryMode.BeginOpening();
+            persistent.StoryMode.CompleteOpening();
+            persistent.Progression.OpeningProfile.SetCharacter(0);
+            persistent.Progression.FriendMode.Complete(0);
+            persistent.Progression.LoverMode.CompleteConfession(0, persistent.Progression.Relationship(0),
+                persistent.Progression.Calendar.OriginalDate);
+            persistent.StoryMode.CompleteFriendMode();
+            LovePlusLoverActivityStatistics.InitializeNewRelationship(persistent.ScenarioState);
+            LovePlusRenewalRomanticStatistics.InitializeNewRelationship(persistent.ScenarioState, 0);
+            var scheduler = new LovePlusStoryModeSession(persistent.Progression, persistent.ScenarioState,
+                persistent.StoryMode, LovePlusStoryModeDemoContent.Create(), null);
+            scheduler.InitializeLoverHome(enterHome: false, observedTime: clock);
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            void Set(string name, object value) => typeof(LovePlusDemoBootstrap).GetField(name, flags).SetValue(host, value);
+            object Call(string name, params object[] args) => typeof(LovePlusDemoBootstrap).GetMethod(name, flags).Invoke(host, args);
+
+            Set("canvas", canvas);
+            Set("safeAreaRoot", safe);
+            Set("uiFont", Font());
+            Set("persistentSession", persistent);
+            Set("storyModeSession", scheduler);
+            Set("gallerySaveRoot", tempRoot);
+            Set("loverEditorClock", (Func<DateTime>)(() => clock));
+            Set("lplusEditorClock", (Func<DateTime>)(() => clock));
+
+            var diaryDate = clock.Date.AddDays(-1);
+            var incompleteDiaryDay = LovePlusLoverDiaryDay.Restore(new LovePlusLoverDiaryDaySnapshot
+            {
+                date = diaryDate.ToString("yyyy-MM-dd"),
+                native_flags = 1,
+                slots = Enumerable.Range(0, 4).Select(i => new LovePlusLoverDiarySlotSnapshot
+                    { category = (byte)(i == 0 ? 8 : 0), grade = (byte)(i == 0 ? 2 : 5) }).ToArray(),
+                events = Array.Empty<LovePlusLoverDiaryEventSnapshot>()
+            });
+            persistent.StoryMode.LoverDiary.ReplaceArchivedDay(incompleteDiaryDay);
+
+            try
+            {
+                // [Cal-P1-2] Padlock badge (Pts_Calendar_RockObj Act01) and diary frame refresh immediately on lock toggle.
+                Call("ShowLoverCalendar");
+                var view = canvasRoot.GetComponentInChildren<LovePlusOriginalCalendarUi>();
+                Require(view != null, "Calendar view missing");
+                view.SelectDate(diaryDate);
+                Require(!canvasRoot.GetComponentsInChildren<Image>().Any(img =>
+                    img.name == "Pic_RockObj" && img.sprite != null && img.sprite.texture.name.StartsWith("Scd_Calendar_RockObj")),
+                    "Unlocked photo-free diary day must not show a padlock badge.");
+                var lockToggle = canvasRoot.GetComponentsInChildren<Button>()
+                    .Single(btn => btn.gameObject.name == "Diary Lock Toggle");
+                lockToggle.onClick.Invoke();
+                Require(persistent.StoryMode.LoverDiary.IsDayLocked(diaryDate), "Diary lock toggle did not lock the day.");
+                Require(canvasRoot.GetComponentsInChildren<Image>().Any(img =>
+                    img.name == "Pic_RockObj" && img.sprite != null && img.sprite.texture.name == "Scd_Calendar_RockObj01"),
+                    "Toggling diary lock on did not immediately render Pts_Calendar_RockObj Act01 padlock badge.");
+                Require(canvasRoot.GetComponentsInChildren<Image>().Any(img => img.name == "Pic_RockFrame"),
+                    "Toggling diary lock on an incomplete day did not immediately render Pts_Calendar_RockFrame.");
+                lockToggle = canvasRoot.GetComponentsInChildren<Button>()
+                    .Single(btn => btn.gameObject.name == "Diary Lock Toggle");
+                lockToggle.onClick.Invoke();
+                Require(!persistent.StoryMode.LoverDiary.IsDayLocked(diaryDate), "Second diary lock toggle did not unlock the day.");
+                Require(!canvasRoot.GetComponentsInChildren<Image>().Any(img =>
+                    img.name == "Pic_RockObj" && img.sprite != null && img.sprite.texture.name == "Scd_Calendar_RockObj01"),
+                    "Toggling diary lock off did not immediately clear Pts_Calendar_RockObj padlock badge.");
+                Call("HideLoverCalendar");
+
+                // [Cal-P1-4] Restricted booking calendar poses selectable target dates at Act03 and unselectable at Act02.
+                var bookingPage = new GameObject("Booking Page", typeof(RectTransform));
+                var bookingRect = bookingPage.GetComponent<RectTransform>();
+                bookingRect.SetParent(safe, false);
+                bookingRect.sizeDelta = new Vector2(270, 600);
+                var calModel = new LovePlusLoverCalendar(persistent.StoryMode.Profile, null, 0);
+                var presentation = new LovePlusLoverCalendarPresentation(calModel, null, 0);
+                var bookableA = new DateTime(2026, 4, 15);
+                var bookableB = new DateTime(2026, 4, 20);
+                Call("CreateAppointmentCalendar", bookingPage, clock.Date, clock.Date, presentation,
+                    (Func<DateTime, bool>)(d => d.Date == bookableA || d.Date == bookableB),
+                    (Func<bool>)(() => true), (Action<DateTime>)(_ => { }), null, false);
+                var frameImages = bookingPage.GetComponentsInChildren<Image>()
+                    .Where(img => img.name == "Pic_D_Frame" && img.sprite != null).ToArray();
+                Require(frameImages.Count(img => img.sprite.texture.name == "Scd_Calendar_T_on_Frame") == 2,
+                    "Restricted booking calendar must render Act03 (Scd_Calendar_T_on_Frame) on the 2 selectable target dates.");
+                Require(frameImages.Count(img => img.sprite.texture.name == "Scd_Calendar_T_Frame") == 28,
+                    "Restricted booking calendar must render Act02 (Scd_Calendar_T_Frame) on the 28 unselectable April dates.");
+                UnityEngine.Object.DestroyImmediate(bookingPage);
+
+                // [Cal-P1-3] L+ midnight rollover advances LoverCurrentDay and evaluates voice conditions without throwing.
+                Set("activeScenarioState", persistent.ScenarioState);
+                LovePlusLplusHomeSession.InitializeFirstPortableEntry(persistent.ScenarioState);
+                Set("lplusConditions", LovePlusFriendConditionDatabase.LoadFromResources());
+                Set("lplusCalendar", calModel);
+                clock = new DateTime(2026, 4, 8, 0, 2, 0);
+                var lplusCtx = new LovePlusLplusHomeSession.Context(0);
+                typeof(LovePlusLplusHomeSession.Context).GetProperty("Clock")
+                    .SetValue(lplusCtx, clock);
+                // Even before ObserveLplusClockDayBoundary runs (simulating clock offset or mid-script midnight),
+                // QueryLplusVoices and BuildLplusTimetable must succeed cleanly.
+                var voicesBeforeAdvance = (System.Collections.ICollection)Call("QueryLplusVoices", lplusCtx);
+                Require(voicesBeforeAdvance != null, "QueryLplusVoices failed when clock.Date != LoverCurrentDay.Date.");
+                Require(Call("BuildLplusTimetable", clock) != null, "BuildLplusTimetable failed across day boundary.");
+                Call("ObserveLplusClockDayBoundary");
+                Require(scheduler.LoverCurrentDay.Date == new DateTime(2026, 4, 8),
+                    "ObserveLplusClockDayBoundary did not advance LoverCurrentDay across 00:00 midnight.");
+                Debug.Log("LOVEPLUS_CALENDAR_RTC_AUDIT_FIXES_OK");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(holder);
+                UnityEngine.Object.DestroyImmediate(canvasRoot);
+                if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, true);
+            }
+        }
     }
 }

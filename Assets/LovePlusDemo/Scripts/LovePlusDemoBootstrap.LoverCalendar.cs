@@ -11,6 +11,7 @@ namespace LovePlus.Demo
         private GameObject loverCalendarRoot;
         private LovePlusFirstTutorialDialog loverCalendarTutorial;
         private LovePlusLoverCalendarMonth loverCalendarMonth;
+        private LovePlusOriginalCalendarUi loverCalendarView;
         private RectTransform loverCalendarContent;
         private RectTransform loverCalendarDiary;
         private IReadOnlyList<LovePlusPhotoAlbumEntry> loverCalendarPhotos;
@@ -57,6 +58,7 @@ namespace LovePlus.Demo
                 loverCalendarRoot.SetActive(false);
                 LovePlusOriginalLayoutUi.DisposeObject(loverCalendarRoot);
                 loverCalendarRoot = null;
+                loverCalendarView = null;
                 loverCalendarContent = null;
                 loverCalendarDiary = null;
                 loverCalendarPhotos = null;
@@ -88,8 +90,10 @@ namespace LovePlus.Demo
                     loverCalendarPhotoDates.Add(captured.Date);
             }
             bool HasPhotoOnDate(DateTime date) => loverCalendarPhotoDates != null && loverCalendarPhotoDates.Contains(date.Date);
+            var diaryArchive = persistentSession.StoryMode.LoverDiary;
+            bool? IsDiaryLockedOnDate(DateTime date) => diaryArchive?.IsDayLocked(date);
             var presentation = new LovePlusLoverCalendarPresentation(calendar, anniversary, lover.GirlId,
-                lover.Appointments, persistentSession.StoryMode.LoverDiary, HasPhotoOnDate);
+                lover.Appointments, diaryArchive, HasPhotoOnDate, IsDiaryLockedOnDate);
             // Stretch the 256-unit original calendar flush edge-to-edge across the page;
             // short viewports or days with action buttons scroll cleanly inside the body area.
             var viewportRect = LovePlusOriginalLayoutUi.Rect("Calendar Viewport", loverCalendarRoot.transform,
@@ -128,6 +132,7 @@ namespace LovePlus.Demo
             // The view's local origin is its top; its children use original
             // centered pane pivots with coordinates measured down from that top.
             var view = monthRoot.gameObject.AddComponent<LovePlusOriginalCalendarUi>();
+            loverCalendarView = view;
             view.Initialize(uiFont, loverCalendarMonth, storyModeSession.LoverCurrentDay.Date,
                 presentation.Resolve, RefreshLoverCalendarDiary,
                 HasPhotoOnDate,
@@ -211,6 +216,7 @@ namespace LovePlus.Demo
                             PlayUiSoundEffect(0x0100031au);
                             persistentSession.StoryMode.LoverDiary.ToggleDayLock(date);
                             TryPersistBrowsingMutation("lover-diary-lock-toggled");
+                            loverCalendarView?.RefreshMonth();
                             RefreshLoverCalendarDiary(date);
                         }
                     });

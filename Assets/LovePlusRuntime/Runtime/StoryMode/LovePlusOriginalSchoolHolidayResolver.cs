@@ -1,20 +1,155 @@
 using System;
+using System.Collections;
+using System.Reflection;
 
 namespace LovePlus.Scenario
 {
     /// <summary>
     /// Exact portable form of the original Today::Rtm school-holiday predicate
-    /// used by FriendMode Home BGM selection.
+    /// (0x003ca580: IsDay(115) || IsDay(121) || IsDay(127) || IsDay(111)).
+    /// Delegates directly to LovePlusLoverCalendar whenever native calendar
+    /// tables are available, retaining the portable heuristic only for
+    /// standalone fixture-less tests.
     /// </summary>
     public static class LovePlusOriginalSchoolHolidayResolver
     {
+        private static readonly FieldInfo SupplementField =
+            typeof(LovePlusLoverCalendar).GetField("supplement", BindingFlags.Static | BindingFlags.NonPublic);
+        private static readonly FieldInfo SupplementRowMapField =
+            typeof(LovePlusLoverCalendar).GetField("supplementRowMap", BindingFlags.Static | BindingFlags.NonPublic);
+        private static readonly FieldInfo SupplementDescriptorMapField =
+            typeof(LovePlusLoverCalendar).GetField("supplementDescriptorMap", BindingFlags.Static | BindingFlags.NonPublic);
+        private static object cachedSupplement;
+        private static LovePlusLoverCalendar cachedCalendar;
+
+        internal static bool HasNativeData
+        {
+            get
+            {
+                EnsureNativeCalendar();
+                return cachedCalendar != null &&
+                    SupplementField?.GetValue(null) != null &&
+                    SupplementRowMapField?.GetValue(null) != null;
+            }
+        }
+
+        public static bool TryIsSchoolHoliday(DateTime calendar, out bool isHoliday)
+        {
+            var nativeCalendar = EnsureNativeCalendar();
+            if (nativeCalendar != null &&
+                SupplementField?.GetValue(null) != null &&
+                SupplementRowMapField?.GetValue(null) != null)
+            {
+                try
+                {
+                    isHoliday = nativeCalendar.IsSchoolHoliday(calendar.Date);
+                    return true;
+                }
+                catch
+                {
+                    // Fall back to portable heuristic if native rows are incomplete.
+                }
+            }
+
+            isHoliday = false;
+            return false;
+        }
+
         public static bool IsSchoolHoliday(DateTime calendar)
         {
+            if (TryIsSchoolHoliday(calendar, out var nativeHoliday))
+            {
+                return nativeHoliday;
+            }
+
             var date = calendar.Date;
-            return IsSpringVacation(date) ||
+            return date.DayOfWeek == DayOfWeek.Sunday ||
+                IsSpringVacation(date) ||
                 IsSummerVacation(date) ||
                 IsWinterVacation(date) ||
                 IsOriginalPublicHoliday(date);
+        }
+
+        private static LovePlusLoverCalendar EnsureNativeCalendar()
+        {
+            if (SupplementField == null || SupplementRowMapField == null)
+            {
+                return null;
+            }
+
+            var currentSupplement = SupplementField.GetValue(null);
+            if (currentSupplement != null)
+            {
+                EnsureSupplementRowMap(currentSupplement);
+                if (cachedCalendar != null && ReferenceEquals(cachedSupplement, currentSupplement))
+                {
+                    return cachedCalendar;
+                }
+            }
+
+            try
+            {
+                var calendar = new LovePlusLoverCalendar(null, null, -1);
+                currentSupplement = SupplementField.GetValue(null);
+                if (currentSupplement == null)
+                {
+                    return null;
+                }
+                EnsureSupplementRowMap(currentSupplement);
+                cachedSupplement = currentSupplement;
+                cachedCalendar = calendar;
+                return calendar;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static void EnsureSupplementRowMap(object supplement)
+        {
+            if (supplement == null)
+            {
+                return;
+            }
+
+            if (SupplementRowMapField.GetValue(null) == null)
+            {
+                var rowsField = supplement.GetType().GetField("rows", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                var rows = rowsField?.GetValue(supplement) as LovePlusTitleNativeDocument.CalendarRow[];
+                var map = (IDictionary)Activator.CreateInstance(SupplementRowMapField.FieldType);
+                if (rows != null)
+                {
+                    for (var i = 0; i < rows.Length; i++)
+                    {
+                        var row = rows[i];
+                        if (row != null)
+                        {
+                            map[(row.year, row.query)] = row;
+                        }
+                    }
+                }
+                SupplementRowMapField.SetValue(null, map);
+            }
+
+            if (SupplementDescriptorMapField != null && SupplementDescriptorMapField.GetValue(null) == null)
+            {
+                var descriptorsField = supplement.GetType().GetField("descriptors", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                var descriptors = descriptorsField?.GetValue(supplement) as LovePlusTitleNativeDocument.DateDescriptor[];
+                var descriptorMap = (IDictionary)Activator.CreateInstance(SupplementDescriptorMapField.FieldType);
+                if (descriptors != null)
+                {
+                    for (var i = 0; i < descriptors.Length; i++)
+                    {
+                        var descriptor = descriptors[i];
+                        if (descriptor != null)
+                        {
+                            descriptorMap[descriptor.argument] = descriptor;
+                        }
+                    }
+                }
+                SupplementDescriptorMapField.SetValue(null, descriptorMap);
+            }
         }
 
         private static bool IsSpringVacation(DateTime date)

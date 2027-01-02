@@ -45,8 +45,10 @@ namespace LovePlus.Scenario.Editor
             Require(new DateTime(2026, 10, 28, 6, 0, 0), 0x01000298u);
             Require(new DateTime(2026, 10, 28, 17, 59, 0), 0x01000298u);
             Require(new DateTime(2026, 10, 28, 18, 0, 0), 0x010002a1u);
-            // A plain Sunday is not the original school-holiday predicate.
-            Require(new DateTime(2026, 10, 18, 12, 0, 0), 0x01000298u);
+            // 0x004dbd34 -> 0x003ca580 -> 0x003ca430(0x6f): Sunday matches Today::Rtm::IsSchoolHoliday,
+            // while 2026-12-22 Tuesday before native winter vacation remains an ordinary December weekday.
+            Require(new DateTime(2026, 10, 18, 12, 0, 0), 0x0100029bu);
+            Require(new DateTime(2026, 12, 22, 12, 0, 0), 0x0100029au);
         }
 
         private static void Require(DateTime observedAt, uint expected)

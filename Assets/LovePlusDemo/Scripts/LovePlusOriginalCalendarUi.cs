@@ -70,6 +70,7 @@ namespace LovePlus.Demo
         private Action photographs;
         private Action<uint> playSound;
         private Func<DateTime, bool> hasPhotographs;
+        private Func<DateTime, bool> canChooseDate;
         private RectTransform body;
         private RectTransform cursor;
         private Text eventText;
@@ -84,7 +85,7 @@ namespace LovePlus.Demo
         public void Initialize(Font uiFont, LovePlusLoverCalendarMonth navigation, DateTime observedDate,
             Func<DateTime, LovePlusLoverCalendarPresentation.Day> resolveDay, Action<DateTime> onSelected,
             Func<DateTime, bool> hasPhotos, Action showPhotos, bool restricted = false, Action<uint> playSound = null,
-            bool showTopPhotoButton = true)
+            bool showTopPhotoButton = true, Func<DateTime, bool> canChooseDate = null)
         {
             if (art != null) throw new InvalidOperationException("Calendar already initialized.");
             font = uiFont;
@@ -97,6 +98,13 @@ namespace LovePlus.Demo
             this.playSound = playSound;
             photographs = showPhotos;
             hasPhotographs = hasPhotos;
+            this.canChooseDate = canChooseDate;
+            RebuildMonth();
+        }
+
+        public void RefreshMonth()
+        {
+            if (art == null) return;
             RebuildMonth();
         }
 
@@ -149,10 +157,16 @@ namespace LovePlus.Demo
                 var day = resolve(date);
                 if (day.Marks.ShowDiaryFrame)
                     art.Part("Pts_Calendar_RockFrame", body, center);
-                if (day.Frame >= 0)
+                // Native 0x0030d920: restricted booking calendars pose Pts_Calendar_D_Frame at
+                // Act03 (Scd_Calendar_T_on_Frame) for selectable target dates and Act02
+                // (Scd_Calendar_T_Frame) for unselectable dates instead of weekday/holiday tint.
+                var frameIndex = restricted && canChooseDate != null
+                    ? (canChooseDate(date) ? 3 : 2)
+                    : day.Frame;
+                if (frameIndex >= 0)
                 {
                     var tint = art.Part("Pts_Calendar_D_Frame", body, center);
-                    art.Pose(tint, "Pts_Calendar_D_Frame_Tag_Act" + day.Frame.ToString("00"));
+                    art.Pose(tint, "Pts_Calendar_D_Frame_Tag_Act" + frameIndex.ToString("00"));
                 }
                 if (date == today)
                     art.Picture("Today", body, "Scd_Calendar_DayCur", center, new Vector2(40, 40));

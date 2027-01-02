@@ -221,6 +221,7 @@ namespace LovePlus.Demo
                 Exception failure=null;
                 try
                 {
+                    ObserveLplusClockDayBoundary();
                     ConsumePendingLidWakeInLplus(session);
                     session.Tick(Mathf.Min(Time.unscaledDeltaTime, 1f / 15f)); TickLplusLiveVoiceInput(session); TickLplusActivityMotion(); lplusHomePanel.Refresh(session);
                     var idleInteractive = (session.CanTouchKeywords && lplusHomePanel.HasReplyBubbles) ||
@@ -503,11 +504,37 @@ namespace LovePlus.Demo
             if (IsCurrentLplusScript(pending)) lplusScriptCoroutine = null;
         }
 
+        private void ObserveLplusClockDayBoundary()
+        {
+            if (skipSession != null || storyModeSession?.LoverCurrentDay?.HasClockOwner != true) return;
+            if (lplusPendingScript != null ||
+                scenarioDriver?.Runtime?.Status is ScenarioRuntimeStatus.Running or ScenarioRuntimeStatus.Suspended)
+                return;
+#if UNITY_EDITOR
+            if (lplusEditorClock != null && loverEditorClock == null) return;
+#endif
+            var now = LoverLocalNow;
+            if (now.Date == storyModeSession.LoverCurrentDay.Date) return;
+            EnsureLoverHomeFashion();
+            storyModeSession.ObserveLoverClock(now, CreateLoverActionPicker(now), loverHomeFashion, applicationClock);
+            ObserveLoverHomeActionContext(now);
+        }
+
+        private LovePlusLoverDayState ResolveLplusConditionDay(DateTime clock)
+        {
+            var day = storyModeSession?.LoverCurrentDay;
+            if (day == null || day.Date == clock.Date) return day;
+            if (!day.HasClockOwner) return LovePlusLoverDayState.CreateFresh(clock.Date);
+            var deltaDays = Math.Max(0, (clock.Date - day.Date).Days);
+            var elapsedDays = Math.Min(0x3fffffffu, unchecked(day.ElapsedDays + (uint)deltaDays));
+            return LovePlusLoverDayState.CreateImportedClock(clock.Date, clock, elapsedDays);
+        }
+
         private LovePlusLplusTimetable BuildLplusTimetable(DateTime at)
         {
             bool Day(int query)
             { if(!lplusCalendar.TryIsDay(at,query,out var value))throw new NotSupportedException("L+ calendar condition unavailable: "+query);return value; }
-            var school=false;var day=storyModeSession.LoverCurrentDay;
+            var school=false;var day=ResolveLplusConditionDay(at);
             if(day!=null && day.Date==at.Date)
                 for(var slot=0;slot<4;slot++)school|=day.Category(slot)==12+persistentSession.Progression.LoverMode.GirlId;
             var kind=LovePlusLplusTimetable.ResolveDayKind(at,Day,school);
@@ -518,7 +545,7 @@ namespace LovePlus.Demo
         private IReadOnlyCollection<ushort> QueryLplusVoices(LovePlusLplusHomeSession.Context context)
         {
             var conditions=new LovePlusLplusVoiceConditionContext(activeScenarioState,persistentSession.Progression,
-                persistentSession.StoryMode.Profile,storyModeSession.LoverCurrentDay,context.Clock,255,ReadLplusSharedLevel);
+                persistentSession.StoryMode.Profile,ResolveLplusConditionDay(context.Clock),context.Clock,255,ReadLplusSharedLevel);
             return LovePlusLplusConditionQuery.QueryIds(lplusConditions,context.Girl,2,207,conditions.Evaluate);
         }
         private int ReadLplusSharedLevel() => LovePlusLplusHomeSession.ReadSharedLevel(activeScenarioState);
@@ -776,7 +803,7 @@ namespace LovePlus.Demo
             {
                 var state=owner.activeScenarioState;var progression=owner.persistentSession.Progression;
                 var conditions=new LovePlusLplusObjectConditionContext(state,progression,owner.persistentSession.StoryMode.Profile,
-                    owner.storyModeSession.LoverCurrentDay,context.Clock,255,owner.ReadLplusSharedLevel,false);
+                    owner.ResolveLplusConditionDay(context.Clock),context.Clock,255,owner.ReadLplusSharedLevel,false);
                 var eligible=LovePlusLplusConditionQuery.QueryIds(owner.lplusConditions,context.Girl,1,79,conditions.Evaluate);
                 if(!owner.lplusCalendar.TryIsDay(context.Clock,111,out var holiday))throw new NotSupportedException("L+ holiday calendar unavailable.");
                 var lover=progression.LoverMode;
