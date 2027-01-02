@@ -126,6 +126,8 @@ namespace LovePlus.Scenario
                 (recipient, kind) => ReceiveRealtimeEventRequest(kind, recipient, now, holiday, calendarBusy, delivered),
                 (kind, recipient) =>
                 {
+                    if (kind == 15)
+                        new LovePlusLoverMailDateEffects(state).ClearDateReplyState(progression.FriendMode.Communications.Mail);
                     var requests = LovePlusLoverDateMailRequests.FromGameState(state);
                     requests.SubmitHostRequest((byte)kind, (byte)recipient);
                     requests.StoreInGameState(state);
@@ -247,10 +249,12 @@ namespace LovePlus.Scenario
                 return;
             var mail = ReceiveRealtimeNotice(stagedMailId, girl, now, holiday, calendarBusy, delivered, once: false, qualify: true);
             if (mail == null) return;
-            mail.ObserveNativeAttachment(true);
+            mail.StageNativeAttachmentCapture();
             if (stagedMailId is 0x590 or 0x597)
                 mail.ObserveNativeDownloadedGroup(extraByte);
             LovePlusPhotoMailRules.ConsumeStaged(state);
+            if (state.TryReadNativeValue(0x4c4d0f04u, out var stagedSlot) && stagedSlot != 0xffu)
+                state.WriteNativeValue(0x4c4d0f04u, 0xffu);
             LastPollChangedDelivery = true;
         }
 

@@ -15,8 +15,8 @@ namespace LovePlus.Demo
         private ScenarioGameState loverMailBoundState;
         private LovePlusFriendMailNativeCatalog loverMailNativeCatalog;
         private System.Collections.Generic.IReadOnlyList<LovePlusPhotoAlbumEntry> loverMailPhotoAttachmentCache;
-        private readonly System.Collections.Generic.HashSet<int> pendingPhotoMailCaptureSlots =
-            new System.Collections.Generic.HashSet<int>();
+        private readonly System.Collections.Generic.HashSet<string> pendingPhotoMailCaptureIds =
+            new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
         private System.Threading.Tasks.Task activePhotoMailCaptureQueue = System.Threading.Tasks.Task.CompletedTask;
         private const int PhotoMailPixelSize = 200;
         private const int PhotoMailStudioLayer = 31;
@@ -29,21 +29,77 @@ namespace LovePlus.Demo
             nextLoverMailPoll = 0;
         }
 
+        private bool IsLoverResultMailPollAllowed()
+        {
+            if (skipSession != null || applicationPaused || profilePreviewOnly || startupSequence?.IsLoading == true)
+                return false;
+            if (IsMyroomDebugTest || dateTravelDebugOriginal != null ||
+                travelDreamDebugOriginal != null || voiceBlowDebugOriginal != null)
+                return false;
+            if (persistentSession?.Progression?.LoverMode?.IsActive != true || persistentSession.ScenarioState == null)
+                return false;
+            if (!loverHomeNativeActionsAvailable || persistentSession.HasScheduledEventCheckpoint ||
+                !string.IsNullOrEmpty(persistentSession.Progression.ActiveEventId) ||
+                LovePlusFriendTimeFlags.IsClockFrozen(persistentSession.ScenarioState))
+                return false;
+            if (scenarioSessionActive || IsScenarioRuntimeActive() ||
+                roomMenuTransition.IsPlaying || roomSleepTransition?.IsRunning == true ||
+                LoverScheduleTransitionActive || cachedCanvasTransition?.IsRunning == true)
+                return false;
+            if (loverSaveDialog?.IsVisible == true || endingSaveDialog?.IsVisible == true ||
+                settingsOverlay?.IsVisible == true || IsHomeGuideVisible ||
+                questRewardOverlay?.activeInHierarchy == true ||
+                loverPasswordNoticeRoot?.activeInHierarchy == true ||
+                storyFailureOverlay?.activeInHierarchy == true ||
+                loverAllowanceNotice?.IsVisible == true ||
+                friendProgressPanel?.IsVisible == true || debugClockDialog?.IsVisible == true)
+                return false;
+            if (IsLoverIncomingTelephoneRinging || loverIncomingTelephoneTransaction != null ||
+                loverTelephoneTransaction != null || loverInvitationTransaction != null ||
+                loverCancellationTransaction != null || loverDateSession != null || callingDateSession != null ||
+                loverTravelSession != null || loverTravelTransitioning ||
+                lplusHomeSession != null || lplusEntering)
+                return false;
+
+            // 0x00288120 MailHost::Update ticks both on idle Lover Home and inside Mail UI (task 0x42).
+            var isHomeVisible = loverHomeRoot != null && loverHomeRoot.activeInHierarchy &&
+                storyModeSession?.StoryMode.Phase == LovePlusStoryModePhase.LoverHome;
+            var isNativeMailVisible = loverNativeMailRoot != null && loverNativeMailRoot.activeInHierarchy &&
+                loverNativeMailUi?.HasConfirmation != true;
+            return isHomeVisible || isNativeMailVisible;
+        }
+
+        private int DeliverLoverResultMail(DateTime now)
+        {
+            if (skipSession != null || !loverHomeNativeActionsAvailable ||
+                persistentSession?.Progression?.LoverMode?.IsActive != true ||
+                persistentSession.ScenarioState == null ||
+                persistentSession.HasScheduledEventCheckpoint ||
+                LovePlusFriendTimeFlags.IsClockFrozen(persistentSession.ScenarioState))
+                return 0;
+            try
+            {
+                return PollLoverResultMail(now);
+            }
+            catch (Exception exception)
+            {
+                nextLoverMailPoll = Time.unscaledTime + 60;
+                Debug.LogWarning("LOVEPLUS_LOVER_MAIL_POLL_PENDING: " + exception);
+                return 0;
+            }
+        }
+
         private void UpdateLoverResultMail()
         {
             if (skipSession != null) { if (IsSkipHome) UpdateSkipHomeMail(); return; }
             BindLoverMailState();
-            if (applicationPaused || profilePreviewOnly || scenarioSessionActive || loverDateSession != null || callingDateSession != null ||
-                loverTravelSession != null || loverTravelTransitioning ||
-                loverIncomingTelephoneTransaction != null || IsLoverIncomingTelephoneRinging ||
-                loverHomeRoot == null || !loverHomeRoot.activeInHierarchy ||
-                persistentSession?.Progression.LoverMode.IsActive != true ||
-                startupSequence?.IsLoading == true || Time.unscaledTime < nextLoverMailPoll) return;
+            if (!IsLoverResultMailPollAllowed() || Time.unscaledTime < nextLoverMailPoll) return;
             nextLoverMailPoll = Time.unscaledTime + 1;
             try
             {
                 var count = PollLoverResultMail(LoverLocalNow);
-                if (count > 0) RefreshLoverHomeNewMarkers();
+                if (count > 0 && loverHomeRoot != null && loverHomeRoot.activeInHierarchy)
+                    RefreshLoverHomeNewMarkers();
             }
             catch (Exception exception)
             {
@@ -64,14 +120,19 @@ namespace LovePlus.Demo
         {
             if (skipSession != null) return 0;
             BindLoverMailState();
+            nextLoverMailPoll = Time.unscaledTime + 1;
             var calendar = QueryLoverMailCalendar(now, out var holiday, out var busy);
             loverMailNativeCatalog ??= LovePlusFriendMailNativeCatalog.LoadFromResources();
             var receiver = new LovePlusLoverResultMailDelivery(persistentSession.ScenarioState, persistentSession.Progression, loverMailNativeCatalog);
             var day = storyModeSession?.LoverCurrentDay;
             var result = receiver.Poll(now, holiday, busy, calendar, day?.Date == now.Date ? day.Plan : null, stagePhotoMail: true);
+            var prunedDeletedAttachments = false;
             if (!profilePreviewOnly)
+            {
+                prunedDeletedAttachments = SyncDeletedPhotoMailAttachments(invalidateCache: true);
                 QueuePendingPhotoMailCaptures(result, now);
-            if ((receiver.LastPollChangedDelivery || result.Count > 0) && !profilePreviewOnly)
+            }
+            if ((receiver.LastPollChangedDelivery || result.Count > 0 || prunedDeletedAttachments) && !profilePreviewOnly)
                 TryPersistBrowsingMutation("lover-mail-poll");
             if (result.Count > 0)
             {
@@ -142,6 +203,8 @@ namespace LovePlus.Demo
                 loverNativeMailUi.ConfigureAttachments(ResolveLoverMailPhotoAttachment, IsLoverMailPhotoCapturePending);
             }
             EnsureLoverRoomShell();
+            if (!profilePreviewOnly && SyncDeletedPhotoMailAttachments(invalidateCache: true))
+                TryPersistBrowsingMutation("photo-mail-attachment-deleted");
             loverNativeMailUi.BindSession(persistentSession);
             loverNativeMailRoot.SetActive(true);
             loverNativeMailUi.ShowFromRoom();
@@ -172,44 +235,37 @@ namespace LovePlus.Demo
             }
         }
 
-        private bool IsLoverMailPhotoCapturePending(LovePlusFriendMail mail) =>
-            mail != null && pendingPhotoMailCaptureSlots.Contains(mail.NativeSlotIndex);
-
-        private LovePlusPhotoAlbumEntry ResolveLoverMailPhotoAttachment(LovePlusFriendMail mail)
+        private System.Collections.Generic.IReadOnlyList<LovePlusPhotoAlbumEntry> ReadCachedPhotoMailAlbumEntries()
         {
-            if (mail == null || mail.Direction != LovePlusFriendMailDirection.Incoming) return null;
-            var hasFlag = mail.NativeHasAttachment;
-            LovePlusOriginal3dsSaveImporter.OriginalMailMetadata meta = default;
-            var hasMeta = persistentSession?.ScenarioState != null &&
-                LovePlusOriginal3dsSaveImporter.TryReadOriginalMailMetadata(persistentSession.ScenarioState, mail, out meta);
-            if (!hasFlag && (!hasMeta || (meta.Flags & 0x20) == 0)) return null;
             var entries = loverMailPhotoAttachmentCache;
-            if (entries == null)
-            {
-                var all = PhotoAlbum?.Read();
-                entries = all == null || all.Count == 0
-                    ? Array.Empty<LovePlusPhotoAlbumEntry>()
-                    : all.Where(e => e.IsAvailable && LovePlusPhotoAlbum.IsPhotoMailSource(e.Record?.source)).ToArray();
-                loverMailPhotoAttachmentCache = entries;
-            }
-            if (entries.Count == 0) return null;
-
-            LovePlusPhotoAlbumEntry bySlot = entries.FirstOrDefault(e =>
-                e.IsAvailable && LovePlusPhotoAlbum.IsPhotoMailSource(e.Record?.source) && e.Record.mail_slot_index == mail.NativeSlotIndex);
-            if (bySlot != null) return bySlot;
-
-            var month = mail.HasNativeTimestamp ? mail.NativeMonth.Value : (hasMeta ? meta.Month : (byte)0);
-            var day = mail.HasNativeTimestamp ? mail.NativeDay.Value : (hasMeta ? meta.Day : (byte)0);
-            var hour = mail.HasNativeTimestamp ? mail.NativeHour.Value : (hasMeta ? meta.Hour : (byte)0);
-            var minute = mail.HasNativeTimestamp ? mail.NativeMinute.Value : (hasMeta ? meta.Minute : (byte)0);
-            var dateTitle = month is >= 1 and <= 12 && day is >= 1 and <= 31 && hour <= 23 && minute <= 59
-                ? $"照片邮件 {month:D2}/{day:D2} {hour:D2}:{minute:D2}" : null;
-            var slotTitle = "照片邮件 " + (mail.NativeSlotIndex + 1).ToString("D3");
-            return entries.FirstOrDefault(e =>
-                e.IsAvailable && LovePlusPhotoAlbum.IsPhotoMailSource(e.Record?.source) &&
-                (e.Record.girl < 0 || e.Record.girl == mail.GirlSelector) &&
-                ((dateTitle != null && e.Record.title == dateTitle) || e.Record.title == slotTitle));
+            if (entries != null) return entries;
+            entries = LovePlusPhotoMailAttachmentBinder.ReadPhotoMailEntries(PhotoAlbum);
+            loverMailPhotoAttachmentCache = entries;
+            return entries;
         }
+
+        private bool SyncDeletedPhotoMailAttachments(bool invalidateCache)
+        {
+            if (invalidateCache) loverMailPhotoAttachmentCache = null;
+            if (PhotoAlbum == null) return false;
+            var inbox = persistentSession?.Progression?.FriendMode?.Communications?.Mail;
+            if (inbox == null || inbox.Count == 0) return false;
+            return LovePlusPhotoMailAttachmentBinder.SyncDeletedAttachments(
+                inbox,
+                ReadCachedPhotoMailAlbumEntries(),
+                pendingPhotoMailCaptureIds);
+        }
+
+        private bool IsLoverMailPhotoCapturePending(LovePlusFriendMail mail) =>
+            mail != null && !string.IsNullOrEmpty(mail.Id) && pendingPhotoMailCaptureIds.Contains(mail.Id);
+
+        private LovePlusPhotoAlbumEntry ResolveLoverMailPhotoAttachment(LovePlusFriendMail mail) =>
+            LovePlusPhotoMailAttachmentBinder.ResolveAttachment(
+                mail,
+                persistentSession?.ScenarioState,
+                persistentSession?.Progression?.FriendMode?.Communications?.Mail,
+                ReadCachedPhotoMailAlbumEntries(),
+                pendingPhotoMailCaptureIds);
 
         private void QueuePendingPhotoMailCaptures(
             System.Collections.Generic.IReadOnlyList<LovePlusFriendMail> newlyDelivered,
@@ -225,7 +281,8 @@ namespace LovePlus.Demo
                 for (var i = 0; i < newlyDelivered.Count; i++)
                 {
                     var m = newlyDelivered[i];
-                    if (m != null && !candidates.Contains(m)) candidates.Add(m);
+                    if (m != null && !LovePlusPhotoMailAttachmentBinder.IsImported3dsMail(m) && !m.NativeAttachmentCaptured && !candidates.Contains(m))
+                        candidates.Add(m);
                 }
             }
             var inbox = persistentSession?.Progression?.FriendMode?.Communications?.Mail;
@@ -234,7 +291,9 @@ namespace LovePlus.Demo
                 for (var i = 0; i < inbox.Count; i++)
                 {
                     var m = inbox[i];
-                    if (m != null && m.NativeHasAttachment && LovePlusPhotoMailRules.IsPhotoMailId(m.NativeMailId) && !candidates.Contains(m))
+                    if (m != null && !LovePlusPhotoMailAttachmentBinder.IsImported3dsMail(m) && !m.NativeAttachmentCaptured &&
+                        (m.NativeAttachmentPendingCapture || m.NativeHasAttachment) &&
+                        LovePlusPhotoMailRules.IsPhotoMailId(m.NativeMailId) && !candidates.Contains(m))
                         candidates.Add(m);
                 }
             }
@@ -246,26 +305,28 @@ namespace LovePlus.Demo
                 var mail = candidates[i];
                 if (mail == null || mail.Direction != LovePlusFriendMailDirection.Incoming || mail.GirlSelector != girl)
                     continue;
+                if (LovePlusPhotoMailAttachmentBinder.IsImported3dsMail(mail) || mail.NativeAttachmentCaptured)
+                    continue;
                 if (!mail.NativeHasAttachment && !LovePlusPhotoMailRules.IsPhotoMailId(mail.NativeMailId))
                     continue;
-                if (pendingPhotoMailCaptureSlots.Contains(mail.NativeSlotIndex))
+                if (string.IsNullOrEmpty(mail.Id) || pendingPhotoMailCaptureIds.Contains(mail.Id))
                     continue;
-                if (ResolveLoverMailPhotoAttachment(mail) != null)
+                if (!mail.NativeAttachmentPendingCapture && ResolveLoverMailPhotoAttachment(mail) != null)
                     continue;
                 if (album.CountPhotoMailEntries() >= LovePlusPhotoAlbum.MaxPhotoMailEntries)
                     break;
 
-                var slotIndex = mail.NativeSlotIndex;
+                var mailId = mail.Id;
                 var boundState = persistentSession?.ScenarioState;
-                pendingPhotoMailCaptureSlots.Add(slotIndex);
-                activePhotoMailCaptureQueue = EnqueuePhotoMailCaptureAsync(activePhotoMailCaptureQueue, mail, slotIndex, boundState, now);
+                pendingPhotoMailCaptureIds.Add(mailId);
+                activePhotoMailCaptureQueue = EnqueuePhotoMailCaptureAsync(activePhotoMailCaptureQueue, mail, mailId, boundState, now);
             }
         }
 
         private async System.Threading.Tasks.Task EnqueuePhotoMailCaptureAsync(
             System.Threading.Tasks.Task predecessor,
             LovePlusFriendMail mail,
-            int slotIndex,
+            string mailId,
             ScenarioGameState expectedState,
             DateTime captureClock)
         {
@@ -287,7 +348,7 @@ namespace LovePlus.Demo
             }
             finally
             {
-                pendingPhotoMailCaptureSlots.Remove(slotIndex);
+                pendingPhotoMailCaptureIds.Remove(mailId);
             }
         }
 
@@ -302,8 +363,12 @@ namespace LovePlus.Demo
             if (girl < 0 || girl > 2) return null;
 
             loverMailPhotoAttachmentCache = null;
-            var existing = ResolveLoverMailPhotoAttachment(mail);
-            if (existing != null) return existing;
+            if (!mail.NativeAttachmentPendingCapture)
+            {
+                var existing = ResolveLoverMailPhotoAttachment(mail);
+                if (existing != null) return existing;
+                if (mail.NativeAttachmentCaptured || LovePlusPhotoMailAttachmentBinder.IsImported3dsMail(mail)) return null;
+            }
             if (album.CountPhotoMailEntries() >= LovePlusPhotoAlbum.MaxPhotoMailEntries) return null;
 
             var seed = unchecked((uint)(
@@ -346,7 +411,7 @@ namespace LovePlus.Demo
                 title,
                 pngResult.ResolvedBackgroundId >= 0 ? (int?)pngResult.ResolvedBackgroundId : plan.SpotSelector);
             if (savedRecord == null) return null;
-            mail.ObserveNativeAttachment(true);
+            mail.ObserveCapturedAttachment(savedRecord.id);
             loverMailPhotoAttachmentCache = null;
             return ResolveLoverMailPhotoAttachment(mail);
         }
@@ -753,6 +818,166 @@ namespace LovePlus.Demo
         {
             ShowLoverNativeMail();
             loverNativeMailUi.SelectMail(id);
+        }
+    }
+
+    internal static class LovePlusPhotoMailAttachmentBinder
+    {
+        internal static bool IsImported3dsMail(LovePlusFriendMail mail) =>
+            mail?.Id != null &&
+            (mail.Id.StartsWith("3ds-mail:", StringComparison.Ordinal) ||
+             mail.Id.StartsWith("3ds-retrospect-mail:", StringComparison.Ordinal));
+
+        internal static System.Collections.Generic.IReadOnlyList<LovePlusPhotoAlbumEntry> ReadPhotoMailEntries(
+            LovePlusPhotoAlbum album)
+        {
+            var all = album?.Read();
+            return all == null || all.Count == 0
+                ? Array.Empty<LovePlusPhotoAlbumEntry>()
+                : all.Where(e => e.IsAvailable && LovePlusPhotoAlbum.IsPhotoMailSource(e.Record?.source)).ToArray();
+        }
+
+        internal static bool SyncDeletedAttachments(
+            System.Collections.Generic.IReadOnlyList<LovePlusFriendMail> inbox,
+            System.Collections.Generic.IReadOnlyList<LovePlusPhotoAlbumEntry> entries,
+            System.Collections.Generic.ISet<string> pendingCaptureIds = null)
+        {
+            if (inbox == null || inbox.Count == 0) return false;
+            entries ??= Array.Empty<LovePlusPhotoAlbumEntry>();
+            var changed = false;
+            for (var i = 0; i < inbox.Count; i++)
+            {
+                var mail = inbox[i];
+                if (mail == null || mail.Direction != LovePlusFriendMailDirection.Incoming ||
+                    !mail.NativeHasAttachment || mail.NativeAttachmentPendingCapture ||
+                    string.IsNullOrWhiteSpace(mail.NativeAttachmentPhotoId))
+                    continue;
+                if (pendingCaptureIds != null && !string.IsNullOrEmpty(mail.Id) && pendingCaptureIds.Contains(mail.Id))
+                    continue;
+                var stillExists = entries.Any(e =>
+                    e.IsAvailable && string.Equals(e.Record?.id, mail.NativeAttachmentPhotoId, StringComparison.Ordinal));
+                if (!stillExists)
+                {
+                    mail.ClearMissingCapturedAttachment();
+                    changed = true;
+                }
+            }
+            return changed;
+        }
+
+        internal static LovePlusPhotoAlbumEntry ResolveAttachment(
+            LovePlusFriendMail mail,
+            ScenarioGameState scenarioState,
+            System.Collections.Generic.IReadOnlyList<LovePlusFriendMail> inbox,
+            System.Collections.Generic.IReadOnlyList<LovePlusPhotoAlbumEntry> entries,
+            System.Collections.Generic.ISet<string> pendingCaptureIds = null)
+        {
+            if (mail == null || mail.Direction != LovePlusFriendMailDirection.Incoming) return null;
+            var imported3ds = IsImported3dsMail(mail);
+            var hasFlag = mail.NativeHasAttachment;
+            LovePlusOriginal3dsSaveImporter.OriginalMailMetadata meta = default;
+            var hasMeta = imported3ds && scenarioState != null &&
+                LovePlusOriginal3dsSaveImporter.TryReadOriginalMailMetadata(scenarioState, mail, out meta);
+            if (!hasFlag && (!hasMeta || (meta.Flags & 0x20) == 0)) return null;
+            if (mail.NativeAttachmentPendingCapture && !imported3ds) return null;
+
+            entries ??= Array.Empty<LovePlusPhotoAlbumEntry>();
+            var isPending = pendingCaptureIds != null && !string.IsNullOrEmpty(mail.Id) && pendingCaptureIds.Contains(mail.Id);
+            if (entries.Count == 0)
+            {
+                if (!imported3ds && !isPending && mail.NativeAttachmentCaptured &&
+                    !string.IsNullOrWhiteSpace(mail.NativeAttachmentPhotoId))
+                    mail.ClearMissingCapturedAttachment();
+                return null;
+            }
+
+            if (!string.IsNullOrWhiteSpace(mail.NativeAttachmentPhotoId))
+            {
+                var exact = entries.FirstOrDefault(e =>
+                    e.IsAvailable && string.Equals(e.Record?.id, mail.NativeAttachmentPhotoId, StringComparison.Ordinal));
+                if (exact != null) return exact;
+                if (!imported3ds && !isPending)
+                    mail.ClearMissingCapturedAttachment();
+                return null;
+            }
+
+            if (imported3ds)
+            {
+                var by3dsSlot = entries.FirstOrDefault(e =>
+                    e.IsAvailable &&
+                    string.Equals(e.Record?.source, "3ds-photo-mail", StringComparison.Ordinal) &&
+                    e.Record.mail_slot_index == mail.NativeSlotIndex &&
+                    (e.Record.girl < 0 || e.Record.girl == mail.GirlSelector));
+                if (by3dsSlot != null) return by3dsSlot;
+
+                var month = mail.HasNativeTimestamp ? mail.NativeMonth.Value : (hasMeta ? meta.Month : (byte)0);
+                var day = mail.HasNativeTimestamp ? mail.NativeDay.Value : (hasMeta ? meta.Day : (byte)0);
+                var hour = mail.HasNativeTimestamp ? mail.NativeHour.Value : (hasMeta ? meta.Hour : (byte)0);
+                var minute = mail.HasNativeTimestamp ? mail.NativeMinute.Value : (hasMeta ? meta.Minute : (byte)0);
+                var dateTitle = month is >= 1 and <= 12 && day is >= 1 and <= 31 && hour <= 23 && minute <= 59
+                    ? $"照片邮件 {month:D2}/{day:D2} {hour:D2}:{minute:D2}" : null;
+                var slotTitle = "照片邮件 " + (mail.NativeSlotIndex + 1).ToString("D3");
+                return entries.FirstOrDefault(e =>
+                    e.IsAvailable &&
+                    string.Equals(e.Record?.source, "3ds-photo-mail", StringComparison.Ordinal) &&
+                    (e.Record.girl < 0 || e.Record.girl == mail.GirlSelector) &&
+                    ((dateTitle != null && e.Record.title == dateTitle) || e.Record.title == slotTitle));
+            }
+
+            if (mail.NativeAttachmentCaptured) return null;
+
+            // Legacy pre-fix Unity saves did not persist NativeAttachmentPhotoId;
+            // require runtime source + slot + heroine + timestamp match so an older
+            // deleted mail's leftover photo at the same physical slot cannot collide.
+            var legacyMatch = entries.FirstOrDefault(e =>
+                e.IsAvailable &&
+                string.Equals(e.Record?.source, "photo-mail", StringComparison.Ordinal) &&
+                e.Record.mail_slot_index == mail.NativeSlotIndex &&
+                e.Record.girl == mail.GirlSelector &&
+                !IsPhotoBoundToAnotherInboxMail(e.Record.id, mail, inbox) &&
+                MatchesRuntimePhotoMailTimestamp(e.Record, mail));
+            if (legacyMatch != null)
+                mail.ObserveCapturedAttachment(legacyMatch.Record?.id);
+            return legacyMatch;
+        }
+
+        private static bool IsPhotoBoundToAnotherInboxMail(
+            string photoId,
+            LovePlusFriendMail currentMail,
+            System.Collections.Generic.IReadOnlyList<LovePlusFriendMail> inbox)
+        {
+            if (string.IsNullOrWhiteSpace(photoId) || inbox == null) return false;
+            for (var i = 0; i < inbox.Count; i++)
+            {
+                var other = inbox[i];
+                if (other != null && !ReferenceEquals(other, currentMail) &&
+                    string.Equals(other.NativeAttachmentPhotoId, photoId, StringComparison.Ordinal))
+                    return true;
+            }
+            return false;
+        }
+
+        private static bool MatchesRuntimePhotoMailTimestamp(LovePlusPhotoRecord record, LovePlusFriendMail mail)
+        {
+            if (record == null || mail == null) return false;
+            if (!mail.HasNativeTimestamp) return true;
+            var month = mail.NativeMonth.Value;
+            var day = mail.NativeDay.Value;
+            var hour = mail.NativeHour.Value;
+            var minute = mail.NativeMinute.Value;
+            var expectedTitle = $"照片邮件 {month:D2}/{day:D2} {hour:D2}:{minute:D2}";
+            if (string.Equals(record.title, expectedTitle, StringComparison.Ordinal))
+                return true;
+            if (!string.IsNullOrWhiteSpace(record.taken_at) &&
+                DateTimeOffset.TryParse(
+                    record.taken_at,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.RoundtripKind,
+                    out var taken))
+            {
+                return taken.Month == month && taken.Day == day && taken.Hour == hour && taken.Minute == minute;
+            }
+            return false;
         }
     }
 }

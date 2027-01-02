@@ -121,7 +121,8 @@ namespace LovePlus.Scenario
                         native_hour = row[2] <= 23 ? (byte?)row[2] : null,
                         native_minute = row[3] <= 59 ? (byte?)row[3] : null,
                         native_lover_at_receipt = (row[0x15] & 0x40) != 0,
-                        native_has_attachment = direction == 0 && (row[0x15] & 0x20) != 0
+                        native_has_attachment = direction == 0 && (row[0x15] & 0x20) != 0,
+                        native_attachment_captured = direction == 0 && (row[0x15] & 0x20) != 0
                     });
                 }
             }
@@ -231,6 +232,35 @@ namespace LovePlus.Scenario
             state.WriteNativeValue(0x4c4d0e03, bytes[0x2f1c]);
             for (uint girl = 0; girl < 3; girl++) state.WriteNativeValue(0x4c4d0e05 + girl, bytes[0x2f19 + (int)girl]);
             for (uint index = 0; index < 18; index++) state.WriteNativeValue(0x4c4d0e08 + index, bytes[0x2f1d + (int)index]);
+            // 00277488..002774b0 / 002791a8..002791c8: downloaded town-questionnaire
+            // group/choice (+0x426f/+0x4270) follow +0x5821 (0x3f03) at 0x3f04..0x3f05
+            // (0x3f06 is a 1-byte trailing stream skip to 0x3f07; 0xff is the 002791ec unset sentinel).
+            if (bytes[0x3f04] != 0xff) state.WriteNativeValue(0x4c4d0e1bu, bytes[0x3f04]);
+            if (bytes[0x3f05] != 0xff) state.WriteNativeValue(0x4c4d0e1cu, bytes[0x3f05]);
+
+            // 0027666c / 00277fb8 / 0027e744: restore staged Photo Mail slot (+0x426e = bytes[0x2f2f]).
+            var stagedPhotoSlot = bytes[0x2f2f];
+            if (stagedPhotoSlot < 120)
+            {
+                var stagedRow = bytes.Slice(0x0c + stagedPhotoSlot * 0x47, 0x47);
+                var stagedMailId = (int)U16(stagedRow, 8);
+                if ((stagedRow[0x15] & 8) == 0 && LovePlusPhotoMailRules.IsPhotoMailId(stagedMailId))
+                {
+                    var stagedDate = baselineClock ?? feelingClock ?? new DateTime(2014, 4, 1);
+                    LovePlusPhotoMailRules.StageExplicit(state, stagedDate, stagedMailId, stagedRow[0x17]);
+                    state.WriteNativeValue(0x4c4d0f04u, stagedPhotoSlot);
+                }
+            }
+
+            // Persist Retrospect's independent 18 per-girl received-mail words (0x3e36..0x3e7d, +0x57c0)
+            // and 2 private-flag words (0x3e7e..0x3e85, +0x5808, bit 15 = 0x8000 sent-in-slot).
+            for (uint word = 0; word < 18; word++)
+                state.WriteNativeValue(0x4c4d1c00u + word, U32(bytes, 0x3e36 + (int)word * 4));
+            for (uint word = 0; word < 2; word++)
+                state.WriteNativeValue(0x4c4d1408u + word, U32(bytes, 0x3e7e + (int)word * 4));
+            state.WriteNativeValue(
+                LovePlusFriendModeMailReplyResolver.RetrospectSentInOwnerSlotKey,
+                (U32(bytes, 0x3e7e) & 0x8000u) != 0 ? 1u : 0u);
 
             //Bind reply effects to actual physical identity, not the current
             //letter order. FromSnapshot performs its normal capacity checks.
@@ -250,10 +280,12 @@ namespace LovePlus.Scenario
         }
 
         //0027666c / 002788c8 alternate Retrospect mailbox at +0x2f30..0x3f07:
-        //40 incoming (+0x2f36), 40 outgoing (+0x3a4e), 4 pending (+0x3e8e),
+        //40 incoming (+0x2f36), 40 outgoing (+0x3a4e), 18 per-girl received words (+0x3e36),
+        //2 private-flag words (+0x3e7e), 4 pending (+0x3e8e),
         //sequences (+0x3efa/+0x3efe) and counts (+0x3f02/+0x3f03).
         private static void ImportRetrospectMail(ReadOnlySpan<byte> bytes, LovePlusFriendModeSnapshot target,
-            LovePlusFriendModeSnapshot sharedNormalMail, int fallbackGirl = 0, List<string> warnings = null)
+            LovePlusFriendModeSnapshot sharedNormalMail, int fallbackGirl = 0, List<string> warnings = null,
+            ScenarioGameState retroState = null)
         {
             if (target == null) return;
             target.retrospect_mail_bank = true;
@@ -320,7 +352,8 @@ namespace LovePlus.Scenario
                         native_hour = row[2] <= 23 ? (byte?)row[2] : null,
                         native_minute = row[3] <= 59 ? (byte?)row[3] : null,
                         native_lover_at_receipt = (row[0x15] & 0x40) != 0,
-                        native_has_attachment = direction == 0 && (row[0x15] & 0x20) != 0
+                        native_has_attachment = direction == 0 && (row[0x15] & 0x20) != 0,
+                        native_attachment_captured = direction == 0 && (row[0x15] & 0x20) != 0
                     });
                 }
             }
@@ -331,8 +364,33 @@ namespace LovePlus.Scenario
             target.mail = records.ToArray();
             target.incoming_mail_sequence = U32(bytes, 0x3efa);
             target.outgoing_mail_sequence = U32(bytes, 0x3efe);
-            target.contact_mail_flags = sharedNormalMail.contact_mail_flags;
-            target.contact_mail_receipt_history = sharedNormalMail.contact_mail_receipt_history;
+            // 00277be8 / 002889ec (+0x5be8 != 0): Retrospect owns independent per-girl received
+            // mail words at 0x3e36..0x3e7d (+0x57c0) and private flags at 0x3e7e..0x3e85 (+0x5808).
+            var retroPrivateWord0 = U32(bytes, 0x3e7e);
+            var retroPrivateWord1 = U32(bytes, 0x3e82);
+            target.contact_mail_flags = retroPrivateWord0 & 63u;
+            target.contact_mail_receipt_history = 0;
+            for (var girl = 0; girl < 3; girl++)
+            {
+                var localWord = U32(bytes, 0x3e36 + (girl * 6 + 5) * 4);
+                if ((localWord & 4) != 0) target.contact_mail_receipt_history |= 1u << girl;
+                if ((localWord & 16) != 0) target.contact_mail_receipt_history |= 1u << (girl + 3);
+            }
+            if (retroState != null)
+            {
+                for (uint word = 0; word < 18; word++)
+                {
+                    retroState.WriteNativeValue(0x4c4d0c00u + word, U32(bytes, 0x3e36 + (int)word * 4));
+                    retroState.WriteNativeValue(0x4c4d0c12u + word, uint.MaxValue);
+                }
+                retroState.WriteNativeValue(0x4c4d0408u, retroPrivateWord0);
+                retroState.WriteNativeValue(0x4c4d0409u, retroPrivateWord1);
+                retroState.WriteNativeValue(0x4c4d086eu, 0xffffffc0u);
+                retroState.WriteNativeValue(0x4c4d086fu, 0x7fffffffu);
+                retroState.WriteNativeValue(
+                    LovePlusFriendModeMailReplyResolver.RetrospectSentInOwnerSlotKey,
+                    (retroPrivateWord0 & 0x8000u) != 0 ? 1u : 0u);
+            }
             target.generated_mail_history = sharedNormalMail.generated_mail_history != null
                 ? (byte[])sharedNormalMail.generated_mail_history.Clone()
                 : new byte[64];

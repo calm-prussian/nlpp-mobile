@@ -35,7 +35,7 @@ namespace LovePlus.Scenario
             bool Today(int query) => IsCalendarDay(now, query);
             bool Tomorrow(int query) => IsCalendarDay(tomorrow, query);
             bool Story(params uint[] flags) => flags.Any(Bit);
-            bool UnlockedSlot(int slot) => realtimeSchedule?.Record(slot).ExternalLocked == 0;
+            bool UnlockedSlot(int slot) => realtimeSchedule == null || realtimeSchedule.Record(slot).ExternalLocked == 0;
 
             return id switch
             {
@@ -83,7 +83,7 @@ namespace LovePlus.Scenario
                 0x5c1 => Today(60) && Story(0x94001fd4, 0x8b002001, 0x81001fd2),
                 0x5c2 => Tomorrow(10),
                 0x5c3 => Today(10) && Story(SchoolTripFlags),
-                0x5c5 => Today(13) && Story(SchoolTripFlags),
+                0x5c5 => Tomorrow(13) && Story(SchoolTripFlags),
                 0x5c6 => now.Hour > 17 && Today(13) && Story(0x94001fb7, 0x94001fb8, 0x94001fb9,
                     0x8b001fe4, 0x8b001fe5, 0x8b001fe6, 0x81001fb5, 0x81001fb6, 0x81001fb7),
                 0x5c7 => Today(14) && Story(0x94001fbb, 0x8b001fe8, 0x81001fb9, 0x94001fbc, 0x8b001fe9, 0x81001fba),
