@@ -23,7 +23,7 @@ namespace LovePlus.Scenario
         DownloadedSpotEventMatch, StorageTaskPresent, StorageTaskError,
         AppointmentOwnerPresent, AppointmentDraftDateTicks,
         PreviousYearStatus7GiftCategory,
-        PlayerPersonalityChange, LoverDaysSinceCounterReset, PreviousSlot2AfterSchoolEncounterMatch
+        PlayerPersonalityKind, PlayerPersonalityChange, LoverDaysSinceCounterReset, PreviousSlot2AfterSchoolEncounterMatch
     }
 
     public interface ILovePlusLoverDreamConditionInput
@@ -41,6 +41,62 @@ namespace LovePlus.Scenario
     public interface ILovePlusLoverMainCalendarConditionInput
     {
         bool TryEvaluateSchoolDay(uint argument, short operand, out bool result);
+    }
+
+    public interface ILovePlusLoverPlayerPersonalityConditionInput
+    {
+        bool TryReadPlayerPersonalityKind(out int personalityKind);
+    }
+
+    public interface ILovePlusLoverCompletedActionFallbackInput
+    {
+        bool TryReadDateMismatchedCompletedAction(LovePlusLoverDreamField field, int index, out long value);
+    }
+
+    public sealed partial class LovePlusLoverDreamProgressionInput :
+        ILovePlusLoverPlayerPersonalityConditionInput,
+        ILovePlusLoverCompletedActionFallbackInput
+    {
+        public int? PersonalityKind => progression.FriendMode?.MailCallbacks?.PersonalityKind;
+
+        public bool TryReadPlayerPersonalityKind(out int personalityKind)
+        {
+            var kind = PersonalityKind;
+            if (!kind.HasValue)
+            {
+                personalityKind = 0;
+                return false;
+            }
+            personalityKind = kind.Value;
+            return true;
+        }
+
+        // 0x3f1d9c -> 0x40d58c initializes backend+0x81..0x84 to 5 (UnresolvedGrade)
+        // and backend+0x89..0x8c to 0 when the live clock (e.g. L+ hardware RTC or
+        // 00:00 midnight rollover) differs from LoverCurrentDay.Date.
+        public bool TryReadDateMismatchedCompletedAction(
+            LovePlusLoverDreamField field,
+            int index,
+            out long value)
+        {
+            value = 0;
+            if (index < 0 || index >= 4 || PreviousActionOwner != null || completedSlots != null ||
+                currentDay == null || currentDay.Date == currentDate.Date)
+            {
+                return false;
+            }
+            if (field == LovePlusLoverDreamField.CompletedActionGrade)
+            {
+                value = LovePlusScheduleSlot.UnresolvedGrade;
+                return true;
+            }
+            if (field == LovePlusLoverDreamField.CompletedActionCategory)
+            {
+                value = 0;
+                return true;
+            }
+            return false;
+        }
     }
 
     /// <summary>Original 40628c dream readers. No missing-owner success fallback.</summary>
@@ -270,6 +326,34 @@ namespace LovePlus.Scenario
                         checked((uint)Read(LovePlusLoverDreamField.LoverFriendship))), expected, operand);
                 case 90: case 91: case 92: case 93:
                     return Compare(Read(LovePlusLoverDreamField.PlayerBiorhythmGrade, selector - 90), argument, operand);
+                case 99:
+                {
+                    // 40628c case 0x63: *(*(Player+0x38)+0x24) personality kind 0..3; inverts on operand != 0 (0x0040a1d0).
+                    var personalityKind = Read(LovePlusLoverDreamField.PlayerPersonalityKind);
+                    bool personalityMatches;
+                    switch (argument)
+                    {
+                        case 0: case 1: case 2: case 3:
+                            personalityMatches = personalityKind == (long)argument;
+                            break;
+                        case 4:
+                            personalityMatches = personalityKind == 0 || personalityKind == 1;
+                            break;
+                        case 5:
+                            personalityMatches = personalityKind == 2 || personalityKind == 3;
+                            break;
+                        case 6:
+                            personalityMatches = personalityKind == 0 || personalityKind == 2;
+                            break;
+                        case 7:
+                            personalityMatches = personalityKind == 1 || personalityKind == 3;
+                            break;
+                        default:
+                            personalityMatches = false;
+                            break;
+                    }
+                    return Invert(personalityMatches, operand);
+                }
                 case 100:
                     // 40628c case 0x64: *(Player+38)+28 personality-change code 1..4 (3e59e4); ignores operand.
                     var personalityChange = Read(LovePlusLoverDreamField.PlayerPersonalityChange);
@@ -534,8 +618,17 @@ namespace LovePlus.Scenario
 
         private long Read(LovePlusLoverDreamField field, int index = 0)
         {
-            if (!input.TryRead(field, index, out var value)) throw Missing(field, index, "read");
-            return value;
+            if (input.TryRead(field, index, out var value)) return value;
+            if (field == LovePlusLoverDreamField.PlayerPersonalityKind &&
+                input is ILovePlusLoverPlayerPersonalityConditionInput personality &&
+                personality.TryReadPlayerPersonalityKind(out var personalityKind))
+                return personalityKind;
+            if ((field == LovePlusLoverDreamField.CompletedActionGrade ||
+                 field == LovePlusLoverDreamField.CompletedActionCategory) &&
+                input is ILovePlusLoverCompletedActionFallbackInput actionFallback &&
+                actionFallback.TryReadDateMismatchedCompletedAction(field, index, out var fallbackValue))
+                return fallbackValue;
+            throw Missing(field, index, "read");
         }
 
         private static NotSupportedException Missing(LovePlusLoverDreamField field, int index, string operation) =>

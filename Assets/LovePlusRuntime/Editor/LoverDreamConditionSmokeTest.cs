@@ -74,6 +74,107 @@ namespace LovePlus.Scenario.Editor
             VerifyUnknownAndDateWrite();
             VerifyLiveInputs(epoch);
             VerifySkipCalendarAndScheduleMainSelectors();
+            VerifySelector99AndCalendarRtcAuditFixes();
+        }
+
+        private static void VerifySelector99AndCalendarRtcAuditFixes()
+        {
+            // [P0-1] FUN_0040628c case 99 (0x63): *(*(Player+0x38)+0x24) MailCallbacks.PersonalityKind (0..3).
+            for (var kind = 0; kind < 4; kind++)
+            {
+                var mockInput = new Input();
+                mockInput.Set(LovePlusLoverDreamField.PlayerPersonalityKind, kind);
+                var mockContext = new LovePlusLoverDreamConditionContext(new ScenarioGameState(), mockInput);
+                for (uint arg = 0; arg < 4; arg++)
+                {
+                    var expectedExact = kind == (int)arg;
+                    Require(mockContext.Evaluate(99, arg, 0, 0) == expectedExact,
+                        $"Selector 99 exact match failed for kind={kind}, arg={arg}.");
+                    Require(mockContext.Evaluate(99, arg, 0, 1) == !expectedExact,
+                        $"Selector 99 operand inversion failed for kind={kind}, arg={arg}.");
+                }
+                Require(mockContext.Evaluate(99, 4, 0, 0) == (kind == 0 || kind == 1),
+                    $"Selector 99 arg=4 (0||1) failed for kind={kind}.");
+                Require(mockContext.Evaluate(99, 5, 0, 0) == (kind == 2 || kind == 3),
+                    $"Selector 99 arg=5 (2||3) failed for kind={kind}.");
+                Require(mockContext.Evaluate(99, 6, 0, 0) == (kind == 0 || kind == 2),
+                    $"Selector 99 arg=6 (0||2) failed for kind={kind}.");
+                Require(mockContext.Evaluate(99, 7, 0, 0) == (kind == 1 || kind == 3),
+                    $"Selector 99 arg=7 (1||3) failed for kind={kind}.");
+                Require(!mockContext.Evaluate(99, 8, 0, 0) && mockContext.Evaluate(99, 8, 0, 1),
+                    $"Selector 99 arg>=8 out-of-range inversion failed for kind={kind}.");
+            }
+            Require(!new LovePlusLoverDreamConditionContext(new ScenarioGameState(), new Input())
+                .TryEvaluate(99, 0, 0, 0, out _, out var missingDiag) && !string.IsNullOrWhiteSpace(missingDiag),
+                "Selector 99 must fail closed when PlayerPersonalityKind owner is absent.");
+
+            // Verify live LovePlusLoverDreamProgressionInput.PersonalityKind + refine_condition_fixed_icon on 2026-02-02 school weekday.
+            var state = new ScenarioGameState();
+            var progression = new LovePlusProgressionState();
+            progression.LoverMode.CompleteConfession(0, progression.Relationship(0),
+                new LovePlusOriginalCalendarDate(2026, 1, 10, LovePlusOriginalCalendarDateSeed.Id));
+            progression.LoverMode.ApplyDateFeelingLevel(3);
+            var feb2Afternoon = new DateTime(2026, 2, 2, 16, 0, 0);
+            var feb2Day = LovePlusLoverDayState.CreateImportedClock(feb2Afternoon, feb2Afternoon, 23);
+            var profile = LovePlusPlayerProfile.CreateDefault();
+            var feb2Input = new LovePlusLoverDreamProgressionInput(progression, feb2Afternoon,
+                bitFlagsAvailable: true, byteFlagsAvailable: true, spotCountsAvailable: true,
+                scenarioState: state, playerProfile: profile, currentDay: feb2Day, calendarEnabled: true)
+            {
+                IsFriendContext = false,
+                IgnoreFixedStudySessionCapacity = true
+            };
+            Require(feb2Input.PersonalityKind == 3,
+                "Default MailCallbacks.PersonalityKind must be exposed as 3 on LovePlusLoverDreamProgressionInput.");
+            var feb2Context = new LovePlusLoverDreamConditionContext(state, feb2Input);
+            Require(feb2Context.Evaluate(99, 3, 0, 0) && feb2Context.Evaluate(99, 5, 0, 0) &&
+                feb2Context.Evaluate(99, 7, 0, 0) && !feb2Context.Evaluate(99, 4, 0, 0) &&
+                feb2Context.Evaluate(99, 4, 0, 1),
+                "Live progression input failed selector 99 evaluation for PersonalityKind=3.");
+
+            LovePlusLoverSleepEventResolver sleepResolver = null;
+            try { sleepResolver = LovePlusLoverSleepEventResolver.LoadFromResources(); }
+            catch { /* External ROM condition resource may be unmounted in standalone fixture-less checks. */ }
+            if (sleepResolver != null)
+            {
+                var scheduleResolver = new LovePlusLoverScheduleEventResolver(sleepResolver);
+                var forcedEvent = scheduleResolver.ResolveForced(feb2Afternoon, feb2Context.Evaluate,
+                    Array.Empty<ulong>(), _ => 0, state.ReadBitFlag);
+                Require(forcedEvent != null && forcedEvent.Token != 0,
+                    "refine_condition_fixed_icon on 2026-02-02 school weekday afternoon must resolve pre-Valentine event via selector 99.");
+            }
+
+            // [Cal-P1-1] LovePlusOriginalSchoolHolidayResolver must match LovePlusLoverCalendar.IsSchoolHoliday (0x003ca580).
+            var nativeCalendar = new LovePlusLoverCalendar(profile, progression.ProfileConfessionDate, 0);
+            Require(LovePlusOriginalSchoolHolidayResolver.HasNativeData,
+                "LovePlusOriginalSchoolHolidayResolver must detect loaded LovePlusLoverCalendar native data.");
+            foreach (var checkDate in new[]
+            {
+                new DateTime(2026, 2, 2),
+                new DateTime(2026, 10, 18),
+                new DateTime(2026, 12, 22),
+                new DateTime(2026, 12, 23),
+                new DateTime(2026, 12, 24),
+                new DateTime(2027, 3, 21),
+                new DateTime(2027, 3, 22),
+                new DateTime(2027, 3, 23),
+                new DateTime(2027, 3, 26),
+                new DateTime(2027, 3, 27),
+                new DateTime(2027, 3, 28)
+            })
+            {
+                Require(LovePlusOriginalSchoolHolidayResolver.IsSchoolHoliday(checkDate) ==
+                    nativeCalendar.IsSchoolHoliday(checkDate),
+                    $"School holiday mismatch against Today::Rtm::IsSchoolHoliday on {checkDate:yyyy-MM-dd}.");
+            }
+
+            // [Cal-P1-3] Selectors 3 and 206 must not throw NotSupportedException when clock.Date != LoverCurrentDay.Date
+            // (e.g. L+ Mode crossing 00:00 midnight or running under a Lover Mode clock offset).
+            var nextMidnightClock = new DateTime(2026, 2, 3, 0, 5, 0);
+            var voiceCtx = new LovePlusLplusVoiceConditionContext(state, progression, profile,
+                feb2Day, nextMidnightClock, 255, () => 1);
+            Require(!voiceCtx.Evaluate(3, 0, 0, 0) && voiceCtx.Evaluate(206, 0, 0, 0),
+                "L+ condition context across day boundary must evaluate selectors 3 and 206 with default unresolved day slots.");
         }
 
         private static void VerifySkipCalendarAndScheduleMainSelectors()

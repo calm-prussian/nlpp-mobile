@@ -129,7 +129,8 @@ namespace LovePlus.Demo
                 {
                     if (!ownsPage()) return;
                     if (confirm != null) confirm.interactable = canChoose(date);
-                }, null, null, restricted: true, playSound: PlayUiSoundEffect);
+                }, null, null, restricted: true, playSound: PlayUiSoundEffect,
+                canChooseDate: canChoose);
             if (confirm == null) view.DateActivated += date =>
             {
                 if (ownsPage() && canChoose(date)) choose(date);
