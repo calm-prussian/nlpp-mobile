@@ -309,6 +309,11 @@ namespace LovePlus.Demo
                             {
                                 AlbumMessage(limitError.Message);
                             }
+                            catch (Exception error)
+                            {
+                                RefreshAlbumPage(albumPage);
+                                AlbumMessage("照片邮件设置未完成：" + error.Message);
+                            }
                         }
                     }
                     else AlbumConfirm("删除这张照片？\n删除后无法恢复。", () =>

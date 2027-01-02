@@ -52,6 +52,7 @@ namespace LovePlus.Demo
         private const float LayoutHeight = 388f;
         private const float CameraViewportWidth = 240f;
         private const float CameraViewportHeight = 144f; // Full-width 5:3 (400x240) 3DS top screen aspect ratio
+        public const float DokodemoPhotoAspect = CameraViewportWidth / CameraViewportHeight;
         private const float ViewportWidth = 228f;
         private const float ViewportHeight = 137f; // 5:3 mask preview viewport
         private const float MaskCanvasWidth = 220f;
@@ -116,6 +117,7 @@ namespace LovePlus.Demo
         private int posePageIndex;
         private byte[] pendingCapturedPhotoBytes;
         private WebCamTexture activeWebCam;
+        private bool activeWebCamIsFrontFacing;
         private int selectedWebCamIndex;
         private bool webCamIndexInitialized;
         private RawImage capturePhotoImage;
@@ -126,6 +128,7 @@ namespace LovePlus.Demo
         private int lastCamHeight;
         private int lastCamAngle = -1;
         private bool lastCamMirrored;
+        private bool lastCamFrontFacing;
         private bool waitingForPhotoPicker;
         private DokodemoPhotoPickerReceiver photoPickerReceiver;
         private volatile bool pendingCameraLaunchAfterPermission;
@@ -384,13 +387,15 @@ namespace LovePlus.Demo
                 var angle = NormalizeRotationAngle(activeWebCam.videoRotationAngle);
                 var mirrored = activeWebCam.videoVerticallyMirrored;
                 if (cw > 16 && ch > 16 &&
-                    (cw != lastCamWidth || ch != lastCamHeight || angle != lastCamAngle || mirrored != lastCamMirrored))
+                    (cw != lastCamWidth || ch != lastCamHeight || angle != lastCamAngle ||
+                     mirrored != lastCamMirrored || activeWebCamIsFrontFacing != lastCamFrontFacing))
                 {
                     lastCamWidth = cw;
                     lastCamHeight = ch;
                     lastCamAngle = angle;
                     lastCamMirrored = mirrored;
-                    ApplyWebCamPreviewTransform(cw, ch, angle, mirrored);
+                    lastCamFrontFacing = activeWebCamIsFrontFacing;
+                    ApplyWebCamPreviewTransform(cw, ch, angle, mirrored, activeWebCamIsFrontFacing);
                     statusMessage = string.Empty;
                     UpdateCameraStatusLabel();
                 }
@@ -734,7 +739,8 @@ namespace LovePlus.Demo
                     lastCamHeight = activeWebCam.height;
                     lastCamAngle = angle;
                     lastCamMirrored = mirrored;
-                    ApplyWebCamPreviewTransform(activeWebCam.width, activeWebCam.height, angle, mirrored);
+                    lastCamFrontFacing = activeWebCamIsFrontFacing;
+                    ApplyWebCamPreviewTransform(activeWebCam.width, activeWebCam.height, angle, mirrored, activeWebCamIsFrontFacing);
                 }
             }
             else if (pendingCapturedPhotoBytes != null && pendingCapturedPhotoBytes.Length > 0)
@@ -1027,9 +1033,13 @@ namespace LovePlus.Demo
                     activeWebCam.height,
                     angle,
                     mirrored,
-                    horizontallyMirrored: false,
+                    horizontallyMirrored: activeWebCamIsFrontFacing,
                     out var dstW,
                     out var dstH);
+                // Crop to the exact 5:3 center-fill region visible inside the viewfinder behind GUIDE_*.png
+                // so Mask Editor (228x137 / 220x132), 160x96 foreground mask, and course playback align 1:1.
+                uprightPixels = CropPixels32ToAspect(uprightPixels, dstW, dstH, DokodemoPhotoAspect, out dstW, out dstH);
+                uprightPixels = ResizePixels32MaxEdge(uprightPixels, dstW, dstH, MaxImportedPhotoEdge, out dstW, out dstH);
                 var snap = new Texture2D(dstW, dstH, TextureFormat.RGB24, false);
                 snap.SetPixels32(uprightPixels);
                 snap.Apply(false, false);
@@ -1135,12 +1145,14 @@ namespace LovePlus.Demo
                     webCamIndexInitialized = true;
                 }
                 selectedWebCamIndex = Math.Clamp(selectedWebCamIndex, 0, devices.Length - 1);
+                activeWebCamIsFrontFacing = devices[selectedWebCamIndex].isFrontFacing;
                 activeWebCam = new WebCamTexture(devices[selectedWebCamIndex].name, 1280, 960, 30);
                 activeWebCam.Play();
                 lastCamWidth = 0;
                 lastCamHeight = 0;
                 lastCamAngle = -1;
                 lastCamMirrored = false;
+                lastCamFrontFacing = activeWebCamIsFrontFacing;
                 statusMessage = string.Empty;
                 Render();
             }
@@ -1170,7 +1182,12 @@ namespace LovePlus.Demo
             return 0;
         }
 
-        private void ApplyWebCamPreviewTransform(int camW, int camH, int rotationAngleCw, bool verticallyMirrored)
+        private void ApplyWebCamPreviewTransform(
+            int camW,
+            int camH,
+            int rotationAngleCw,
+            bool verticallyMirrored,
+            bool horizontallyMirrored = false)
         {
             if (capturePhotoImage == null || capturePhotoRect == null) return;
             var rotated90 = rotationAngleCw == 90 || rotationAngleCw == 270;
@@ -1182,9 +1199,13 @@ namespace LovePlus.Demo
             var fillH = dispH * fillScale;
             capturePhotoRect.sizeDelta = rotated90 ? new Vector2(fillH, fillW) : new Vector2(fillW, fillH);
             capturePhotoRect.localEulerAngles = new Vector3(0f, 0f, -rotationAngleCw);
-            capturePhotoImage.uvRect = verticallyMirrored
-                ? new Rect(0f, 1f, 1f, -1f)
-                : new Rect(0f, 0f, 1f, 1f);
+            var flipU = !rotated90 && horizontallyMirrored;
+            var flipV = rotated90 ? (verticallyMirrored ^ horizontallyMirrored) : verticallyMirrored;
+            capturePhotoImage.uvRect = new Rect(
+                flipU ? 1f : 0f,
+                flipV ? 1f : 0f,
+                flipU ? -1f : 1f,
+                flipV ? -1f : 1f);
             if (captureSilhouetteRect != null)
                 captureSilhouetteRect.sizeDelta = new Vector2(CameraViewportWidth, CameraViewportHeight);
         }
@@ -1201,6 +1222,8 @@ namespace LovePlus.Demo
             lastCamHeight = 0;
             lastCamAngle = -1;
             lastCamMirrored = false;
+            lastCamFrontFacing = false;
+            activeWebCamIsFrontFacing = false;
             if (activeWebCam == null) return;
             if (activeWebCam.isPlaying) activeWebCam.Stop();
             SafeDestroy(activeWebCam);
@@ -1632,6 +1655,16 @@ namespace LovePlus.Demo
             maskPhotoPixels = maskPhotoTex.GetPixels32();
             maskPhotoPixelsW = maskPhotoTex.width;
             maskPhotoPixelsH = maskPhotoTex.height;
+            if (!IsFiveByThreeAspect(maskPhotoPixelsW, maskPhotoPixelsH))
+            {
+                maskPhotoPixels = CropPixels32ToAspect(
+                    maskPhotoPixels, maskPhotoPixelsW, maskPhotoPixelsH,
+                    DokodemoPhotoAspect, out maskPhotoPixelsW, out maskPhotoPixelsH);
+                SafeDestroy(maskPhotoTex);
+                maskPhotoTex = new Texture2D(maskPhotoPixelsW, maskPhotoPixelsH, TextureFormat.RGBA32, false);
+                maskPhotoTex.SetPixels32(maskPhotoPixels);
+                maskPhotoTex.Apply(false, false);
+            }
 
             currentPage = Page.MaskEditor;
             Render();
@@ -2923,20 +2956,86 @@ namespace LovePlus.Demo
                 var dstRow = dy * dstW;
                 for (var dx = 0; dx < dstW; dx++)
                 {
+                    var ux = horizontallyMirrored ? (dstW - 1 - dx) : dx;
                     int sx, syPrime;
                     switch (angle)
                     {
-                        case 90: sx = srcW - 1 - dy; syPrime = dx; break;
-                        case 180: sx = srcW - 1 - dx; syPrime = srcH - 1 - dy; break;
-                        case 270: sx = dy; syPrime = srcH - 1 - dx; break;
-                        default: sx = dx; syPrime = dy; break;
+                        case 90: sx = srcW - 1 - dy; syPrime = ux; break;
+                        case 180: sx = srcW - 1 - ux; syPrime = srcH - 1 - dy; break;
+                        case 270: sx = dy; syPrime = srcH - 1 - ux; break;
+                        default: sx = ux; syPrime = dy; break;
                     }
-                    if (horizontallyMirrored) sx = srcW - 1 - sx;
                     var sy = verticallyMirrored ? (srcH - 1 - syPrime) : syPrime;
                     dst[dstRow + dx] = src[sy * srcW + sx];
                 }
             }
             return dst;
+        }
+
+        public static bool IsFiveByThreeAspect(int width, int height)
+        {
+            if (width <= 0 || height <= 0) return false;
+            var tolerance = Mathf.Max(0.015f, 2f / Mathf.Max(1, height));
+            return Mathf.Abs((float)width / height - DokodemoPhotoAspect) <= tolerance;
+        }
+
+        public static Color32[] CropPixels32ToAspect(
+            Color32[] src, int srcW, int srcH, float targetAspect,
+            out int dstW, out int dstH)
+        {
+            if (src == null || srcW <= 0 || srcH <= 0 || src.Length < srcW * srcH || targetAspect <= 1e-4f)
+            {
+                dstW = Math.Max(1, srcW);
+                dstH = Math.Max(1, srcH);
+                return src ?? Array.Empty<Color32>();
+            }
+            var srcAspect = (float)srcW / srcH;
+            if (srcAspect > targetAspect)
+            {
+                dstH = srcH;
+                dstW = Math.Clamp(Mathf.RoundToInt(srcH * targetAspect), 1, srcW);
+            }
+            else
+            {
+                dstW = srcW;
+                dstH = Math.Clamp(Mathf.RoundToInt(srcW / targetAspect), 1, srcH);
+            }
+            if (dstW == srcW && dstH == srcH)
+                return src;
+
+            var offsetX = (srcW - dstW) / 2;
+            var offsetY = (srcH - dstH) / 2;
+            var cropped = new Color32[dstW * dstH];
+            for (var y = 0; y < dstH; y++)
+                Array.Copy(src, (offsetY + y) * srcW + offsetX, cropped, y * dstW, dstW);
+            return cropped;
+        }
+
+        private static Color32[] ResizePixels32MaxEdge(
+            Color32[] src, int srcW, int srcH, int maxEdge,
+            out int dstW, out int dstH)
+        {
+            dstW = srcW;
+            dstH = srcH;
+            if (src == null || srcW <= 0 || srcH <= 0 || maxEdge <= 0 || Math.Max(srcW, srcH) <= maxEdge)
+                return src;
+
+            var scale = maxEdge / (float)Math.Max(srcW, srcH);
+            dstW = Math.Max(1, Mathf.RoundToInt(srcW * scale));
+            dstH = Math.Max(1, Mathf.RoundToInt(srcH * scale));
+            var resized = new Color32[dstW * dstH];
+            for (var y = 0; y < dstH; y++)
+            {
+                var sy = Math.Clamp((int)((y + 0.5f) * srcH / dstH), 0, srcH - 1);
+                var dstRow = y * dstW;
+                var srcRow = sy * srcW;
+                for (var x = 0; x < dstW; x++)
+                {
+                    var sx = Math.Clamp((int)((x + 0.5f) * srcW / dstW), 0, srcW - 1);
+                    resized[dstRow + x] = src[srcRow + sx];
+                }
+            }
+            return resized;
         }
 
         public static int ReadJpegExifOrientation(byte[] data)
@@ -2996,7 +3095,7 @@ namespace LovePlus.Demo
                 ? (uint)(data[offset] | (data[offset + 1] << 8) | (data[offset + 2] << 16) | (data[offset + 3] << 24))
                 : (uint)((data[offset] << 24) | (data[offset + 1] << 16) | (data[offset + 2] << 8) | data[offset + 3]);
 
-        private static byte[] NormalizeImportedPhotoBytes(byte[] rawBytes, int maxEdge)
+        public static byte[] NormalizeImportedPhotoBytes(byte[] rawBytes, int maxEdge)
         {
             if (rawBytes == null || rawBytes.Length == 0) return null;
             var orientation = ReadJpegExifOrientation(rawBytes);
@@ -3005,8 +3104,9 @@ namespace LovePlus.Demo
             {
                 if (!tex.LoadImage(rawBytes, false) || tex.width <= 0 || tex.height <= 0) return null;
                 var needsTransform = orientation != 1;
+                var needsCrop = !IsFiveByThreeAspect(tex.width, tex.height);
                 var needsResize = Math.Max(tex.width, tex.height) > maxEdge;
-                if (!needsTransform && !needsResize) return rawBytes;
+                if (!needsTransform && !needsCrop && !needsResize) return rawBytes;
 
                 var pixels = tex.GetPixels32();
                 var curW = tex.width;
@@ -3027,25 +3127,8 @@ namespace LovePlus.Demo
                     pixels = TransformPixels32(pixels, curW, curH, rotCw, flipV, flipH, out curW, out curH);
                 }
 
-                if (Math.Max(curW, curH) > maxEdge)
-                {
-                    var scale = maxEdge / (float)Math.Max(curW, curH);
-                    var targetW = Math.Max(1, Mathf.RoundToInt(curW * scale));
-                    var targetH = Math.Max(1, Mathf.RoundToInt(curH * scale));
-                    var resized = new Color32[targetW * targetH];
-                    for (var y = 0; y < targetH; y++)
-                    {
-                        var sy = Math.Clamp((int)((y + 0.5f) * curH / targetH), 0, curH - 1);
-                        var dstRow = y * targetW;
-                        var srcRow = sy * curW;
-                        for (var x = 0; x < targetW; x++)
-                        {
-                            var sx = Math.Clamp((int)((x + 0.5f) * curW / targetW), 0, curW - 1);
-                            resized[dstRow + x] = pixels[srcRow + sx];
-                        }
-                    }
-                    pixels = resized; curW = targetW; curH = targetH;
-                }
+                pixels = CropPixels32ToAspect(pixels, curW, curH, DokodemoPhotoAspect, out curW, out curH);
+                pixels = ResizePixels32MaxEdge(pixels, curW, curH, maxEdge, out curW, out curH);
 
                 var outTex = new Texture2D(curW, curH, TextureFormat.RGB24, false);
                 try
@@ -3237,7 +3320,7 @@ namespace LovePlus.Demo
 
         public static byte[] GenerateSampleLandscapePng(int index, byte season)
         {
-            const int w = 256;
+            const int w = 320;
             const int h = 192;
             var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
             var skyTop = season switch
@@ -3264,7 +3347,7 @@ namespace LovePlus.Demo
                 for (var x = 0; x < w; x++)
                 {
                     var col = baseCol;
-                    var benchX = (index % 2 == 0) ? (x >= 16 && x <= 92) : (x >= 164 && x <= 240);
+                    var benchX = (index % 2 == 0) ? (x >= 16 && x <= 92) : (x >= w - 92 && x <= w - 16);
                     if (benchX && y >= 18 && y <= 62 && (y >= 52 || y <= 28 || x % 24 < 5))
                         col = new Color(0.46f, 0.31f, 0.20f);
                     pixels[y * w + x] = col;

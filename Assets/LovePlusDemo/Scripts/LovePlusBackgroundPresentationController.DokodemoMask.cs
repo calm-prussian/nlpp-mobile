@@ -13,6 +13,7 @@ namespace LovePlus.Demo
 
         private Sprite dokodemoCustomSprite;
         private Texture2D dokodemoPhotoTexture;
+        private Texture2D dokodemoNormalizedPhotoTexture;
         private Texture2D dokodemoMaskTexture;
         private bool dokodemoMaskVisible;
         private bool dokodemoCameraCallbacksRegistered;
@@ -21,8 +22,98 @@ namespace LovePlus.Demo
         private Material dokodemoMaskMaterial;
         private Mesh dokodemoQuadMesh;
 
+        private Texture2D EffectiveDokodemoPhotoTexture =>
+            dokodemoNormalizedPhotoTexture != null ? dokodemoNormalizedPhotoTexture : dokodemoPhotoTexture;
+
         public bool HasDokodemoForegroundMask =>
-            dokodemoMaskVisible && dokodemoPhotoTexture != null && dokodemoMaskTexture != null;
+            dokodemoMaskVisible && EffectiveDokodemoPhotoTexture != null && dokodemoMaskTexture != null;
+
+        private static void DestroyDokodemoObject(UnityEngine.Object obj)
+        {
+            if (obj == null) return;
+            if (Application.isPlaying) UnityEngine.Object.Destroy(obj);
+            else UnityEngine.Object.DestroyImmediate(obj);
+        }
+
+        private void BindDokodemoPhotoTexture(Texture2D photoTexture)
+        {
+            if (ReferenceEquals(dokodemoPhotoTexture, photoTexture) &&
+                (photoTexture == null ||
+                 LovePlusDokodemoDateUi.IsFiveByThreeAspect(photoTexture.width, photoTexture.height) ||
+                 dokodemoNormalizedPhotoTexture != null))
+            {
+                return;
+            }
+            if (dokodemoNormalizedPhotoTexture != null)
+            {
+                DestroyDokodemoObject(dokodemoNormalizedPhotoTexture);
+                dokodemoNormalizedPhotoTexture = null;
+            }
+            dokodemoPhotoTexture = photoTexture;
+            if (photoTexture == null ||
+                LovePlusDokodemoDateUi.IsFiveByThreeAspect(photoTexture.width, photoTexture.height))
+            {
+                return;
+            }
+
+            // Legacy non-5:3 spot photos are center-cropped to 5:3 once so both the
+            // background SpriteRenderer and the 160x96 (5:3) foreground mask share [0..1] UVs 1:1.
+            var srcW = photoTexture.width;
+            var srcH = photoTexture.height;
+            if (photoTexture.isReadable)
+            {
+                var cropped = LovePlusDokodemoDateUi.CropPixels32ToAspect(
+                    photoTexture.GetPixels32(), srcW, srcH,
+                    LovePlusDokodemoDateUi.DokodemoPhotoAspect,
+                    out var dstW, out var dstH);
+                dokodemoNormalizedPhotoTexture = new Texture2D(dstW, dstH, TextureFormat.RGBA32, false)
+                {
+                    name = "Dokodemo 5x3 Normalized Backdrop",
+                    filterMode = FilterMode.Bilinear,
+                    wrapMode = TextureWrapMode.Clamp,
+                    hideFlags = HideFlags.HideAndDontSave,
+                };
+                dokodemoNormalizedPhotoTexture.SetPixels32(cropped);
+                dokodemoNormalizedPhotoTexture.Apply(false, false);
+                return;
+            }
+
+            var srcAspect = (float)srcW / srcH;
+            int targetW, targetH;
+            if (srcAspect > LovePlusDokodemoDateUi.DokodemoPhotoAspect)
+            {
+                targetH = srcH;
+                targetW = Math.Clamp(Mathf.RoundToInt(srcH * LovePlusDokodemoDateUi.DokodemoPhotoAspect), 1, srcW);
+            }
+            else
+            {
+                targetW = srcW;
+                targetH = Math.Clamp(Mathf.RoundToInt(srcW / LovePlusDokodemoDateUi.DokodemoPhotoAspect), 1, srcH);
+            }
+            var scale = new Vector2((float)targetW / srcW, (float)targetH / srcH);
+            var offset = new Vector2((1f - scale.x) * 0.5f, (1f - scale.y) * 0.5f);
+            var rt = RenderTexture.GetTemporary(targetW, targetH, 0, RenderTextureFormat.ARGB32);
+            var prevActive = RenderTexture.active;
+            try
+            {
+                Graphics.Blit(photoTexture, rt, scale, offset);
+                RenderTexture.active = rt;
+                dokodemoNormalizedPhotoTexture = new Texture2D(targetW, targetH, TextureFormat.RGBA32, false)
+                {
+                    name = "Dokodemo 5x3 Normalized Backdrop",
+                    filterMode = FilterMode.Bilinear,
+                    wrapMode = TextureWrapMode.Clamp,
+                    hideFlags = HideFlags.HideAndDontSave,
+                };
+                dokodemoNormalizedPhotoTexture.ReadPixels(new Rect(0f, 0f, targetW, targetH), 0, 0, false);
+                dokodemoNormalizedPhotoTexture.Apply(false, false);
+            }
+            finally
+            {
+                RenderTexture.active = prevActive;
+                RenderTexture.ReleaseTemporary(rt);
+            }
+        }
 
         /// <summary>
         /// Implements 758 setDateEditBG / 760 setDateEditBGVisible: displays a custom
@@ -31,31 +122,33 @@ namespace LovePlus.Demo
         public void SetDokodemoPhotoBackdrop(Texture2D photoTexture, bool visible)
         {
             EnsureDokodemoCameraCallbacks();
-            dokodemoPhotoTexture = photoTexture;
+            BindDokodemoPhotoTexture(photoTexture);
             if (dokodemoCustomSprite != null)
             {
-                UnityEngine.Object.Destroy(dokodemoCustomSprite);
+                DestroyDokodemoObject(dokodemoCustomSprite);
                 dokodemoCustomSprite = null;
             }
 
-            if (photoTexture == null || !visible)
+            var effectivePhoto = EffectiveDokodemoPhotoTexture;
+            if (effectivePhoto == null || !visible)
             {
-                if (spriteRenderer != null && photoTexture == null)
+                if (spriteRenderer != null && effectivePhoto == null)
                     spriteRenderer.sprite = null;
-                SetBackgroundVisible(visible && photoTexture != null);
+                SetBackgroundVisible(visible && effectivePhoto != null);
                 return;
             }
 
             dynamicPresentation?.SetVisible(false);
             dynamicPresentation?.SetRoomAuxiliaryBackgroundVisible(false);
+            staticImageBackgroundId = 0u;
             dokodemoCustomSprite = Sprite.Create(
-                photoTexture,
-                new Rect(0f, 0f, photoTexture.width, photoTexture.height),
+                effectivePhoto,
+                new Rect(0f, 0f, effectivePhoto.width, effectivePhoto.height),
                 new Vector2(0.5f, 0.5f),
                 100f);
             dokodemoCustomSprite.name = "Dokodemo Spot Backdrop";
             currentStaticImageIsUpright = true;
-            currentStaticImageIsHighDefinition = true;
+            currentStaticImageIsHighDefinition = false;
             if (spriteRenderer != null)
             {
                 spriteRenderer.sprite = dokodemoCustomSprite;
@@ -76,9 +169,9 @@ namespace LovePlus.Demo
         {
             EnsureDokodemoCameraCallbacks();
             if (photoTexture != null)
-                dokodemoPhotoTexture = photoTexture;
+                BindDokodemoPhotoTexture(photoTexture);
             dokodemoMaskTexture = maskTexture;
-            dokodemoMaskVisible = visible && dokodemoPhotoTexture != null && dokodemoMaskTexture != null;
+            dokodemoMaskVisible = visible && EffectiveDokodemoPhotoTexture != null && dokodemoMaskTexture != null;
         }
 
         public void ClearDokodemoCompositing()
@@ -90,8 +183,13 @@ namespace LovePlus.Demo
             {
                 if (spriteRenderer != null && ReferenceEquals(spriteRenderer.sprite, dokodemoCustomSprite))
                     spriteRenderer.sprite = null;
-                UnityEngine.Object.Destroy(dokodemoCustomSprite);
+                DestroyDokodemoObject(dokodemoCustomSprite);
                 dokodemoCustomSprite = null;
+            }
+            if (dokodemoNormalizedPhotoTexture != null)
+            {
+                DestroyDokodemoObject(dokodemoNormalizedPhotoTexture);
+                dokodemoNormalizedPhotoTexture = null;
             }
             DetachDokodemoCommandBuffer(worldCamera);
         }
@@ -109,8 +207,9 @@ namespace LovePlus.Demo
             if (current == null || !ReferenceEquals(current, worldCamera))
                 return;
             DetachDokodemoCommandBuffer(current);
+            var effectivePhoto = EffectiveDokodemoPhotoTexture;
             if (!dokodemoMaskVisible || !backgroundVisible ||
-                dokodemoPhotoTexture == null || dokodemoMaskTexture == null ||
+                effectivePhoto == null || dokodemoMaskTexture == null ||
                 spriteRenderer == null || spriteRenderer.sprite == null)
             {
                 return;
@@ -122,7 +221,7 @@ namespace LovePlus.Demo
             var bounds = spriteRenderer.sprite.bounds;
             UpdateDokodemoQuadMesh(bounds);
 
-            dokodemoMaskMaterial.SetTexture(DokodemoMainTexId, dokodemoPhotoTexture);
+            dokodemoMaskMaterial.SetTexture(DokodemoMainTexId, effectivePhoto);
             dokodemoMaskMaterial.SetTexture(DokodemoMaskTexId, dokodemoMaskTexture);
             dokodemoMaskMaterial.SetColor(DokodemoFadeColorId, backgroundFadeColor);
             dokodemoMaskMaterial.SetFloat(DokodemoFadeAmountId, backgroundFadeAmount);

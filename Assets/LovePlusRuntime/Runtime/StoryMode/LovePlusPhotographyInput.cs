@@ -47,6 +47,8 @@ namespace LovePlus.Scenario
             return restart;
         }
 
+        public const int SyntheticSpeechAmplitude = 12;
+
         public static int ReadAmplitude(int[] samples)
         {
             if (samples == null || samples.Length != 10) throw new ArgumentException(nameof(samples));
@@ -54,6 +56,27 @@ namespace LovePlus.Scenario
             for (var i = 0; i < 10; i++) sum = unchecked(sum + samples[i]);
             // Original signed sum -> float32 -> multiply .1 -> signed truncation -> abs.
             return Math.Abs((int)F(F(sum) * .1f));
+        }
+
+        /// <summary>
+        /// Supplies the recognized speech segment's non-zero amplitude when Whisper ASR completes
+        /// after trailing silence (or when the accessible text panel submits a command) so word #15
+        /// ('ワ' / '哇', zero-based ID 14) satisfies original 1864ac amplitude &gt; 0 gating (330 -&gt; 331).
+        /// </summary>
+        public static int[] ResolveRecognitionAmplitudeWindow(
+            int[] liveAmplitudeSamples,
+            bool hasRecognitionResult,
+            int speechSegmentAmplitude)
+        {
+            if (liveAmplitudeSamples == null || liveAmplitudeSamples.Length != 10)
+                liveAmplitudeSamples = new int[10];
+            if (!hasRecognitionResult || speechSegmentAmplitude <= 0 || ReadAmplitude(liveAmplitudeSamples) > 0)
+                return liveAmplitudeSamples;
+            var clamped = Math.Min(341, speechSegmentAmplitude);
+            var window = new int[10];
+            for (var i = 0; i < 10; i++)
+                window[i] = clamped;
+            return window;
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]

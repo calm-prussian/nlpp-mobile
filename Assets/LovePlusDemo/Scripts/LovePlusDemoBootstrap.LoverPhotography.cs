@@ -76,6 +76,20 @@ namespace LovePlus.Demo
             }
         }
 
+        /// <summary>
+        /// Resolves the in-game capture timestamp per 0x172f28 (+0x4c..0x51):
+        /// uses the active Skip / Skip-Date clock in Skip Mode, and LoverLocalNow
+        /// (honoring LovePlusLoverClockSynchronizationState offset) in Real-Time Mode.
+        /// </summary>
+        internal DateTime ResolvePhotographyCaptureClock()
+        {
+            if (activePlayMode == DemoPlayMode.Skip)
+                return CurrentLoverScriptTime ?? skipSession?.ActionClock ?? LoverLocalNow;
+            if (activePlayMode == DemoPlayMode.LoverDate && loverDateSession?.Entry.IsSkip == true)
+                return CurrentLoverScriptTime ?? LovePlusRenewalDateContext.Clock(loverDateSession);
+            return LoverLocalNow;
+        }
+
         private Func<bool> CaptureLoverPhotographyValidity()
         {
             var owner = loverPhotography;
@@ -423,7 +437,7 @@ namespace LovePlus.Demo
                         owner.BufferEventPhotographPreviewAsync(pngTask);
                         owner.BeginAsyncCapture(out var eventSource, out var eventGirl, out var eventFilter, out var eventBgId);
                         var eventAlbum = PhotoAlbum;
-                        var eventClock = LoverLocalNow;
+                        var eventClock = ResolvePhotographyCaptureClock();
                         owner.StorageUnavailable = ++storyPhotographyAlbumCount >= LovePlusPhotoAlbum.MaxCameraPhotographs;
                         _ = eventAlbum.EnqueueSave(
                                 () => pngTask.GetAwaiter().GetResult(),
@@ -446,7 +460,7 @@ namespace LovePlus.Demo
                 }
                 owner.BeginAsyncCapture(out var source, out var girl, out var filterItem, out var backgroundId);
                 var album = PhotoAlbum;
-                var clock = LoverLocalNow;
+                var clock = ResolvePhotographyCaptureClock();
                 owner.StorageUnavailable = ++storyPhotographyAlbumCount >= LovePlusPhotoAlbum.MaxCameraPhotographs;
                 _ = album.EnqueueSave(
                         () => EncodeCapturedPhotographPng(rawPixels, rawFormat, width, height, alphaAlreadyOpaque),
