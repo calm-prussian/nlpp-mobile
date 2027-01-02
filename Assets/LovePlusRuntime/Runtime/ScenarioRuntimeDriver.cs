@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using LovePlus.Diagnostics;
 using UnityEngine;
 
 namespace LovePlus.Scenario
@@ -15,6 +16,9 @@ namespace LovePlus.Scenario
         private IScenarioTicketCompletionSource ticketCompletionSource;
         private bool paused;
         private double pausedAt;
+        private long observedTicketId = -1;
+        private double ticketActiveElapsedSeconds;
+        private int ticketSoftLockWarnStage;
 
         public ScenarioRuntime Runtime { get; private set; }
         public bool IsPaused => paused;
@@ -117,6 +121,7 @@ namespace LovePlus.Scenario
             }
 
             var ticket = Runtime.PendingTicket;
+            TrackPotentialSoftLock(ticket);
             if (ticket.Kind == ScenarioTicketKind.MiniGameScriptCall)
             {
                 if (Runtime.MiniGameScriptProcess?.TryAdvance() == true) ObserveStatus(Runtime.Status);
@@ -141,6 +146,9 @@ namespace LovePlus.Scenario
             {
                 case ScenarioRuntimeStatus.Suspended:
                     var ticket = Runtime.PendingTicket;
+                    observedTicketId = ticket?.Id ?? -1;
+                    ticketActiveElapsedSeconds = 0.0;
+                    ticketSoftLockWarnStage = 0;
                     if (ticket.Kind == ScenarioTicketKind.Timer)
                     {
                         timerDeadline = Time.realtimeSinceStartupAsDouble + ticket.Payload / 1000.0;
@@ -149,10 +157,12 @@ namespace LovePlus.Scenario
                     break;
                 case ScenarioRuntimeStatus.Completed:
                     timerDeadline = double.PositiveInfinity;
+                    observedTicketId = -1;
                     Completed?.Invoke(Runtime.ReturnValue);
                     break;
                 case ScenarioRuntimeStatus.Faulted:
                     timerDeadline = double.PositiveInfinity;
+                    observedTicketId = -1;
                     Faulted?.Invoke(Runtime.Error);
                     break;
             }
@@ -171,6 +181,62 @@ namespace LovePlus.Scenario
             Runtime?.MiniGameScriptProcess?.Dispose();
             LovePlusProcessPersonEyesCommands.Retire(Runtime);
             LovePlusPhotoExhibitionTask.Retire(Runtime);
+        }
+
+        private void TrackPotentialSoftLock(ScenarioAsyncTicket ticket)
+        {
+            if (ticket == null) return;
+            if (ticket.Id != observedTicketId)
+            {
+                observedTicketId = ticket.Id;
+                ticketActiveElapsedSeconds = 0.0;
+                ticketSoftLockWarnStage = 0;
+                return;
+            }
+
+            if (ticket.Kind == ScenarioTicketKind.Dialogue ||
+                ticket.Kind == ScenarioTicketKind.Choice ||
+                ticket.Kind == ScenarioTicketKind.Touch ||
+                ticket.Kind == ScenarioTicketKind.MiniGameScriptCall ||
+                ticket.Kind == ScenarioTicketKind.Platform)
+            {
+                return;
+            }
+
+            if (ticket.Kind == ScenarioTicketKind.Timer)
+            {
+                if (double.IsInfinity(timerDeadline) || Time.realtimeSinceStartupAsDouble < timerDeadline + 3.0)
+                    return;
+            }
+
+            ticketActiveElapsedSeconds += Mathf.Min(Time.unscaledDeltaTime, 0.25f);
+            var threshold1 = ticket.Kind == ScenarioTicketKind.Audio ? 22.0 : 12.0;
+            var threshold2 = ticket.Kind == ScenarioTicketKind.Audio ? 45.0 : 30.0;
+            var nextStage = ticketActiveElapsedSeconds >= threshold2 ? 2
+                : ticketActiveElapsedSeconds >= threshold1 ? 1
+                : 0;
+            if (nextStage <= ticketSoftLockWarnStage) return;
+            ticketSoftLockWarnStage = nextStage;
+
+            var svc = LovePlusDiagnosticLogger.RuntimeService;
+            if (svc == null) return;
+
+            var sinkDetail = (ticketCompletionSource as ScenarioTicketCompletionSet)?.DescribeDiagnosticState(ticket)
+                ?? ticketCompletionSource?.GetType().Name
+                ?? "null-completion-source";
+            var regAsync = Runtime.RegisteredAsyncCommands != null && Runtime.RegisteredAsyncCommands.Count > 0
+                ? string.Join(",", Runtime.RegisteredAsyncCommands)
+                : "none";
+            var scriptObj = Runtime.CurrentScenarioObject;
+            svc.MarkSessionAbnormal();
+            svc.Log(
+                "SOFTLOCK",
+                DiagnosticLevel.Warn,
+                $"剧情异步票据等待已超过 {ticketActiveElapsedSeconds:F1}s 未完成: " +
+                $"ticket={ticket.Kind}({ticket.Label ?? "-"}, payload={ticket.Payload}) | " +
+                $"script={scriptObj?.DiagnosticLabel ?? "?"}#{scriptObj?.index ?? -1}@{Runtime.CurrentBlockLabel} | " +
+                $"registeredAsync=[{regAsync}] | sinks={sinkDetail}");
+            svc.Flush(timeoutMs: 400, flushToDisk: true);
         }
     }
 }

@@ -600,6 +600,10 @@ namespace LovePlus.Demo.Editor
                     RequireTransform(canvasObject, "About Known Issues Item").GetComponent<Button>().onClick.Invoke();
                     SaveFrame("about-known-issues-dialog.png");
                     RequireTransform(canvasObject, "About Known Issues Close").GetComponent<Button>().onClick.Invoke();
+
+                    RequireTransform(canvasObject, "About Export Logs Item").GetComponent<Button>().onClick.Invoke();
+                    SaveFrame("about-export-logs-dialog.png");
+                    RequireTransform(canvasObject, "About Export Logs Cancel").GetComponent<Button>().onClick.Invoke();
                     // Simulate OFF -> ON transition to capture the Debug Mode enabled notice dialog
                     overlay.DefaultDebugEnvironmentProvider = () => false;
                     overlay.Settings.DebugModeOverride = null;
@@ -2053,6 +2057,7 @@ namespace LovePlus.Demo.Editor
                          "About Experimental Item",
                          "About Open Repository",
                          "About Report Bug",
+                         "About Export Logs Item",
                          "About Credits Item",
                          "About Known Issues Item",
                          "About Disclaimer Item"
@@ -2073,6 +2078,12 @@ namespace LovePlus.Demo.Editor
             var inlineNotice = RequireTransform(root, "About Feedback Notice").GetComponent<Text>();
             Require(inlineNotice.gameObject.activeSelf && inlineNotice.text.Contains("数据管理"),
                 "Clicking Resource Pack item without Title handler must show inline Data Management guidance.");
+            var bugRect = (RectTransform)RequireTransform(root, "About Report Bug");
+            var exportLogsRect = (RectTransform)RequireTransform(root, "About Export Logs Item");
+            var creditsRect = (RectTransform)RequireTransform(root, "About Credits Item");
+            Require(bugRect.anchoredPosition.y > exportLogsRect.anchoredPosition.y &&
+                exportLogsRect.anchoredPosition.y > creditsRect.anchoredPosition.y,
+                "Export Logs item must be placed between Report Bug and Credits items.");
             var knownIssuesRect = (RectTransform)RequireTransform(root, "About Known Issues Item");
             var disclaimerRect = (RectTransform)RequireTransform(root, "About Disclaimer Item");
             Require(knownIssuesRect.anchoredPosition.y > disclaimerRect.anchoredPosition.y,
@@ -2161,6 +2172,26 @@ namespace LovePlus.Demo.Editor
                 openedUrls.Count == 1 &&
                 openedUrls[0] == LovePlusGameSettingsOverlay.GitHubBugReportUrl,
                 "Confirming Bug Report did not copy sanitized diagnostics/logs and open GitHub issue URL.");
+
+            // 5b. Export Diagnostic Logs dialog defaults Include Save Data to ON and toggles cleanly
+            var exportLogsItem = RequireTransform(root, "About Export Logs Item").GetComponent<LovePlusOptionMenuItem>();
+            exportLogsItem.onClick.Invoke();
+            Require(overlay.IsExportLogsDialogVisible &&
+                RequireTransform(root, "About Export Logs Dialog").GetComponent<LovePlusWindowFrame>() != null,
+                "Clicking Export Logs item must open the Export Logs TelephonePlus dialog.");
+            var exportSaveToggle = RequireTransform(root, "About Export Include Save Toggle").GetComponent<LovePlusOptionMenuItem>();
+            var exportSavePillText = RequireTransform(root, "About Export Save Status Text").GetComponent<Text>();
+            Require(overlay.ExportLogsIncludeSaveData && exportSaveToggle.Selected && exportSavePillText.text == "ON",
+                "Export Logs dialog must default Include Save Data toggle to ON.");
+            exportSaveToggle.onClick.Invoke();
+            Require(!overlay.ExportLogsIncludeSaveData && !exportSaveToggle.Selected && exportSavePillText.text == "OFF",
+                "Clicking Include Save Data toggle must switch to OFF.");
+            exportSaveToggle.onClick.Invoke();
+            Require(overlay.ExportLogsIncludeSaveData && exportSaveToggle.Selected && exportSavePillText.text == "ON",
+                "Clicking Include Save Data toggle again must switch back to ON.");
+            RequireTransform(root, "About Export Logs Cancel").GetComponent<LovePlusStandardButton>().onClick.Invoke();
+            Require(!overlay.IsExportLogsDialogVisible && overlay.IsAboutVisible,
+                "Cancelling Export Logs dialog must return to About page.");
 
             // 6. Credits TelephonePlus scrollable multi-chip dialog backed by CONTRIBUTORS.md
             LovePlusKnownIssuesSync.SyncContributorsFromDocs();

@@ -128,7 +128,7 @@ flowchart LR
 | **事件 CG 与道具** | `LovePlusEventSpritePresentationController.cs`、`LovePlusEventBackgroundSpritePresentationController.cs`、`LovePlusItemSpritePresenter.cs` | 2D 事件立绘/CG、背景叠加图、手持/桌面 3D 与 2D 道具展示 |
 | **相机取景与拍照** | `LovePlusDemoBootstrap.StoryPhotography*.cs`、`LoverPhotography*.cs`、`PhotographyCapture.cs`、`LovePlusPhotographyPreview.cs` | 日常相机与景点摄影、陀螺仪微动、scene9 深度/模板/描边通道、快门闪光反馈、GPU 轻量缩略图降采样及异步后台 PNG 编码保存 |
 | **外围模式与影音剧场** | `LovePlusDokodemoDateUi.cs`、`LovePlusMeishiUi.cs`、`LovePlusMediaVideoPlayerUi.cs` | `どこでもデート`（实景/剪影取景、前景遮罩画笔与 `BeforeImageEffects` 景深合成约会）、`通信 -> 名刺`（155+ 台纸/闪卡、`.sealdat` 贴纸拖拽与 200 张名片夹）、收藏 `CD/DVD` 全屏 `VideoPlayer` 与原声放映厅 |
-| **公共 UI 与设置** | `LovePlusHighDefinitionUi*.cs`、`LovePlusTexturedButton.cs`、`LovePlusStandardButton.cs`、`LovePlusGameSettingsOverlay*.cs`、`LovePlusSafeArea.cs`、`LovePlusFonts.cs`、`LovePlusDiagnosticLogBuffer.cs` | 安全区适配、通用按钮/弹窗/列表组件（见 [`docs/guide/ui-components.md`](../guide/ui-components.md)）、音量/画质/语音吹气/字体/已知问题/调试日志设置浮层与高清 UI 动态替换 |
+| **公共 UI 与设置** | `LovePlusHighDefinitionUi*.cs`、`LovePlusTexturedButton.cs`、`LovePlusStandardButton.cs`、`LovePlusGameSettingsOverlay*.cs`、`LovePlusSafeArea.cs`、`LovePlusFonts.cs`、`LovePlusDiagnosticLogBuffer.cs`、`LovePlusDiagnosticLogger.cs`、`LovePlusDiagnosticArchiveExporter.cs` | 安全区适配、通用按钮/弹窗/列表组件（见 [`docs/guide/ui-components.md`](../guide/ui-components.md)）、音量/画质/语音吹气/字体/已知问题设置浮层、20 MB 双池滚动持久化诊断飞行记录仪与异步 `.zip` 日志导出、高清 UI 动态替换 |
 
 ---
 
@@ -173,7 +173,7 @@ flowchart LR
 | [`runtime/audio/`](../../runtime/audio/README.md) → `Assets/Plugins/{Android,iOS,macOS}/libloveplus_vorbis.*` | C + 静态链接 `libogg` / `libvorbisfile` | 有界内存流式解码打包后的 Ogg Vorbis 语音与音频（Android ARM64 对齐 16 KiB ELF 页，iOS 静态库 `__Internal` 链接），由 `python3 -m tools.LovePlusBuildVorbis` 构建 |
 | [`runtime/asr/`](../../runtime/asr/README.md) → `Assets/Plugins/{Android,iOS,macOS}/libloveplus_asr.*` | C++17 + 静态链接 `whisper.cpp` / `ggml` | 本地离线双语（中文 / 日语）语音转写插件，配合闭合词表音素模糊匹配与原版 3DS 16 ms 麦克风吹气幅值服务，由 `python3 -m tools.LovePlusBuildAsr` 构建 |
 | [`runtime/native/`](../../runtime/native/README.md) → `Assets/Plugins/{Android,iOS,macOS}/libloveplus_anim.*` | 零依赖 C++17（C ABI `loveplus_anim`） | 平台无关 `BONE` / `MOT` / `MANM` 曲线批量求值、全局骨骼别名映射与分层混合核心库（由 `LovePlusNativeAnimationBridge` 绑定并带托管 C# 回退，`python3 -m tools.LovePlusBuildNativeAnim` 构建并自动运行 `ctest`） |
-| `Assets/Plugins/Android/` | Java (`ContentPicker.java`, `PhotoGallery.java`) | Android SAF 文件选择导入 `.lpk`/存档，以及通过 MediaStore 导出游戏照片至系统相册 |
+| `Assets/Plugins/Android/` | Java (`ContentPicker.java`, `LocalSavePicker.java`, `PhotoGallery.java`, `DiagnosticExitBridge.java`) | Android SAF 文件选择导入 `.lpk`/存档、导出存档与诊断日志 `.zip`、通过 MediaStore 导出游戏照片至系统相册，以及 Android 11+ `ApplicationExitInfo` 历史崩溃/ANR/OOM 退出原因采集 |
 | `Assets/Plugins/iOS/` | Objective-C++ (`LovePlusContentPicker.mm`, `LovePlusPhotoGallery.mm`) | iOS `UIDocumentPicker` 导入资源包/存档及导出照片至系统相册 |
 | `Packages/com.unity.cloud.gltfast/` | C# (`6.1.0` 本地嵌入式定制包) | 针对大批量角色动画通道增加了帧预算检查点与首帧时间锚定补丁（详见包内 [`LOVEPLUS_PATCHES.md`](../../Packages/com.unity.cloud.gltfast/LOVEPLUS_PATCHES.md)，不可当作缓存删除） |
 

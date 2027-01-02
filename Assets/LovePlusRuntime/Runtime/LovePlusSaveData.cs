@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using LovePlus.Diagnostics;
 using Newtonsoft.Json;
 
 namespace LovePlus.Scenario
@@ -583,9 +584,13 @@ namespace LovePlus.Scenario
                 RecordKnownValidBytes(primary, utf8Bytes);
                 if (rememberTitle) WriteTitleSelection(slot);
                 TryUpdateFileSelectSummaryAfterWrite(slot, document, restoredRaw, restoredDisplayInfo);
+                LovePlusDiagnosticLogger.Info(
+                    "SAVE",
+                    $"存档写入成功: slot={slot} | rev={document?.revision} | bytes={utf8Bytes.Length} | mode={(restoredDisplayInfo?.Progression?.LoverMode?.IsActive == true ? "Lover" : "Friend")}");
             }
-            catch
+            catch (Exception saveError)
             {
+                LovePlusDiagnosticLogger.Error("SAVE", $"存档写入失败: slot={slot} | err={saveError.GetType().Name}: {saveError.Message}", saveError.StackTrace);
                 if (publicationPaths != null)
                     for (var index = 0; index < publicationPaths.Length; index++)
                         if (before[index] == null) { if (File.Exists(publicationPaths[index])) File.Delete(publicationPaths[index]); }
@@ -1261,11 +1266,27 @@ namespace LovePlus.Scenario
             saveDeleted = false;
             PendingPasswordRewardNotifications = LovePlusPasswordReceiptKind.None;
             ApplyPasswordRewards();
+            RegisterProfileForRedaction(StoryMode?.Profile);
+            LovePlusDiagnosticLogger.Info(
+                "SAVE",
+                $"读取存档会话: slot={slot} | rev={Revision} | phase={StoryMode?.Phase} | mode={(Progression?.LoverMode?.IsActive == true ? "Lover" : "Friend")} | activeGirl={Progression?.LoverMode?.GirlId ?? -1} | checkpoint={(scheduledEventCheckpoint != null ? "yes" : "no")}");
+        }
+
+        private static void RegisterProfileForRedaction(LovePlusPlayerProfile profile)
+        {
+            if (profile == null) return;
+            LovePlusDiagnosticLogger.SetPlayerNameRedaction(
+                profile.FamilyName,
+                profile.GivenName,
+                profile.HandleName,
+                profile.FamilyNameReading,
+                profile.GivenNameReading);
         }
 
         /// <summary>Discard the loaded state and block autosaves until a new game is explicitly started.</summary>
         public void DeleteSave()
         {
+            LovePlusDiagnosticLogger.Info("SAVE", $"删除存档槽: slot={slot}");
             store.Delete(slot);
             ResetInMemoryAfterDeletedSaveFiles();
         }
@@ -1365,6 +1386,8 @@ namespace LovePlus.Scenario
                 observedDate: localDate);
             Progression.OpeningProfile.SetInitialSeason(initialDate.SeasonIndex);
             StoryMode.SetProfile(profile);
+            RegisterProfileForRedaction(profile);
+            LovePlusDiagnosticLogger.Info("SAVE", $"创建新游戏会话: slot={slot} | initialSeason={initialDate.SeasonIndex}");
         }
 
         public LovePlusSaveDocument Save(DateTimeOffset? savedAt = null, bool returnToTitle = false) =>

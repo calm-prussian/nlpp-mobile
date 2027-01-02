@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using LovePlus.Diagnostics;
 using Newtonsoft.Json.Linq;
 
 namespace LovePlus.Scenario
@@ -303,6 +304,14 @@ namespace LovePlus.Scenario
                 scenarioObject,
                 entrySelector,
                 arguments ?? Array.Empty<uint>());
+            LovePlusDiagnosticLogger.RuntimeService?.LogVmLifecycle(
+                DiagnosticVmAction.Start,
+                scenarioObject?.DiagnosticLabel,
+                scenarioObject?.index ?? -1,
+                entrySelector,
+                ScriptInputClock.HasValue
+                    ? $"clock={ScriptInputClock.Value:yyyy-MM-dd_HH:mm} wk={ScriptInputWeekday} weather={ScriptWeather}"
+                    : null);
             return Run(stepBudget);
         }
 
@@ -435,6 +444,12 @@ namespace LovePlus.Scenario
             LovePlusCallingNameCommands.EndRoot(this);
             LovePlusFashionFeedbackCheckCommands.AbortRoot(this);
             LovePlusPhotoExhibitionTask.Retire(this);
+            LovePlusDiagnosticLogger.RuntimeService?.LogVmLifecycle(
+                DiagnosticVmAction.Fault,
+                scenarioObject?.DiagnosticLabel,
+                scenarioObject?.index ?? -1,
+                ExecutedSteps,
+                $"{CurrentBlockLabel}: {Error?.GetType().Name}: {Error?.Message}");
             ExecutionFaulted?.Invoke(Error);
             return Status;
         }
@@ -550,6 +565,28 @@ namespace LovePlus.Scenario
 
             var resumedTicket = PendingTicket;
             ApplyResumeValueBinding(resumedTicket, returnValue);
+            var diagSvc = LovePlusDiagnosticLogger.RuntimeService;
+            if (diagSvc != null)
+            {
+                if (resumedTicket.Kind == ScenarioTicketKind.Choice)
+                {
+                    diagSvc.LogVmSceneRecord(
+                        DiagnosticSceneRecordKind.ChoiceSelected,
+                        scenarioObject?.DiagnosticLabel,
+                        0,
+                        0u,
+                        0,
+                        returnValue);
+                }
+                diagSvc.LogVmLifecycle(
+                    DiagnosticVmAction.Resume,
+                    scenarioObject?.DiagnosticLabel,
+                    scenarioObject?.index ?? -1,
+                    pendingResultSourceOffset,
+                    resumedTicket.Label ?? resumedTicket.Kind.ToString(),
+                    0UL,
+                    returnValue);
+            }
             ExecutionResumed?.Invoke(resumedTicket, returnValue);
             if (Status == ScenarioRuntimeStatus.Faulted) return Status;
             var operationResult = pendingPreserveNativeReturnValue ||
@@ -847,6 +884,16 @@ namespace LovePlus.Scenario
             }
             if (Status == ScenarioRuntimeStatus.Faulted) return;
             var native = unchecked((uint)operation.function_id);
+            LovePlusDiagnosticLogger.RuntimeService?.LogVmNativeCommand(
+                scenarioObject?.DiagnosticLabel,
+                scenarioObject?.index ?? -1,
+                CurrentBlockLabel,
+                RequireOperationSourceOffset(operation),
+                operation.function_id,
+                operation.function,
+                values,
+                result.ReturnValue,
+                result.IsSuspended ? (result.Ticket?.Label ?? "suspended") : null);
             NativeCommandExecuted?.Invoke(context, result);
             if (Status == ScenarioRuntimeStatus.Faulted) return;
             if (result.Ticket?.Kind == ScenarioTicketKind.EndScriptProcess)
@@ -969,7 +1016,18 @@ namespace LovePlus.Scenario
             slotSnapshots.Clear();
             localContext = targetLocals;
             slots.BindLocals(localContext);
+            var callerId = callStack.Count > 0 ? callStack.Peek().ScenarioObject?.DiagnosticLabel : null;
             SelectObject(target, operation.entry_selector);
+            var callToken = ((ulong)operation.target_route_high << 32) |
+                            operation.target_route_low |
+                            (uint)(operation.entry_selector & 0xffff);
+            LovePlusDiagnosticLogger.RuntimeService?.LogVmLifecycle(
+                DiagnosticVmAction.Call,
+                callerId,
+                target.index,
+                operation.entry_selector,
+                target.DiagnosticLabel,
+                callToken);
             ScriptCallStarted?.Invoke(operation, target);
         }
 
@@ -984,6 +1042,14 @@ namespace LovePlus.Scenario
                 pendingNativeReturnValue = result.ReturnValue;
                 pendingPreserveNativeReturnValue = result.PreserveNativeReturnValue;
                 Status = ScenarioRuntimeStatus.Suspended;
+                LovePlusDiagnosticLogger.RuntimeService?.LogVmLifecycle(
+                    DiagnosticVmAction.Suspend,
+                    scenarioObject?.DiagnosticLabel,
+                    scenarioObject?.index ?? -1,
+                    sourceOffset,
+                    result.Ticket != null ? $"{result.Ticket.Kind}:{result.Ticket.Label}" : "ticket",
+                    0UL,
+                    result.Ticket?.Payload ?? 0u);
                 return;
             }
 
@@ -1034,7 +1100,16 @@ namespace LovePlus.Scenario
                             $"Block {CurrentBlockLabel} terminator condition disagrees with state_out.condition_flag.");
                     }
                     var takeTarget = (terminator.sense == "true") == (branchCondition != 0);
-                    SelectBlock(takeTarget ? terminator.target : terminator.fallthrough);
+                    var nextBlock = takeTarget ? terminator.target : terminator.fallthrough;
+                    LovePlusDiagnosticLogger.RuntimeService?.LogVmBranch(
+                        scenarioObject?.DiagnosticLabel,
+                        scenarioObject?.index ?? -1,
+                        CurrentBlockLabel,
+                        nextBlock,
+                        conditionFlag,
+                        accumulator,
+                        takeTarget);
+                    SelectBlock(nextBlock);
                     break;
                 }
                 case "return":
@@ -1070,6 +1145,14 @@ namespace LovePlus.Scenario
             LovePlusFashionFeedbackCheckCommands.EndRoot(this);
             LovePlusPhotoExhibitionTask.Retire(this);
             ExecutionFinalizing?.Invoke(ReturnValue, ExecutedSteps + 1);
+            LovePlusDiagnosticLogger.RuntimeService?.LogVmLifecycle(
+                DiagnosticVmAction.Complete,
+                scenarioObject?.DiagnosticLabel,
+                scenarioObject?.index ?? -1,
+                ExecutedSteps + 1,
+                null,
+                0UL,
+                ReturnValue);
             ExecutionCompleted?.Invoke(ReturnValue, ExecutedSteps + 1);
         }
 
@@ -1145,6 +1228,14 @@ namespace LovePlus.Scenario
             localContext = frame.LocalContext;
             slots.BindLocals(localContext);
             slots.WriteArgumentFromHost(1, value);
+            LovePlusDiagnosticLogger.RuntimeService?.LogVmLifecycle(
+                DiagnosticVmAction.Return,
+                returnedObject?.DiagnosticLabel,
+                returnedObject?.index ?? -1,
+                0,
+                scenarioObject?.DiagnosticLabel,
+                0UL,
+                value);
             ScriptCallReturned?.Invoke(returnedObject, value);
         }
 

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using LovePlus.Diagnostics;
 using Newtonsoft.Json;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -427,11 +428,15 @@ namespace LovePlus.Content
                 Environment.SetEnvironmentVariable("LOVEPLUS_EXTERNAL_CONTENT_ROOT", RomRoot);
                 success = true;
                 LovePlus.Models.LovePlusModelLoadTiming.Mark(timing, "startup/mount-publish");
+                LovePlusDiagnosticLogger.Info(
+                    "RES",
+                    $"资源库挂载完成: generation={MountGeneration} | hasRom={romStore != null} | hasLooseExtra={looseExtraStore != null} | bootBundles={bundles.Count} | deferredBundles={deferredBundlePaths.Count} | deferredGltfs={deferredRomGltfs.Count}");
             }
             finally
             {
                 if (!success)
                 {
+                    LovePlusDiagnosticLogger.Error("RES", $"资源库挂载失败: root={root}");
                     mountedLooseExtra?.Dispose();
                     mountedRom?.Dispose();
                     foreach (var bundle in loaded.Values) bundle.Unload(true);
@@ -465,6 +470,7 @@ namespace LovePlus.Content
         /// </summary>
         public static void UnmountForReload()
         {
+            LovePlusDiagnosticLogger.Info("RES", "执行 UnmountForReload (释放已挂载资源准备重载)");
             var previousRoot = MountedRoot;
             UnmountForTests();
             LovePlusRomDirectStore.InvalidateFastMountSnapshots(previousRoot);

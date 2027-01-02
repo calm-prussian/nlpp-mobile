@@ -781,6 +781,7 @@ namespace LovePlus.Demo
 
         private void Awake()
         {
+            InitializeRuntimeDiagnosticsOnAwake();
 #if UNITY_ANDROID && !UNITY_EDITOR
             StartCoroutine(ConfirmGraphicsStartupAfterRenderedFrames());
 #endif
@@ -1970,6 +1971,7 @@ namespace LovePlus.Demo
 
         private void Update()
         {
+            TickRuntimeDiagnostics();
             TickMicrophoneAndVoiceSubsystem();
             TickPendingLidWakeOutsideLplus();
             if (scenarioActorRoot != null)
@@ -13267,6 +13269,22 @@ namespace LovePlus.Demo
             };
             settingsOverlay.BugReportProvider = BuildApplicationBugReport;
             settingsOverlay.DefaultDebugEnvironmentProvider = () => IsDefaultDebugBuild;
+            settingsOverlay.SaveDirectoryProvider = () =>
+            {
+                if (saveStore != null && !string.IsNullOrWhiteSpace(saveStore.LocalRoot))
+                    return saveStore.LocalRoot;
+                var mobileRoot = Path.Combine(Application.persistentDataPath, "LovePlusSaves");
+                return Directory.Exists(mobileRoot)
+                    ? mobileRoot
+                    : Path.Combine(Application.persistentDataPath, "saves");
+            };
+            settingsOverlay.ActiveSaveSlotProvider = () =>
+                persistentSession?.HasLoadedSave == true ? persistentSession.SlotName : null;
+            settingsOverlay.PrepareSaveStoreForExportHandler = () =>
+            {
+                FlushPendingBrowsingFlagsIfNeeded("diag-export-flush");
+                saveStore?.WaitForPendingBackgroundWrites();
+            };
             settingsOverlay.CanRunAutomatedDateBenchmarkProvider = () => CanStartAutomatedDateBenchmark;
             settingsOverlay.DefaultAutomatedDateGirlProvider = ResolveDefaultAutomatedDateBenchmarkGirl;
             settingsOverlay.StartAutomatedDateBenchmarkHandler = StartAutomatedLiveHouseDateBenchmarkFromOverlay;
@@ -17067,6 +17085,7 @@ namespace LovePlus.Demo
 
         private void ReleasePreparedResources()
         {
+            NotifyDiagnosticsLowMemory();
             LovePlusScenarioPlayerLoader.ClearPreparedContent();
             LovePlusEmbeddedNativeMaterials.ClearPreparedTextures();
             LovePlusFashionTextureLibrary.ClearSharedCache();
@@ -17201,6 +17220,7 @@ namespace LovePlus.Demo
                 scenarioFashionSession.Dispose();
                 scenarioFashionSession = null;
             }
+            NotifyDiagnosticsApplicationQuit();
         }
 
         private void OnApplicationPause(bool paused)
@@ -17228,6 +17248,7 @@ namespace LovePlus.Demo
             SetVrCameraApplicationPaused(paused);
             SetLoverRenewalPaused(paused);
             WriteDeviceRecoveryLifecycleStatus(paused);
+            NotifyDiagnosticsApplicationPause(paused);
         }
     }
 
